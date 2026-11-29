@@ -7,6 +7,7 @@ import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.widget.Adapter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +39,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mAnimationDisplacement;
     private int mFrameDisplacement;
     private Cell mHeldCell;
+    private AdapterViewHandler mCellHost;
     protected final ViewGroup mViewGroup;
     private final ScrollDirectionManager mScrollDirectionManager;
 
@@ -116,11 +118,40 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     public void destroy() {
-        mPositions.clear();
+        releaseDrawnCells();
         super.destroy();
-        mCells.clear();
         mAStopIsOwedToAJump = false;
         mViewGroup.removeCallbacks(mRequestLayoutRunnable);
+    }
+
+    public void replaceAdapter(final Adapter adapter) {
+        releaseDrawnCells();
+        mAdapterViewManager.setAdapter(adapter);
+        final int selectedPosition = getSelectedPosition();
+        if (mAdapterViewManager.isEmpty()) {
+            mStartCellPosition = 0;
+            mOffset = 0;
+            mIsFirstLayout = true;
+            if (selectedPosition != INVALID_POSITION) {
+                mSelectedPositionManager.setSelectNothing();
+            }
+            return;
+        }
+        final int lastPosition = getAdapterCount() - 1;
+        if (selectedPosition > lastPosition) {
+            mSelectedPositionManager.setSelectedPosition(lastPosition);
+        }
+    }
+
+    protected final int getFirstDrawnAdapterPosition() {
+        return getFirstAdapterPositionInCell(mStartCellPosition);
+    }
+
+    protected final void rebuildCellsAt(final int adapterPosition) {
+        releaseDrawnCells();
+        mAdapterViewManager.clearRecycledViews();
+        mStartCellPosition = getCellPosition(adapterPosition);
+        mViewGroup.requestLayout();
     }
 
     public void measure(
@@ -300,6 +331,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int right,
             final int bottom) {
 
+        mCellHost = adapterViewHandler;
         mStartCellPosition = getStartCellPositionToDraw();
 
         final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
@@ -1385,8 +1417,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mOffset = 0;
             mSelectedPositionManager.setSelectNothing();
 
-            final AdapterViewHandler adapterViewHandler = (AdapterViewHandler) mViewGroup;
-            recycleCells(adapterViewHandler);
+            releaseDrawnCells();
 
             mAStopIsOwedToAJump = true;
             return;
@@ -1405,8 +1436,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (positionOfNearestView > lastItemIndex) incomingPosition = lastItemIndex;
 
         if (incomingPosition != INVALID_POSITION) {
-            final AdapterViewHandler adapterViewHandler = (AdapterViewHandler) mViewGroup;
-            jumpToPosition(adapterViewHandler, incomingPosition);
+            jumpToPosition(mCellHost, incomingPosition);
             mAStopIsOwedToAJump = true;
         }
 
@@ -1497,6 +1527,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             // TODO - FIX THIS BUG!!!! this should potentially be outside of the if statement
             recycleCells(adapterViewHandler);
         }
+    }
+
+    private void releaseDrawnCells() {
+        if (mCellHost == null) return;
+        recycleCells(mCellHost);
+        mCellHost = null;
     }
 
     private void recycleCells(final AdapterViewHandler adapterViewHandler) {

@@ -25,8 +25,8 @@ public class SelectedPositionManager {
     }
 
     public void setSelectNothing() {
-        if (mOnSelectedListener != null) mOnSelectedListener.onSelected(null);
         mSelectedPosition = -1;
+        if (mOnSelectedListener != null) mOnSelectedListener.onSelected(null);
     }
 
     public void onViewsDrawn(final Map<View, Integer> positions) {

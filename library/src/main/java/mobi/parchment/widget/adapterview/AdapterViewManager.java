@@ -119,12 +119,18 @@ public class AdapterViewManager {
         mDataSetObserverManager.setAdapter(adapter);
         mAdapter = adapter;
 
-        final int typeCount = adapter.getViewTypeCount();
+        final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
 
         mViews = new ArrayList<Queue<View>>(typeCount);
         for (int index = 0; index < typeCount; index++) mViews.add(new LinkedList<View>());
 
         mViewTypeMap.clear();
+    }
+
+    public void clearRecycledViews() {
+        for (final Queue<View> views : mViews) {
+            views.clear();
+        }
     }
 
     public void registerDataSetObserver(final DataSetObserver dataSetObserver) {

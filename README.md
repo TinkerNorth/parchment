@@ -247,6 +247,10 @@ view.addGridPatternGroupDefinition(hero);
 view.setAdapter(adapter);
 ```
 
+Calling `clear()` after a pattern has been drawn removes its groups. The next
+layout uses a single full-width item per row for vertical scrolling or a single
+full-height item per column for horizontal scrolling.
+
 The [sample app](sample/src/main/java/mobi/parchment) is a playground for
 all of this. Its first page lists the high-level items — the three views and
 the behaviours that cut across them: paging, snapping, circular scrolling,
@@ -413,6 +417,12 @@ uses internally. Across the wrap point the first visible position is greater
 than the last, so read them as two independent positions rather than as a range
 to iterate.
 
+**Changing the adapter.** `setAdapter` removes the previous adapter's cells
+and observers. The next layout binds children from the new adapter at the
+current scroll position, bounded to its item count. Passing `null` clears the
+children and selection immediately. An in-flight smooth scroll can continue
+toward a target the replacement adapter holds.
+
 **The empty view.** `setEmptyView(View)` works past the moment it is called.
 The view re-checks which of the two to show when an adapter is set, when the
 data set changes or is invalidated, and when it is attached after a change it
@@ -448,15 +458,6 @@ Keeping Parchment's own copy of that desired state means overriding
 `setFocusable(int)`, which `AdapterView` declares only from API 26 while
 Parchment's `minSdk` is 21, so it is left alone rather than done behind an API
 check that nothing here can test.
-
-`setAdapter` does not tear the engine down — by design, so a scroll in flight
-is not thrown away — so the cells drawn from the previous adapter stay on
-screen until the next scroll or data set change. While that is true the view
-reports no visible positions rather than positions the new adapter does not
-have: `setAdapter(null)`, or an adapter shorter than the drawn cells, reports
-0 and `INVALID_POSITION`
-(`setAdapterToNull_reportsNothingVisibleEvenThoughTheEngineKeepsItsCells`,
-`replacingTheAdapterWithOneThatIsShorterThanTheDrawnCells_reportsNothingVisible`).
 
 A detached view reports nothing visible, because the engine drops its cells on
 detach; a platform `ListView` keeps its children and keeps reporting them

@@ -71,6 +71,26 @@ public class GridLayoutManagerTest {
     }
 
     @Test
+    public void destroyingADirectlyConstructedManagerRemovesChildrenFromItsLayoutHandler() {
+        final FrameLayout bounds = new FrameLayout(ApplicationProvider.getApplicationContext());
+        final GridLayoutManager rows =
+                new GridLayoutManager(bounds, null, adapterViewManager, attributes);
+        final int spec =
+                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
+        bounds.measure(spec, spec);
+        bounds.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        rows.destroy();
+        rows.listenForDataSetChanges();
+        mTestAdapter.setAdapterSize(PAGER_ADAPTER_SIZE);
+        rows.layout(mViewGroup, new Animation(), 0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        assertThat(mViewGroup.mViews).isNotEmpty();
+
+        rows.destroy();
+
+        assertThat(mViewGroup.mViews).isEmpty();
+    }
+
+    @Test
     public void layout_addsSingleRowInRightSpot() {
         mTestAdapter.setAdapterSize(2);
         doLayout(new Animation());

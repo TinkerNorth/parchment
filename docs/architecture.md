@@ -256,12 +256,11 @@ computed from the drawn cells each time it is asked for and allocates nothing.
 Parchment itself never asks — the callers are consumers and the framework, which
 reads both when it populates an accessibility event.
 
-`AbstractAdapterView` then drops any answer the current adapter does not have.
-`setAdapter` deliberately does not tear the engine down, so cells drawn from the
-previous adapter stay on screen; rather than report a position that would make
-`getItemAtPosition` throw, the pair becomes the empty one until the next scroll
-or data set change
-(`replacingTheAdapterWithOneThatIsShorterThanTheDrawnCells_reportsNothingVisible`).
+On adapter replacement, `LayoutManager.replaceAdapter` removes the drawn
+children before switching the recycler and its observers to the new adapter.
+The next layout binds new children at the kept offset and clamps the start to
+the replacement count. An empty or absent adapter resets the anchor and
+selection. The public visible-position getters also check the current count.
 
 `isCellOnScreen` is the whole definition of visible. The viewport is
 `getStartSizePadding()` to the laid-out size less `getEndSizePadding()`, and a
@@ -511,6 +510,10 @@ definition (`noDefinition_vertical_firstLayout_isTheLayoutOfOneOneByOneDefinitio
 `noDefinition_verticalCenterSnap_setSelectionOffScreen_landsWhereOneOneByOneDefinitionLands`),
 and so does a view whose definitions were cleared before its first layout
 (`clearedDefinitions_verticalStartSnap_setSelectionOffScreen_landsWhereOneOneByOneDefinitionLands`).
+
+Clearing a drawn pattern preserves the first drawn adapter position. The
+manager discards the old groups, children and recycled views, then lays out
+the fallback from that position with its own item measurements.
 
 An item definition that starts above or left of its group, or spans less than
 one unit, never enters a group.

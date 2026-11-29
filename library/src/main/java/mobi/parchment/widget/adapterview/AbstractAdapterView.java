@@ -229,13 +229,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
-    public void setAdapter(ADAPTER adapter) {
+    public void setAdapter(final ADAPTER adapter) {
         mAdapter = adapter;
-        if (mAdapter != null) {
-            final AdapterViewManager adapterViewManager =
-                    mAdapterViewInitializer.getAdapterViewManager();
-            adapterViewManager.setAdapter(adapter);
-        }
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        layoutManager.replaceAdapter(adapter);
 
         updateTheEmptyViewVisibility();
         requestLayout();
@@ -426,11 +423,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (layoutManager == null || mAdapter == null) return;
 
         final int position = getPositionForView(view);
+        if (position == INVALID_POSITION) return;
         final long id = mAdapter.getItemId(position);
-        if (position != android.widget.AdapterView.INVALID_POSITION) {
-            layoutManager.onItemClick(view, position, id);
-            performItemClick(view, position, id);
-        }
+        layoutManager.onItemClick(view, position, id);
+        performItemClick(view, position, id);
     }
 
     @Override
