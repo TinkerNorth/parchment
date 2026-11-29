@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.2"
+agp = "9.5.3"
 compileSdk = "37"
 minSdk = "21"
 targetSdk = "37"
