@@ -8,7 +8,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.SystemClock;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
@@ -72,6 +76,18 @@ public final class ViewPagerViewportInstrumentedTest {
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mActivityRule =
             new ActivityScenarioRule<>(HarnessActivity.class);
+
+    @Test
+    public void aFlingStillPagesWhenTheMainThreadIsBusyHandlingTheDownEvent() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                attachList(R.layout.instrumented_view_pager_slow_down, ITEM_COUNT, CELL_HEIGHT);
+
+        flingForward(harness);
+        final LaidOutChildren after = harness.settle();
+
+        assertEquals(
+                after.toString(), SNAP_POSITION_START, after.topOfAdapterPosition(CELLS_ON_SCREEN));
+    }
 
     @Test
     public void aFlingWithThreeCellsVisible_advancesAllThreeOfThem() {
@@ -349,6 +365,25 @@ public final class ViewPagerViewportInstrumentedTest {
     private ParchmentViewHarness<ListView<BaseAdapter>> attach(final int layoutResource) {
         return ParchmentViewHarness.attach(
                 mActivityRule.getScenario(), layoutResource, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+    }
+
+    public static final class SlowDownListView extends ListView<BaseAdapter> {
+        public SlowDownListView(final Context context, final AttributeSet attributes) {
+            super(context, attributes);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(final MotionEvent event) {
+            final boolean consumed = super.dispatchTouchEvent(event);
+            final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                final long tapTimeout = ViewConfiguration.getTapTimeout();
+                final long longPressTimeout = ViewConfiguration.getLongPressTimeout();
+                final long pastLongPress = tapTimeout + longPressTimeout + tapTimeout;
+                SystemClock.sleep(pastLongPress);
+            }
+            return consumed;
+        }
     }
 
     private static final class SetViewportPadding<VIEW extends View>
