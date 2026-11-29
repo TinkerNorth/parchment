@@ -54,6 +54,9 @@ lint/tmp/
 signing.properties
 keystore.properties
 
+# Python test caches
+__pycache__/
+
 # Misc
 *.hprof
 .DS_Store
