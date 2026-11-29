@@ -13,7 +13,7 @@ to `security@tinkernorth.com`.
 ## Getting set up
 
 ```bash
-# 1) Install Android Studio Otter (2025.2)+ for AGP 9.4 and SDK 37; any JDK 17+ runs Gradle
+# 1) Install Android Studio compatible with the AGP and SDK in gradle/libs.versions.toml; use JDK 17+
 # 2) Open the project in Android Studio (Gradle sync downloads deps and the JDK 21 daemon)
 # 3) Point git at the in-tree pre-commit hook
 scripts/setup-hooks.sh
@@ -23,8 +23,10 @@ The pre-commit hook runs `google-java-format --aosp -i` (autofix, re-stages)
 on staged Java files when the binary is installed, and always checks that
 each staged Java file starts with the SPDX header. CI runs
 `./gradlew spotlessCheck`, Android Lint, and the test suites, so anything
-that slips locally fails the PR. `scripts/ci_local.sh` runs the same gates
-in the same order.
+that slips locally fails the PR. `scripts/ci-local.sh` runs the same gates
+through the same Android build script and stages the publication in a temporary local Maven repository.
+
+The [original Eclipse tutorial](docs/history/eclipse.md) covers the 2014 layout.
 
 ## License headers
 
@@ -142,11 +144,11 @@ scroll frame.
 
 - `library/src/test`: Robolectric unit tests for the layout managers, snap
   positions, recycler, and the inflated `ListView`. They run on the JDK 21
-  daemon against SDK 36 (`library/src/test/resources/robolectric.properties`;
-  Robolectric 4.16 does not emulate SDK 37 yet).
+  daemon against the Android API in `library/src/test/resources/robolectric.properties`.
+  The version catalog pins Robolectric.
 - `library/src/androidTest`: instrumented smoke tests that inflate a view
   from XML and lay it out on a real framework. CI runs them on an API 35
-  emulator; locally, `scripts/ci_local.sh` runs them when a device is
+  emulator; locally, `scripts/ci-local.sh` runs them when a device is
   attached.
 - A layout-engine change needs a unit test in the matching
   `*LayoutManagerTest`; a change to attribute parsing or inflation needs
@@ -185,33 +187,73 @@ configure.
 
 ## Branching & PRs
 
-- All changes land on `main` via pull request: no direct pushes.
+- All changes land on `main` via pull request.
+- Commit messages and pull request descriptions name the change, its author,
+  and the verification. Omit tool attribution and generated co-author trailers.
 - Use the PR template (`.github/pull_request_template.md`) to describe the
   change and the tests you ran. Call out anything that changes an XML
   attribute or a public method signature: that is a breaking change for
   every consumer's layouts.
 - Keep commits focused; squash noisy fixup commits before review.
 
+## Running the checks
+
+Run `scripts/ci-local.sh --with-instrumented` with an emulator connected for
+the full local run. The default runs instrumentation when a device is
+available. `--no-instrumented` selects the host gates. Missing security
+tools fail the run unless `--allow-missing` is explicit. Install Python 3.11
+or later with PyYAML, gitleaks, and OSV-Scanner. The versions used by CI
+are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml).
+
+The library and sample lock their resolved debug and release runtime
+dependencies. After an intentional dependency change, regenerate the locks
+with `./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
+then review the diff and rerun the gates. The library ships without runtime
+dependencies.
+
 ## What CI runs
 
 Build + style:
 
-- `android-ci.yml`: `./gradlew spotlessCheck`, `./gradlew :library:lintDebug :sample:lintDebug`,
-  `./gradlew :library:test`, `./gradlew :library:assembleRelease :sample:assembleDebug`
-  (uploads the AAR and sample APK as artifacts), then
-  `:library:connectedDebugAndroidTest` on an emulator.
-- `release.yml`: on a bare version tag, checks it against `VERSION_NAME`, runs
-  Spotless, lint and the unit tests, then `:library:publishAndReleaseToMavenCentral`
-  and creates the GitHub Release. How to cut a release is in the README.
+- `android-ci.yml` checks formatting, lint, JVM tests, runtime locks, the library
+  and sample builds, and the API 35 instrumentation suite. On a PR it also
+  stages the Maven publication and rehearses release hardening using a temporary signing key.
+- `version-consistency.yml` checks the build version, release notes, and both
+  published installation examples. It also checks that the sample takes its
+  version from the library’s `VERSION_NAME` property.
+- `release.yml` validates a version tag, runs build and security checks,
+  verifies the packaged artifacts, and publishes the signed Maven artifacts
+  and the associated GitHub release. See [Preparing a release](#preparing-a-release).
 
-Security gates (also blocking):
+Security checks run on pull requests.
 
 - `security.yml`: action-pin lint, vulnerability allowlist expiry,
   OSV-Scanner, gitleaks secret scan, and GitHub `dependency-review-action`.
 - `codeql.yml`: CodeQL `java-kotlin` analysis (security-extended +
   security-and-quality query packs).
 
-If any step fails, the PR is blocked.
+Wait for every PR check to pass before merging, including the release rehearsal,
+inventory verification, and version consistency. Branch protection requires the
+build, emulator, CodeQL, and security checks.
+
+## Preparing a release
+
+Set `VERSION_NAME` in `gradle.properties` and put the candidate first in
+`CHANGELOG.md` with the heading `## [X.Y.Z] - In preparation`. The sample
+uses the same Gradle property. Keep both README installation examples on
+the latest published Maven coordinate while the next version is in preparation.
+Run `python3 scripts/check_version_consistency.py` before opening the PR.
+
+Publishing is a separate maintainer action. A bare version tag on the
+approved commit starts the [release workflow](.github/workflows/release.yml).
+To retry publication for an existing tag, set `tag` to that release version and
+run `gh workflow run release.yml --ref "$tag" -f tag="$tag"` from this checkout.
+The workflow verifies both the selected ref and the input. Maven credentials
+and the signing key come from the repository’s release secrets.
+
+After Maven Central serves the artifact, verify it in a clean Gradle app,
+then record the publication date in the changelog and update both
+installation examples in one PR.
 
 ## Security
 
@@ -224,31 +266,15 @@ the past.
 
 ### Running security checks locally
 
-```bash
-# Action-pin lint
-grep -REn '^\s*uses:' .github/workflows/ \
-  | grep -vE '@[0-9a-f]{40}\b' \
-  || echo "all pinned"
-
-# Allowlist expiry
-python3 - <<'PY'
-import datetime, yaml, sys
-data = yaml.safe_load(open('.security/allowlist.yaml').read()) or {}
-for e in data.get('exceptions', []) or []:
-    if datetime.date.fromisoformat(str(e['expires'])) < datetime.date.today():
-        print('EXPIRED:', e); sys.exit(1)
-PY
-
-# OSV-Scanner
-osv-scanner --recursive --skip-git .
-
-# Gitleaks
-gitleaks detect --no-banner --redact --source .
-```
+`scripts/ci-local.sh` runs the same action-pin, allowlist, vulnerability and
+secret checks as CI. To run just the dependency scan, use
+`bash scripts/osv-scan.sh -- .`. Set `OSV_SCANNER` to the OSV-Scanner binary
+if it is installed outside your path. GitHub runs pull-request dependency
+review and CodeQL.
 
 ### Gradle dependency verification (`gradle/verification-metadata.xml`)
 
-The file is not committed yet. When you intentionally add or upgrade a
+This file is generated locally and excluded by `.gitignore`. When you intentionally add or upgrade a
 dependency, you can regenerate verification metadata so transitive jar
 tampering fails resolution, and diff it as a review aid:
 

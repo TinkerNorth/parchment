@@ -1,0 +1,23 @@
+name: Version consistency
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Check release and installation versions
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the version checks
+        run: python3 -m unittest discover -s scripts -p 'check_version_consistency_test.py'
+      - name: Check the release and published versions
+        run: python3 scripts/check_version_consistency.py

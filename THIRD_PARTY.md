@@ -34,3 +34,4 @@ versions pinned in `gradle/libs.versions.toml`.
 - **Android Gradle Plugin** (Apache-2.0)
 - **Spotless** with **google-java-format** (Apache-2.0)
 - **Gradle** (Apache-2.0) and the **Foojay toolchain resolver** (Apache-2.0)
+- **Vanniktech Gradle Maven Publish Plugin** (Apache-2.0) builds and signs the Maven publication.

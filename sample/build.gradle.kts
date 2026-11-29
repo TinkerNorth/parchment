@@ -13,7 +13,7 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
-        versionName = "2.0.0-SNAPSHOT"
+        versionName = providers.gradleProperty("VERSION_NAME").get()
     }
 
     buildTypes {
@@ -76,7 +76,7 @@ tasks.withType<Test>().configureEach {
     doFirst { junitXml.get().asFile.deleteRecursively() }
     maxHeapSize = "1g"
     jvmArgs("-XX:+ExitOnOutOfMemoryError")
-    // Robolectric 4.17 reaches into these JDK internals and the module system refuses it otherwise.
+    // Robolectric reaches into these JDK internals and the module system refuses it otherwise.
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",

@@ -74,7 +74,7 @@ tasks.withType<Test>().configureEach {
     doFirst { junitXml.get().asFile.deleteRecursively() }
     maxHeapSize = "1g"
     jvmArgs("-XX:+ExitOnOutOfMemoryError")
-    // Robolectric 4.17 reaches into these JDK internals and the module system refuses it otherwise.
+    // Robolectric reaches into these JDK internals and the module system refuses it otherwise.
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",
