@@ -783,6 +783,13 @@ frame, and touches neither the snap geometry nor the clamp path
 `circularScroll_withSelectOnSnap_aTapOnACellPartlyOffScreen_snapsItOnAndKeepsItSelected`,
 `circularScroll_withSelectOnSnap_cellsTheSizeOfTheView_aFlingSelectsTheCellItSnapsOn`).
 
+When a snapped cell contains multiple items, selection stays on the currently
+selected item if it belongs to that cell. Otherwise the cell's representative
+becomes selected. Selection while scrolling uses the effective snap position:
+circular scrolling uses `onScreen`, so the first fully visible cell does not
+override a tap on each frame. Programmatic selection wraps on a circular view
+and clamps on a finite view before the adapter is asked for a child.
+
 Tapping a cell snaps that cell, not the view that was tapped:
 `LayoutManagerBridge.onSingleTapUp` finds the cell holding the tapped view
 and asks for that cell's distance, so a tap and the settle that follows it

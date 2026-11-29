@@ -122,6 +122,55 @@ public final class AdapterViewSurfaceInstrumentedTest {
     }
 
     @Test
+    public void aGridRowKeepsItsTappedItemWhenTheSnapStops() {
+        final ParchmentViewHarness<GridView<BaseAdapter>> harness =
+                attachGrid(R.layout.instrumented_select_on_snap_grid);
+        harness.tap(GRID_ITEM_WIDTH + GRID_ITEM_WIDTH / 2, ROW_HEIGHT / 2);
+        harness.settle();
+        assertEquals(1, harness.selectedItemPosition());
+    }
+
+    @Test
+    public void aPatternGroupKeepsTheChosenItemWhenTheJumpStops() {
+        final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness =
+                attachPattern(R.layout.instrumented_pattern_no_definition_vertical_start);
+        harness.setSelection(PATTERN_UNITS_ACROSS);
+        harness.settle();
+        assertEquals(PATTERN_UNITS_ACROSS, harness.selectedItemPosition());
+
+        harness.setSelection(-1);
+        harness.settle();
+        assertEquals(0, harness.selectedItemPosition());
+
+        harness.setSelection(PATTERN_ITEM_COUNT);
+        harness.settle();
+        assertEquals(PATTERN_ITEM_COUNT - 1, harness.selectedItemPosition());
+    }
+
+    @Test
+    public void aCircularListWrapsTheSelectionAndKeepsItDuringTheNextLayout() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                attachList(R.layout.instrumented_select_on_snap_circular, CIRCULAR_ITEM_COUNT);
+        harness.setSelection(CIRCULAR_ITEM_COUNT + 1);
+        harness.settle();
+        assertEquals(1, harness.selectedItemPosition());
+        harness.setSelection(-1);
+        harness.settle();
+        assertEquals(CIRCULAR_ITEM_COUNT - 1, harness.selectedItemPosition());
+    }
+
+    @Test
+    public void aCircularListWithSelectionWhileScrollingKeepsTheTappedItem() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                attachList(R.layout.instrumented_select_while_scrolling_circular, ITEM_COUNT);
+        final int secondTop = harness.children().topOfAdapterPosition(1);
+
+        harness.tap(GESTURE_X, secondTop + ITEM_HEIGHT / 2);
+        harness.settle();
+        assertEquals(1, harness.selectedItemPosition());
+    }
+
+    @Test
     public void aListView_onTheFirstLayout_reportsTheCountAndTheCellsOnScreen() {
         final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(ITEM_COUNT);
 
@@ -525,24 +574,29 @@ public final class AdapterViewSurfaceInstrumentedTest {
     }
 
     private ParchmentViewHarness<GridView<BaseAdapter>> attachGrid() {
+        return attachGrid(R.layout.instrumented_surface_grid);
+    }
+
+    private ParchmentViewHarness<GridView<BaseAdapter>> attachGrid(final int layout) {
         final Context context = ApplicationProvider.getApplicationContext();
         final ParchmentViewHarness<GridView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
-                        mActivityRule.getScenario(),
-                        R.layout.instrumented_surface_grid,
-                        VIEWPORT_WIDTH,
-                        VIEWPORT_HEIGHT);
+                        mActivityRule.getScenario(), layout, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         harness.setAdapter(
                 new FixedSizeAdapter(context, GRID_ITEM_COUNT, GRID_ITEM_WIDTH, ROW_HEIGHT));
         return harness;
     }
 
     private ParchmentViewHarness<GridPatternView<BaseAdapter>> attachPattern() {
+        return attachPattern(R.layout.instrumented_surface_pattern);
+    }
+
+    private ParchmentViewHarness<GridPatternView<BaseAdapter>> attachPattern(final int layout) {
         final Context context = ApplicationProvider.getApplicationContext();
         final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
                         mActivityRule.getScenario(),
-                        R.layout.instrumented_surface_pattern,
+                        layout,
                         PATTERN_VIEWPORT_WIDTH,
                         VIEWPORT_HEIGHT);
         harness.apply(new AddARowOfUnitSquares());

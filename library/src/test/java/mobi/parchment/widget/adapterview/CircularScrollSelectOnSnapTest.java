@@ -129,8 +129,49 @@ public class CircularScrollSelectOnSnapTest {
         assertThat(mListLayoutManager.getSelectedPosition()).isEqualTo(FIRST_CELL);
     }
 
+    @Test
+    public void circularScroll_selectWhileScrolling_keepsTheTappedCellDuringTheDrag() {
+        setup(CIRCULAR, SnapPosition.start, CELL_SIZE_TWO_FIT, true);
+        final View tappedView = mListLayoutManager.getViewForPosition(SECOND_CELL);
+        mListLayoutManager.setSelected(tappedView);
+        dragBy(DRAG_TOWARDS_THE_END);
+        assertThat(mListLayoutManager.getSelectedPosition()).isEqualTo(SECOND_CELL);
+        assertThat(mSelections.mPositions).containsExactly(SECOND_CELL);
+    }
+
+    @Test
+    public void circularSelectionWrapsPastEitherEndWithoutOverflow() {
+        setup(CIRCULAR, SnapPosition.start, CELL_SIZE_TWO_FIT);
+        selectAndAssertPosition(Integer.MIN_VALUE, 2);
+        selectAndAssertPosition(Integer.MAX_VALUE, 7);
+        selectAndAssertPosition(ADAPTER_SIZE, FIRST_CELL);
+        selectAndAssertPosition(-1, ADAPTER_SIZE - 1);
+    }
+
+    @Test
+    public void nonCircularSelectionClampsAtEitherEnd() {
+        setup(NOT_CIRCULAR, SnapPosition.start, CELL_SIZE_TWO_FIT);
+        selectAndAssertPosition(-1, FIRST_CELL);
+        selectAndAssertPosition(ADAPTER_SIZE + 1, ADAPTER_SIZE - 1);
+    }
+
+    private void selectAndAssertPosition(final int requested, final int expected) {
+        mListLayoutManager.setSelected(requested, mViewGroup);
+        layout();
+        assertThat(mListLayoutManager.getSelectedPosition()).isEqualTo(expected);
+        assertThat(mListLayoutManager.getViewForPosition(expected)).isNotNull();
+    }
+
     private void setup(
             final boolean isCircularScroll, final SnapPosition snapPosition, final int cellSize) {
+        setup(isCircularScroll, snapPosition, cellSize, NO_SELECT_WHILE_SCROLLING);
+    }
+
+    private void setup(
+            final boolean isCircularScroll,
+            final SnapPosition snapPosition,
+            final int cellSize,
+            final boolean selectWhileScrolling) {
         final LayoutManagerAttributes attributes =
                 new LayoutManagerAttributes(
                         isCircularScroll,
@@ -141,7 +182,7 @@ public class CircularScrollSelectOnSnapTest {
                         SCROLL_PAST_CONTENT,
                         NO_CELL_SPACING,
                         SELECT_ON_SNAP,
-                        NO_SELECT_WHILE_SCROLLING,
+                        selectWhileScrolling,
                         HORIZONTAL);
         mListLayoutManager =
                 new ListLayoutManager(mViewGroup, mSelections, mAdapterViewManager, attributes);

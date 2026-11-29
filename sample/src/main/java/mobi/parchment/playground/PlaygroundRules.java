@@ -22,7 +22,8 @@ public final class PlaygroundRules {
     }
 
     public static boolean selectWhileScrollingHasAnEffect(final PlaygroundOptions options) {
-        return settlesOnACell(options);
+        final boolean forcedOnScreen = snapPositionsAreForcedOnScreen(options);
+        return !forcedOnScreen && settlesOnACell(options);
     }
 
     public static boolean scrollWithinContentHasAnEffect(final PlaygroundOptions options) {

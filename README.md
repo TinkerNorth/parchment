@@ -270,10 +270,13 @@ style per chosen option before inflating.
 
 ### Scrolling programmatically
 
-Two methods move the content from code, on all three views. `setSelection`
-jumps: the cell holding the position is laid out at `parchment_snapPosition`
-in the next layout pass and becomes the selected item, with no animation and
-no scroll reported. `smoothScrollToPosition` animates there instead, through
+All three views support programmatic selection and scrolling. With
+`parchment_snapToPosition` enabled, `setSelection` jumps to the cell holding
+the requested item at the next layout and selects it without animation. With
+snapping disabled, it selects the item if its view is already drawn. On a finite list the requested position is clamped to the
+adapter bounds. Circular scrolling wraps the position in either direction.
+A grid or pattern keeps the chosen item when its row or group snaps.
+`smoothScrollToPosition` animates there instead, through
 the same path a fling takes, so everything that shapes a fling shapes it too:
 `android:padding*`, `parchment_scrollWithinContent` (a cell the bound holds
 short of its snap point decelerates onto the bound and rests there),
@@ -475,7 +478,7 @@ All views:
 | `parchment_snapToPosition` | boolean | Settle on a cell after a scroll or fling |
 | `parchment_snapPosition` | `center`, `start`, `end`, `onScreen` | Where a cell settles |
 | `parchment_selectOnSnap` | boolean | Fire `OnItemSelectedListener` when a snap completes |
-| `parchment_selectWhileScrolling` | boolean | Fire selection while the content is still moving |
+| `parchment_selectWhileScrolling` | boolean | Follow the nearest item while moving under start, center, or end snap. Circular scrolling uses onScreen and keeps the explicit selection. |
 | `parchment_scrollWithinContent` | boolean | Keep the content inside the view: the first cell stops at the start edge and the last at the end edge; see Snapping |
 | `parchment_isViewPager` | boolean | One page per gesture, ViewPager style |
 | `parchment_viewPagerInterval` | integer, or `viewport` | How far one ViewPager gesture pages. `viewport` (or `0`, or unset, the default) advances every cell that fits the viewport whole; `N` advances exactly N cells. Values below zero are read as `viewport` |
