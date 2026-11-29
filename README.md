@@ -247,6 +247,10 @@ view.addGridPatternGroupDefinition(hero);
 view.setAdapter(adapter);
 ```
 
+Calling `clear()` after a pattern has been drawn removes its groups. The next
+layout uses a single full-width item per row for vertical scrolling or a single
+full-height item per column for horizontal scrolling.
+
 The [sample app](sample/src/main/java/mobi/parchment) is a playground for
 all of this. Its first page lists the high-level items — the three views and
 the behaviours that cut across them: paging, snapping, circular scrolling,
@@ -266,10 +270,13 @@ style per chosen option before inflating.
 
 ### Scrolling programmatically
 
-Two methods move the content from code, on all three views. `setSelection`
-jumps: the cell holding the position is laid out at `parchment_snapPosition`
-in the next layout pass and becomes the selected item, with no animation and
-no scroll reported. `smoothScrollToPosition` animates there instead, through
+All three views support programmatic selection and scrolling. With
+`parchment_snapToPosition` enabled, `setSelection` jumps to the cell holding
+the requested item at the next layout and selects it without animation. With
+snapping disabled, it selects the item if its view is already drawn. On a finite list the requested position is clamped to the
+adapter bounds. Circular scrolling wraps the position in either direction.
+A grid or pattern keeps the chosen item when its row or group snaps.
+`smoothScrollToPosition` animates there instead, through
 the same path a fling takes, so everything that shapes a fling shapes it too:
 `android:padding*`, `parchment_scrollWithinContent` (a cell the bound holds
 short of its snap point decelerates onto the bound and rests there),
@@ -413,6 +420,12 @@ uses internally. Across the wrap point the first visible position is greater
 than the last, so read them as two independent positions rather than as a range
 to iterate.
 
+**Changing the adapter.** `setAdapter` removes the previous adapter's cells
+and observers. The next layout binds children from the new adapter at the
+current scroll position, bounded to its item count. Passing `null` clears the
+children and selection immediately. An in-flight smooth scroll can continue
+toward a target the replacement adapter holds.
+
 **The empty view.** `setEmptyView(View)` works past the moment it is called.
 The view re-checks which of the two to show when an adapter is set, when the
 data set changes or is invalidated, and when it is attached after a change it
@@ -449,15 +462,6 @@ Keeping Parchment's own copy of that desired state means overriding
 Parchment's `minSdk` is 21, so it is left alone rather than done behind an API
 check that nothing here can test.
 
-`setAdapter` does not tear the engine down — by design, so a scroll in flight
-is not thrown away — so the cells drawn from the previous adapter stay on
-screen until the next scroll or data set change. While that is true the view
-reports no visible positions rather than positions the new adapter does not
-have: `setAdapter(null)`, or an adapter shorter than the drawn cells, reports
-0 and `INVALID_POSITION`
-(`setAdapterToNull_reportsNothingVisibleEvenThoughTheEngineKeepsItsCells`,
-`replacingTheAdapterWithOneThatIsShorterThanTheDrawnCells_reportsNothingVisible`).
-
 A detached view reports nothing visible, because the engine drops its cells on
 detach; a platform `ListView` keeps its children and keeps reporting them
 (`aDetachedView_reportsNothingVisible_whereAPlatformListViewKeepsItsChildren`).
@@ -474,7 +478,7 @@ All views:
 | `parchment_snapToPosition` | boolean | Settle on a cell after a scroll or fling |
 | `parchment_snapPosition` | `center`, `start`, `end`, `onScreen` | Where a cell settles |
 | `parchment_selectOnSnap` | boolean | Fire `OnItemSelectedListener` when a snap completes |
-| `parchment_selectWhileScrolling` | boolean | Fire selection while the content is still moving |
+| `parchment_selectWhileScrolling` | boolean | Follow the nearest item while moving under start, center, or end snap. Circular scrolling uses onScreen and keeps the explicit selection. |
 | `parchment_scrollWithinContent` | boolean | Keep the content inside the view: the first cell stops at the start edge and the last at the end edge; see Snapping |
 | `parchment_isViewPager` | boolean | One page per gesture, ViewPager style |
 | `parchment_viewPagerInterval` | integer, or `viewport` | How far one ViewPager gesture pages. `viewport` (or `0`, or unset, the default) advances every cell that fits the viewport whole; `N` advances exactly N cells. Values below zero are read as `viewport` |

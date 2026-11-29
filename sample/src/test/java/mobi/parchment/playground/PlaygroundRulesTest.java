@@ -91,6 +91,14 @@ public class PlaygroundRulesTest {
     }
 
     @Test
+    public void selectWhileScrolling_underCircularScroll_hasNoEffectiveSnapPosition() {
+        final PlaygroundOptions options =
+                options().snapPosition(SnapPositionOption.center).isCircularScroll(true).build();
+
+        assertThat(PlaygroundRules.selectWhileScrollingHasAnEffect(options)).isFalse();
+    }
+
+    @Test
     public void scrollWithinContent_withAPositionOtherThanOnScreenAndEnds_hasAnEffect() {
         final PlaygroundOptions options =
                 options().snapPosition(SnapPositionOption.start).isCircularScroll(false).build();

@@ -1208,6 +1208,44 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void replacingTheAdapterMidFlingWithAnEmptyOneSettlesWithoutChildren() {
+        fling();
+        runFrames(FRAMES_INTO_THE_FLING);
+        assertThat(mListView.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        final ResizableAdapter replacement = new ResizableAdapter(mListView.getContext());
+        replacement.setCount(EMPTY_ADAPTER);
+
+        mListView.setAdapter(replacement);
+        measureAndLayout();
+        idleMainLooper();
+
+        assertThat(mListView.mGestureListener.getState())
+                .isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(mListView.getChildCount()).isZero();
+        assertThat(mListView.getLastVisiblePosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void replacingTheAdapterMidFlingWithAShorterOneSettlesOnItsChildren() {
+        fling();
+        runFrames(FRAMES_INTO_THE_FLING);
+        final View oldChild = mListView.getChildAt(0);
+        assertThat(mListView.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        final ResizableAdapter replacement = new ResizableAdapter(mListView.getContext());
+        replacement.setCount(2);
+
+        mListView.setAdapter(replacement);
+        measureAndLayout();
+        idleMainLooper();
+
+        assertThat(mListView.mGestureListener.getState())
+                .isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(oldChild.getParent()).isNull();
+        assertThat(mListView.getLastVisiblePosition()).isEqualTo(1);
+        assertThat(mListView.getChildCount()).isEqualTo(2);
+    }
+
+    @Test
     public void reattachingTheViewAfterADetachMidSmoothScroll_resumesTheScrollAndLands() {
         final RecordingScrollListener listener = new RecordingScrollListener();
         mListView.setOnScrollListener(listener);

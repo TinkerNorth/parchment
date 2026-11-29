@@ -5,6 +5,21 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Replacing an adapter removes its children and observers, preserves the
+  scroll position within the new adapter's bounds, and clears selection when
+  the replacement is empty. Detaching and reattaching a view recycles the
+  previous children (#70, #72).
+- Clearing a drawn grid pattern rebuilds its fallback with one item per
+  cell and preserves the first drawn adapter position (#79).
+- Programmatic selection wraps in circular mode and clamps on finite
+  adapters. Circular scrolling preserves taps when selection while scrolling
+  is enabled, and a snapped grid or pattern keeps a selected item within
+  its group (#64, #65, #66, #78).
+
 ## [2.3.0] - 2026-11-15
 
 ### Added

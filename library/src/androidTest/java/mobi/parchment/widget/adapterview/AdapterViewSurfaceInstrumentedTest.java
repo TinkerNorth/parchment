@@ -75,6 +75,102 @@ public final class AdapterViewSurfaceInstrumentedTest {
             new ActivityScenarioRule<>(HarnessActivity.class);
 
     @Test
+    public void replacingAnAdapterAfterAScrollDrawsOnlyPositionsFromTheNewAdapter() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(ITEM_COUNT);
+        harness.smoothScrollToPosition(ITEM_COUNT - 1);
+        harness.settle();
+        harness.setAdapter(resizableAdapter(2));
+
+        final LaidOutChildren replacement = harness.settle();
+        assertEquals(2, replacement.count());
+        assertEquals(1, replacement.occurrencesOfAdapterPosition(0));
+        assertEquals(1, replacement.occurrencesOfAdapterPosition(1));
+
+        harness.setAdapter(null);
+        assertEquals(0, harness.children().count());
+    }
+
+    @Test
+    public void reattachingTheSameViewKeepsOneChildPerDrawnPosition() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(ITEM_COUNT);
+        final LaidOutChildren before = harness.children();
+        harness.apply(new ReattachList());
+
+        final LaidOutChildren after = harness.children();
+        assertEquals(before.count(), after.count());
+        for (int index = 0; index < after.count(); index++) {
+            final int position = before.adapterPosition(index);
+            assertEquals(1, after.occurrencesOfAdapterPosition(position));
+        }
+    }
+
+    @Test
+    public void clearingThePatternAfterAScrollDrawsOneFullWidthItemPerRow() {
+        final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness = attachPattern();
+        harness.smoothScrollToPosition(PATTERN_ITEM_COUNT / 2);
+        final LaidOutChildren before = harness.settle();
+        final int first = before.lowestAdapterPosition();
+        assertTrue(before.width(0) < PATTERN_VIEWPORT_WIDTH);
+
+        harness.apply(new ClearPattern());
+        final LaidOutChildren after = harness.settle();
+        assertTrue(after.indexOfAdapterPosition(first) >= 0);
+        for (int index = 0; index < after.count(); index++) {
+            assertEquals(PATTERN_VIEWPORT_WIDTH, after.width(index));
+            assertEquals(1, after.occurrencesOfAdapterPosition(after.adapterPosition(index)));
+        }
+    }
+
+    @Test
+    public void aGridRowKeepsItsTappedItemWhenTheSnapStops() {
+        final ParchmentViewHarness<GridView<BaseAdapter>> harness =
+                attachGrid(R.layout.instrumented_select_on_snap_grid);
+        harness.tap(GRID_ITEM_WIDTH + GRID_ITEM_WIDTH / 2, ROW_HEIGHT / 2);
+        harness.settle();
+        assertEquals(1, harness.selectedItemPosition());
+    }
+
+    @Test
+    public void aPatternGroupKeepsTheChosenItemWhenTheJumpStops() {
+        final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness =
+                attachPattern(R.layout.instrumented_pattern_no_definition_vertical_start);
+        harness.setSelection(PATTERN_UNITS_ACROSS);
+        harness.settle();
+        assertEquals(PATTERN_UNITS_ACROSS, harness.selectedItemPosition());
+
+        harness.setSelection(-1);
+        harness.settle();
+        assertEquals(0, harness.selectedItemPosition());
+
+        harness.setSelection(PATTERN_ITEM_COUNT);
+        harness.settle();
+        assertEquals(PATTERN_ITEM_COUNT - 1, harness.selectedItemPosition());
+    }
+
+    @Test
+    public void aCircularListWrapsTheSelectionAndKeepsItDuringTheNextLayout() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                attachList(R.layout.instrumented_select_on_snap_circular, CIRCULAR_ITEM_COUNT);
+        harness.setSelection(CIRCULAR_ITEM_COUNT + 1);
+        harness.settle();
+        assertEquals(1, harness.selectedItemPosition());
+        harness.setSelection(-1);
+        harness.settle();
+        assertEquals(CIRCULAR_ITEM_COUNT - 1, harness.selectedItemPosition());
+    }
+
+    @Test
+    public void aCircularListWithSelectionWhileScrollingKeepsTheTappedItem() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                attachList(R.layout.instrumented_select_while_scrolling_circular, ITEM_COUNT);
+        final int secondTop = harness.children().topOfAdapterPosition(1);
+
+        harness.tap(GESTURE_X, secondTop + ITEM_HEIGHT / 2);
+        harness.settle();
+        assertEquals(1, harness.selectedItemPosition());
+    }
+
+    @Test
     public void aListView_onTheFirstLayout_reportsTheCountAndTheCellsOnScreen() {
         final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(ITEM_COUNT);
 
@@ -478,24 +574,29 @@ public final class AdapterViewSurfaceInstrumentedTest {
     }
 
     private ParchmentViewHarness<GridView<BaseAdapter>> attachGrid() {
+        return attachGrid(R.layout.instrumented_surface_grid);
+    }
+
+    private ParchmentViewHarness<GridView<BaseAdapter>> attachGrid(final int layout) {
         final Context context = ApplicationProvider.getApplicationContext();
         final ParchmentViewHarness<GridView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
-                        mActivityRule.getScenario(),
-                        R.layout.instrumented_surface_grid,
-                        VIEWPORT_WIDTH,
-                        VIEWPORT_HEIGHT);
+                        mActivityRule.getScenario(), layout, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         harness.setAdapter(
                 new FixedSizeAdapter(context, GRID_ITEM_COUNT, GRID_ITEM_WIDTH, ROW_HEIGHT));
         return harness;
     }
 
     private ParchmentViewHarness<GridPatternView<BaseAdapter>> attachPattern() {
+        return attachPattern(R.layout.instrumented_surface_pattern);
+    }
+
+    private ParchmentViewHarness<GridPatternView<BaseAdapter>> attachPattern(final int layout) {
         final Context context = ApplicationProvider.getApplicationContext();
         final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
                         mActivityRule.getScenario(),
-                        R.layout.instrumented_surface_pattern,
+                        layout,
                         PATTERN_VIEWPORT_WIDTH,
                         VIEWPORT_HEIGHT);
         harness.apply(new AddARowOfUnitSquares());
@@ -513,6 +614,26 @@ public final class AdapterViewSurfaceInstrumentedTest {
                         VIEWPORT_HEIGHT);
         harness.apply(new AttachTheEmptyView());
         return harness;
+    }
+
+    private static final class ReattachList
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            final ViewGroup parent = (ViewGroup) view.getParent();
+            final int index = parent.indexOfChild(view);
+            final ViewGroup.LayoutParams params = view.getLayoutParams();
+            parent.removeView(view);
+            parent.addView(view, index, params);
+        }
+    }
+
+    private static final class ClearPattern
+            implements ParchmentViewHarness.ViewSetup<GridPatternView<BaseAdapter>> {
+        @Override
+        public void setUp(final GridPatternView<BaseAdapter> view) {
+            view.clear();
+        }
     }
 
     private static ResizableAdapter resizableAdapter(final int count) {

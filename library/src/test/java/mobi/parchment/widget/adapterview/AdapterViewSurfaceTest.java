@@ -602,32 +602,37 @@ public class AdapterViewSurfaceTest {
     @Test
     public void aReAttachedView_reportsItsVisiblePositionsAgain() {
         final SurfaceListView listView = listView(R.layout.surface_list_view, 10);
+        final int originalChildCount = listView.getChildCount();
         mContent.removeView(listView);
 
         attach(listView);
         layOut(listView);
 
+        assertThat(listView.getChildCount()).isEqualTo(originalChildCount);
         assertThat(listView.isAttachedToWindow()).isTrue();
         assertThat(listView.getFirstVisiblePosition()).isEqualTo(0);
         assertThat(listView.getLastVisiblePosition()).isEqualTo(2);
     }
 
     @Test
-    public void setAdapterToNull_reportsNothingVisibleEvenThoughTheEngineKeepsItsCells() {
-        final SurfaceListView listView = listView(R.layout.surface_list_view, 5);
+    public void setAdapterToNull_removesEveryChildAndUnregistersTheOldAdapter() {
+        final ResizableAdapter adapter = new ResizableAdapter(mActivity, 5);
+        final SurfaceListView listView = listView(R.layout.surface_list_view, adapter);
 
         listView.setAdapter(null);
         layOut(listView);
 
         assertThat(listView.getAdapter()).isNull();
         assertThat(listView.getCount()).isEqualTo(NO_ITEMS);
-        assertThat(listView.getChildCount()).isGreaterThan(NO_CHILDREN);
+        assertThat(listView.getChildCount()).isEqualTo(NO_CHILDREN);
+        adapter.setCount(2);
+        assertThat(listView.isLayoutRequested()).isFalse();
         assertThat(listView.getFirstVisiblePosition()).isEqualTo(0);
         assertThat(listView.getLastVisiblePosition()).isEqualTo(INVALID_POSITION);
     }
 
     @Test
-    public void replacingTheAdapterWithOneThatIsShorterThanTheDrawnCells_reportsNothingVisible() {
+    public void replacingTheAdapterWithOneThatIsShorterThanTheDrawnCells_drawsOnlyTheNewChildren() {
         final SurfaceListView listView = listView(R.layout.surface_list_view, 20);
         animateBy(listView, -1000);
         assertThat(listView.getFirstVisiblePosition()).isEqualTo(10);
@@ -638,7 +643,7 @@ public class AdapterViewSurfaceTest {
         assertThat(listView.getCount()).isEqualTo(3);
         assertThat(listView.getChildCount()).isGreaterThan(NO_CHILDREN);
         assertThat(listView.getFirstVisiblePosition()).isEqualTo(0);
-        assertThat(listView.getLastVisiblePosition()).isEqualTo(INVALID_POSITION);
+        assertThat(listView.getLastVisiblePosition()).isEqualTo(2);
     }
 
     @Test
@@ -652,8 +657,65 @@ public class AdapterViewSurfaceTest {
         layOut(listView);
 
         assertThat(listView.getCount()).isEqualTo(12);
+        assertThat(listView.getLastVisiblePosition()).isEqualTo(11);
+    }
+
+    @Test
+    public void replacingTheAdapterWithAnEquallyLongOneRebindsEveryChild() {
+        final SurfaceListView listView = listView(R.layout.surface_list_view, 20);
+        animateBy(listView, -1000);
+        final View oldChild = listView.getChildAt(0);
+        final ResizableAdapter replacement = new ResizableAdapter(mActivity, 20);
+
+        listView.setAdapter(replacement);
+        layOut(listView);
+
         assertThat(listView.getFirstVisiblePosition()).isEqualTo(10);
-        assertThat(listView.getLastVisiblePosition()).isEqualTo(INVALID_POSITION);
+        assertThat(listView.getPositionForView(oldChild)).isEqualTo(INVALID_POSITION);
+        listView.onClick(oldChild);
+        assertThat(oldChild.getParent()).isNull();
+        for (int index = 0; index < listView.getChildCount(); index++) {
+            final View child = listView.getChildAt(index);
+            assertThat(child.getTag()).isSameAs(replacement);
+        }
+    }
+
+    @Test
+    public void replacingAnAdapterClampsOrClearsTheSelectedPositionAtOnce() {
+        final SurfaceListView listView = listView(R.layout.surface_list_view, 5);
+        listView.setSelection(2);
+        assertThat(listView.getSelectedItemPosition()).isEqualTo(2);
+
+        listView.setAdapter(new ResizableAdapter(mActivity, 2));
+        assertThat(listView.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(listView.getSelectedItemId()).isEqualTo(10L);
+
+        final PositionWhenCleared listener = new PositionWhenCleared();
+        listView.setOnItemSelectedListener(listener);
+        listView.setAdapter(new ResizableAdapter(mActivity, 0));
+        assertThat(listener.mPosition).isEqualTo(INVALID_POSITION);
+        assertThat(listView.getSelectedItemPosition()).isEqualTo(INVALID_POSITION);
+        assertThat(listView.getSelectedItemId())
+                .isEqualTo(android.widget.AdapterView.INVALID_ROW_ID);
+    }
+
+    @Test
+    public void clearingALaidOutPatternRebindsEveryChildToTheFallback() {
+        final ResizableAdapter adapter = new ResizableAdapter(mActivity, 20);
+        final SurfaceGridPatternView view = gridPatternView(adapter);
+        final View firstChild = view.getChildAt(0);
+        final int oldWidth = firstChild.getWidth();
+
+        view.clear();
+        assertThat(view.isLayoutRequested()).isTrue();
+        layOut(view);
+
+        final int fallbackWidth = view.getChildAt(0).getWidth();
+        assertThat(fallbackWidth).isNotEqualTo(oldWidth);
+        for (int index = 0; index < view.getChildCount(); index++) {
+            final View child = view.getChildAt(index);
+            assertThat(view.getPositionForView(child)).isEqualTo(index);
+        }
     }
 
     @Test
@@ -697,7 +759,7 @@ public class AdapterViewSurfaceTest {
         mContent.removeView(listView);
         mContent.removeView(platformListView);
 
-        assertThat(listView.getChildCount()).isGreaterThan(NO_CHILDREN);
+        assertThat(listView.getChildCount()).isEqualTo(NO_CHILDREN);
         assertThat(listView.getFirstVisiblePosition()).isEqualTo(0);
         assertThat(listView.getLastVisiblePosition()).isEqualTo(INVALID_POSITION);
         assertThat(platformListView.getLastVisiblePosition()).isEqualTo(2);
@@ -927,6 +989,23 @@ public class AdapterViewSurfaceTest {
         }
     }
 
+    private static final class PositionWhenCleared
+            implements android.widget.AdapterView.OnItemSelectedListener {
+        private int mPosition = Integer.MAX_VALUE;
+
+        @Override
+        public void onItemSelected(
+                final android.widget.AdapterView<?> parent,
+                final View child,
+                final int position,
+                final long id) {}
+
+        @Override
+        public void onNothingSelected(final android.widget.AdapterView<?> parent) {
+            mPosition = parent.getSelectedItemPosition();
+        }
+    }
+
     private static final class ResizableAdapter extends BaseAdapter {
         private final Context mContext;
         private int mCount;
@@ -953,12 +1032,17 @@ public class AdapterViewSurfaceTest {
 
         @Override
         public long getItemId(final int position) {
+            if (position < 0 || position >= mCount) {
+                throw new IndexOutOfBoundsException("No adapter item at " + position);
+            }
             return position * 10L;
         }
 
         @Override
         public View getView(final int position, final View convertView, final ViewGroup parent) {
-            return viewToFill(convertView);
+            final View view = viewToFill(convertView);
+            view.setTag(this);
+            return view;
         }
 
         private View viewToFill(final View convertView) {

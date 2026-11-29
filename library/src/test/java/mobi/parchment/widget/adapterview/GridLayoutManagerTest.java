@@ -71,6 +71,83 @@ public class GridLayoutManagerTest {
     }
 
     @Test
+    public void destroyingADirectlyConstructedManagerRemovesChildrenFromItsLayoutHandler() {
+        final FrameLayout bounds = new FrameLayout(ApplicationProvider.getApplicationContext());
+        final GridLayoutManager rows =
+                new GridLayoutManager(bounds, null, adapterViewManager, attributes);
+        final int spec =
+                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
+        bounds.measure(spec, spec);
+        bounds.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        rows.destroy();
+        rows.listenForDataSetChanges();
+        mTestAdapter.setAdapterSize(PAGER_ADAPTER_SIZE);
+        rows.layout(mViewGroup, new Animation(), 0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        assertThat(mViewGroup.mViews).isNotEmpty();
+
+        rows.destroy();
+
+        assertThat(mViewGroup.mViews).isEmpty();
+    }
+
+    @Test
+    public void snappingARowKeepsTheItemTappedWithinThatRow() {
+        final GridLayoutManager rows = snappingRows(false);
+        mTestAdapter.setAdapterSize(PAGER_ADAPTER_SIZE);
+        rows.layout(mViewGroup, new Animation(), 0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        final View secondItem = rows.getViewForPosition(1);
+        rows.setSelected(secondItem);
+
+        rows.snapTo(mViewGroup);
+
+        assertThat(rows.getSelectedPosition()).isEqualTo(1);
+    }
+
+    @Test
+    public void snappingAcrossACircularGridWrapKeepsTheSelectedItemInEachRow() {
+        final GridLayoutManager rows = snappingRows(true);
+        final int oddCount = 5;
+        mTestAdapter.setAdapterSize(oddCount);
+        final int height = View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY);
+        final int width =
+                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
+        mViewGroup.measure(width, height);
+        mViewGroup.layout(0, 0, VIEW_GROUP_SIZE, VIEW_SIZE);
+        rows.layout(mViewGroup, new Animation(), 0, 0, VIEW_GROUP_SIZE, VIEW_SIZE);
+
+        rows.setSelected(-1, mViewGroup);
+        rows.layout(mViewGroup, new Animation(), 0, 0, VIEW_GROUP_SIZE, VIEW_SIZE);
+        rows.snapTo(mViewGroup);
+        assertThat(rows.getSelectedPosition()).isEqualTo(oddCount - 1);
+
+        rows.setSelected(oddCount + 1, mViewGroup);
+        rows.layout(mViewGroup, new Animation(), 0, 0, VIEW_GROUP_SIZE, VIEW_SIZE);
+        rows.snapTo(mViewGroup);
+        assertThat(rows.getSelectedPosition()).isEqualTo(1);
+    }
+
+    private GridLayoutManager snappingRows(final boolean circular) {
+        final GridLayoutManagerAttributes snappingRows =
+                new GridLayoutManagerAttributes(
+                        NUMBER_OF_COLUMNS,
+                        circular,
+                        true,
+                        false,
+                        VIEWPORT_PAGING,
+                        SnapPosition.start,
+                        false,
+                        CELL_SPACING,
+                        true,
+                        false,
+                        true,
+                        true,
+                        false,
+                        false,
+                        false);
+        return new GridLayoutManager(mViewGroup, null, adapterViewManager, snappingRows);
+    }
+
+    @Test
     public void layout_addsSingleRowInRightSpot() {
         mTestAdapter.setAdapterSize(2);
         doLayout(new Animation());
