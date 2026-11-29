@@ -1051,8 +1051,11 @@ either end of the list would answer with the drag it was denied.
 `LayoutManager` measures that distance in `layout`, only when
 `parchment_isViewPager` is on, whenever a new animation id arrives and before
 that frame's displacement is applied. A new id arrives when a gesture starts
-and again on every layout taken while the view is at rest, so the distance is
-always the one measured from the layout the gesture started from. It takes the
+and again on a layout at rest. If the finger lifts before its first drag frame,
+`AdapterAnimator.onFling` asks the manager to measure the page immediately
+from the drawn cells. The distance already dragged is then zero. If a drag
+frame already measured this gesture, its anchor and applied displacement are
+retained. A pager with no drawn cells returns zero. The calculation takes the
 cell nearest the snap position as the anchor, and the distance is the gap
 between the anchor's snapped start and the start of the cell the page lands
 on, in each direction separately (`mViewPageDistanceForward` and

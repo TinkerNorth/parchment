@@ -359,11 +359,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int newSize = size - startSizePadding - endSizePadding;
 
         if (!continuedAnimation && !mCells.isEmpty()) {
-            mAnimationId = animationId;
-            mAnimationIsAGesture = animation.isAGesture();
-            setViewPageDistances(newSize);
-            mAnimationDisplacement = displacement;
-
+            startAnimation(animation, newSize, displacement);
         } else if (continuedAnimation) {
             mAnimationDisplacement += displacement;
         }
@@ -565,6 +561,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final Cell cell = getNearestCellToSnapPosition(newWidth);
             if (cell != null) selectFromCell(cell);
         }
+    }
+
+    private void startAnimation(final Animation animation, final int size, final int displacement) {
+        mAnimationId = animation.getId();
+        mAnimationIsAGesture = animation.isAGesture();
+        setViewPageDistances(size);
+        mAnimationDisplacement = displacement;
+    }
+
+    public void preparePageFling(final Animation animation) {
+        if (mCells.isEmpty()) return;
+        final boolean alreadyLaidOut = animation.getId() == mAnimationId;
+        if (alreadyLaidOut) return;
+        final int size = getSizeInsidePadding(mViewGroup);
+        startAnimation(animation, size, 0);
     }
 
     protected void setViewPageDistances(final int size) {
@@ -1139,6 +1150,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public int getViewPagerScrollDistance(final Move move) {
+        if (mCells.isEmpty()) return 0;
         switch (move) {
             case forward:
                 return -mViewPageDistanceForward - mAnimationDisplacement;

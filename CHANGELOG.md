@@ -9,6 +9,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A quick page fling advances from the visible anchor even when the touch
+  events reach the view between two layout frames. Consecutive flings use
+  each gesture's own anchor.
+
 - Replacing an adapter removes its children and observers, preserves the
   scroll position within the new adapter's bounds, and clears selection when
   the replacement is empty. Detaching and reattaching a view recycles the

@@ -395,6 +395,106 @@ public class AdapterAnimatorTest {
     }
 
     @Test
+    public void aPageFlingBeforeTheFirstDragFrame_advancesOneCellAfterOneLayout() {
+        layOutList(true, SnapPosition.start, true, ONE_CELL_PER_GESTURE);
+
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+    }
+
+    @Test
+    public void consecutivePageFlingsBeforeTheFirstDragFrame_startAtEachNewAnchor() {
+        layOutList(true, SnapPosition.start, true, ONE_CELL_PER_GESTURE);
+        layout();
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(THIRD_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+        flingBeforeTheFirstDragFrame(-FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+    }
+
+    @Test
+    public void aViewportPageFlingBeforeTheFirstDragFrame_countsTheCellsThatFit() {
+        layOutList(true, SnapPosition.start, true, VIEWPORT_PAGING);
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(FOURTH_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+    }
+
+    @Test
+    public void aPageFlingBeforeTheFirstDragFrame_withAShortAdapter_stopsAtItsLastCell() {
+        layOutList(true, SnapPosition.start, true, VIEWPORT_PAGING, TWO_CELLS);
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+    }
+
+    @Test
+    public void aPageFlingBeforeTheFirstDragFrame_wrapsBackAcrossACircularAdapter() {
+        layOutList(
+                true,
+                SnapPosition.start,
+                true,
+                ONE_CELL_PER_GESTURE,
+                ADAPTER_SIZE,
+                NO_SELECT_ON_SNAP,
+                SCROLL_PAST_CONTENT,
+                CIRCULAR,
+                null,
+                new TestAdapter());
+        flingBeforeTheFirstDragFrame(-FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(LAST_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+    }
+
+    @Test
+    public void aPageFlingBeforeTheFirstDragFrame_withNoDrawnCells_staysAtRest() {
+        layOutList(true, SnapPosition.start, true, ONE_CELL_PER_GESTURE, EMPTY_ADAPTER);
+        flingBeforeTheFirstDragFrame(FLING_VELOCITY);
+        assertThat(mLayoutManager.getViewForPosition(FIRST_CELL)).isNull();
+        assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+    }
+
+    @Test
+    public void aPageFlingAfterARenderedDrag_keepsTheOriginalAnchorAndCountsTheDragOnce() {
+        layOutList(true, SnapPosition.start, true, ONE_CELL_PER_GESTURE);
+        final float pastHalfACell = VIEW_SIZE * 0.75f;
+        mAdapterAnimator.onDown(down());
+        mAdapterAnimator.onScroll(down(), moveTo(-pastHalfACell), pastHalfACell, 0f);
+        frame();
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(VIEW_SIZE - (int) pastHalfACell);
+
+        mAdapterAnimator.onFling(down(), up(), FLING_VELOCITY, 0f);
+        mAdapterAnimator.onUp();
+        runToRest();
+
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(START_OF_THE_VIEW);
+    }
+
+    private void flingBeforeTheFirstDragFrame(final float velocity) {
+        final float fingerTravel = Math.copySign(A_DRAG, velocity);
+        mAdapterAnimator.onDown(down());
+        final boolean moved =
+                mAdapterAnimator.onScroll(down(), moveTo(fingerTravel), -fingerTravel, 0f);
+        assertThat(moved).isTrue();
+        mAdapterAnimator.onFling(down(), up(), velocity, 0f);
+        mAdapterAnimator.onUp();
+        runToRest();
+    }
+
+    @Test
     public void onFling_asAViewPager_movesExactlyOnePage() {
         layOutList(true, SnapPosition.start, true, ONE_CELL_PER_GESTURE);
         layout();
