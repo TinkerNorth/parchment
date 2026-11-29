@@ -23,6 +23,8 @@ versions pinned in `gradle/libs.versions.toml`.
 - **OkHttp**, **Okio**, and the **Kotlin standard library** (Apache-2.0) support
   the sample’s image requests. The resolved runtime versions are in
   `sample/gradle.lockfile`.
+- **AndroidX ExifInterface**, **Startup**, and **Tracing** (Apache-2.0) are
+  runtime dependencies of the sample’s image stack.
 - **Unsplash** photos: the demo images the adapters load. They are hotlinked
   from the Unsplash CDN (`images.unsplash.com`) with a `w` parameter, which is
   how the [Unsplash License](https://unsplash.com/license) asks that they be
