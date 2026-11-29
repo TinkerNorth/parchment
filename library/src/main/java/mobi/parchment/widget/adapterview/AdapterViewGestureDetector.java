@@ -34,14 +34,14 @@ public class AdapterViewGestureDetector extends GestureDetector {
         initialize(listener);
     }
 
-    @java.lang.Deprecated()
+    @java.lang.Deprecated
     @SuppressWarnings("deprecation")
     public AdapterViewGestureDetector(final ChildTouchGestureListener listener) {
         super(listener);
         initialize(listener);
     }
 
-    @java.lang.Deprecated()
+    @java.lang.Deprecated
     @SuppressWarnings("deprecation")
     public AdapterViewGestureDetector(
             final ChildTouchGestureListener listener, final Handler handler) {
