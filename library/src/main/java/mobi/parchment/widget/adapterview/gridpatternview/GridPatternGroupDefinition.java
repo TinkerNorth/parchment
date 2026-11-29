@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview;
 
+import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,6 +11,15 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 public class GridPatternGroupDefinition {
 
+    private enum Edge {
+        START,
+        END
+    }
+
+    private static final int ONE_PIXEL = 1;
+    private static final int LARGEST_SIZE = View.MEASURED_SIZE_MASK;
+    private static final int LAST_PIXEL = LARGEST_SIZE - ONE_PIXEL;
+    private static final int NO_POSITION = -1;
     private static final int FIRST_ROW = 0;
     private static final int FIRST_COLUMN = 0;
     private static final int ONE_ROW = 1;
@@ -67,129 +77,91 @@ public class GridPatternGroupDefinition {
         return new GridPatternItemDefinition(top, left, height, width);
     }
 
-    private List<Integer> mFirstGridGroupPositions = new ArrayList<Integer>();
-    private List<Integer> mLastGridGroupPositions = new ArrayList<Integer>();
+    private final List<Integer> mFirstGridGroupPositions = new ArrayList<Integer>();
+    private final List<Integer> mLastGridGroupPositions = new ArrayList<Integer>();
 
     private int mHeight;
     private int mWidth;
+    private int mFirstStart;
+    private int mLastEnd;
 
     public int getFirstGridGroupPosition(final int gridPosition) {
-
-        for (int index = 0; index < mFirstGridGroupPositions.size(); index++) {
-            final int gridGroupPosition = mFirstGridGroupPositions.get(index);
-            if (gridGroupPosition < gridPosition) {
-                return gridGroupPosition;
-            }
-        }
-
-        return -1;
+        return firstPositionBelow(mFirstGridGroupPositions, gridPosition);
     }
 
     public int getLastGridGroupPosition(final int gridPosition) {
-        for (int index = 0; index < mLastGridGroupPositions.size(); index++) {
-            final int gridGroupPosition = mLastGridGroupPositions.get(index);
-            if (gridGroupPosition < gridPosition) {
-                return gridGroupPosition;
-            }
-        }
+        return firstPositionBelow(mLastGridGroupPositions, gridPosition);
+    }
 
-        return -1;
+    private static int firstPositionBelow(final List<Integer> positions, final int limit) {
+        for (int index = positions.size() - 1; index >= 0; index--) {
+            final int position = positions.get(index);
+            if (position < limit) return position;
+        }
+        return NO_POSITION;
     }
 
     public int getFirstGridGroupPosition() {
-        return mFirstGridGroupPositions.get(0);
+        final int count = mGridPatternItemDefinitions.size();
+        return firstPositionBelow(mFirstGridGroupPositions, count);
     }
 
     public int getLastGridGroupPosition() {
-        return mLastGridGroupPositions.get(0);
+        final int count = mGridPatternItemDefinitions.size();
+        return firstPositionBelow(mLastGridGroupPositions, count);
     }
 
     public void addGridPatternItemDefinition(
             final GridPatternItemDefinition gridPatternItemDefinition) {
-        final boolean isUndrawable = isUndrawable(gridPatternItemDefinition);
-        if (isUndrawable) {
-            return;
-        }
-        mGridPatternItemDefinitions.add(gridPatternItemDefinition);
-        final int gridPosition = mGridPatternItemDefinitions.size() - 1;
-
+        if (gridPatternItemDefinition == null) return;
         final int top = gridPatternItemDefinition.getTop();
         final int left = gridPatternItemDefinition.getLeft();
-        final int width = gridPatternItemDefinition.getWidth();
         final int height = gridPatternItemDefinition.getHeight();
-        final int bottom = top + height - 1;
-        final int right = left + width - 1;
-        final int maxHeight = bottom + 1;
-        final int maxWidth = right + 1;
-
-        if (mFirstGridGroupPositions.isEmpty() && mLastGridGroupPositions.isEmpty()) {
-            mFirstGridGroupPositions.add(0);
-            mLastGridGroupPositions.add(0);
-            mWidth = maxWidth;
-            mHeight = maxHeight;
-            return;
+        final int width = gridPatternItemDefinition.getWidth();
+        final boolean isUndrawable = isUndrawable(top, left, height, width);
+        if (isUndrawable) return;
+        mGridPatternItemDefinitions.add(gridPatternItemDefinition);
+        final int gridPosition = mGridPatternItemDefinitions.size() - 1;
+        final int endRow = top + height;
+        final int endColumn = left + width;
+        final int start = mIsVerticalScroll ? top : left;
+        final int end = mIsVerticalScroll ? endRow : endColumn;
+        if (gridPosition == 0) {
+            mFirstGridGroupPositions.clear();
+            mLastGridGroupPositions.clear();
+            mHeight = endRow;
+            mWidth = endColumn;
+            mFirstStart = start;
+            mLastEnd = end;
         }
-
-        if (mHeight < maxHeight) {
-            mHeight = maxHeight;
+        mHeight = Math.max(mHeight, endRow);
+        mWidth = Math.max(mWidth, endColumn);
+        if (start <= mFirstStart) {
+            mFirstGridGroupPositions.add(gridPosition);
+            mFirstStart = start;
         }
-
-        if (mWidth < maxWidth) {
-            mWidth = maxWidth;
-        }
-
-        {
-            for (int index = 0; index < mFirstGridGroupPositions.size(); index++) {
-                final GridPatternItemDefinition currentFirstGridPatternItemDefinition =
-                        mGridPatternItemDefinitions.get(index);
-                final int currentTop = currentFirstGridPatternItemDefinition.getTop();
-                final int currentLeft = currentFirstGridPatternItemDefinition.getLeft();
-
-                if (mIsVerticalScroll && top <= currentTop
-                        || !mIsVerticalScroll && left <= currentLeft) {
-                    mFirstGridGroupPositions.add(index, gridPosition);
-                    break;
-                }
-            }
-        }
-
-        {
-            for (int index = 0; index < mLastGridGroupPositions.size(); index++) {
-                final GridPatternItemDefinition currentLastGridPatternItemDefinition =
-                        mGridPatternItemDefinitions.get(index);
-                final int currentTop = currentLastGridPatternItemDefinition.getTop();
-                final int currentLeft = currentLastGridPatternItemDefinition.getLeft();
-                final int currentWidth = currentLastGridPatternItemDefinition.getWidth();
-                final int currentHeight = currentLastGridPatternItemDefinition.getHeight();
-                final int currentBottom = currentTop + currentHeight - 1;
-                final int currentRight = currentLeft + currentWidth - 1;
-
-                if (!mIsVerticalScroll && right >= currentRight
-                        || mIsVerticalScroll && bottom >= currentBottom) {
-                    mLastGridGroupPositions.add(index, gridPosition);
-                    break;
-                }
-            }
+        if (end >= mLastEnd) {
+            mLastGridGroupPositions.add(gridPosition);
+            mLastEnd = end;
         }
     }
 
-    private static boolean isUndrawable(final GridPatternItemDefinition gridPatternItemDefinition) {
-        final boolean isAbsent = gridPatternItemDefinition == null;
-        if (isAbsent) {
-            return true;
-        }
-        final int top = gridPatternItemDefinition.getTop();
-        final int left = gridPatternItemDefinition.getLeft();
-        final int height = gridPatternItemDefinition.getHeight();
-        final int width = gridPatternItemDefinition.getWidth();
+    private static boolean isUndrawable(
+            final int top, final int left, final int height, final int width) {
         final boolean startsAboveTheFirstRow = top < FIRST_ROW;
         final boolean startsLeftOfTheFirstColumn = left < FIRST_COLUMN;
         final boolean spansLessThanARow = height < ONE_ROW;
         final boolean spansLessThanAColumn = width < ONE_COLUMN;
+        final long rowCount = (long) top + height;
+        final long columnCount = (long) left + width;
+        final boolean spansTooManyRows = rowCount > Integer.MAX_VALUE;
+        final boolean spansTooManyColumns = columnCount > Integer.MAX_VALUE;
         return startsAboveTheFirstRow
                 || startsLeftOfTheFirstColumn
                 || spansLessThanARow
-                || spansLessThanAColumn;
+                || spansLessThanAColumn
+                || spansTooManyRows
+                || spansTooManyColumns;
     }
 
     public int getNumberOfItems() {
@@ -209,119 +181,139 @@ public class GridPatternGroupDefinition {
     }
 
     public int getGroupHeight(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
-        if (mIsVerticalScroll) {
-            final int gridItemHeight = getGridHeight(viewGroup, cellSpacing, ratio);
-            final int numberOfGridItemsPerColumn = getHeight();
-            final int numberOfCellSpacings = numberOfGridItemsPerColumn - 1;
-            return gridItemHeight * numberOfGridItemsPerColumn + numberOfCellSpacings * cellSpacing;
-        }
-
-        final int viewGroupHeight = ViewGroupUtilities.getViewGroupMeasuredHeightPadding(viewGroup);
-        return viewGroupHeight;
-    }
-
-    public int getGridHeight(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
-        if (mIsVerticalScroll) {
-            final int gridWidth = getGridWidth(viewGroup, cellSpacing, ratio);
-            return (int) (gridWidth * ratio);
-        }
-
-        final int viewGroupHeight = getGroupHeight(viewGroup, cellSpacing, ratio);
-        final int numberOfGridItemsPerColumn = getHeight();
-        final int numberOfCellSpacings = numberOfGridItemsPerColumn - 1;
-        return (viewGroupHeight - numberOfCellSpacings * cellSpacing) / numberOfGridItemsPerColumn;
-    }
-
-    public int getGridWidth(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
-        if (mIsVerticalScroll) {
-            final int viewGroupWidth = getGroupWidth(viewGroup, cellSpacing, ratio);
-            final int numberOfGridItemsPerRow = getWidth();
-            final int numberOfCellSpacings = numberOfGridItemsPerRow - 1;
-            return (viewGroupWidth - numberOfCellSpacings * cellSpacing) / numberOfGridItemsPerRow;
-        }
-
-        final int gridHeight = getGridHeight(viewGroup, cellSpacing, ratio);
-        return (int) (gridHeight * ratio);
+        if (!mIsVerticalScroll) return availableBreadth(viewGroup);
+        return pixelEdge(viewGroup, cellSpacing, ratio, false, mHeight, Edge.END);
     }
 
     public int getGroupWidth(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
-        if (mIsVerticalScroll) {
-            final int viewGroupWidth =
-                    ViewGroupUtilities.getViewGroupMeasuredWidthPadding(viewGroup);
-            return viewGroupWidth;
-        }
+        if (mIsVerticalScroll) return availableBreadth(viewGroup);
+        return pixelEdge(viewGroup, cellSpacing, ratio, false, mWidth, Edge.END);
+    }
 
-        final int gridItemWidth = getGridWidth(viewGroup, cellSpacing, ratio);
-        final int numberOfGridItemsPerRow = getWidth();
-        final int numberOfCellSpacings = numberOfGridItemsPerRow - 1;
-        return gridItemWidth * numberOfGridItemsPerRow + numberOfCellSpacings * cellSpacing;
+    public int getGridHeight(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
+        return pixelEdge(viewGroup, cellSpacing, ratio, !mIsVerticalScroll, ONE_ROW, Edge.END);
+    }
+
+    public int getGridWidth(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
+        return pixelEdge(viewGroup, cellSpacing, ratio, mIsVerticalScroll, ONE_COLUMN, Edge.END);
     }
 
     public int getTopOffset(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
-
-        final GridPatternItemDefinition gridPatternItemDefinition =
-                mGridPatternItemDefinitions.get(index);
-        final int top = gridPatternItemDefinition.getTop();
-        final int numberOfCellSpacings = top;
-        final int gridItemHeight = getGridHeight(viewGroup, cellSpacing, ratio);
-        final int numberOfGridItems = top;
-        final int topOffset =
-                numberOfGridItems * gridItemHeight + numberOfCellSpacings * cellSpacing;
-
-        if (!mIsVerticalScroll) {
-            return topOffset + cellSpacing;
-        }
-
-        return topOffset;
+        final int top = getItemTop(viewGroup, cellSpacing, ratio, index);
+        if (mIsVerticalScroll) return top;
+        return offsetWithSpacing(top, cellSpacing);
     }
 
     public int getLeftOffset(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
+        final int left = getItemLeft(viewGroup, cellSpacing, ratio, index);
+        if (!mIsVerticalScroll) return left;
+        return offsetWithSpacing(left, cellSpacing);
+    }
 
-        final GridPatternItemDefinition gridPatternItemDefinition =
-                mGridPatternItemDefinitions.get(index);
-        final int left = gridPatternItemDefinition.getLeft();
-        final int numberOfCellSpacings = left;
-        final int gridItemWidth = getGridWidth(viewGroup, cellSpacing, ratio);
-        final int numberOfGridItems = left;
-        final int leftOffset =
-                numberOfGridItems * gridItemWidth + numberOfCellSpacings * cellSpacing;
+    private static int offsetWithSpacing(final int offset, final int cellSpacing) {
+        final long spacedOffset = (long) offset + cellSpacing;
+        return (int) Math.min(spacedOffset, Integer.MAX_VALUE);
+    }
 
-        if (mIsVerticalScroll) {
-            return leftOffset + cellSpacing;
-        }
+    protected final int getItemTop(
+            final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
+        final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
+        final int top = item.getTop();
+        return pixelEdge(viewGroup, cellSpacing, ratio, !mIsVerticalScroll, top, Edge.START);
+    }
 
-        return leftOffset;
+    protected final int getItemLeft(
+            final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
+        final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
+        final int left = item.getLeft();
+        return pixelEdge(viewGroup, cellSpacing, ratio, mIsVerticalScroll, left, Edge.START);
     }
 
     public int getItemWidth(
-            final ViewGroup viewGroup,
-            final int cellSpacing,
-            final float stretchRatio,
-            final int index) {
-
-        final GridPatternItemDefinition gridPatternItemDefinition =
-                mGridPatternItemDefinitions.get(index);
-        final int gridWidth = gridPatternItemDefinition.getWidth();
-        final int gridItemWidth = getGridWidth(viewGroup, cellSpacing, stretchRatio);
-
-        final int width = gridWidth * gridItemWidth + Math.max(gridWidth - 1, 0) * cellSpacing;
-        return width;
+            final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
+        final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
+        final int left = item.getLeft();
+        final int width = item.getWidth();
+        return pixelSpan(viewGroup, cellSpacing, ratio, mIsVerticalScroll, left, width);
     }
 
     public int getItemHeight(
+            final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
+        final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
+        final int top = item.getTop();
+        final int height = item.getHeight();
+        return pixelSpan(viewGroup, cellSpacing, ratio, !mIsVerticalScroll, top, height);
+    }
+
+    private int pixelSpan(
             final ViewGroup viewGroup,
             final int cellSpacing,
-            final float stretchRatio,
-            final int index) {
+            final float ratio,
+            final boolean across,
+            final int start,
+            final int count) {
+        final long end = (long) start + count;
+        final int startPixel = pixelEdge(viewGroup, cellSpacing, ratio, across, start, Edge.START);
+        final int endPixel = pixelEdge(viewGroup, cellSpacing, ratio, across, end, Edge.END);
+        return Math.max(0, endPixel - startPixel);
+    }
 
-        final GridPatternItemDefinition gridPatternItemDefinition =
-                mGridPatternItemDefinitions.get(index);
-        final int gridHeight = gridPatternItemDefinition.getHeight();
-        final int gridItemHeight = getGridHeight(viewGroup, cellSpacing, stretchRatio);
+    private int availableBreadth(final ViewGroup viewGroup) {
+        if (mIsVerticalScroll)
+            return ViewGroupUtilities.getViewGroupMeasuredWidthPadding(viewGroup);
+        return ViewGroupUtilities.getViewGroupMeasuredHeightPadding(viewGroup);
+    }
 
-        final int height = gridHeight * gridItemHeight + Math.max(gridHeight - 1, 0) * cellSpacing;
-        return height;
+    private int pixelEdge(
+            final ViewGroup viewGroup,
+            final int cellSpacing,
+            final float ratio,
+            final boolean across,
+            final long line,
+            final Edge edge) {
+        final int breadth = availableBreadth(viewGroup);
+        final int units = mIsVerticalScroll ? mWidth : mHeight;
+        if (units <= 0 || line == 0) return 0;
+        final long gapCount = units - 1L;
+        final long gaps = gapCount * cellSpacing;
+        final long available = breadth - gaps;
+        final long wholeUnit = available / units;
+        if (across && wholeUnit < ONE_PIXEL) {
+            return proportionalEdge(breadth, units, line, edge);
+        }
+        final int unit =
+                across
+                        ? boundedPixel(wholeUnit, Edge.END)
+                        : scrollUnit(breadth, units, wholeUnit, ratio);
+        final long step = (long) unit + cellSpacing;
+        final long start = line * step;
+        final long position = edge == Edge.START ? start : start - cellSpacing;
+        return boundedPixel(position, edge);
+    }
+
+    private static int scrollUnit(
+            final int breadth, final int units, final long wholeUnit, final float ratio) {
+        final float breadthUnit = wholeUnit >= ONE_PIXEL ? wholeUnit : (float) breadth / units;
+        final long scaled = (long) (breadthUnit * ratio);
+        final int size = boundedPixel(scaled, Edge.END);
+        return Math.max(ONE_PIXEL, size);
+    }
+
+    private static int proportionalEdge(
+            final int breadth, final int units, final long line, final Edge edge) {
+        final int pixels = Math.max(0, breadth);
+        final long numerator = line * pixels;
+        final long rounding = edge == Edge.START ? 0 : units - 1L;
+        final long pixel = (numerator + rounding) / units;
+        return boundedPixel(pixel, edge);
+    }
+
+    private static int boundedPixel(final long pixel, final Edge edge) {
+        final int limit = edge == Edge.START ? LAST_PIXEL : LARGEST_SIZE;
+        final long nonnegative = Math.max(0L, pixel);
+        final long bounded = Math.min(nonnegative, limit);
+        return (int) bounded;
     }
 }

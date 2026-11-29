@@ -512,6 +512,21 @@ definition (`noDefinition_vertical_firstLayout_isTheLayoutOfOneOneByOneDefinitio
 and so does a view whose definitions were cleared before its first layout
 (`clearedDefinitions_verticalStartSnap_setSelectionOffScreen_landsWhereOneOneByOneDefinitionLands`).
 
+The group's scrolling bounds run from its stored layout origin to the farthest
+edge of an item drawn in that group. This includes blank leading rows and
+columns and leaves out missing items in a partially filled final group.
+Measurement, positioning and jumping read the same pixel geometry from the
+group definition. The usual calculation fits whole grid units and spacing
+across the viewport. When that would leave less than one pixel per unit,
+the layout divides the available breadth in proportion to the grid coordinates.
+It rounds an item's leading edge down and its trailing edge up. The scroll
+unit has a one-pixel minimum. Both axes bound the item's resulting coordinates
+to the range that Android can report through `View.getMeasuredWidth()` and
+`View.getMeasuredHeight()`. An item beyond the last measurable pixel occupies
+that last pixel. Items whose grid extents overflow a signed integer are
+ignored when added. Empty definitions report `-1` for their first and last
+positions.
+
 An item definition that starts above or left of its group, or spans less than
 one unit, never enters a group.
 `GridPatternGroupDefinition.addGridPatternItemDefinition`, which the constructor

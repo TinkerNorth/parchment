@@ -247,6 +247,13 @@ view.addGridPatternGroupDefinition(hero);
 view.setAdapter(adapter);
 ```
 
+Blank rows and columns before the first item occupy space in the group. If
+the viewport has fewer pixels across than the pattern needs for whole units
+and gaps, item edges share those pixels in proportion to their grid positions.
+A unit along the scrolling direction takes at least one pixel. Rows and columns
+must fit in an `int`, including the item's span. Parchment skips an item whose
+bottom or right edge exceeds that grid limit.
+
 The [sample app](sample/src/main/java/mobi/parchment) is a playground for
 all of this. Its first page lists the high-level items — the three views and
 the behaviours that cut across them: paging, snapping, circular scrolling,

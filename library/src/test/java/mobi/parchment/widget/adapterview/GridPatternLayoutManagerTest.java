@@ -91,6 +91,35 @@ public class GridPatternLayoutManagerTest {
     }
 
     @Test
+    public void movingTowardLaterItemsAfterSelectingOnAnEmptyAdapterReportsNoDisplacement() {
+        mTestAdapter.setAdapterSize(0);
+        listLayoutManager.setSelected(FIRST_ITEM, mViewGroup);
+        doLayout();
+        final Animation drag = new Animation();
+        drag.setDisplacement(-CELL_SPACING);
+
+        doLayout(drag);
+
+        assertThat(listLayoutManager.getFrameDisplacement()).isZero();
+        assertThat(listLayoutManager.getDrawnCellCount()).isZero();
+    }
+
+    @Test
+    public void movingBackTowardTheFirstItemOfAnEmptyAdapterKeepsItsSurfaceEmpty() {
+        mTestAdapter.setAdapterSize(0);
+        listLayoutManager.setSelected(FIRST_ITEM, mViewGroup);
+        doLayout();
+        final Animation drag = new Animation();
+        drag.setDisplacement(CELL_SPACING);
+
+        doLayout(drag);
+
+        assertThat(listLayoutManager.getFrameDisplacement()).isZero();
+        assertThat(listLayoutManager.getDrawnCellCount()).isZero();
+        assertThat(mViewGroup.mViews).isEmpty();
+    }
+
+    @Test
     public void initialMeasureTest() {
         mTestAdapter.setAdapterSize(3);
         doLayout();

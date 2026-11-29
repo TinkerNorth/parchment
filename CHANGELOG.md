@@ -5,6 +5,17 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Pattern groups keep the blank rows or columns that precede their first
+  item when they scroll and snap. Dense patterns retain visible pixel spans.
+  Oversized spans stay within Android's measurable dimensions, and items
+  whose grid coordinates exceed the integer range are ignored (#87, #88, #90).
+- Scrolling an empty adapter moves no content. An empty pattern definition
+  reports `-1` for its first and last group positions (#96, #106).
+
 ## [2.3.0] - 2026-11-15
 
 ### Added

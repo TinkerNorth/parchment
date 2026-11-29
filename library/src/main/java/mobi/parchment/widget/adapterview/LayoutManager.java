@@ -473,6 +473,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private int getDisplacementToApply(final Animation animation) {
+        final boolean hasNoItems = mAdapterViewManager.isEmpty();
+        if (hasNoItems) return 0;
         final boolean theJumpSupersedesTheFrame = isAJumpStoppingAnAnimation();
         if (theJumpSupersedesTheFrame) return 0;
         return animation.getDisplacement();
@@ -992,7 +994,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         while (currentOffset > 0) {
             final int adapterPosition = getFirstAdapterPositionInCell(cellPosition);
             final boolean belowCount = adapterPosition < 0;
-            if (belowCount) break;
+            final int adapterCount = getAdapterCount();
+            final boolean pastEnd = adapterPosition >= adapterCount;
+            if (belowCount || pastEnd) break;
 
             final boolean isPositionBeingDrawn = isPositionBeingDrawn(adapterPosition);
             if (isPositionBeingDrawn) break;
@@ -1490,7 +1494,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int outgoingReachableSnapDistance = getSnapToPixelDistance(size, outgoingCell);
             final int heldShortOfTheSnapPoint =
                     outgoingSnapDistance - outgoingReachableSnapDistance;
-            mOffset = redrawOffset + heldShortOfTheSnapPoint;
+            final int outgoingViewStart = getViewStart(outgoingView);
+            final int outgoingCellStart = getCellStart(outgoingCell);
+            final int insetInsideCell = outgoingViewStart - outgoingCellStart;
+            final int incomingCellOffset = redrawOffset - insetInsideCell;
+            mOffset = incomingCellOffset + heldShortOfTheSnapPoint;
 
             mStartCellPosition = getCellPosition(incomingPosition);
 
