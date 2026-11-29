@@ -6,6 +6,8 @@ package mobi.parchment.attributes;
 import static org.junit.Assert.assertEquals;
 
 import android.content.Context;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
@@ -89,6 +91,32 @@ public final class ViewPagerGroupCellInstrumentedTest {
                 "the content should have moved by exactly one row: " + after,
                 -ROW_HEIGHT,
                 after.topOfAdapterPosition(FIRST_ITEM));
+    }
+
+    @Test
+    public void flingsDeliveredBetweenLayoutFrames_advanceOneGridRowEach() {
+        final ParchmentViewHarness<GridView<BaseAdapter>> harness =
+                attachGrid(R.layout.instrumented_view_pager_grid);
+        final LaidOutChildren before = harness.children();
+        assertEquals(
+                before.toString(),
+                ROW_HEIGHT,
+                before.topOfAdapterPosition(FIRST_ITEM_OF_THE_SECOND_ROW));
+
+        final FlingBetweenFrames fling = new FlingBetweenFrames();
+        harness.apply(fling);
+        final LaidOutChildren afterFirst = harness.settle();
+        assertEquals(
+                afterFirst.toString(),
+                SNAP_POSITION_TOP,
+                afterFirst.topOfAdapterPosition(FIRST_ITEM_OF_THE_SECOND_ROW));
+
+        harness.apply(fling);
+        final LaidOutChildren afterSecond = harness.settle();
+        assertEquals(
+                afterSecond.toString(),
+                SNAP_POSITION_TOP,
+                afterSecond.topOfAdapterPosition(FIRST_ITEM_OF_THE_THIRD_ROW));
     }
 
     @Test
@@ -190,6 +218,51 @@ public final class ViewPagerGroupCellInstrumentedTest {
                 GRID_VIEWPORT_WIDTH / 2,
                 GESTURE_END_Y,
                 GESTURE_STEPS);
+    }
+
+    /** Delivers a quick fling in one main-thread callback, before another layout can run. */
+    private static final class FlingBetweenFrames
+            implements ParchmentViewHarness.ViewSetup<GridView<BaseAdapter>> {
+
+        private static final int EVENT_INTERVAL_MILLISECONDS = 16;
+        private static final int DURATION_MILLISECONDS =
+                GESTURE_STEPS * EVENT_INTERVAL_MILLISECONDS;
+        private static final int GESTURE_DISTANCE = GESTURE_END_Y - GESTURE_START_Y;
+        private static final int PIXELS_PER_STEP = GESTURE_DISTANCE / GESTURE_STEPS;
+        private static final int GRID_CENTER_X = GRID_VIEWPORT_WIDTH / 2;
+        private static final int FIRST_MOVE = 1;
+        private static final int NO_META_STATE = 0;
+
+        @Override
+        public void setUp(final GridView<BaseAdapter> view) {
+            final long upTime = SystemClock.uptimeMillis();
+            final long downTime = upTime - DURATION_MILLISECONDS;
+            dispatch(view, downTime, downTime, MotionEvent.ACTION_DOWN, GESTURE_START_Y);
+            for (int step = FIRST_MOVE; step < GESTURE_STEPS; step++) {
+                final int elapsed = step * EVENT_INTERVAL_MILLISECONDS;
+                final long eventTime = downTime + elapsed;
+                final int distance = step * PIXELS_PER_STEP;
+                final int y = GESTURE_START_Y + distance;
+                dispatch(view, downTime, eventTime, MotionEvent.ACTION_MOVE, y);
+            }
+            dispatch(view, downTime, upTime, MotionEvent.ACTION_UP, GESTURE_END_Y);
+        }
+
+        private static void dispatch(
+                final GridView<BaseAdapter> view,
+                final long downTime,
+                final long eventTime,
+                final int action,
+                final int y) {
+            final MotionEvent event =
+                    MotionEvent.obtain(
+                            downTime, eventTime, action, GRID_CENTER_X, y, NO_META_STATE);
+            try {
+                view.dispatchTouchEvent(event);
+            } finally {
+                event.recycle();
+            }
+        }
     }
 
     private ParchmentViewHarness<GridView<BaseAdapter>> attachGrid(final int layoutResource) {
