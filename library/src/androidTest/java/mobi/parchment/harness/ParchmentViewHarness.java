@@ -6,12 +6,14 @@ package mobi.parchment.harness;
 import android.app.Instrumentation;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.ConditionVariable;
 import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import androidx.test.core.app.ActivityScenario;
@@ -41,6 +43,11 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
     private static final int NO_HOLD = 0;
     private static final int RELEASE_HOLD_STEPS = 10;
     private static final int HALVES = 2;
+
+    private enum GestureStep {
+        FRAME_INTERVAL,
+        AFTER_DRAW
+    }
 
     private final VIEW mView;
 
@@ -173,7 +180,7 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
      */
     public void fling(
             final int fromX, final int fromY, final int toX, final int toY, final int steps) {
-        performGesture(fromX, fromY, toX, toY, steps, NO_HOLD);
+        performGesture(fromX, fromY, toX, toY, steps, NO_HOLD, GestureStep.FRAME_INTERVAL);
     }
 
     /**
@@ -182,7 +189,16 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
      */
     public void dragAndRelease(
             final int fromX, final int fromY, final int toX, final int toY, final int steps) {
-        performGesture(fromX, fromY, toX, toY, steps, RELEASE_HOLD_STEPS);
+        performGesture(
+                fromX, fromY, toX, toY, steps, RELEASE_HOLD_STEPS, GestureStep.FRAME_INTERVAL);
+    }
+
+    /**
+     * Renders each drag step before sending another, including a step refused by a page boundary.
+     */
+    public void dragAndReleaseInDrawnSteps(
+            final int fromX, final int fromY, final int toX, final int toY, final int steps) {
+        performGesture(fromX, fromY, toX, toY, steps, RELEASE_HOLD_STEPS, GestureStep.AFTER_DRAW);
     }
 
     /**
@@ -225,7 +241,8 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
             final int toX,
             final int toY,
             final int steps,
-            final int holdSteps) {
+            final int holdSteps,
+            final GestureStep pacing) {
         final float firstProgress = firstMoveProgress(fromX, fromY, toX, toY, steps);
         final int movesBeforeTheLastEvent = Math.max(FIRST_STEP, steps - ONE_STEP);
         final long downTime = startGesture(fromX, fromY, toX, toY, firstProgress);
@@ -241,9 +258,10 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
                         steps,
                         firstProgress,
                         SECOND_STEP,
-                        movesBeforeTheLastEvent);
-        eventTime = dispatchHold(downTime, eventTime, toX, toY, holdSteps);
-        dispatchUp(downTime, eventTime, toX, toY);
+                        movesBeforeTheLastEvent,
+                        pacing);
+        eventTime = dispatchHold(downTime, eventTime, toX, toY, holdSteps, pacing);
+        dispatchUp(downTime, eventTime, toX, toY, pacing);
     }
 
     private void performGestureWithMidGestureSetup(
@@ -270,7 +288,8 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
                         steps,
                         firstProgress,
                         SECOND_STEP,
-                        movesBeforeTheSetup);
+                        movesBeforeTheSetup,
+                        GestureStep.FRAME_INTERVAL);
         sleepOneFrame();
         apply(midGestureSetup);
         eventTime =
@@ -284,9 +303,17 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
                         steps,
                         firstProgress,
                         firstMoveAfterTheSetup,
-                        movesBeforeTheLastEvent);
-        eventTime = dispatchHold(downTime, eventTime, toX, toY, RELEASE_HOLD_STEPS);
-        dispatchUp(downTime, eventTime, toX, toY);
+                        movesBeforeTheLastEvent,
+                        GestureStep.FRAME_INTERVAL);
+        eventTime =
+                dispatchHold(
+                        downTime,
+                        eventTime,
+                        toX,
+                        toY,
+                        RELEASE_HOLD_STEPS,
+                        GestureStep.FRAME_INTERVAL);
+        dispatchUp(downTime, eventTime, toX, toY, GestureStep.FRAME_INTERVAL);
     }
 
     private long startGesture(
@@ -314,10 +341,11 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
             final int steps,
             final float firstProgress,
             final int firstMove,
-            final int lastMove) {
+            final int lastMove,
+            final GestureStep pacing) {
         long eventTime = eventTimeBefore;
         for (int step = firstMove; step <= lastMove; step++) {
-            sleepOneFrame();
+            waitForGestureStep(pacing);
             eventTime = eventTime + FRAME_MILLISECONDS;
             final float progress = progressAt(step, steps, firstProgress);
             final float x = fromX + (toX - fromX) * progress;
@@ -332,10 +360,11 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
             final long eventTimeBefore,
             final int toX,
             final int toY,
-            final int holdSteps) {
+            final int holdSteps,
+            final GestureStep pacing) {
         long eventTime = eventTimeBefore;
         for (int hold = 0; hold < holdSteps; hold++) {
-            sleepOneFrame();
+            waitForGestureStep(pacing);
             eventTime = eventTime + FRAME_MILLISECONDS;
             dispatch(downTime, eventTime, MotionEvent.ACTION_MOVE, toX, toY);
         }
@@ -343,10 +372,53 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
     }
 
     private void dispatchUp(
-            final long downTime, final long eventTimeBefore, final int toX, final int toY) {
-        sleepOneFrame();
+            final long downTime,
+            final long eventTimeBefore,
+            final int toX,
+            final int toY,
+            final GestureStep pacing) {
+        waitForGestureStep(pacing);
         final long eventTime = eventTimeBefore + FRAME_MILLISECONDS;
         dispatch(downTime, eventTime, MotionEvent.ACTION_UP, toX, toY);
+    }
+
+    private void waitForGestureStep(final GestureStep pacing) {
+        if (pacing == GestureStep.FRAME_INTERVAL) {
+            sleepOneFrame();
+            return;
+        }
+        final AwaitPreDraw preDraw = new AwaitPreDraw(mView);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(preDraw);
+        preDraw.await();
+    }
+
+    private static final class AwaitPreDraw
+            implements Runnable, ViewTreeObserver.OnPreDrawListener {
+        private static final long DRAW_TIMEOUT_MILLISECONDS = 60000;
+        private final View mView;
+        private final ConditionVariable mDrawn = new ConditionVariable();
+
+        private AwaitPreDraw(final View view) {
+            mView = view;
+        }
+
+        @Override
+        public void run() {
+            mView.getViewTreeObserver().addOnPreDrawListener(this);
+            mView.invalidate();
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            mView.getViewTreeObserver().removeOnPreDrawListener(this);
+            mDrawn.open();
+            return true;
+        }
+
+        private void await() {
+            final boolean traversed = mDrawn.block(DRAW_TIMEOUT_MILLISECONDS);
+            if (!traversed) throw new AssertionError("the drag step never reached pre-draw");
+        }
     }
 
     /**

@@ -143,7 +143,8 @@ public final class ViewPagerIntervalInstrumentedTest {
     public void aSlowDragAndAFastFlingOfTheSameLength_bothAdvanceExactlyOneCell() {
         final ParchmentViewHarness<ListView<BaseAdapter>> dragged =
                 attachList(R.layout.instrumented_view_pager, ITEM_COUNT, CELL_HEIGHT);
-        dragged.dragAndRelease(GESTURE_X, GESTURE_START_Y, GESTURE_X, GESTURE_END_Y, GESTURE_STEPS);
+        dragged.dragAndReleaseInDrawnSteps(
+                GESTURE_X, GESTURE_START_Y, GESTURE_X, GESTURE_END_Y, GESTURE_STEPS);
         final LaidOutChildren afterTheDrag = dragged.settle();
 
         final ParchmentViewHarness<ListView<BaseAdapter>> flung =
