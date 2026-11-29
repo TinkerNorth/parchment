@@ -359,11 +359,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int newSize = size - startSizePadding - endSizePadding;
 
         if (!continuedAnimation && !mCells.isEmpty()) {
-            mAnimationId = animationId;
-            mAnimationIsAGesture = animation.isAGesture();
-            setViewPageDistances(newSize);
-            mAnimationDisplacement = displacement;
-
+            startAnimation(animation, newSize, displacement);
         } else if (continuedAnimation) {
             mAnimationDisplacement += displacement;
         }
@@ -504,6 +500,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private int getDisplacementToApply(final Animation animation) {
+        final boolean hasNoItems = mAdapterViewManager.isEmpty();
+        if (hasNoItems) return 0;
         final boolean theJumpSupersedesTheFrame = isAJumpStoppingAnAnimation();
         if (theJumpSupersedesTheFrame) return 0;
         return animation.getDisplacement();
@@ -563,6 +561,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final Cell cell = getNearestCellToSnapPosition(newWidth);
             if (cell != null) selectFromCell(cell);
         }
+    }
+
+    private void startAnimation(final Animation animation, final int size, final int displacement) {
+        mAnimationId = animation.getId();
+        mAnimationIsAGesture = animation.isAGesture();
+        setViewPageDistances(size);
+        mAnimationDisplacement = displacement;
+    }
+
+    protected final void preparePageFling(final Animation animation) {
+        if (mCells.isEmpty()) return;
+        final boolean alreadyLaidOut = animation.getId() == mAnimationId;
+        if (alreadyLaidOut) return;
+        final int size = getSizeInsidePadding(mViewGroup);
+        startAnimation(animation, size, 0);
     }
 
     protected void setViewPageDistances(final int size) {
@@ -1021,7 +1034,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         while (currentOffset > 0) {
             final int adapterPosition = getFirstAdapterPositionInCell(cellPosition);
             final boolean belowCount = adapterPosition < 0;
-            if (belowCount) break;
+            final int adapterCount = getAdapterCount();
+            final boolean pastEnd = adapterPosition >= adapterCount;
+            if (belowCount || pastEnd) break;
 
             final boolean isPositionBeingDrawn = isPositionBeingDrawn(adapterPosition);
             if (isPositionBeingDrawn) break;
@@ -1135,6 +1150,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public int getViewPagerScrollDistance(final Move move) {
+        if (mCells.isEmpty()) return 0;
         switch (move) {
             case forward:
                 return -mViewPageDistanceForward - mAnimationDisplacement;
@@ -1540,7 +1556,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int outgoingReachableSnapDistance = getSnapToPixelDistance(size, outgoingCell);
             final int heldShortOfTheSnapPoint =
                     outgoingSnapDistance - outgoingReachableSnapDistance;
-            mOffset = redrawOffset + heldShortOfTheSnapPoint;
+            final int outgoingViewStart = getViewStart(outgoingView);
+            final int outgoingCellStart = getCellStart(outgoingCell);
+            final int insetInsideCell = outgoingViewStart - outgoingCellStart;
+            final int incomingCellOffset = redrawOffset - insetInsideCell;
+            mOffset = incomingCellOffset + heldShortOfTheSnapPoint;
 
             mStartCellPosition = getCellPosition(incomingPosition);
 

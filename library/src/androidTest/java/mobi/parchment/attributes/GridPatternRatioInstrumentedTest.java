@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import mobi.parchment.harness.FixedSizeAdapter;
 import mobi.parchment.harness.HarnessActivity;
@@ -95,7 +96,61 @@ public final class GridPatternRatioInstrumentedTest {
                 children.topOfAdapterPosition(UNITS_ACROSS));
     }
 
+    @Test
+    public void aPatternWithMoreColumnsThanPixelsMeasuresAndDrawsTheFullSpan() {
+        final int columns = VIEWPORT_WIDTH + 1;
+        final GridPatternItemDefinition strip = new GridPatternItemDefinition(0, 0, 1, columns);
+        final LaidOutChildren children =
+                layOutPattern(R.layout.instrumented_pattern_ratio_half, new AddItem(strip));
+
+        assertEquals(VIEWPORT_WIDTH, children.width(0));
+        assertEquals(1, children.height(0));
+        assertEquals(1, children.topOfAdapterPosition(1));
+    }
+
+    @Test
+    public void aHorizontalPatternKeepsTheBlankColumnsBeforeItsFirstItem() {
+        final GridPatternItemDefinition item = new GridPatternItemDefinition(2, 3, 1, 1);
+        final LaidOutChildren children =
+                layOutPattern(
+                        R.layout.instrumented_pattern_reachable_horizontal_start,
+                        new AddItem(item));
+        final int first = children.indexOfAdapterPosition(0);
+        final int second = children.indexOfAdapterPosition(1);
+        final int spacing = 10;
+        final int rowHeight = (VIEWPORT_HEIGHT - 2 * spacing) / 3;
+        final int columnWidth = rowHeight / 4;
+        final int columnStep = columnWidth + spacing;
+        final int firstLeft = 3 * columnStep;
+        final int secondLeft = firstLeft + 4 * columnStep;
+
+        assertEquals(firstLeft, children.left(first));
+        assertEquals(secondLeft, children.left(second));
+        assertEquals(columnWidth, children.width(first));
+        assertEquals(rowHeight, children.height(first));
+    }
+
+    private static final class AddItem
+            implements ParchmentViewHarness.ViewSetup<GridPatternView<BaseAdapter>> {
+        private final GridPatternItemDefinition mItem;
+
+        private AddItem(final GridPatternItemDefinition item) {
+            mItem = item;
+        }
+
+        @Override
+        public void setUp(final GridPatternView<BaseAdapter> view) {
+            view.addGridPatternGroupDefinition(Collections.singletonList(mItem));
+        }
+    }
+
     private LaidOutChildren layOutPattern(final int layoutResource) {
+        return layOutPattern(layoutResource, new AddTwoUnitSquares());
+    }
+
+    private LaidOutChildren layOutPattern(
+            final int layoutResource,
+            final ParchmentViewHarness.ViewSetup<GridPatternView<BaseAdapter>> setup) {
         final Context context = ApplicationProvider.getApplicationContext();
         final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
@@ -103,7 +158,7 @@ public final class GridPatternRatioInstrumentedTest {
                         layoutResource,
                         VIEWPORT_WIDTH,
                         VIEWPORT_HEIGHT);
-        harness.apply(new AddTwoUnitSquares());
+        harness.apply(setup);
         final FixedSizeAdapter adapter =
                 new FixedSizeAdapter(context, ITEM_COUNT, MATCH_PARENT, MATCH_PARENT);
         harness.setAdapter(adapter);

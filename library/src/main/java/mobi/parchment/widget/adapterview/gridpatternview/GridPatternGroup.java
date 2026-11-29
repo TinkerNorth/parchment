@@ -62,6 +62,9 @@ public class GridPatternGroup {
     }
 
     public int getLeft() {
+        if (!mIsVerticalScroll) {
+            return mStartOffset;
+        }
         final View firstView = getFirstView();
         final int left = firstView.getLeft();
         return left;
@@ -127,7 +130,7 @@ public class GridPatternGroup {
         if (mViews.isEmpty()) {
             return 0;
         }
-        int left = Integer.MAX_VALUE;
+        int left = mIsVerticalScroll ? Integer.MAX_VALUE : 0;
         int right = 0;
 
         for (int index = 0; index < mViews.size(); index++) {
@@ -155,7 +158,7 @@ public class GridPatternGroup {
         if (mViews.isEmpty()) {
             return 0;
         }
-        int top = Integer.MAX_VALUE;
+        int top = mIsVerticalScroll ? 0 : Integer.MAX_VALUE;
         int bottom = 0;
 
         for (int index = 0; index < mViews.size(); index++) {

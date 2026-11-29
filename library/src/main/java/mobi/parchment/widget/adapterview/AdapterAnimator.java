@@ -86,7 +86,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         setState(State.flinging);
         if (mIsViewPager) {
             final int viewPageDistance =
-                    mLayoutManagerBridge.getViewPagerScrollDistance(velocityX, velocityY);
+                    mLayoutManagerBridge.getViewPagerScrollDistance(
+                            velocityX, velocityY, mAnimation);
             mScrollAnimator.snapTo(viewPageDistance);
         } else {
             mScrollAnimator.flingBy(velocityX, velocityY);

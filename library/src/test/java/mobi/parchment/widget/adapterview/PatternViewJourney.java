@@ -10,7 +10,9 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Looper;
+import android.os.Parcelable;
 import android.util.AttributeSet;
+import android.util.SparseArray;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
@@ -67,6 +69,37 @@ public final class PatternViewJourney {
         assertScrollsLikeTheOracle(pattern, oracle);
         assertShrinksLikeTheOracle(pattern, oracle);
         assertGrowsLikeTheOracle(pattern, oracle);
+    }
+
+    public static void assertJumpsScrollsAndRestoresTheGroup(
+            final AttachedLayout layout, final ViewDefinitions definitions) {
+        final PatternView pattern = PatternView.laidOut(layout, definitions);
+        final LaidOutPattern firstLayout = pattern.snapshot();
+        final LaidOutChild first = firstLayout.childHolding(ORIGIN);
+
+        pattern.setSelection(OFF_SCREEN_SELECTION);
+        final LaidOutPattern jumped = pattern.snapshot();
+        final LaidOutChild target = jumped.childHolding(OFF_SCREEN_SELECTION);
+        assertThat(jumped.firstVisiblePosition()).isEqualTo(OFF_SCREEN_SELECTION);
+        assertThat(target.left()).isEqualTo(first.left());
+        assertThat(target.top()).isEqualTo(first.top());
+
+        pattern.smoothScrollToPosition(SCROLL_BACK_TARGET);
+        final LaidOutPattern scrolled = pattern.snapshot();
+        final LaidOutChild settled = scrolled.childHolding(SCROLL_BACK_TARGET);
+        assertThat(scrolled.firstVisiblePosition()).isEqualTo(SCROLL_BACK_TARGET);
+        assertThat(settled.left()).isEqualTo(first.left());
+        assertThat(settled.top()).isEqualTo(first.top());
+
+        final SparseArray<Parcelable> saved = new SparseArray<>();
+        pattern.mView.saveHierarchyState(saved);
+        final PatternView restored = PatternView.attached(layout, definitions);
+        restored.mView.restoreHierarchyState(saved);
+        restored.layOut();
+        final LaidOutPattern afterRestore = restored.snapshot();
+        assertThat(afterRestore.firstVisiblePosition()).isEqualTo(scrolled.firstVisiblePosition());
+        assertThat(afterRestore.lastVisiblePosition()).isEqualTo(scrolled.lastVisiblePosition());
+        assertThat(afterRestore.childHolding(SCROLL_BACK_TARGET)).isEqualTo(settled);
     }
 
     private static void assertLaysOutLikeTheOracle(
@@ -161,6 +194,13 @@ public final class PatternViewJourney {
 
         private static PatternView laidOut(
                 final AttachedLayout layout, final ViewDefinitions definitions) {
+            final PatternView pattern = attached(layout, definitions);
+            pattern.layOut();
+            return pattern;
+        }
+
+        private static PatternView attached(
+                final AttachedLayout layout, final ViewDefinitions definitions) {
             final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
             final FrameLayout content = new FrameLayout(activity);
             activity.setContentView(content);
@@ -174,9 +214,7 @@ public final class PatternViewJourney {
             final FrameLayout.LayoutParams exactSize =
                     new FrameLayout.LayoutParams(layout.mWidth, layout.mHeight);
             content.addView(view, exactSize);
-            final PatternView pattern = new PatternView(view, adapter, selections, layout);
-            pattern.layOut();
-            return pattern;
+            return new PatternView(view, adapter, selections, layout);
         }
 
         private void setSelection(final int position) {

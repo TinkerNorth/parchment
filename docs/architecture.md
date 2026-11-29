@@ -515,6 +515,21 @@ Clearing a drawn pattern preserves the first drawn adapter position. The
 manager discards the old groups, children and recycled views, then lays out
 the fallback from that position with its own item measurements.
 
+The group's scrolling bounds run from its stored layout origin to the farthest
+edge of an item drawn in that group. This includes blank leading rows and
+columns and leaves out missing items in a partially filled final group.
+Measurement, positioning and jumping read the same pixel geometry from the
+group definition. The usual calculation fits whole grid units and spacing
+across the viewport. When that would leave less than one pixel per unit,
+the layout divides the available breadth in proportion to the grid coordinates.
+It rounds an item's leading edge down and its trailing edge up. The scroll
+unit has a one-pixel minimum. Both axes bound the item's resulting coordinates
+to the range that Android can report through `View.getMeasuredWidth()` and
+`View.getMeasuredHeight()`. An item beyond the last measurable pixel occupies
+that last pixel. Items whose grid extents overflow a signed integer are
+ignored when added. Empty definitions report `-1` for their first and last
+positions.
+
 An item definition that starts above or left of its group, or spans less than
 one unit, never enters a group.
 `GridPatternGroupDefinition.addGridPatternItemDefinition`, which the constructor
@@ -1036,8 +1051,11 @@ either end of the list would answer with the drag it was denied.
 `LayoutManager` measures that distance in `layout`, only when
 `parchment_isViewPager` is on, whenever a new animation id arrives and before
 that frame's displacement is applied. A new id arrives when a gesture starts
-and again on every layout taken while the view is at rest, so the distance is
-always the one measured from the layout the gesture started from. It takes the
+and again on a layout at rest. If the finger lifts before its first drag frame,
+`AdapterAnimator.onFling` asks the manager to measure the page immediately
+from the drawn cells. The distance already dragged is then zero. If a drag
+frame already measured this gesture, its anchor and applied displacement are
+retained. A pager with no drawn cells returns zero. The calculation takes the
 cell nearest the snap position as the anchor, and the distance is the gap
 between the anchor's snapped start and the start of the cell the page lands
 on, in each direction separately (`mViewPageDistanceForward` and

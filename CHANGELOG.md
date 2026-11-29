@@ -9,6 +9,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A quick page fling advances from the visible anchor even when the touch
+  events reach the view between two layout frames. Consecutive flings use
+  each gesture's own anchor.
+
 - Replacing an adapter removes its children and observers, preserves the
   scroll position within the new adapter's bounds, and clears selection when
   the replacement is empty. Detaching and reattaching a view recycles the
@@ -19,6 +23,12 @@ All notable changes to Parchment, newest first. The format follows
   adapters. Circular scrolling preserves taps when selection while scrolling
   is enabled, and a snapped grid or pattern keeps a selected item within
   its group (#64, #65, #66, #78).
+- Pattern groups keep the blank rows or columns that precede their first
+  item when they scroll and snap. Dense patterns retain visible pixel spans.
+  Oversized spans stay within Android's measurable dimensions, and items
+  whose grid coordinates exceed the integer range are ignored (#87, #88, #90).
+- Scrolling an empty adapter moves no content. An empty pattern definition
+  reports `-1` for its first and last group positions (#96, #106).
 
 ## [2.3.0] - 2026-11-15
 

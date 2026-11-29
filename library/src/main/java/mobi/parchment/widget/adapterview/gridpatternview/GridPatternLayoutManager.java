@@ -180,16 +180,12 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int positionLimit = Math.min(adapterCount, adapterPosition + numberOfItems);
         for (int position = adapterPosition; position < positionLimit; position++) {
             final int gridPatternItemDefinitionPosition = position - adapterPosition;
-            final GridPatternItemDefinition gridPatternItemDefinition =
-                    gridPatternGroupDefinition
-                            .getGridPatternItemDefinitions()
-                            .get(gridPatternItemDefinitionPosition);
             final int maxMeasureWidth =
-                    getMaxMeasuredWidth(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
+                    gridPatternGroupDefinition.getItemWidth(
+                            viewGroup, cellSpacing, ratio, gridPatternItemDefinitionPosition);
             final int maxMeasureHeight =
-                    getMaxMeasuredHeight(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
+                    gridPatternGroupDefinition.getItemHeight(
+                            viewGroup, cellSpacing, ratio, gridPatternItemDefinitionPosition);
             final int horizontalMeasureSpec =
                     View.MeasureSpec.makeMeasureSpec(maxMeasureWidth, View.MeasureSpec.EXACTLY);
             final int verticalMeasureSpec =
@@ -203,114 +199,6 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return gridPatternGroup;
     }
 
-    private int getGridPatternItemDefinitionBreadthStart(
-            final GridPatternItemDefinition gridPatternItemDefinition) {
-        if (isVerticalScroll()) {
-            return gridPatternItemDefinition.getLeft();
-        }
-        return gridPatternItemDefinition.getTop();
-    }
-
-    private int getGridPatternItemDefinitionSizeStart(
-            final GridPatternItemDefinition gridPatternItemDefinition) {
-        if (isVerticalScroll()) {
-            return gridPatternItemDefinition.getTop();
-        }
-        return gridPatternItemDefinition.getLeft();
-    }
-
-    private int getGridPatternItemDefinitionSize(
-            final GridPatternItemDefinition gridPatternItemDefinition) {
-        if (isVerticalScroll()) {
-            return gridPatternItemDefinition.getHeight();
-        }
-        return gridPatternItemDefinition.getWidth();
-    }
-
-    private int getGridPatternItemDefinitionBreadth(
-            final GridPatternItemDefinition gridPatternItemDefinition) {
-        if (isVerticalScroll()) {
-            return gridPatternItemDefinition.getWidth();
-        }
-        return gridPatternItemDefinition.getHeight();
-    }
-
-    private int getGridItemSize(final GridPatternGroupDefinition gridPatternGroupDefinition) {
-        final ViewGroup viewGroup = getViewGroup();
-        final int cellSpacing = mGridPatternLayoutManagerAttributes.getCellSpacing();
-        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
-        if (isVerticalScroll()) {
-            return gridPatternGroupDefinition.getGridHeight(viewGroup, cellSpacing, ratio);
-        }
-        return gridPatternGroupDefinition.getGridWidth(viewGroup, cellSpacing, ratio);
-    }
-
-    private int getGridItemBreadth(final GridPatternGroupDefinition gridPatternGroupDefinition) {
-        final ViewGroup viewGroup = getViewGroup();
-        final int cellSpacing = mGridPatternLayoutManagerAttributes.getCellSpacing();
-        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
-        if (isVerticalScroll()) {
-            return gridPatternGroupDefinition.getGridWidth(viewGroup, cellSpacing, ratio);
-        }
-        return gridPatternGroupDefinition.getGridHeight(viewGroup, cellSpacing, ratio);
-    }
-
-    private int getGridItemSizeStartOffset(
-            final GridPatternGroupDefinition gridPatternGroupDefinition,
-            final GridPatternItemDefinition gridPatternItemDefinition,
-            final int cellSpacing) {
-        final int gridPatternItemDefinitionStart =
-                getGridPatternItemDefinitionSizeStart(gridPatternItemDefinition);
-        final int cellSpacingCount = gridPatternItemDefinitionStart;
-        final int gridItemPixelSize = getGridItemSize(gridPatternGroupDefinition);
-        final int gridItemStartOffset =
-                cellSpacingCount * cellSpacing + gridPatternItemDefinitionStart * gridItemPixelSize;
-        return gridItemStartOffset;
-    }
-
-    private int getGridItemBreadthStartOffset(
-            final GridPatternGroupDefinition gridPatternGroupDefinition,
-            final GridPatternItemDefinition gridPatternItemDefinition,
-            final int cellSpacing) {
-        final int gridPatternItemDefinitionStart =
-                getGridPatternItemDefinitionBreadthStart(gridPatternItemDefinition);
-        final int cellSpacingCount = gridPatternItemDefinitionStart;
-        final int gridItemPixelSize = getGridItemBreadth(gridPatternGroupDefinition);
-        final int gridItemStartOffset =
-                getStartBreadthPadding()
-                        + cellSpacingCount * cellSpacing
-                        + gridPatternItemDefinitionStart * gridItemPixelSize;
-        return gridItemStartOffset;
-    }
-
-    private int getViewSize(
-            final GridPatternGroupDefinition gridPatternGroupDefinition,
-            final GridPatternItemDefinition gridPatternItemDefinition,
-            final int cellSpacing) {
-        final int gridPatternItemDefinitionSize =
-                getGridPatternItemDefinitionSize(gridPatternItemDefinition);
-        final int cellSpacingCount = gridPatternItemDefinitionSize - 1;
-        final int gridItemSize = getGridItemSize(gridPatternGroupDefinition);
-        final int viewSize =
-                gridPatternItemDefinitionSize * gridItemSize + cellSpacingCount * cellSpacing;
-
-        return viewSize;
-    }
-
-    private int getViewBreadth(
-            final GridPatternGroupDefinition gridPatternGroupDefinition,
-            final GridPatternItemDefinition gridPatternItemDefinition,
-            final int cellSpacing) {
-        final int gridPatternItemDefinitionSize =
-                getGridPatternItemDefinitionBreadth(gridPatternItemDefinition);
-        final int cellSpacingCount = gridPatternItemDefinitionSize - 1;
-        final int gridItemSize = getGridItemBreadth(gridPatternGroupDefinition);
-        final int viewSize =
-                gridPatternItemDefinitionSize * gridItemSize + cellSpacingCount * cellSpacing;
-
-        return viewSize;
-    }
-
     @Override
     public void layoutCell(
             final GridPatternGroup gridPatternGroup,
@@ -322,42 +210,32 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         gridPatternGroup.setStartOffset(cellStart);
         final GridPatternGroupDefinition gridPatternGroupDefinition =
                 gridPatternGroup.getGridPatternGroupDefinition();
-        final List<GridPatternItemDefinition> gridPatternItemDefinitions =
-                gridPatternGroupDefinition.getGridPatternItemDefinitions();
-
+        final ViewGroup viewGroup = getViewGroup();
+        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
+        final boolean vertical = isVerticalScroll();
+        final int breadthStart = getStartBreadthPadding();
+        final int groupLeft = vertical ? breadthStart : cellStart;
+        final int groupTop = vertical ? cellStart : breadthStart;
         final List<View> views = gridPatternGroup.getViews();
         final int limit = views.size();
-        int adapterPosition = firstAdapterPositionInCell;
         for (int index = 0; index < limit; index++) {
             final View view = views.get(index);
-            final GridPatternItemDefinition gridPatternItemDefinition =
-                    gridPatternItemDefinitions.get(index);
-
-            final int viewSize =
-                    getViewSize(gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-            final int gridItemSizeStartOffset =
-                    getGridItemSizeStartOffset(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-            final int viewSizeStart = cellStart + gridItemSizeStartOffset;
-            final int viewSizeEnd = viewSizeStart + viewSize;
-
-            final int viewBreadth =
-                    getViewBreadth(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-            final int gridItemBreadthStartOffset =
-                    getGridItemBreadthStartOffset(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-            final int viewBreadthStart = gridItemBreadthStartOffset;
-            final int viewBreadthEnd = viewBreadthStart + viewBreadth;
-
-            final boolean isSelected = isViewSelected(adapterPosition++);
-            view.setSelected(isSelected);
-
-            if (isVerticalScroll()) {
-                view.layout(viewBreadthStart, viewSizeStart, viewBreadthEnd, viewSizeEnd);
-            } else {
-                view.layout(viewSizeStart, viewBreadthStart, viewSizeEnd, viewBreadthEnd);
-            }
+            final int itemLeft =
+                    gridPatternGroupDefinition.getItemLeft(viewGroup, cellSpacing, ratio, index);
+            final int itemTop =
+                    gridPatternGroupDefinition.getItemTop(viewGroup, cellSpacing, ratio, index);
+            final int width =
+                    gridPatternGroupDefinition.getItemWidth(viewGroup, cellSpacing, ratio, index);
+            final int height =
+                    gridPatternGroupDefinition.getItemHeight(viewGroup, cellSpacing, ratio, index);
+            final int left = groupLeft + itemLeft;
+            final int top = groupTop + itemTop;
+            final int right = left + width;
+            final int bottom = top + height;
+            final int adapterPosition = firstAdapterPositionInCell + index;
+            final boolean selected = isViewSelected(adapterPosition);
+            view.setSelected(selected);
+            view.layout(left, top, right, bottom);
         }
     }
 
@@ -368,11 +246,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 getGridPatternGroupDefinitionForCellPosition(cellPosition);
         final int firstAdapterPosition = getFirstAdapterPositionInCell(cellPosition);
         final int gridItemPosition = adapterPosition - firstAdapterPosition;
-        final GridPatternItemDefinition gridPatternItemDefinition =
-                gridPatternGroupDefinition.getGridPatternItemDefinitions().get(gridItemPosition);
-        final int cellSpacing = mGridPatternLayoutManagerAttributes.getCellSpacing();
-        return getMaxMeasuredHeight(
-                gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
+        final int cellSpacing = getCellSpacing();
+        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
+        final ViewGroup viewGroup = getViewGroup();
+        return gridPatternGroupDefinition.getItemHeight(
+                viewGroup, cellSpacing, ratio, gridItemPosition);
     }
 
     @Override
@@ -382,11 +260,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 getGridPatternGroupDefinitionForCellPosition(cellPosition);
         final int firstAdapterPosition = getFirstAdapterPositionInCell(cellPosition);
         final int gridItemPosition = adapterPosition - firstAdapterPosition;
-        final GridPatternItemDefinition gridPatternItemDefinition =
-                gridPatternGroupDefinition.getGridPatternItemDefinitions().get(gridItemPosition);
-        final int cellSpacing = mGridPatternLayoutManagerAttributes.getCellSpacing();
-        return getMaxMeasuredWidth(
-                gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
+        final int cellSpacing = getCellSpacing();
+        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
+        final ViewGroup viewGroup = getViewGroup();
+        return gridPatternGroupDefinition.getItemWidth(
+                viewGroup, cellSpacing, ratio, gridItemPosition);
     }
 
     private GridPatternGroupDefinition getGridPatternGroupDefinitionForCellPosition(
@@ -398,27 +276,6 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int gridPatternGroupDefinitionPosition =
                 cellPosition % gridPatternGroupDefinitionCount;
         return mGridPatternGroupDefinitions.get(gridPatternGroupDefinitionPosition);
-    }
-
-    private int getMaxMeasuredHeight(
-            final GridPatternGroupDefinition gridPatternGroupDefinition,
-            final GridPatternItemDefinition gridPatternItemDefinition,
-            final int cellSpacing) {
-        if (isVerticalScroll()) {
-            return getViewSize(gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-        }
-        return getViewBreadth(gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-    }
-
-    private int getMaxMeasuredWidth(
-            final GridPatternGroupDefinition gridPatternGroupDefinition,
-            final GridPatternItemDefinition gridPatternItemDefinition,
-            final int cellSpacing) {
-        if (isVerticalScroll()) {
-            return getViewBreadth(
-                    gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
-        }
-        return getViewSize(gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
     }
 
     @Override
@@ -436,20 +293,15 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final GridPatternGroupDefinition gridPatternGroupDefinition =
                 gridPatternGroup.getGridPatternGroupDefinition();
         final List<View> views = gridPatternGroup.getViews();
-        final List<GridPatternItemDefinition> gridPatternItemDefinitions =
-                gridPatternGroupDefinition.getGridPatternItemDefinitions();
         final AdapterViewManager adapterViewManager = getAdapterViewManager();
-        final int cellSpacing = mGridPatternLayoutManagerAttributes.getCellSpacing();
+        final int cellSpacing = getCellSpacing();
+        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
         for (int index = 0; index < views.size(); index++) {
             final View view = views.get(index);
-            final GridPatternItemDefinition gridPatternItemDefinition =
-                    gridPatternItemDefinitions.get(index);
             final int maxMeasureWidth =
-                    getMaxMeasuredWidth(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
+                    gridPatternGroupDefinition.getItemWidth(viewGroup, cellSpacing, ratio, index);
             final int maxMeasureHeight =
-                    getMaxMeasuredHeight(
-                            gridPatternGroupDefinition, gridPatternItemDefinition, cellSpacing);
+                    gridPatternGroupDefinition.getItemHeight(viewGroup, cellSpacing, ratio, index);
             final int widthMeasureSpec =
                     View.MeasureSpec.makeMeasureSpec(
                             maxMeasureWidth, getChildWidthMeasureSpecMode());
