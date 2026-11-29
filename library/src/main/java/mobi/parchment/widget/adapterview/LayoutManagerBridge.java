@@ -89,7 +89,7 @@ public class LayoutManagerBridge {
         return mLayoutManager.getFrameDisplacement();
     }
 
-    public int getViewPagerScrollDistance(
+    protected final int getViewPagerScrollDistance(
             final float velocityX, final float velocityY, final Animation animation) {
         if (mLayoutManager != null) mLayoutManager.preparePageFling(animation);
         return getViewPagerScrollDistance(velocityX, velocityY);

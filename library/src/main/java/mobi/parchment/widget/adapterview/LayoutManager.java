@@ -570,7 +570,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAnimationDisplacement = displacement;
     }
 
-    public void preparePageFling(final Animation animation) {
+    protected final void preparePageFling(final Animation animation) {
         if (mCells.isEmpty()) return;
         final boolean alreadyLaidOut = animation.getId() == mAnimationId;
         if (alreadyLaidOut) return;
