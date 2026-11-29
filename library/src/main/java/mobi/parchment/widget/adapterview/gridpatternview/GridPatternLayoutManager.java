@@ -452,7 +452,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     public void clearGridPatternGroupDefinition() {
+        if (hasNoGridPatternGroupDefinition()) return;
+        final int firstPosition = getFirstDrawnAdapterPosition();
         removeAllGridPatternGroupDefinitions();
+        rebuildCellsAt(firstPosition);
     }
 
     private void removeAllGridPatternGroupDefinitions() {
