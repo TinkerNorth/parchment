@@ -127,6 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd release && sha256sum --check --strict SHA256SUMS)
+          python3 scripts/check_release_inventory.py release
           aar="parchment-${GITHUB_REF_NAME}.aar"
           base="https://repo.maven.apache.org/maven2/mobi/parchment/parchment/${GITHUB_REF_NAME}"
           status=$(curl --retry 3 --silent --show-error --output "$RUNNER_TEMP/central.aar" --write-out '%{http_code}' "$base/$aar")

@@ -15,3 +15,5 @@ find "$destination" -maxdepth 1 -type f -name 'parchment-*' -delete
 for suffix in .aar .pom; do
   cp "$source$suffix" "$destination/"
 done
+python3 scripts/maven_inventory.py "$source.pom" "$source.aar" library/gradle.lockfile \
+  > "$destination/parchment-components.cdx.json"
