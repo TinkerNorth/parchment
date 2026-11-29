@@ -1,0 +1,16 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :sample:dependencies --write-locks
+androidx.annotation:annotation:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.exifinterface:exifinterface:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
+com.squareup.okhttp3:okhttp:4.12.0=debugRuntimeClasspath,releaseRuntimeClasspath
+com.squareup.okio:okio-jvm:3.6.0=debugRuntimeClasspath,releaseRuntimeClasspath
+com.squareup.okio:okio:3.6.0=debugRuntimeClasspath,releaseRuntimeClasspath
+com.squareup.picasso:picasso:2.8=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib-common:1.9.10=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib:1.9.10=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains:annotations:13.0=debugRuntimeClasspath,releaseRuntimeClasspath
+empty=

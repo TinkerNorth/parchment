@@ -1,25 +1,22 @@
-## Description
-<!-- Briefly describe the changes in this PR -->
+## What changes, and why
 
-## Type of Change
-- [ ] Bug fix (non-breaking change which fixes an issue)
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] Refactor (code change that neither fixes a bug nor adds a feature)
-- [ ] Documentation update
+<!-- Describe the behaviour a library consumer, sample user, or contributor will see. -->
 
-## How Has This Been Tested?
-<!-- Describe the tests you ran to verify your changes -->
+## Kind of change
 
-- [ ] Unit tests
-- [ ] Instrumented tests
-- [ ] Manual testing on device/emulator
+- [ ] Fix
+- [ ] Feature
+- [ ] Refactor
+- [ ] Documentation, CI, or dependency maintenance
+- [ ] Public API, XML attribute, or saved-state change. Describe the migration below.
 
-## Checklist
-- [ ] My code follows the project's style guidelines
-- [ ] I have performed a self-review of my code
-- [ ] Any non-obvious code explains why, not what (this repo avoids narration comments)
-- [ ] I have made corresponding changes to documentation
-- [ ] My changes generate no new warnings
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
+## Tests
+
+- [ ] For a behaviour change, name the failing test before the change and the flows it now covers.
+- [ ] Run `scripts/ci-local.sh` and identify any skipped gates.
+- [ ] For framework behaviour, identify the device or emulator, API level, and relevant instrumented test.
+
+## Documentation
+
+- [ ] Update the changelog for a consumer-visible change.
+- [ ] Update the usage or architecture documentation when a public contract or layout rule changes.

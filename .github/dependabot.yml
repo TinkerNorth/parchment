@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "chore(deps)"
     open-pull-requests-limit: 10
     ignore:
       # Dependabot orders "2.71828" above "2.8" and keeps proposing the 2018 release.
@@ -22,8 +25,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "chore(deps)"
     open-pull-requests-limit: 5
     labels:
+      - "dependencies"
       - "ci"
     groups:
       github-actions:

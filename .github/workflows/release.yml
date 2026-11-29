@@ -1,81 +1,176 @@
 name: Release
 
-# Pushing a bare version tag (e.g. `2.0.0`, the form the 1.x tags use)
-# publishes the library to Maven Central and creates the GitHub Release.
-# The tag must match VERSION_NAME in gradle.properties; the fast CI gates
-# run first so a tag on an unchecked commit cannot ship.
-
 on:
   push:
-    tags:
-      - "[0-9]+.[0-9]+.[0-9]+"
+    tags: ["[0-9]*.[0-9]*.[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing X.Y.Z tag selected as the workflow ref
+        required: true
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  version:
+    name: Verify release tag and notes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the selected tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" ]]
+          test "$TAG" = "$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          python3 scripts/release_notes.py "$TAG" > release-notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  gates:
+    needs: version
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/_security.yml
+    with:
+      osv_scan_paths: .
+
+  build:
+    name: Build and test the Maven publication
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: scripts/android-gates.sh build
+      - run: scripts/stage-release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parchment-staged
+          path: build/release-inputs/
+          if-no-files-found: error
+
+  harden:
+    needs: [build, gates]
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+    uses: ./.github/workflows/_release_harden.yml
+    with:
+      artifact-pattern: parchment-staged
+      product: parchment
+
+  provenance:
+    needs: harden
+    permissions:
+      id-token: write
+      contents: write
+      actions: read
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@f7dd8c54c2067bafc12ca7a55595d5ee9b75204a # v2.1.0
+    with:
+      base64-subjects: ${{ needs.harden.outputs.hashes }}
+      provenance-name: parchment.intoto.jsonl
+      upload-assets: false
+      compile-generator: true
+
+  publish:
+    needs: [harden, provenance]
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: write # creates the GitHub Release
-
+      contents: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Check the tag matches VERSION_NAME
-        run: |
-          version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
-          if [ "$version" != "${GITHUB_REF_NAME}" ]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match VERSION_NAME=${version} in gradle.properties" >&2
-            exit 1
-          fi
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          java-version: "17"
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
           distribution: temurin
-
-      # Also validates gradle-wrapper.jar against the published checksums.
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Spotless, lint, unit tests
-        run: ./gradlew spotlessCheck :library:lintDebug :sample:lintDebug :library:test :sample:testDebugUnitTest
-
-      - name: Publish to Maven Central
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.provenance.outputs.provenance-name }}
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+      - name: Verify checksums and the Maven AAR
+        id: central
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check --strict SHA256SUMS)
+          aar="parchment-${GITHUB_REF_NAME}.aar"
+          base="https://repo.maven.apache.org/maven2/mobi/parchment/parchment/${GITHUB_REF_NAME}"
+          status=$(curl --retry 3 --silent --show-error --output "$RUNNER_TEMP/central.aar" --write-out '%{http_code}' "$base/$aar")
+          case "$status" in
+            200)
+              cmp "release/$aar" "$RUNNER_TEMP/central.aar"
+              pom="parchment-${GITHUB_REF_NAME}.pom"
+              curl --fail --retry 3 --silent --show-error --output "$RUNNER_TEMP/central.pom" "$base/$pom"
+              cmp "release/$pom" "$RUNNER_TEMP/central.pom"
+              echo "present=true" >> "$GITHUB_OUTPUT"
+              ;;
+            404) echo "present=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Maven Central returned HTTP $status" >&2; exit 1 ;;
+          esac
+      - name: Compare the staged AAR and POM before publishing to Maven Central
+        if: steps.central.outputs.present == 'false'
+        run: |
+          scripts/stage-release.sh
+          for artifact in build/release-inputs/*; do
+            cmp "$artifact" "release/$(basename "$artifact")"
+          done
+      - name: Publish the signed Maven artifacts
+        if: steps.central.outputs.present == 'false'
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
-        run: ./gradlew :library:publishAndReleaseToMavenCentral
-
-      # The release body is this version's CHANGELOG section: from its heading
-      # to the next `## [` heading.
-      - name: Create GitHub Release
+        run: |
+          set -euo pipefail
+          : "${ORG_GRADLE_PROJECT_mavenCentralUsername:?}" "${ORG_GRADLE_PROJECT_mavenCentralPassword:?}"
+          : "${ORG_GRADLE_PROJECT_signingInMemoryKey:?}" "${ORG_GRADLE_PROJECT_signingInMemoryKeyPassword:?}"
+          ./gradlew :library:publishAndReleaseToMavenCentral
+      - name: Publish the completed GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          awk -v v="${GITHUB_REF_NAME}" '
-            $0 ~ "^## \\[" v "\\]" { on = 1; next }
-            on && /^## \[/ { exit }
-            on { print }
-          ' CHANGELOG.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            echo "CHANGELOG.md has no [${GITHUB_REF_NAME}] section" >&2
-            exit 1
+          set -euo pipefail
+          if ! draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+              --title "$GITHUB_REF_NAME" --notes-file notes/release-notes.md
+          elif [ "$draft" = false ]; then
+            echo "The GitHub release is already published."
+            exit 0
           fi
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "${GITHUB_REF_NAME}" \
-            --notes-file release-notes.md \
-            library/build/outputs/aar/library-release.aar#parchment-${GITHUB_REF_NAME}.aar
+          gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false

@@ -15,12 +15,14 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -32,20 +34,21 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Build, test, lint, format
+        run: scripts/android-gates.sh build
 
-      - name: Spotless (google-java-format, license headers)
-        run: ./gradlew spotlessCheck
+      - name: Stage the Maven files for the release rehearsal
+        if: github.event_name == 'pull_request'
+        run: scripts/stage-release.sh
 
-      - name: Lint check
-        run: ./gradlew :library:lintDebug :sample:lintDebug
-
-      - name: Run unit tests
-        run: ./gradlew :library:test :sample:testDebugUnitTest
-
-      - name: Build library AAR and sample APK
-        run: ./gradlew :library:assembleRelease :sample:assembleDebug
+      - name: Upload the release rehearsal inputs
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parchment-staged
+          path: build/release-inputs/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload library AAR
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -83,11 +86,13 @@ jobs:
 
   instrumented:
     name: Instrumented tests (emulator)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -105,9 +110,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
       - name: Build library + test APKs
         run: ./gradlew :library:assembleDebug :library:assembleDebugAndroidTest
 
@@ -120,7 +122,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: ./gradlew :library:connectedDebugAndroidTest
+          script: scripts/android-gates.sh instrumented
 
       - name: Upload instrumented test results
         if: always()
@@ -129,3 +131,15 @@ jobs:
           name: instrumented-test-results
           path: library/build/reports/androidTests/
           retention-days: 7
+
+  rehearsal:
+    name: Release hardening (dry run)
+    if: github.event_name == 'pull_request'
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_release_harden.yml
+    with:
+      artifact-pattern: parchment-staged
+      product: parchment
+      dry-run: true
