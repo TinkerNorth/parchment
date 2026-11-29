@@ -6,7 +6,7 @@ targetSdk = "37"
 java = "17"
 spotless = "8.12.0"
 mavenPublish = "0.37.0"
-googleJavaFormat = "1.36.1"
+googleJavaFormat = "2.0.0"
 
 # Library
 androidxAnnotation = "1.11.0"

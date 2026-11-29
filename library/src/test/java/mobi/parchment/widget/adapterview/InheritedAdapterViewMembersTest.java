@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,6 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 /**
  * The rest of the inherited {@code android.widget.AdapterView} surface: what the items, the
@@ -169,6 +171,7 @@ public class InheritedAdapterViewMembersTest {
     }
 
     @Test
+    @Config(sdk = {Build.VERSION_CODES.N, Build.VERSION_CODES.N_MR1, Build.VERSION_CODES.BAKLAVA})
     public void theFocusableState_isNotRefreshedOnADataSetChange_unlikeThePlatformListView() {
         final InheritedListView listView = inflateListView();
         attach(listView);

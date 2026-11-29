@@ -1,24 +1,16 @@
 # Security policy: Parchment
 
 Parchment is an Android UI library with no network, storage, or permission
-surface of its own. Its security posture is the integrity of the code and
-the build: what ships is what is in `main`, built by CI, with dependencies
-that are scanned on every change.
+surface of its own. CI builds each release from the approved version tag
+and scans the runtime dependencies on every pull request.
 
 ---
 
 ## Reporting a vulnerability
 
-**Do not file a public issue for a suspected vulnerability.**
-
-Use one of:
-
-1. **GitHub private vulnerability reporting**: open the repo, click
-   *Security → Report a vulnerability*. This is preferred because it
-   creates a tracked advisory and a private discussion thread.
-2. **Email**: `security@tinkernorth.com` (PGP key on request).
-   Include the version (commit SHA or release tag), reproduction steps,
-   and impact.
+Report suspected vulnerabilities privately by email to `security@tinkernorth.com`.
+Include the affected release tag or commit, reproduction steps, and impact.
+A PGP key is available on request.
 
 ### Response SLA
 
@@ -52,8 +44,8 @@ Out of scope:
 
 | Version | Supported |
 |---|---|
-| `2.0.x` (Maven Central `mobi.parchment:parchment`) | Yes |
-| `1.6.x` (2014) | No. Unmaintained; upgrade to 2.0 |
+| 2.x releases of `mobi.parchment:parchment` | Yes. Include the affected version in your report. |
+| `1.6.x` (2014) | No. Unmaintained; upgrade to the current 2.x release |
 
 ---
 
@@ -61,10 +53,10 @@ Out of scope:
 
 **On every PR** (blocking):
 
-- Action-pin lint: every `uses:` line must reference a 40-char SHA.
-- Allowlist expiry: `.security/allowlist.yaml` entries must be unexpired.
+- External GitHub Actions and reusable workflows are pinned to 40-character commit SHAs.
+- Allowlist entries in `.security/allowlist.yaml` require a reason, owner and an expiry within 90 days.
 - Dependency review: GitHub advisory DB (PR-only).
-- OSV-Scanner: Gradle manifest deps, exact Maven coordinates.
+- OSV-Scanner checks the resolved Maven coordinates in the runtime lockfiles.
 - Gitleaks: secret scanning over the full history.
 - CodeQL: `java-kotlin`, security-extended + security-and-quality packs.
 - Gradle wrapper validation (checksums of `gradle-wrapper.jar` and the
@@ -74,16 +66,29 @@ Dependabot opens weekly PRs for Gradle dependencies and GitHub Actions.
 
 ---
 
-## Known gaps
+## Release verification
 
-- **No signed releases yet.** 2.0 has not been published. When it is,
-  releases will follow the TinkerNorth pattern: GPG-signed Maven artifacts,
-  `SHA256SUMS`, and provenance from a tag-triggered workflow. Until then
-  the only artifact is the AAR CI attaches to each run, built from a public
-  commit.
-- **Branch protection on `main`.** The org plan does not expose
-  required-status-check enforcement here; direct pushes are blocked by
-  convention only. The CI workflows are the de-facto gate.
-- **`gradle/verification-metadata.xml` is not committed.** Dependency
-  checksums are verified by Gradle only when a contributor generates the
-  file locally (see `CONTRIBUTING.md`).
+Maven Central carries the signed AAR, sources, Javadocs, and POM. The GitHub
+releases through 2.2.0 carry the AAR. The workflow prepared for 2.3.0 also
+attaches the POM, SHA-256 checksums, SPDX and CycloneDX inventories, Sigstore
+bundles, and SLSA provenance. Each pull request rehearses the signing process
+with a temporary key. The release run signs on the version tag and checks the
+staged files against the Maven publication. Published versions are listed in
+[Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/maven-metadata.xml).
+
+For a release that includes Sigstore bundles, download the AAR and its
+matching `.sigstore.json` from the GitHub release. Set `tag` to the bare
+release version and run the following command from their directory.
+
+```sh
+aar="parchment-${tag}.aar"
+cosign verify-blob \
+  --bundle "${aar}.sigstore.json" \
+  --certificate-identity "https://github.com/TinkerNorth/parchment/.github/workflows/_release_harden.yml@refs/tags/${tag}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "$aar"
+```
+
+Gradle dependency verification metadata is generated locally. See
+[the contributor guide](CONTRIBUTING.md#gradle-dependency-verification-gradleverification-metadataxml)
+for the regeneration command.
