@@ -17,12 +17,57 @@ MINIMUM_FRAMES = {"short": 1, "singleChange": 1, "steady": 24, "reverse": 24,
                   "fling": 5, "change": 12, "jump": 8}
 
 
+def check_motion(trial):
+    carousel = trial["scene"] == "carousel"
+    workload = trial["workload"]
+    start = trial["start_px"]
+    circumference = 1200 * 64
+    expected = {}
+    if workload in ("steady", "short"):
+        travel = 384 if workload == "steady" else 8
+        end = start + travel
+        expected.update(travel_px=travel, end_px=end % circumference if carousel else end)
+        if workload == "short":
+            expected["attached"] = 5
+    elif workload == "reverse":
+        turn = start + 192
+        expected.update(travel_px=384, end_px=start, turn_px=turn % circumference if carousel else turn)
+    elif workload in ("change", "singleChange"):
+        expected.update(travel_px=0, end_px=start, updates=24 if workload == "change" else 1)
+    elif workload == "jump":
+        previous = start
+        travel = 0
+        for index in range(16):
+            target = 64 * (900 if index % 2 == 0 else 60)
+            distance = abs(target - previous)
+            travel += min(distance, circumference - distance) if carousel else distance
+            previous = target
+        expected.update(travel_px=travel, end_px=previous)
+    elif workload == "fling":
+        travel = trial["travel_px"]
+        end = trial["end_px"]
+        delta = end - start
+        if carousel:
+            delta %= circumference
+        minimum = 192 if carousel else 64
+        failed = []
+        if travel < minimum:
+            failed.append("travel_px")
+        if delta < minimum or delta != travel or (carousel and end % 192 != 0):
+            failed.append("end_px")
+        return failed
+    return [key for key, value in expected.items() if trial[key] != value]
+
+
 def compare(left, right):
     if "trial_error" in left or "trial_error" in right:
         return ["trial_error"]
     reasons = [key for key in ("scene", "workload", "start_px", "end_px", "travel_px", "updates")
                if left[key] != right[key]]
-    if left["workload"] == "reverse" and left["turn_px"] != right["turn_px"]:
+    for error in check_motion(left) + check_motion(right):
+        if error not in reasons:
+            reasons.append(error)
+    if left["workload"] == "reverse" and "turn_px" not in reasons and left["turn_px"] != right["turn_px"]:
         reasons.append("turn_px")
     if min(left["frames"], right["frames"]) < MINIMUM_FRAMES[left["workload"]]:
         reasons.append("frames")
@@ -80,7 +125,7 @@ def main():
     compilation = device.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE)
     if "Success" not in compilation:
         raise RuntimeError("Could not precompile benchmark APK: " + compilation)
-    metadata = {"label": args.label, "serial": args.serial,
+    metadata = {"label": args.label, "serial": args.serial, "host_logical_cpus": os.cpu_count(),
                 "apk_sha256": hashlib.sha256(args.apk.read_bytes()).hexdigest(),
                 "fingerprint": device.run("shell", "getprop", "ro.build.fingerprint"),
                 "emulator": device.run("shell", "getprop", "ro.kernel.qemu") == "1",
@@ -97,8 +142,11 @@ def main():
                     for attempt in range(3):
                         samples = []
                         for engine in order:
+                            load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
                             try:
-                                samples.append(device.trial(scene, engine, workload))
+                                sample = device.trial(scene, engine, workload)
+                                sample["host_load_1min_at_start"] = load
+                                samples.append(sample)
                             except RuntimeError as failure:
                                 samples.append(dict(scene=scene, engine=engine, workload=workload,
                                                     trial_error=str(failure)))

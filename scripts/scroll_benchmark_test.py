@@ -24,9 +24,52 @@ class GeometryComparisonTest(unittest.TestCase):
     def test_different_snap_target_is_different_work(self):
         self.assertIn("end_px", compare(self.sample, dict(self.sample, end_px=576)))
 
+    def test_stationary_matched_steady_scroll_is_incomplete(self):
+        row = dict(self.sample, end_px=0, travel_px=0)
+        self.assertIn("travel_px", compare(row, dict(row)))
+
+    def test_short_probe_requires_five_attached_cards(self):
+        row = dict(self.sample, workload="short", end_px=8, travel_px=8, attached=4)
+        self.assertIn("attached", compare(row, dict(row)))
+
+    def test_all_prescribed_content_changes_must_be_delivered_without_scrolling(self):
+        for workload, updates in (("change", 24), ("singleChange", 1)):
+            with self.subTest(workload=workload):
+                row = dict(self.sample, workload=workload, updates=updates, end_px=0, travel_px=0)
+                self.assertEqual([], compare(row, dict(row)))
+                row["updates"] = 0
+                self.assertIn("updates", compare(row, dict(row)))
+
+    def test_deep_jump_requires_every_logical_window_change(self):
+        row = dict(self.sample, workload="jump", end_px=3840, travel_px=3840)
+        self.assertIn("travel_px", compare(row, dict(row)))
+
     def test_matching_reversal_endpoints_require_the_same_turning_point(self):
         reverse = dict(self.sample, workload="reverse", turn_px=192)
         self.assertIn("turn_px", compare(reverse, dict(reverse, turn_px=-192)))
+
+    def test_two_stationary_reversals_do_not_satisfy_the_requested_distance(self):
+        row = dict(self.sample, workload="reverse", start_px=0, end_px=0, turn_px=0, travel_px=0)
+        self.assertIn("travel_px", compare(row, dict(row)))
+        self.assertIn("turn_px", compare(row, dict(row)))
+
+    def test_legitimate_reversal_turns_at_the_circular_seam(self):
+        row = dict(self.sample, scene="carousel", workload="reverse", start_px=76608,
+                   end_px=76608, turn_px=0, travel_px=384)
+        self.assertEqual([], compare(row, dict(row)))
+
+    def test_matching_fling_no_ops_are_rejected_for_both_scenes(self):
+        for scene in ("list", "carousel"):
+            with self.subTest(scene=scene):
+                row = dict(self.sample, scene=scene, workload="fling", start_px=0, end_px=0, travel_px=0)
+                self.assertIn("travel_px", compare(row, dict(row)))
+
+    def test_fling_must_actually_land_forward_after_crossing_the_seam(self):
+        row = dict(self.sample, scene="carousel", workload="fling", start_px=76608,
+                   end_px=192, travel_px=384)
+        self.assertEqual([], compare(row, dict(row)))
+        row["end_px"] = row["start_px"]
+        self.assertIn("end_px", compare(row, dict(row)))
 
     def test_dropped_frame_reports_invalidate_timing(self):
         self.assertIn("dropped_reports", compare(self.sample, dict(self.sample, dropped_reports=2)))
@@ -38,7 +81,7 @@ class GeometryComparisonTest(unittest.TestCase):
         self.assertIn("frames", compare(self.sample, dict(self.sample, frames=2)))
 
     def test_single_frame_operation_probe_can_have_one_sample(self):
-        probe = dict(self.sample, workload="short", frames=1)
+        probe = dict(self.sample, workload="short", frames=1, attached=5, end_px=8, travel_px=8)
         self.assertEqual([], compare(probe, dict(probe)))
 
     def test_runner_preserves_mismatched_raw_trials_and_returns_failure(self):

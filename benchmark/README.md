@@ -2,6 +2,8 @@
 
 The benchmark application compares Parchment with AndroidX RecyclerView 1.4.0. It runs on Android 12 (API 31) or newer and has a non-debuggable, shell-profileable release build. Its local debug signing key allows installation on a test device. RecyclerView is a dependency of this application only.
 
+The [API 35 results](results/README.md) include all measured pairs and warmups for the ordinary list and circular carousel. To reproduce the 2.3.0 input, build `:library:assembleRelease` from commit `7cd0772` in a separate checkout and use its `library/build/outputs/aar/library-release.aar`.
+
 Build the two APKs in the same checkout. Supply the release AAR from the baseline revision for the first build. The second build defaults to the library sources in this checkout. Supply `-PbenchmarkAar=/absolute/path/to/candidate.aar` to use a packaged candidate instead.
 
 ```sh
@@ -38,3 +40,16 @@ python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchma
 ## Reading the results
 
 The window records Android FrameMetrics on a dedicated thread. The measurement interval excludes activity startup and warmup. `p50_ms`, `p95_ms` and `p99_ms` describe the measured window frames' total durations. A frame misses its deadline when its total duration exceeds Android's deadline for that frame. The positive-overrun percentiles include zero for frames that meet their deadline. Trials with dropped timing reports are flagged. The row counters track new card instances, binds, child measurements and child layouts. Android can deliver different numbers of frames for the same work. Compare matched pairs and keep emulator and physical-hardware measurements separate. [Android FrameMetrics](https://developer.android.com/reference/android/view/FrameMetrics)
+
+## Feature comparison
+
+| Area | Parchment 2.4.0 candidate | RecyclerView 1.4.0 |
+| --- | --- | --- |
+| Scrolling layouts | Built-in lists, grids, repeating tile patterns, circular scrolling and snap modes | Linear, grid and staggered grids, replaceable layout managers and snap helpers |
+| List changes | Range and payload notifications, stable-ID snapshots, retained unchanged windows. A visible regroup can rebuild the window. | Adapter notifications and DiffUtil with caller-defined identity and individual edit operations |
+| Prefetch | One adjacent position per widget with an opt-in bound cache | Prioritizes requests across widgets and can prefetch nested RecyclerViews |
+| Nested scrolling | Platform drag consumption and fling handoff | Also dispatches non-touch nested scroll deltas as a fling settles |
+| Animations and gestures | Opt-in insert, move, remove and change transitions plus drag and swipe callbacks with accessibility actions | Replaceable ItemAnimator, pre-layout animation support and ItemTouchHelper |
+| Composition | SectionAdapter reserves its view-type capacity. Sections can use positional or globally unique stable IDs. | ConcatAdapter also supports isolated stable IDs and opt-in shared view types |
+
+For an unstructured full refresh or restored state, resolving a moved or missing stable ID in Parchment can scan the adapter on the UI thread. Granular updates carry position mappings. The timed content-update workload uses granular notifications for both current implementations. [AndroidX RecyclerView 1.4.0 source](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.4.0/recyclerview-1.4.0-sources.jar)
