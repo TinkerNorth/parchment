@@ -16,7 +16,9 @@ All notable changes to Parchment, newest first. The format follows
 
 - Optional position caching and deadline-aware adjacent item prefetch for recurring binds.
 - Range and payload notifications, asynchronous stable-ID list updates and adapter composition.
+- Stable-ID adapters restore the viewport, selection and focused control after a reorder or view recreation, including when data arrives later.
 - Directional keyboard navigation, collection accessibility actions and item metadata, and nested drag and fling coordination.
+- Optional drag-to-reorder and swipe actions with accessibility equivalents, plus insert, remove, move and change animations.
 - A release-mode scrolling benchmark with a RecyclerView 1.4.0 comparator and paired-trial validation.
 
 ## [2.3.0] - 2026-11-29

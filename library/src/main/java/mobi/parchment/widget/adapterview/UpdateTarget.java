@@ -21,6 +21,15 @@ final class UpdateTarget {
         return new UpdateTarget(position, id);
     }
 
+    static UpdateTarget copy(final UpdateTarget source) {
+        if (source == null || source.mPosition == LayoutManager.INVALID_POSITION) return null;
+        return new UpdateTarget(source.mPosition, source.mId);
+    }
+
+    Long getId() {
+        return mId;
+    }
+
     int getPosition() {
         return mPosition;
     }

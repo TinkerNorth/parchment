@@ -26,6 +26,11 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean usesStandardCellLayout() {
+        return getClass() == ListLayoutManager.class;
+    }
+
+    @Override
     public void measure(final View view, final ViewGroup viewGroup) {
         final int heightMeasureSpec = getChildHeightMeasureSpec(0);
         final int widthMeasureSpec = getChildWidthMeasureSpec(0);

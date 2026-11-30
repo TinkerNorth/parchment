@@ -1112,9 +1112,11 @@ clicks still reach `OnItemClickListener` through `AdapterView.performItemClick`.
 
 ## Saved state
 
-`LayoutManagerState` (a `View.BaseSavedState`) persists the scroll offset
-and the first visible cell's adapter position, so rotation restores the
-same content position without the adapter's help.
+`LayoutManagerState` persists the scroll offset and the first visible cell's adapter
+position. For stable-ID adapters, `StableLayoutManagerState` also records the
+identities of the anchor, selection and focused row, along with the focused
+descendant's view ID. Restoration waits until the adapter has rows and can
+resolve those identities. Existing positional parcels remain readable.
 
 ## Where to look
 

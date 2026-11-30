@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="parchment_move_earlier" />
+    <item type="id" name="parchment_move_later" />
+    <item type="id" name="parchment_swipe_start" />
+    <item type="id" name="parchment_swipe_end" />
+    <string name="parchment_move_earlier">Move earlier</string>
+    <string name="parchment_move_later">Move later</string>
+    <string name="parchment_swipe_left">Swipe left</string>
+    <string name="parchment_swipe_right">Swipe right</string>
+    <string name="parchment_swipe_up">Swipe up</string>
+    <string name="parchment_swipe_down">Swipe down</string>
+</resources>

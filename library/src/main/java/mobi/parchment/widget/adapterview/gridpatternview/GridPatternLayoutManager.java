@@ -96,6 +96,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    protected boolean usesStandardCellLayout() {
+        return getClass() == GridPatternLayoutManager.class;
+    }
+
+    @Override
     public View getLastView(final GridPatternGroup gridPatternGroup) {
         final View lastView = gridPatternGroup.getLastView();
         return lastView;
@@ -277,13 +282,17 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    protected int getCellBreadthUnits(final int cell) {
+        final GridPatternGroupDefinition group = getGridPatternGroupDefinitionForCellPosition(cell);
+        return isVerticalScroll() ? group.getWidth() : group.getHeight();
+    }
+
+    @Override
     protected int getCollectionBreadth() {
         int maximum = 1;
         final int used = Math.min(getCellCount(), mGridPatternGroupDefinitions.size());
         for (int index = 0; index < used; index++) {
-            final GridPatternGroupDefinition group = mGridPatternGroupDefinitions.get(index);
-            final int breadth = isVerticalScroll() ? group.getWidth() : group.getHeight();
-            maximum = Math.max(maximum, breadth);
+            maximum = Math.max(maximum, getCellBreadthUnits(index));
         }
         return maximum;
     }

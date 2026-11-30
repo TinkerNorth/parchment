@@ -97,7 +97,10 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
     @Override
     public boolean performAccessibilityAction(
             final View host, final int action, final Bundle args) {
-        return mOriginal.performAccessibilityAction(host, action, args);
+        if (mOriginal.performAccessibilityAction(host, action, args)) return true;
+        final ViewParent parent = host.getParent();
+        return parent instanceof AbstractAdapterView
+                && ((AbstractAdapterView<?, ?>) parent).performItemAction(host, action);
     }
 
     @Override

@@ -15,12 +15,13 @@ A null payload runs the usual `getView(position, convertView, parent)` bind for 
 
 When a structural edit preserves every drawn row, its view type and the window’s cell geometry, Parchment can keep the attached views in place. A typical prepend above a list or append beyond its viewport needs no binds or layouts. Changes to visible membership or grouping rebuild the drawn cells on the next layout. Parchment remaps the selected row, focused row and first drawn cell through each edit. Give a focusable descendant a view ID to restore focus to that control. Viewport bounds and grid cell grouping constrain the final scroll offset. For a full `notifyDataSetChanged()`, adapters declaring `hasStableIds()` can preserve these identities by returning a unique, persistent `long` from `getItemId(position)`. If the selected item disappears, selection falls back to its previous index clamped to the new list. An empty list clears selection.
 
+Stable-ID adapters also save the scroll anchor’s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable.
+
 ## Asynchronous snapshots
 
 Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list.
 
 Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. The application controls the worker executor's lifetime.
-
 
 ## Combining adapters
 

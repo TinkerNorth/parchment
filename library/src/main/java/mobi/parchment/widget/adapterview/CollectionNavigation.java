@@ -101,9 +101,11 @@ final class CollectionNavigation {
             final boolean along) {
         final int cellCount = mLayout.getCellCount();
         int cell = mLayout.getCellPosition(source);
+        final int sourceUnits = mLayout.getCellBreadthUnits(cell);
         mLayout.getItemBoundsInCell(source, mSource);
         for (int visited = 0; visited < cellCount; visited++) {
-            final int target = nearestInCell(cell, source, horizontal, forward, visited == 0);
+            final int target =
+                    nearestInCell(cell, source, sourceUnits, horizontal, forward, visited == 0);
             if (target != LayoutManager.INVALID_POSITION) return target;
             if (!along) break;
             cell += forward ? 1 : -1;
@@ -118,11 +120,15 @@ final class CollectionNavigation {
     private int nearestInCell(
             final int cell,
             final int source,
+            final int sourceUnits,
             final boolean horizontal,
             final boolean forward,
             final boolean sameCell) {
         final int first = mLayout.getFirstAdapterPositionInCell(cell);
         final int last = Math.min(mView.getCount() - 1, mLayout.getLastAdapterPositionInCell(cell));
+        final int targetUnits = mLayout.getCellBreadthUnits(cell);
+        final long sourceStart = (long) (horizontal ? mSource.top : mSource.left) * targetUnits;
+        final long sourceEnd = (long) (horizontal ? mSource.bottom : mSource.right) * targetUnits;
         int best = LayoutManager.INVALID_POSITION;
         boolean bestOverlap = false;
         long bestMajor = Long.MAX_VALUE;
@@ -131,13 +137,12 @@ final class CollectionNavigation {
             if (position == source || !enabled(position)) continue;
             mLayout.getItemBoundsInCell(position, mCandidate);
             if (sameCell && !isInDirection(horizontal, forward)) continue;
-            final int start = horizontal ? mCandidate.top : mCandidate.left;
-            final int end = horizontal ? mCandidate.bottom : mCandidate.right;
-            final int sourceStart = horizontal ? mSource.top : mSource.left;
-            final int sourceEnd = horizontal ? mSource.bottom : mSource.right;
+            final long start = (long) (horizontal ? mCandidate.top : mCandidate.left) * sourceUnits;
+            final long end =
+                    (long) (horizontal ? mCandidate.bottom : mCandidate.right) * sourceUnits;
             final boolean overlap = start < sourceEnd && end > sourceStart;
             final long major = leadingEdge(mCandidate, horizontal, forward);
-            final long minor = Math.abs((long) start + end - sourceStart - sourceEnd);
+            final long minor = Math.abs(start + end - sourceStart - sourceEnd);
             if (best != LayoutManager.INVALID_POSITION && !overlap && bestOverlap) continue;
             if (overlap == bestOverlap
                     && (major > bestMajor || major == bestMajor && minor >= bestMinor)) continue;

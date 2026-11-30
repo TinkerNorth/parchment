@@ -346,6 +346,30 @@ re-evaluates on attach, so it comes back showing the wrong one of the two
 no empty view set nothing touches the view's visibility, which is the
 framework's own guard.
 
+**Row gestures.** Call `setOnItemGestureListener(listener)` to enable drag
+and swipe for eligible rows. A long press picks up a row when
+`canDrag(position)` returns true. Drop it over another row to receive
+`onMove(from, to)`. Holding it at either viewport edge scrolls to further
+items. A perpendicular swipe of at least half the row's breadth calls
+`onSwipe(position, direction)` when `canSwipe(position, direction)` allows
+it. Directions are `View.FOCUS_LEFT` and `View.FOCUS_RIGHT` for a vertical
+list, or `View.FOCUS_UP` and `View.FOCUS_DOWN` for a horizontal list.
+
+The callback owns the data. For a reorder, move the item to its destination
+in the model, call `notifyItemRangeMoved(from, to, 1)`, and return true. A
+swipe can remove the item, archive it or perform another app action. Return
+true when the action succeeds. Eligible rows also expose accessibility
+actions for moving one position earlier or later and swiping in each
+permitted direction. Pass null to remove the listener and cancel a gesture.
+
+**Item animations.** Call `setItemAnimationsEnabled(true)` to animate granular
+adapter updates. Visible survivors move from their former coordinates, new
+rows fade in, changed rows brighten back to their bound alpha, and removed
+rows fade out in the collection overlay. Consecutive updates before a layout
+compose their old-to-new positions. Turning animations off, replacing the
+adapter or detaching the collection releases outgoing rows and restores
+adapter-supplied alpha and translation.
+
 **Keyboard and D-pad.** Arrow keys move to the next enabled adapter item in the
 chosen direction and bring it into view. Grids preserve the current lane when
 possible. Patterned grids use the item rectangles, including spans and the
@@ -354,6 +378,10 @@ between the first and last groups. An arrow at a finite edge stays available
 for the containing screen to move focus. Focusable controls inside a row
 receive keys first. Rows of plain text use the collection's own keyboard focus
 and selection.
+
+An empty adapter releases keyboard and touch-mode focus. When rows arrive,
+the collection reapplies the requested focus settings. The focus-state
+comparison with platform `ListView` runs on APIs 24, 25 and 36.
 
 **Accessibility.** The collection node reports row and column counts. Each
 attached item reports its current row, column, spans and selected state.
@@ -377,14 +405,6 @@ parent can also take a fling before Parchment starts one. Set
 in the SDK stubs and cannot be overridden; they answer from `AdapterView`'s own
 fields, which is correct here because Parchment sets those listeners through
 `super`.
-
-`AdapterView` refreshes its focusable state from its private
-`mDesiredFocusableState` and `mDesiredFocusableInTouchModeState` when the data
-set changes, and Parchment does not: a view made focusable while its adapter
-had items stays focusable when the adapter empties, where a platform `ListView`
-would not
-(`theFocusableState_isNotRefreshedOnADataSetChange_unlikeThePlatformListView`).
-The focus-state comparison runs against APIs 24, 25 and 36.
 
 A detached view reports nothing visible, because the engine drops its cells on
 detach; a platform `ListView` keeps its children and keeps reporting them

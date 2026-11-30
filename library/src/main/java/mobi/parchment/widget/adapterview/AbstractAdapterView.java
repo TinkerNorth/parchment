@@ -47,10 +47,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             new ScrollListenerDispatcher();
     private boolean mAnimationFrameRequested;
     private AdjacentPrefetch mPrefetch;
+    private ItemGestures mItemGestures;
+    private ItemTransitions mItemTransitions;
     private CollectionNavigation mNavigation;
     private CollectionAccessibility mAccessibility;
     private NestedDrag mNestedDrag;
     private boolean mKeyboardFocusable;
+    private boolean mAutomaticFocus;
+    private boolean mTouchFocusable;
     private boolean mDispatchingTouch;
     private boolean mGestureObserved;
     private boolean mGestureConsumed;
@@ -85,6 +89,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         try {
             mKeyboardFocusable =
                     input.getBoolean(R.styleable.AbstractAdapterView_android_focusable, true);
+            mAutomaticFocus =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                            && input.getInt(
+                                            R.styleable.AbstractAdapterView_android_focusable,
+                                            FOCUSABLE)
+                                    == FOCUSABLE_AUTO;
+            mTouchFocusable = isFocusableInTouchMode();
             setNestedScrollingEnabled(
                     input.getBoolean(
                             R.styleable.AbstractAdapterView_android_nestedScrollingEnabled, true));
@@ -233,11 +244,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         adapterViewManager.registerDataSetObserver(mDataSetObserver);
         layoutManager.listenForDataSetChanges();
+        refreshAdapterFocus();
         updateTheEmptyViewVisibility();
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelItemInteractions();
         super.onDetachedFromWindow();
         cancelPrefetch();
         final AdapterViewManager adapterViewManager =
@@ -285,6 +298,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setFocusable(final boolean focusable) {
         mKeyboardFocusable = focusable;
+        mAutomaticFocus = false;
+        if (!focusable) mTouchFocusable = false;
         super.setFocusable(focusable);
     }
 
@@ -292,28 +307,47 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @RequiresApi(Build.VERSION_CODES.O)
     public void setFocusable(final int focusable) {
         mKeyboardFocusable = focusable != NOT_FOCUSABLE;
+        mAutomaticFocus = focusable == FOCUSABLE_AUTO;
+        if (focusable == NOT_FOCUSABLE) mTouchFocusable = false;
         super.setFocusable(focusable);
     }
 
-    private void enableKeyboardFocusWhenPopulated() {
-        if (mKeyboardFocusable && !isFocusable() && getCount() > 0) super.setFocusable(true);
+    @Override
+    public void setFocusableInTouchMode(final boolean focusable) {
+        mTouchFocusable = focusable;
+        if (focusable) {
+            mKeyboardFocusable = true;
+            mAutomaticFocus = false;
+        }
+        super.setFocusableInTouchMode(focusable);
+    }
+
+    private void refreshAdapterFocus() {
+        super.setFocusableInTouchMode(mTouchFocusable);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mAutomaticFocus) {
+            super.setFocusable(FOCUSABLE_AUTO);
+        } else {
+            super.setFocusable(mKeyboardFocusable);
+        }
     }
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
         cancelPrefetch();
+        cancelItemInteractions();
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.replaceAdapter(adapter);
 
-        enableKeyboardFocusWhenPopulated();
+        refreshAdapterFocus();
         updateTheEmptyViewVisibility();
         requestLayout();
     }
 
     private void onAdapterDataSetChanged() {
         cancelPrefetch();
-        enableKeyboardFocusWhenPopulated();
+        cancelItemInteractions();
+        refreshAdapterFocus();
         updateTheEmptyViewVisibility();
         requestLayout();
         invalidate();
@@ -366,6 +400,33 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int measuredWidth = scrollDirectionManager.toWidth(size, breadth);
         final int measuredHeight = scrollDirectionManager.toHeight(size, breadth);
         setMeasuredDimension(measuredWidth, measuredHeight);
+    }
+
+    /** Enables long-press reorder and cross-axis swipes. Pass null to disable both. */
+    public void setOnItemGestureListener(final OnItemGestureListener listener) {
+        if (mItemGestures != null) mItemGestures.cancel();
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        mItemGestures = listener == null ? null : new ItemGestures(this, listener, layout);
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+    }
+
+    /** Animates visible row changes from granular adapter notifications. Disabled by default. */
+    public void setItemAnimationsEnabled(final boolean enabled) {
+        if (enabled == (mItemTransitions != null)) return;
+        if (mItemTransitions != null) mItemTransitions.cancel();
+        mItemTransitions = enabled ? new ItemTransitions(this) : null;
+        mAdapterViewInitializer.getLayoutManager().setItemTransitions(mItemTransitions);
+    }
+
+    @Override
+    public void setEnabled(final boolean enabled) {
+        if (!enabled) cancelItemInteractions();
+        super.setEnabled(enabled);
+    }
+
+    private void cancelItemInteractions() {
+        if (mItemGestures != null) mItemGestures.cancel();
+        if (mItemTransitions != null) mItemTransitions.cancel();
     }
 
     public void setOnScrollListener(final OnScrollListener onScrollListener) {
@@ -450,6 +511,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
 
         layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
+        if (mItemTransitions != null) mItemTransitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
         if (applied != 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
         return applied;
@@ -472,6 +534,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void describeItem(final View item, final AccessibilityNodeInfo info) {
         mAccessibility.describeItem(item, info);
+        if (mItemGestures != null) mItemGestures.describe(getPositionForView(item), info);
+    }
+
+    final boolean performItemAction(final View item, final int action) {
+        return mItemGestures != null && mItemGestures.perform(getPositionForView(item), action);
     }
 
     final void focusItem(final int target, final int direction) {
@@ -524,7 +591,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && canScrollInDirection(direction);
     }
 
-    private int scrollForInput(final int displacement) {
+    final int scrollForInput(final int displacement) {
         final Animation animation =
                 mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
@@ -550,6 +617,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean dispatchTouchEvent(final MotionEvent event) {
+        if (mItemGestures != null && mItemGestures.touch(event)) return true;
+        return dispatchCollectionTouch(event);
+    }
+
+    final void cancelCollectionTouch(final MotionEvent source) {
+        final MotionEvent cancel = MotionEvent.obtain(source);
+        try {
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            dispatchCollectionTouch(cancel);
+        } finally {
+            cancel.recycle();
+        }
+    }
+
+    private boolean dispatchCollectionTouch(final MotionEvent event) {
         mDispatchingTouch = true;
         mGestureObserved = false;
         mHandledOwnTouch = false;
@@ -610,6 +692,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean addViewInAdapterView(
             final View child, final int index, final LayoutParams layoutParams) {
+        if (mItemTransitions != null) mItemTransitions.beforeAttach(child);
         ItemAccessibilityDelegate.bind(child);
         final int childCount = getChildCount();
         final int drawPosition = Math.min(index, childCount);
@@ -620,7 +703,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void removeViewInAdapterView(final View view) {
+        if (mItemGestures != null) mItemGestures.removed(view);
         removeViewInLayout(view);
+        if (mItemTransitions != null && mItemTransitions.removed(view)) {
+            mAdapterViewInitializer.getAdapterViewManager().discard(view);
+        }
         invalidate();
     }
 
@@ -674,6 +761,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean onLongClick(final View view) {
+        if (mItemGestures != null && mItemGestures.pickUp(view)) return true;
         final OnItemLongClickListener onItemLongClickListener = getOnItemLongClickListener();
         if (onItemLongClickListener == null || view == null) return false;
 
@@ -758,9 +846,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
+            if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             if (!update.changesStructure()) return;
             mView.cancelPrefetch();
-            mView.enableKeyboardFocusWhenPopulated();
+            mView.refreshAdapterFocus();
             mView.updateTheEmptyViewVisibility();
         }
 

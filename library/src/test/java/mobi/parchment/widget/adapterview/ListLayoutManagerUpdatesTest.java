@@ -8,6 +8,9 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import android.app.Activity;
 import android.database.DataSetObserver;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -211,6 +214,7 @@ public class ListLayoutManagerUpdatesTest {
 
     @Test
     public void prependAndRemoveBeforeDrawnWindow_retainEveryCardWithoutBindOrLayout() {
+        showPartiallyScrolledWindow();
         mList.setSelection(2);
         layout();
         final View first = mList.getChildAt(0);
@@ -225,16 +229,37 @@ public class ListLayoutManagerUpdatesTest {
         assertThat(mList.getChildAt(0)).isSameAs(first);
         assertThat(mList.getChildAt(4)).isSameAs(last);
         assertThat(first.getTop()).isEqualTo(top);
-        assertThat(mList.getPositionForView(first)).isEqualTo(1);
+        assertThat(mList.getPositionForView(first)).isEqualTo(2);
         assertThat(mList.getSelectedItemPosition()).isEqualTo(3);
         assertThat(mList.isLayoutRequested()).isFalse();
         mRows.mIds.remove(0);
         mRows.notifyItemRangeRemoved(0, 1);
-        assertThat(mList.getPositionForView(first)).isZero();
+        assertThat(mList.getPositionForView(first)).isEqualTo(1);
         assertThat(mList.getSelectedItemPosition()).isEqualTo(2);
         assertThat(mList.getSelectedItemId()).isEqualTo(12);
         assertThat(mList.isLayoutRequested()).isFalse();
         assertThat(mRows.mBinds).isEmpty();
+    }
+
+    @Test
+    public void keyboardSelectionAfterAPrependUpdatesBothDrawnSelectionStates() {
+        mList.setSelection(2);
+        layout();
+        final View selected = mList.getSelectedView();
+        assertThat(selected.isSelected()).isTrue();
+        mRows.mIds.add(0, 99);
+        mRows.notifyItemRangeInserted(0, 1);
+        assertThat(mList.getSelectedView()).isSameAs(selected);
+        mList.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        mList.setFocusableInTouchMode(true);
+        assertThat(mList.requestFocus()).isTrue();
+        assertThat(
+                        mList.dispatchKeyEvent(
+                                new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)))
+                .isTrue();
+        assertThat(mList.getSelectedItemPosition()).isEqualTo(2);
+        assertThat(mList.getSelectedView().isSelected()).isTrue();
+        assertThat(selected.isSelected()).isFalse();
     }
 
     @Test
@@ -283,6 +308,194 @@ public class ListLayoutManagerUpdatesTest {
         assertThat(mList.getChildAt(2).getTag()).isEqualTo(13);
         assertThat(mList.getChildAt(3).getTag()).isEqualTo(12);
         assertThat(mList.getSelectedItemPosition()).isEqualTo(3);
+    }
+
+    @Test
+    public void parcelledStableState_restoresReorderedAnchorSelectionAndFocus() {
+        showPartiallyScrolledWindow();
+        mList.setSelection(2);
+        layout();
+        final View descendant = mList.getSelectedView().findViewById(Rows.CHILD);
+        assertThat(descendant.requestFocus()).isTrue();
+        final Parcelable state = parcelRoundTrip(mList.onSaveInstanceState());
+        final Rows next = reorderedRows();
+        recreate();
+        mList.setAdapter(next);
+        mList.onRestoreInstanceState(state);
+        layout();
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(2);
+        assertThat(mList.getChildAt(0).getTop()).isEqualTo(-16);
+        assertThat(mList.getSelectedItemPosition()).isEqualTo(3);
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+        assertThat(mList.findFocus()).isSameAs(mList.getSelectedView().findViewById(Rows.CHILD));
+    }
+
+    @Test
+    public void pendingStableState_survivesEmptyLayoutResaveAndLateData() {
+        mList.setSelection(1);
+        layout();
+        final Parcelable state = parcelRoundTrip(mList.onSaveInstanceState());
+        recreate();
+        mList.onRestoreInstanceState(state);
+        layout();
+        final Parcelable pending = parcelRoundTrip(mList.onSaveInstanceState());
+        recreate();
+        mList.onRestoreInstanceState(pending);
+        final Rows empty = new Rows();
+        empty.mIds.clear();
+        mList.setAdapter(empty);
+        layout();
+        empty.mIds.addAll(reorderedRows().mIds);
+        empty.notifyItemRangeInserted(0, empty.getCount());
+        layout();
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(1);
+        assertThat(mList.getSelectedItemPosition()).isEqualTo(2);
+        assertThat(mList.getSelectedItemId()).isEqualTo(11);
+    }
+
+    @Test
+    public void missingSavedIds_clampToTheSurvivingRows() {
+        mList.setSelection(3);
+        layout();
+        final Parcelable state = parcelRoundTrip(mList.onSaveInstanceState());
+        recreate();
+        final Rows next = new Rows();
+        next.mIds.clear();
+        next.mIds.addAll(Arrays.asList(91, 92));
+        mList.setAdapter(next);
+        mList.onRestoreInstanceState(state);
+        layout();
+        assertThat(mList.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(mList.getSelectedItemId()).isEqualTo(92);
+    }
+
+    @Test
+    public void legacyParcelRestoresPositionAndConsumesOnlyItsOwnFields() {
+        final Parcelable legacy = new LayoutManagerState<>(View.BaseSavedState.EMPTY_STATE, -16, 1);
+        final Parcelable restored = parcelRoundTrip(legacy);
+        recreate();
+        mList.setAdapter(mRows);
+        mList.onRestoreInstanceState(restored);
+        layout();
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(1);
+        assertThat(mList.getChildAt(0).getTop()).isEqualTo(-16);
+    }
+
+    @Test
+    public void saveWhileStructuralLayoutIsPending_retainsTheRemappedIdentities() {
+        mList.setSelection(2);
+        layout();
+        Collections.swap(mRows.mIds, 2, 3);
+        mRows.notifyItemRangeMoved(2, 3, 1);
+        assertThat(mList.getChildCount()).isZero();
+        final Parcelable saved = parcelRoundTrip(mList.onSaveInstanceState());
+        final Rows next = new Rows();
+        Collections.rotate(next.mIds, 1);
+        recreate();
+        mList.setAdapter(next);
+        mList.onRestoreInstanceState(saved);
+        layout();
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(1);
+    }
+
+    @Test
+    public void restoringIntoAnAlreadyDrawnWindow_requestsAReplacementLayout() {
+        mList.setSelection(2);
+        layout();
+        final Parcelable original = parcelRoundTrip(mList.onSaveInstanceState());
+        mList.setSelection(3);
+        layout();
+        mList.onRestoreInstanceState(original);
+        assertThat(mList.isLayoutRequested()).isTrue();
+        layout();
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+    }
+
+    private void showPartiallyScrolledWindow() {
+        recreate();
+        mList.setAdapter(mRows);
+        final Parcelable state = new LayoutManagerState<>(View.BaseSavedState.EMPTY_STATE, -16, 1);
+        mList.onRestoreInstanceState(state);
+        layout();
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(1);
+        assertThat(mList.getChildAt(0).getTop()).isEqualTo(-16);
+    }
+
+    private Rows reorderedRows() {
+        final Rows next = new Rows();
+        next.mIds.add(0, 80);
+        return next;
+    }
+
+    private void recreate() {
+        mContent.removeView(mList);
+        final View inflated =
+                View.inflate(mContent.getContext(), R.layout.surface_vertical_list_view, null);
+        mList = inflated.findViewById(R.id.surface_vertical_list_view);
+        mList.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        mContent.addView(mList, new FrameLayout.LayoutParams(SIZE, SIZE));
+    }
+
+    // API 21 reads a Parcelable through the untyped class-loader overload.
+    @SuppressWarnings("deprecation")
+    private Parcelable parcelRoundTrip(final Parcelable state) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeParcelable(state, 0);
+            parcel.writeInt(9876);
+            parcel.setDataPosition(0);
+            final Parcelable result =
+                    parcel.readParcelable(LayoutManagerState.class.getClassLoader());
+            assertThat(parcel.readInt()).isEqualTo(9876);
+            return result;
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void legacyFullShrinksBeforeLayout_keepTheSelectedPositionInRange() {
+        mRows.mStable = false;
+        mList.setSelection(3);
+        layout();
+        mRows.mIds.subList(6, 8).clear();
+        mRows.notifyDataSetChanged();
+        mRows.mIds.subList(1, 6).clear();
+        mRows.notifyDataSetChanged();
+        assertThat(mList.getSelectedItemPosition()).isZero();
+        assertThat(mList.getSelectedItemId()).isEqualTo(10);
+        layout();
+        assertThat(mList.getSelectedView()).isSameAs(mList.getChildAt(0));
+    }
+
+    @Test
+    public void removingTheSelectedStableId_notifiesItsReplacementAtTheSamePosition() {
+        final Selections changes = new Selections();
+        mList.setOnItemSelectedListener(changes);
+        mList.setSelection(2);
+        layout();
+        mRows.mIds.remove(2);
+        mRows.notifyItemRangeRemoved(2, 1);
+        layout();
+        assertThat(changes.mIds).containsExactly(12L, 13L);
+    }
+
+    private static final class Selections
+            implements android.widget.AdapterView.OnItemSelectedListener {
+        private final List<Long> mIds = new ArrayList<>();
+
+        @Override
+        public void onItemSelected(
+                final android.widget.AdapterView<?> parent,
+                final View view,
+                final int position,
+                final long id) {
+            mIds.add(id);
+        }
+
+        @Override
+        public void onNothingSelected(final android.widget.AdapterView<?> parent) {}
     }
 
     private void changePastEnd() {

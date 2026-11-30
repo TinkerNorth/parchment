@@ -24,6 +24,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
+    protected boolean usesStandardCellLayout() {
+        return getClass() == GridLayoutManager.class;
+    }
+
+    @Override
     public View getView(final Group group) {
         final View view = getRepresentative(group);
         return view;

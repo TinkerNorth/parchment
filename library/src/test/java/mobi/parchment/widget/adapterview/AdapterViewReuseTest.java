@@ -125,6 +125,21 @@ public final class AdapterViewReuseTest {
     }
 
     @Test
+    public void aSlowFirstBindDoesNotPermanentlyPreventPrefetch() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.mStep = 10_000;
+        obtain(0, SIZE);
+        mRecycler.mStep = 10;
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
+        mRecycler.prefetch(mParent, 1, spec, spec, mRecycler.mNow + 2_000);
+        assertThat(mRows.mBinds).isOne();
+
+        for (int position = 1; position < COUNT - 1; position++) obtain(position, SIZE);
+        mRecycler.prefetch(mParent, COUNT - 1, spec, spec, mRecycler.mNow + 2_000);
+        assertThat(mRows.mBinds).isEqualTo(COUNT);
+    }
+
+    @Test
     public void disabledUnknownAndIgnoredPrefetchesDoNoWorkAndANewAdapterStartsCold() {
         final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
         mRecycler.prefetch(mParent, 0, spec, spec, 500);
@@ -145,10 +160,11 @@ public final class AdapterViewReuseTest {
 
     private static final class TimedRecycler extends AdapterViewManager {
         private long mNow;
+        private long mStep = 10;
 
         @Override
         long nanoTime() {
-            mNow += 10;
+            mNow += mStep;
             return mNow;
         }
     }

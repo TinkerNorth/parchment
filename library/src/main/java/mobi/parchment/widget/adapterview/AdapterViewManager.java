@@ -37,10 +37,15 @@ public class AdapterViewManager {
 
         private void record(final boolean reused, final long cost) {
             if (reused) {
-                mReuseCost = Math.max(mReuseCost, cost);
+                mReuseCost = updatedEstimate(mReuseCost, cost);
             } else {
-                mCreateCost = Math.max(mCreateCost, cost);
+                mCreateCost = updatedEstimate(mCreateCost, cost);
             }
+        }
+
+        private static long updatedEstimate(final long previous, final long observed) {
+            if (observed >= previous) return observed;
+            return previous - (previous - observed) / 4;
         }
     }
 
@@ -58,6 +63,10 @@ public class AdapterViewManager {
             mView = view;
             mType = type;
         }
+    }
+
+    void discard(final View row) {
+        mAttached.remove(row);
     }
 
     public void recycle(final View removedView) {
@@ -99,7 +108,7 @@ public class AdapterViewManager {
     }
 
     int findStableId(final Long id, final int previous) {
-        if (id == null) return LayoutManager.INVALID_POSITION;
+        if (id == null || !hasStableIds()) return LayoutManager.INVALID_POSITION;
         final int count = getAdapterCount();
         if (previous >= 0 && previous < count && mAdapter.getItemId(previous) == id.longValue())
             return previous;

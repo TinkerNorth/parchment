@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.pageinterval.PageIntervalInterface;
 import mobi.parchment.widget.adapterview.pageinterval.PageIntervalSelector;
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
@@ -26,6 +27,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private final Map<View, Integer> mPositions = new HashMap<View, Integer>();
 
+    private ItemTransitions mItemTransitions;
     private boolean mIsFirstLayout = true;
     public float mLayoutSize;
     public float mLayoutCellCount;
@@ -56,6 +58,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private View mPressedView;
     private Long mSelectedId;
     private UpdateTarget mUpdateAnchor;
+    private StableLayoutManagerState mPendingRestore;
     private UpdateTarget mFocusTarget;
     private int mFocusedDescendantId;
 
@@ -167,6 +170,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     public void measure(
             final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
+        restoreWhenDataArrives();
         mWidthMeasureSpec = widthMeasureSpec;
         mHeightMeasureSpec = heightMeasureSpec;
         for (final Cell cell : mCells) {
@@ -341,7 +345,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int top,
             final int right,
             final int bottom) {
-        layout(adapterViewHandler, animation, left, top, right, bottom, false);
+        layoutFrame(adapterViewHandler, animation, left, top, right, bottom, false);
     }
 
     final void layout(
@@ -352,6 +356,27 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int right,
             final int bottom,
             final boolean movementFrame) {
+        if (usesStandardCellLayout()) {
+            layoutFrame(adapterViewHandler, animation, left, top, right, bottom, movementFrame);
+        } else {
+            layout(adapterViewHandler, animation, left, top, right, bottom);
+        }
+    }
+
+    /** Built-in layouts can translate retained cells and append children in adapter order. */
+    protected boolean usesStandardCellLayout() {
+        return false;
+    }
+
+    private void layoutFrame(
+            final AdapterViewHandler adapterViewHandler,
+            final Animation animation,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom,
+            final boolean movementFrame) {
+        restoreWhenDataArrives();
         mCellHost = adapterViewHandler;
         mStartCellPosition = getStartCellPositionToDraw();
 
@@ -499,7 +524,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mFrameDisplacement += correction;
         mOffset += correction;
         final int viewportEnd = size + getStartSizePadding() + getEndSizePadding();
-        moveCells(correction, viewportEnd, breadth);
+        if (usesStandardCellLayout()) moveCells(correction, viewportEnd, breadth);
+        else layoutCells(viewportEnd, breadth);
     }
 
     private void holdTheSeekTarget(
@@ -888,6 +914,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCellEnd(first) < limit;
     }
 
+    protected int getCellBreadthUnits(final int cell) {
+        return getCollectionBreadth();
+    }
+
     protected int getCollectionBreadth() {
         return 1;
     }
@@ -1101,7 +1131,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 mStartCellPosition = cellPosition;
             } else {
                 layoutCell(cell, start, end, firstPosition, breadth, spacing);
-                attachCell(cell, firstPosition, mPositions.size());
+                final int drawPosition =
+                        usesStandardCellLayout()
+                                ? mPositions.size()
+                                : getDrawPosition(mCells, mCells.size());
+                attachCell(cell, firstPosition, drawPosition);
                 mCells.add(cell);
                 mLayoutSize += size;
             }
@@ -1519,13 +1553,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mSelectedPositionManager.onViewsDrawn(mPositions);
     }
 
+    final void setItemTransitions(final ItemTransitions transitions) {
+        mItemTransitions = transitions;
+    }
+
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
+        if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
         mAdapterViewManager.invalidateBoundViews();
         if (update.changesStructure()) {
             updateStructure(update);
         } else {
             bindChangedViews(update);
+        }
+        if (mItemTransitions != null && !mViewGroup.isLayoutRequested()) {
+            mItemTransitions.finishWhenLaidOut();
         }
     }
 
@@ -1588,6 +1630,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mAdapterViewManager.remapBoundPosition(entry.getKey(), position);
             entry.setValue(position);
         }
+        if (mDrawnSelection != INVALID_POSITION)
+            mDrawnSelection = update.mapPosition(mDrawnSelection);
         remapSelection(update);
         mSelectedPositionManager.onViewsDrawn(mPositions);
     }
@@ -1616,14 +1660,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private void rememberUpdateTargets() {
         if (mCells.isEmpty()) return;
         final Cell first = mCells.get(0);
-        final View anchorView = getFirstAdapterPositionView(first);
-        mUpdateAnchor = UpdateTarget.forDrawnView(anchorView, this);
+        mUpdateAnchor = anchorOf(first);
         mOffset = getCellStart(first);
-        final View focusedRow = mViewGroup.getFocusedChild();
-        if (getPosition(focusedRow) == INVALID_POSITION) return;
-        mFocusTarget = UpdateTarget.forDrawnView(focusedRow, this);
-        final View focused = focusedRow.findFocus();
-        mFocusedDescendantId = focused == null ? View.NO_ID : focused.getId();
+        mFocusTarget = UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this);
+        mFocusedDescendantId = focusedDescendantId();
+    }
+
+    private UpdateTarget anchorOf(final Cell first) {
+        final View view = getFirstAdapterPositionView(first);
+        return UpdateTarget.forDrawnView(view, this);
+    }
+
+    private int focusedDescendantId() {
+        final View focused = mViewGroup.findFocus();
+        return focused == null ? View.NO_ID : focused.getId();
     }
 
     private void rebuildAfterUpdate(final AdapterUpdate update) {
@@ -1680,8 +1730,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean selectPosition(final int position) {
-        mSelectedId = mAdapterViewManager.stableIdAt(position);
-        return mSelectedPositionManager.setSelectedPosition(position);
+        final Long nextId = mAdapterViewManager.stableIdAt(position);
+        final boolean identityChanged = !Objects.equals(nextId, mSelectedId);
+        mSelectedId = nextId;
+        return mSelectedPositionManager.setSelectedPosition(position, identityChanged);
     }
 
     @Override
@@ -1708,6 +1760,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         final int adapterCount = mAdapterViewManager.getAdapterCount();
         final int lastItemIndex = adapterCount - 1;
+        if (getSelectedPosition() > lastItemIndex) selectPosition(lastItemIndex);
 
         final int size = getSizeInsidePadding(mViewGroup);
         final View nearestViewToSnapPosition = getNearestViewToSnapPosition(size);
@@ -1722,9 +1775,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             jumpToPosition(mCellHost, incomingPosition);
             mAStopIsOwedToAJump = true;
         }
-
-        final int currentlySelectedPosition = mSelectedPositionManager.getSelectedPosition();
-        if (currentlySelectedPosition > lastItemIndex) selectPosition(lastItemIndex);
     }
 
     private int getRedrawOffset(final int position, final View outgoingView) {
@@ -1889,21 +1939,55 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public Parcelable onSaveInstanceState(final Parcelable parcelable) {
-        final LayoutManagerState<Cell> layoutManagerState =
-                new LayoutManagerState<Cell>(parcelable, mOffset, mStartCellPosition);
-        return layoutManagerState;
+        if (mPendingRestore != null) return mPendingRestore.withSuperState(parcelable);
+        if (!mAdapterViewManager.hasStableIds()) {
+            return new LayoutManagerState<>(parcelable, mOffset, mStartCellPosition);
+        }
+        final boolean drawn = !mCells.isEmpty();
+        final UpdateTarget anchor = drawn ? anchorOf(mCells.get(0)) : mUpdateAnchor;
+        final int offset = drawn ? getCellStart(mCells.get(0)) : mOffset;
+        final UpdateTarget selection = new UpdateTarget(getSelectedPosition(), mSelectedId);
+        final UpdateTarget focus =
+                drawn
+                        ? UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this)
+                        : mFocusTarget;
+        final int descendantId = drawn ? focusedDescendantId() : mFocusedDescendantId;
+        return new StableLayoutManagerState(
+                parcelable, offset, mStartCellPosition, anchor, selection, focus, descendantId);
     }
 
-    @SuppressWarnings("unchecked")
     public void onRestoreInstanceState(final Parcelable parcelable) {
-        if (!(parcelable instanceof LayoutManagerState)) {
+        if (!(parcelable instanceof LayoutManagerState)) return;
+        final LayoutManagerState<?> state = (LayoutManagerState<?>) parcelable;
+        final boolean replacingDrawnRows = !mCells.isEmpty();
+        releaseDrawnCells();
+        clearUpdateTargets();
+        mOffset = state.getOffset();
+        mStartCellPosition = state.getStartCellPosition();
+        mIsFirstLayout = false;
+        mPendingRestore =
+                state instanceof StableLayoutManagerState ? (StableLayoutManagerState) state : null;
+        if (replacingDrawnRows) mViewGroup.requestLayout();
+    }
+
+    private void restoreWhenDataArrives() {
+        if (mPendingRestore == null || mAdapterViewManager.isEmpty()) return;
+        final StableLayoutManagerState state = mPendingRestore;
+        mPendingRestore = null;
+        mOffset = state.getOffset();
+        mStartCellPosition = state.getStartCellPosition();
+        mIsFirstLayout = false;
+        mUpdateAnchor = state.anchor();
+        mFocusTarget = state.focus();
+        mFocusedDescendantId = state.descendantId();
+        remapUpdateTargets(null);
+        final UpdateTarget selected = state.selection();
+        if (selected == null) {
+            selectPosition(INVALID_POSITION);
             return;
         }
-
-        final LayoutManagerState<Cell> layoutManagerState = (LayoutManagerState<Cell>) parcelable;
-        mOffset = layoutManagerState.getOffset();
-        mStartCellPosition = layoutManagerState.getStartCellPosition();
-        mIsFirstLayout = false;
+        selected.apply(null, mAdapterViewManager, true);
+        selectPosition(selected.getPosition());
     }
 
     public void onItemClick(final View view, final int position, final long id) {
