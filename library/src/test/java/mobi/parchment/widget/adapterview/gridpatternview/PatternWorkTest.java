@@ -59,7 +59,7 @@ public final class PatternWorkTest {
         final CountingReads reads = countDefinitions(manager);
         final GridPatternGroup group = manager.getCell(LAST);
         assertThat(group.getView(0).getTag()).isEqualTo(LAST);
-        assertThat(reads.mReads).isLessThanOrEqualTo(2);
+        assertThat(reads.mReads).isOne();
     }
 
     private static CountingReads countDefinitions(final GridPatternLayoutManager manager)

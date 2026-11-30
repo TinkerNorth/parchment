@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Adapter;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.Arrays;
@@ -19,6 +20,7 @@ import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingGridPatternView;
 import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingGridView;
 import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingListView;
+import mobi.parchment.widget.adapterview.SnapSettleTest.SettleListView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import org.junit.Before;
 import org.junit.Test;
@@ -30,6 +32,7 @@ import org.robolectric.RobolectricTestRunner;
 public final class MovementLayoutManagerTest {
     private static final int LENGTH = 300;
     private static final int BREADTH = 64;
+    private static final int EIGHT_CARD_VIEWPORT = 480;
     private final CountingAdapter mAdapter = new CountingAdapter();
     private FrameLayout mContent;
 
@@ -156,6 +159,85 @@ public final class MovementLayoutManagerTest {
     }
 
     @Test
+    public void repeatedDeepJumpsReuseAllEightCardsInTheOutgoingViewport() {
+        final SettleListView list = eightCardList();
+        int createdAfterWarmup = 0;
+        for (int jump = 0; jump < 18; jump++) {
+            final int position = jump % 2 == 0 ? 900 : 60;
+            list.setSelection(position);
+            layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
+            assertThat(list.getChildCount()).isEqualTo(8);
+            assertThat(list.getFirstVisiblePosition()).isEqualTo(position);
+            if (jump == 1) createdAfterWarmup = mAdapter.mCreates;
+        }
+        assertThat(mAdapter.mCreates - createdAfterWarmup).isZero();
+    }
+
+    @Test
+    public void aJumpWithAnIncompatibleTargetTypeKeepsOnlyFiveUnusedOutgoingCards() {
+        mAdapter.mDeepType = 1;
+        final SettleListView list = eightCardList();
+        list.setSelection(900);
+        layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
+        final int creations = mAdapter.mCreates;
+        list.setSelection(60);
+        layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
+        assertThat(mAdapter.mCreates - creations).isEqualTo(3);
+    }
+
+    @Test
+    public void ignoredJumpRowsAlwaysReceiveANewView() {
+        mAdapter.mDeepType = Adapter.IGNORE_ITEM_VIEW_TYPE;
+        final SettleListView list = eightCardList();
+        list.setSelection(900);
+        layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(900);
+        final int creations = mAdapter.mCreates;
+        list.setSelection(800);
+        layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
+        // One offscreen sizing probe and eight newly attached ignored rows.
+        assertThat(mAdapter.mCreates - creations).isEqualTo(9);
+    }
+
+    @Test
+    public void detachingBeforeAJumpLayoutDropsTheExtraScrap() {
+        final SettleListView list = eightCardList();
+        list.setSelection(900);
+        mContent.removeView(list);
+        final int creations = mAdapter.mCreates;
+        final AdapterViewManager recycler = list.getLayoutManager().getAdapterViewManager();
+        final int spec = View.MeasureSpec.makeMeasureSpec(BREADTH, View.MeasureSpec.EXACTLY);
+        for (int position = 0; position < 8; position++)
+            recycler.getView(mContent, position, spec, spec);
+        assertThat(mAdapter.mCreates - creations).isEqualTo(3);
+    }
+
+    @Test
+    public void replacingTheAdapterBeforeAJumpLayoutClearsEveryOldView() {
+        final SettleListView list = eightCardList();
+        list.setSelection(900);
+        final CountingAdapter replacement = new CountingAdapter();
+        list.setAdapter(replacement);
+        layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
+        assertThat(replacement.mCreates).isEqualTo(8);
+        for (int index = 0; index < list.getChildCount(); index++) {
+            final Row row = (Row) list.getChildAt(index);
+            assertThat(row.mCounter).isSameAs(replacement);
+        }
+    }
+
+    private SettleListView eightCardList() {
+        final SettleListView list =
+                (SettleListView)
+                        View.inflate(mContent.getContext(), R.layout.settle_list_on_screen, null);
+        list.setAdapter(mAdapter);
+        attach(list, BREADTH, EIGHT_CARD_VIEWPORT);
+        list.setItemViewCacheSize(2);
+        list.setItemPrefetchEnabled(true);
+        return list;
+    }
+
+    @Test
     public void overshootingBothEnds_reusesTheEndpointCellsMeasuredDuringRecovery() {
         mAdapter.mCount = 12;
         final CountingListView list = list(R.layout.counting_list_view, LENGTH, BREADTH);
@@ -249,6 +331,7 @@ public final class MovementLayoutManagerTest {
     private static final class CountingAdapter extends BaseAdapter {
         private int mCount = 1000;
         private int mCreates;
+        private int mDeepType;
         private int mBinds;
         private int mLayouts;
         private int mMeasures;
@@ -275,11 +358,28 @@ public final class MovementLayoutManagerTest {
         }
 
         @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(final int position) {
+            return position >= 500 ? mDeepType : 0;
+        }
+
+        @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
             mBinds++;
-            if (recycled != null) return recycled;
+            final int type = getItemViewType(position);
+            if (recycled != null) {
+                assertThat(type).isNotEqualTo(Adapter.IGNORE_ITEM_VIEW_TYPE);
+                assertThat(recycled.getTag()).isEqualTo(type);
+                return recycled;
+            }
             mCreates++;
-            return new Row(parent.getContext(), this);
+            final Row row = new Row(parent.getContext(), this);
+            row.setTag(type);
+            return row;
         }
     }
 

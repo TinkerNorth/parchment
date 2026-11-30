@@ -450,7 +450,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         stopWhenAJumpIsOwed();
         stopAndSelectWhenHeld(newSize);
 
-        mAdapterViewManager.releaseJumpTarget();
+        mAdapterViewManager.finishJump();
         restoreFocusAfterUpdate();
         checkSelectWhileScrollingAttribute(newSize);
         updateDrawnSelection();
@@ -1889,7 +1889,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
             mStartCellPosition = getCellPosition(incomingPosition);
 
-            // TODO - FIX THIS BUG!!!! this should potentially be outside of the if statement
+            mAdapterViewManager.retainScrapForJump(mPositions.size());
             recycleCells(adapterViewHandler);
         }
     }

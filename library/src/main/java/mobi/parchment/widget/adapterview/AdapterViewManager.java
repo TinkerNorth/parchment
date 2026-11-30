@@ -22,6 +22,7 @@ public class AdapterViewManager {
     private final List<Pool> mScrap = new ArrayList<>();
     private final List<Entry> mBound = new ArrayList<>();
     private Entry mJumpTarget;
+    private int mScrapLimit = MAX_SCRAP_PER_TYPE;
     private int mCacheSize;
     private boolean mPrefetchEnabled;
 
@@ -77,7 +78,7 @@ public class AdapterViewManager {
     private void addToScrap(final Entry entry) {
         if (entry.mType == Adapter.IGNORE_ITEM_VIEW_TYPE || entry.mView.hasTransientState()) return;
         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
-        if (scrap.size() < MAX_SCRAP_PER_TYPE) scrap.addLast(entry);
+        if (scrap.size() < mScrapLimit) scrap.addLast(entry);
     }
 
     public void setItemViewCacheSize(final int size) {
@@ -146,20 +147,30 @@ public class AdapterViewManager {
         return mPrefetchEnabled ? Math.max(1, mCacheSize) : mCacheSize;
     }
 
+    void retainScrapForJump(final int outgoingViewCount) {
+        mScrapLimit = Math.max(MAX_SCRAP_PER_TYPE, outgoingViewCount);
+    }
+
     void keepJumpTarget(final View view) {
-        releaseJumpTarget();
+        finishJump();
         final Entry entry = mAttached.remove(view);
         if (entry != null && entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE) mJumpTarget = entry;
     }
 
-    void releaseJumpTarget() {
-        if (mJumpTarget == null) return;
-        addToScrap(mJumpTarget);
-        mJumpTarget = null;
+    void finishJump() {
+        if (mJumpTarget != null) {
+            addToScrap(mJumpTarget);
+            mJumpTarget = null;
+        }
+        if (mScrapLimit == MAX_SCRAP_PER_TYPE) return;
+        mScrapLimit = MAX_SCRAP_PER_TYPE;
+        for (final Pool pool : mScrap) {
+            while (pool.mViews.size() > mScrapLimit) pool.mViews.removeLast();
+        }
     }
 
     void invalidateBoundViews() {
-        releaseJumpTarget();
+        finishJump();
         trimBoundViews(0);
     }
 
@@ -291,6 +302,7 @@ public class AdapterViewManager {
         final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
 
         mJumpTarget = null;
+        mScrapLimit = MAX_SCRAP_PER_TYPE;
         mBound.clear();
         mScrap.clear();
         for (int index = 0; index < typeCount; index++) mScrap.add(new Pool());
@@ -299,6 +311,7 @@ public class AdapterViewManager {
 
     public void clearRecycledViews() {
         mJumpTarget = null;
+        mScrapLimit = MAX_SCRAP_PER_TYPE;
         mBound.clear();
         for (final Pool pool : mScrap) pool.mViews.clear();
     }
