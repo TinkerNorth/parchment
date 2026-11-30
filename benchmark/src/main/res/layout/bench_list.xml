@@ -1,0 +1,6 @@
+<view xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    class="mobi.parchment.benchmark.BenchmarkActivity$BenchList"
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    p:parchment_orientation="horizontal" p:parchment_snapToPosition="true"
+    p:parchment_snapPosition="onScreen"/>

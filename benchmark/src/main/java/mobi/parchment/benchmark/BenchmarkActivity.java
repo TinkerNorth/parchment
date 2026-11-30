@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.benchmark;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.AttributeSet;
+import android.util.Log;
+import android.view.Choreographer;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import mobi.parchment.widget.adapterview.AdapterViewInitializer;
+import mobi.parchment.widget.adapterview.AdapterViewManager;
+import mobi.parchment.widget.adapterview.ChildTouchGestureListener;
+import mobi.parchment.widget.adapterview.LayoutManager;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.listview.ListView;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+public final class BenchmarkActivity extends Activity implements Choreographer.FrameCallback {
+    private static final String TAG = "ParchmentBench";
+    private static final int WARM_FRAMES = 24;
+    private static final int MOVE_FRAMES = 48;
+    private static final int SETTLE_LIMIT = 180;
+    private final FrameSamples mFrames = new FrameSamples();
+    private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
+    private Surface mSurface;
+    private int mFlingVelocity;
+    private String mCase;
+    private String mEngine;
+    private String mToken;
+    private int mStep;
+    private long mStart;
+    private long mEnd;
+    private int mInitial;
+    private int mPrevious;
+    private int mTravel;
+    private int mOffsetAtTurn;
+    private int mQuiet;
+    private int mRevision;
+    private int mChanges;
+
+    private boolean mReported;
+
+    @Override
+    protected void onCreate(final Bundle saved) {
+        super.onCreate(saved);
+        final boolean pattern = getIntent().getBooleanExtra("pattern", false);
+        mCase = getIntent().getStringExtra("workload");
+        mEngine = getIntent().getStringExtra("engine");
+        mToken = getIntent().getStringExtra("token");
+        mFlingVelocity = getMatchedFlingVelocity();
+        final Cards cards = new Cards(pattern);
+        mSurface =
+                "recycler".equals(mEngine)
+                        ? new Surface.AndroidX(this, cards)
+                        : new Surface.Parchment(this, cards);
+        final FrameLayout container = new FrameLayout(this);
+        final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
+        final int width = pattern ? Cards.PAGE : operationProbe ? 300 : 480;
+        container.addView(
+                mSurface.view(),
+                new FrameLayout.LayoutParams(width, Cards.BREADTH, Gravity.CENTER));
+        setContentView(container);
+        mMetricsThread.start();
+        getWindow()
+                .addOnFrameMetricsAvailableListener(
+                        mFrames, new Handler(mMetricsThread.getLooper()));
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    private int getMatchedFlingVelocity() {
+        final android.widget.Scroller legacy = new android.widget.Scroller(this);
+        final android.widget.OverScroller modern = new android.widget.OverScroller(this);
+        // The two framework scrollers round their predictions differently at some densities.
+        for (int velocity = 2400; velocity < 2500; velocity++) {
+            legacy.forceFinished(true);
+            modern.forceFinished(true);
+            legacy.fling(0, 0, -velocity, 0, Integer.MIN_VALUE, Integer.MAX_VALUE, 0, 0);
+            modern.fling(0, 0, velocity, 0, Integer.MIN_VALUE, Integer.MAX_VALUE, 0, 0);
+            if (-legacy.getFinalX() == modern.getFinalX()) return velocity;
+        }
+        throw new IllegalStateException("No shared fling distance near 2400 px/s");
+    }
+
+    @Override
+    protected void onDestroy() {
+        Choreographer.getInstance().removeFrameCallback(this);
+        getWindow().removeOnFrameMetricsAvailableListener(mFrames);
+        mMetricsThread.quitSafely();
+        super.onDestroy();
+    }
+
+    @Override
+    public void doFrame(final long frameTime) {
+        try {
+            if (mSurface.view().getChildCount() == 0) {
+                next();
+                return;
+            }
+            if (mStep == 0 && mSurface.mCards.mPattern) mSurface.jump(Cards.COUNT - 3);
+            if (mStep >= 4 && mStep < 4 + WARM_FRAMES) {
+                mSurface.scroll(mStep < 4 + WARM_FRAMES / 2 ? 8 : -8);
+            }
+            if (mStep == 5 + WARM_FRAMES) mSurface.release();
+            final int step = mStep - WARM_FRAMES - 16;
+            if (step == 0) {
+                mSurface.checkGeometry();
+                mInitial = mSurface.offset();
+                mPrevious = mInitial;
+                final int expected = mSurface.mCards.mPattern ? (Cards.COUNT - 3) * Cards.UNIT : 0;
+                if (mInitial != expected)
+                    throw new IllegalStateException(
+                            "Warm-up left offset " + mInitial + " expected " + expected);
+                mRevision = mSurface.firstVisible().mRevision;
+                mSurface.mCards.resetOperations();
+
+                mStart = frameTime;
+            }
+            if (step >= 0) {
+                final int offset = mSurface.offset();
+                final int delta = distance(offset, mPrevious);
+                mTravel += Math.abs(delta);
+                mPrevious = offset;
+                if (step == MOVE_FRAMES / 2) mOffsetAtTurn = offset;
+                final int lastAction = runWorkload(step);
+                if (step > lastAction + 2) {
+                    mQuiet = delta == 0 ? mQuiet + 1 : 0;
+                    if (mQuiet >= 6) {
+                        finishTrial(frameTime);
+                        return;
+                    }
+                }
+                if (step > lastAction + SETTLE_LIMIT)
+                    throw new IllegalStateException("Trial did not settle");
+            }
+            mStep++;
+            next();
+        } catch (final RuntimeException failure) {
+            Log.e(TAG, "FAILED " + mToken, failure);
+            finish();
+        }
+    }
+
+    private void next() {
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    private int runWorkload(final int step) {
+        switch (mCase) {
+            case "short":
+                if (step == 0) mSurface.scroll(8);
+                if (step == 2) mSurface.release();
+                return 2;
+            case "singleChange":
+                if (step == 0) {
+                    mSurface.changed(mSurface.firstVisible().mPosition);
+                    mChanges++;
+                }
+                return 1;
+            case "steady":
+                if (step < MOVE_FRAMES) mSurface.scroll(8);
+                if (step == MOVE_FRAMES + 1) mSurface.release();
+                return MOVE_FRAMES + 1;
+            case "reverse":
+                if (step < MOVE_FRAMES) mSurface.scroll(step < MOVE_FRAMES / 2 ? 8 : -8);
+                if (step == MOVE_FRAMES + 1) mSurface.release();
+                return MOVE_FRAMES + 1;
+            case "fling":
+                if (step == 0) mSurface.fling(mFlingVelocity);
+                return 1;
+            case "change":
+                if (step < MOVE_FRAMES && step % 2 == 0) {
+                    mSurface.changed(mSurface.firstVisible().mPosition);
+                    mChanges++;
+                }
+                return MOVE_FRAMES;
+            case "jump":
+                if (step < MOVE_FRAMES && step % 3 == 0) mSurface.jump(step % 6 == 0 ? 900 : 60);
+                return MOVE_FRAMES;
+            default:
+                throw new IllegalArgumentException("Unknown workload " + mCase);
+        }
+    }
+
+    private int distance(final int offset, final int previous) {
+        if (!mSurface.mCards.mPattern) return offset - previous;
+        final int length = Cards.COUNT * Cards.UNIT;
+        return Math.floorMod(offset - previous + length / 2, length) - length / 2;
+    }
+
+    private void finishTrial(final long frameTime) {
+        mEnd = frameTime;
+
+        mSurface.checkGeometry();
+        if (mChanges != 0 && mSurface.firstVisible().mRevision != mRevision + mChanges) {
+            throw new IllegalStateException("Visible update was lost");
+        }
+        final int offset = mSurface.offset();
+        if ("short".equals(mCase)
+                && (mSurface.view().getChildCount() != 5 || offset - mInitial != 8))
+            throw new IllegalStateException("Short drag changed its window");
+        if ("jump".equals(mCase) && offset != 60 * Cards.UNIT)
+            throw new IllegalStateException("Jump left offset " + offset);
+        if ("reverse".equals(mCase) && offset != mInitial)
+            throw new IllegalStateException("Reverse did not return");
+        if ("steady".equals(mCase) && distance(offset, mInitial) != MOVE_FRAMES * 8)
+            throw new IllegalStateException("Steady scroll lost movement");
+        if (mSurface.mCards.mPattern && offset % Cards.PAGE != 0)
+            throw new IllegalStateException("Carousel did not snap to a page");
+        mSurface.view().postDelayed(new Reporter(this), 160);
+    }
+
+    private void report() {
+        if (mReported) return;
+        mReported = true;
+        final JSONObject result = new JSONObject();
+        try {
+            mFrames.report(result, mStart, mEnd);
+            result.put("engine", mEngine);
+            result.put("workload", mCase);
+            result.put("fling_velocity_px_s", mFlingVelocity);
+            result.put("scene", mSurface.mCards.mPattern ? "carousel" : "list");
+            result.put("start_px", mInitial);
+            result.put("attached", mSurface.view().getChildCount());
+            result.put("end_px", mSurface.offset());
+            result.put("travel_px", mTravel);
+            if ("reverse".equals(mCase)) result.put("turn_px", mOffsetAtTurn);
+            result.put("creates", mSurface.mCards.mCreates);
+            result.put("binds", mSurface.mCards.mBinds);
+            result.put("measures", mSurface.mCards.mMeasures);
+            result.put("layouts", mSurface.mCards.mLayouts);
+            result.put("refresh_hz", getDisplay().getRefreshRate());
+            result.put("elapsed_ms", (mEnd - mStart) / 1000000.0);
+            result.put("updates", mChanges);
+            Log.i(TAG, "RESULT " + mToken + " " + result);
+        } catch (final JSONException | RuntimeException failure) {
+            Log.e(TAG, "FAILED " + mToken, failure);
+        }
+        finish();
+    }
+
+    private static final class Reporter implements Runnable {
+        private final BenchmarkActivity mActivity;
+
+        Reporter(final BenchmarkActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void run() {
+            mActivity.report();
+        }
+    }
+
+    public static final class BenchList extends ListView<Cards.PlatformAdapter> {
+        ChildTouchGestureListener mController;
+
+        public BenchList(final Context context, final AttributeSet attrs) {
+            super(context, attrs);
+        }
+
+        @Override
+        protected AdapterViewInitializer<View> createAdapterViewInitializer(
+                final Context context,
+                final boolean pager,
+                final AdapterViewManager views,
+                final LayoutManager<View> manager,
+                final boolean vertical,
+                final Drawable divider,
+                final int size) {
+            final AdapterViewInitializer<View> initializer =
+                    super.createAdapterViewInitializer(
+                            context, pager, views, manager, vertical, divider, size);
+            mController = initializer.getChildTouchListener();
+            return initializer;
+        }
+    }
+
+    public static final class BenchPattern extends GridPatternView<Cards.PlatformAdapter> {
+        ChildTouchGestureListener mController;
+
+        public BenchPattern(final Context context, final AttributeSet attrs) {
+            super(context, attrs);
+        }
+
+        @Override
+        protected AdapterViewInitializer<GridPatternGroup> createAdapterViewInitializer(
+                final Context context,
+                final boolean pager,
+                final AdapterViewManager views,
+                final LayoutManager<GridPatternGroup> manager,
+                final boolean vertical,
+                final Drawable divider,
+                final int size) {
+            final AdapterViewInitializer<GridPatternGroup> initializer =
+                    super.createAdapterViewInitializer(
+                            context, pager, views, manager, vertical, divider, size);
+            mController = initializer.getChildTouchListener();
+            return initializer;
+        }
+    }
+}

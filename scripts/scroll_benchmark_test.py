@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scroll_benchmark import compare, main
+
+
+class GeometryComparisonTest(unittest.TestCase):
+    def setUp(self):
+        self.sample = dict(frames=48, dropped_reports=0, invalid_reports=0, start_px=0,
+                           end_px=384, travel_px=384, updates=0, workload="steady", scene="list")
+
+    def test_equal_work_is_comparable(self):
+        self.assertEqual([], compare(self.sample, dict(self.sample)))
+
+    def test_equal_endpoints_with_an_extra_reversal_are_different_work(self):
+        self.assertIn("travel_px", compare(self.sample, dict(self.sample, travel_px=400)))
+
+    def test_different_snap_target_is_different_work(self):
+        self.assertIn("end_px", compare(self.sample, dict(self.sample, end_px=576)))
+
+    def test_matching_reversal_endpoints_require_the_same_turning_point(self):
+        reverse = dict(self.sample, workload="reverse", turn_px=192)
+        self.assertIn("turn_px", compare(reverse, dict(reverse, turn_px=-192)))
+
+    def test_dropped_frame_reports_invalidate_timing(self):
+        self.assertIn("dropped_reports", compare(self.sample, dict(self.sample, dropped_reports=2)))
+
+    def test_missing_frame_timing_is_rejected(self):
+        self.assertIn("frames", compare(self.sample, dict(self.sample, frames=0)))
+
+    def test_multi_frame_workload_requires_enough_frame_samples(self):
+        self.assertIn("frames", compare(self.sample, dict(self.sample, frames=2)))
+
+    def test_single_frame_operation_probe_can_have_one_sample(self):
+        probe = dict(self.sample, workload="short", frames=1)
+        self.assertEqual([], compare(probe, dict(probe)))
+
+    def test_runner_preserves_mismatched_raw_trials_and_returns_failure(self):
+        status, trials = self.run_pairs([{}, {"travel_px": 400}])
+        self.assertEqual(1, status)
+        self.assertEqual(2, len(trials))
+        self.assertFalse(trials[0]["comparable"])
+        self.assertEqual(["travel_px"], trials[1]["comparison_failures"])
+
+    def test_missing_frame_duration_is_a_timing_failure(self):
+        self.assertIn("invalid_reports", compare(self.sample, dict(self.sample, invalid_reports=1)))
+
+    def test_replacement_pair_keeps_invalid_attempts_and_meets_the_sample_count(self):
+        status, trials = self.run_pairs([{"invalid_reports": 1}, {}, {}, {}])
+        self.assertEqual(0, status)
+        self.assertEqual([False, False, True, True], [trial["comparable"] for trial in trials])
+
+    def test_three_invalid_pairs_fail_and_preserve_all_six_rows(self):
+        status, trials = self.run_pairs([{"frames": 0}] * 6)
+        self.assertEqual(1, status)
+        self.assertEqual([0, 0, 1, 1, 2, 2], [trial["attempt"] for trial in trials])
+        self.assertFalse(any(trial["comparable"] for trial in trials))
+
+    def test_device_failure_preserves_both_rows_and_fails_without_retry(self):
+        status, trials = self.run_pairs([RuntimeError("Invalid card rectangle"), {}])
+        self.assertEqual(1, status)
+        self.assertEqual("Invalid card rectangle", trials[0]["trial_error"])
+        self.assertEqual(["trial_error"], trials[1]["comparison_failures"])
+
+    def test_change_count_is_part_of_the_work(self):
+        self.assertIn("updates", compare(self.sample, dict(self.sample, updates=1)))
+
+    def run_pairs(self, results):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            apk = base / "test.apk"
+            output = base / "raw.jsonl"
+            apk.write_bytes(b"fixture")
+            args = ["runner", "--serial", "test", "--label", "fixture", "--apk", str(apk),
+                    "--output", str(output), "--repetitions", "1", "--warmups", "0",
+                    "--scene", "list", "--workload", "steady"]
+            with (patch("sys.argv", args), patch("scroll_benchmark.Device") as device,
+                  contextlib.redirect_stdout(io.StringIO())):
+                device.return_value.run.return_value = "Success"
+                device.return_value.trial.side_effect = [
+                    result if isinstance(result, Exception) else dict(self.sample, **result)
+                    for result in results
+                ]
+                status = main()
+            rows = [json.loads(row) for row in output.read_text().splitlines()]
+            return status, rows
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,40 @@
+# Scrolling benchmark
+
+The benchmark application compares Parchment with AndroidX RecyclerView 1.4.0. It runs on Android 12 (API 31) or newer and has a non-debuggable, shell-profileable release build. Its local debug signing key allows installation on a test device. RecyclerView is a dependency of this application only.
+
+Build the two APKs in the same checkout. Supply the release AAR from the baseline revision for the first build. The second build defaults to the library sources in this checkout. Supply `-PbenchmarkAar=/absolute/path/to/candidate.aar` to use a packaged candidate instead.
+
+```sh
+./gradlew -PbenchmarkBaseline -PbenchmarkAar=/absolute/path/to/baseline.aar :benchmark:assembleRelease
+cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/parchment-benchmark-baseline.apk
+./gradlew :benchmark:assembleRelease
+cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/parchment-benchmark-candidate.apk
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-baseline.apk --label baseline --output baseline.jsonl
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label candidate --output candidate.jsonl
+```
+
+Use the same unlocked device, orientation, refresh setting and power conditions for both builds. The runner installs and precompiles the benchmark application, then warms each scene and workload pair. It executes five measured pairs per workload, alternating execution order. Every pair uses a fresh activity and repeats a short scroll in both directions before measurement. The JSON Lines file includes warmups with negative iteration numbers. Use a new file name for each run. The fingerprint, emulator flag, APK checksum, refresh rate and workload counters travel with every trial.
+
+## Workloads
+
+Both implementations bind the same 1,200 records to the same fixed-size card and text child. The ordinary list has a 480 × 128 pixel viewport and 64 × 128 pixel cards. Each 192 × 128 pixel carousel page has a 128 × 128 pixel card beside two stacked 64 × 64 pixel cards. Parchment uses a circular GridPatternView. RecyclerView uses a horizontal two-span GridLayoutManager, repeated logical records and a snap helper that positions the same page boundary. The carousel starts on the last logical page and scrolls through the seam.
+
+| Workload | Measured activity |
+| --- | --- |
+| Steady | 48 animation callbacks moving eight pixels each, followed by release. |
+| Reversal | 24 callbacks forward and 24 backward, moving eight pixels each. |
+| Fling | One native fling with a shared velocity near 2,400 px/s. The fixture checks the platform scrollers' predicted distances at the device density and records the actual distance and endpoint. |
+| Visible change | 24 updates to the first visible card's color, with constant dimensions. RecyclerView calls `notifyItemChanged`, candidate Parchment calls `notifyItemRangeChanged`, and baseline Parchment calls `notifyDataSetChanged`. |
+| Deep jump | 16 immediate jumps alternating between logical positions 900 and 60. |
+
+The driver feeds post-gesture scroll deltas to Parchment's gesture listener and RecyclerView's `scrollBy`. Each native fling uses its implementation's own animator. RecyclerView's change animator is disabled to match the content update. Candidate Parchment enables the two-view cache and prefetch. The runner checks start and end coordinates, the sum of absolute per-frame changes in scroll offset, reversal turning point and update count for each pair. Immediate jumps contribute their change of logical offset, even though intermediate cards are skipped. A circular seam uses the shortest wrapped offset change. Each activity also verifies visible IDs and rectangles against the common geometry, clip coverage at both carousel rows, applied content changes and settled page boundaries. The runner saves both raw rows for every attempt. A missing frame duration or deadline, a dropped callback or too few frames triggers up to two retries of the entire pair in the same order. Geometry mismatches and application errors fail the pair immediately. The runner exits with a nonzero status when a required pair has no valid attempt. Use rows with a nonnegative iteration and `comparable=true` for summaries and retain the failed attempts for audit. Paired results require at least 24 reported frames for each 48-callback drag, 12 for 24 visible changes, eight for 16 jumps, five during a native fling, or one for a single-operation probe. Review every row's `comparable` flag before drawing timing conclusions.
+
+For the five-card operation probes, use a separate run. These single-frame trials measure operation counts. Percentiles from one frame have limited meaning.
+
+```sh
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label candidate --scene list --workload short --workload singleChange --output candidate-operations.jsonl
+```
+
+## Reading the results
+
+The window records Android FrameMetrics on a dedicated thread. The measurement interval excludes activity startup and warmup. `p50_ms`, `p95_ms` and `p99_ms` describe the measured window frames' total durations. A frame misses its deadline when its total duration exceeds Android's deadline for that frame. The positive-overrun percentiles include zero for frames that meet their deadline. Trials with dropped timing reports are flagged. The row counters track new card instances, binds, child measurements and child layouts. Android can deliver different numbers of frames for the same work. Compare matched pairs and keep emulator and physical-hardware measurements separate. [Android FrameMetrics](https://developer.android.com/reference/android/view/FrameMetrics)

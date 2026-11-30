@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "parchment"
 include(":library")
 include(":sample")
+include(":benchmark")
