@@ -216,7 +216,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public long getSelectedItemId() {
         final Adapter adapter = getAdapter();
         final int selectedPosition = getSelectedItemPosition();
-        if (adapter == null || selectedPosition == INVALID_POSITION) {
+        if (adapter == null || selectedPosition < 0 || selectedPosition >= adapter.getCount()) {
             return INVALID_ROW_ID;
         }
         return adapter.getItemId(selectedPosition);

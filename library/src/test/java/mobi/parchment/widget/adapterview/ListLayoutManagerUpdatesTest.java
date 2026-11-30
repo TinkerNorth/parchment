@@ -263,6 +263,36 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void reattachingAfterAMissedShrinkKeepsTheSelectedIdQueryable() {
+        mList.setSelection(2);
+        layout();
+        mContent.removeView(mList);
+        mRows.mIds.subList(1, mRows.getCount()).clear();
+        mRows.notifyDataSetChanged();
+        assertThat(mList.getSelectedItemId()).isEqualTo(android.widget.AdapterView.INVALID_ROW_ID);
+        mContent.addView(mList, new FrameLayout.LayoutParams(SIZE, SIZE));
+        layout();
+        assertThat(mList.getSelectedItemId()).isEqualTo(10);
+        assertThat(mList.getSelectedItemPosition()).isZero();
+    }
+
+    @Test
+    public void reattachingAfterAMissedReorderRecoversTheAnchorAndSelectedId() {
+        showPartiallyScrolledWindow();
+        mList.setSelection(2);
+        layout();
+        mContent.removeView(mList);
+        Collections.rotate(mRows.mIds, 1);
+        mRows.notifyDataSetChanged();
+        mContent.addView(mList, new FrameLayout.LayoutParams(SIZE, SIZE));
+        layout();
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+        assertThat(mList.getSelectedItemPosition()).isEqualTo(3);
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(2);
+        assertThat(mList.getChildAt(0).getTop()).isEqualTo(-16);
+    }
+
+    @Test
     public void appendPastTheWindow_reusesEveryCardWithoutBindsOrLayout() {
         final View last = mList.getChildAt(4);
         mRows.mLayoutCalls = 0;

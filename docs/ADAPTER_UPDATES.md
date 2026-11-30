@@ -39,3 +39,7 @@ feed.removeSection(0);
 Section indices identify the child adapters. Item positions span their combined rows. Child range notifications translate to global positions, including moves and payloads. An ordinary platform change or invalidation refreshes the composite. Removed sections release their observers, and view types stay isolated when a newly inserted section reuses a released type slot.
 
 Pass `true` as the second constructor argument when every section has stable IDs and those IDs are globally unique. In this mode the composite returns the original item IDs. With `false`, it reports positional identity for updates.
+
+Each adapter instance may appear once in a composition tree. A nested `SectionAdapter` belongs to one parent until removed. Separate top-level compositions may use the same leaf adapter. The composite checks the whole tree before installing a section, including additions made inside an attached child.
+
+The combined row count must fit in a signed Java `int`. A section insertion that exceeds the limit leaves the tree unchanged. If a child’s own data update makes the composite oversized, its notification fails. Reduce the count or remove a section to return to a representable size. Observers receive a full refresh after recovery.

@@ -29,6 +29,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private ItemTransitions mItemTransitions;
     private boolean mIsFirstLayout = true;
+    private boolean mDetached;
     public float mLayoutSize;
     public float mLayoutCellCount;
     private final int MAX = Integer.MAX_VALUE / 2;
@@ -128,12 +129,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     public void destroy() {
-        clearUpdateTargets();
+        mDetached = true;
+        if (mAdapterViewManager.hasStableIds()) rememberUpdateTargets();
+        else clearUpdateTargets();
         releaseDrawnCells();
         mAdapterViewManager.invalidateBoundViews();
         super.destroy();
         mAStopIsOwedToAJump = false;
         mViewGroup.removeCallbacks(mRequestLayoutRunnable);
+    }
+
+    @Override
+    public void listenForDataSetChanges() {
+        super.listenForDataSetChanges();
+        if (!mDetached) return;
+        mDetached = false;
+        remapSelection(null);
+        remapUpdateTargets(null);
     }
 
     public void replaceAdapter(final Adapter adapter) {
@@ -1681,14 +1693,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         releaseDrawnCells();
         remapSelection(update);
 
-        if (mAdapterViewManager.isEmpty()) {
-            clearUpdateTargets();
-            mStartCellPosition = 0;
-            mOffset = 0;
-            mIsFirstLayout = true;
-        } else {
-            remapUpdateTargets(update);
-        }
+        remapUpdateTargets(update);
         mAStopIsOwedToAJump = true;
         mViewGroup.requestLayout();
     }
@@ -1706,6 +1711,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void remapUpdateTargets(final AdapterUpdate update) {
+        if (mAdapterViewManager.isEmpty()) {
+            clearUpdateTargets();
+            mStartCellPosition = 0;
+            mOffset = 0;
+            mIsFirstLayout = true;
+            return;
+        }
         if (mUpdateAnchor != null) {
             mUpdateAnchor.apply(update, mAdapterViewManager, true);
             mStartCellPosition = getCellPosition(mUpdateAnchor.getPosition());
