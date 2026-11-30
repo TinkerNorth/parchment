@@ -152,15 +152,8 @@ The step itself:
 1. `ChildTouchGestureListener.computeScrollOffset()` advances the active
    animation (fling, snap, page, or programmatic jump) and produces an
    `Animation` holding this frame's displacement.
-2. `LayoutManager.layout(...)` applies the displacement to `mOffset`, then
-   walks cells from `mStartCellPosition`: cells that scrolled off the start
-   are recycled and the start position advances; new cells are pulled from
-   the adapter at the end until the viewport is covered (and symmetrically
-   in the other direction).
-3. Each cell's views are added through `AdapterViewHandler.addViewInAdapterView`
-   (which is `addViewInLayout`, so no re-layout storm) and positioned with
-   `ScrollDirectionManager`, which maps start/end/size onto left/right/width
-   or top/bottom/height depending on orientation.
+2. A framework layout recomputes cell bounds. A movement frame offsets the retained views along the scroll axis by the consumed displacement. Both paths recycle exiting edges and fill the newly exposed space.
+3. Entering views are attached with `addViewInLayout`. Position bookkeeping and the patterned group's own start coordinate move with its children. A zero-displacement movement frame leaves clean geometry alone.
 4. If the animation is still running, the view asks the scheduler for the
    next frame; when it settles with `parchment_snapToPosition` on, the
    `SnapPositionInterface` computes the displacement to the nearest cell
@@ -477,16 +470,11 @@ exactly when part of that gap is still visible
 
 ## Recycling
 
-`AdapterViewManager` keeps a `Queue<View>` per adapter view type plus a
-`Map<View, Integer>` from live view to its type. `getView` polls the queue
-for the type, hands the view to `Adapter.getView` as `convertView`, and
-re-measures only when the adapter returned a different view or the view
-asked for layout. `recycle` puts a removed view back on its type's queue.
-There is no `ViewHolder`: the adapter's `getView` is the whole contract, as
-with the platform `ListView`.
+The recycler records the bound position, type, measurement specifications and optional stable ID for each checked-out view. Each type retains up to five unbound scrap views. A new bind receives compatible scrap and the child is remeasured on changed constraints or a layout request. The platform's ignored view type bypasses both pools. A snap measurement can supply its target directly to the following layout.
 
-`DataSetObserverManager` forwards `notifyDataSetChanged` to the
-`LayoutManager`, which invalidates all cells; there is no diffing.
+An optional position cache keeps detached bindings across direction reversals. Adapter edits invalidate these entries. Optional prefetch uses a Choreographer timestamp and the display refresh interval to schedule one predicted row after traversal. It needs an observed cost for the type and available time before the deadline. Adapter binding and measurement stay on the UI thread.
+
+`GridPatternLayoutManager` indexes the cumulative item counts within one repetition. Its admitted pattern definitions share tile rectangles and partial-group extents across drawn repetitions. A change in available breadth, spacing or ratio replaces that geometry.
 
 ## Cells
 
@@ -1124,9 +1112,11 @@ clicks still reach `OnItemClickListener` through `AdapterView.performItemClick`.
 
 ## Saved state
 
-`LayoutManagerState` (a `View.BaseSavedState`) persists the scroll offset
-and the first visible cell's adapter position, so rotation restores the
-same content position without the adapter's help.
+`LayoutManagerState` persists the scroll offset and the first visible cell's adapter
+position. For stable-ID adapters, `StableLayoutManagerState` also records the
+identities of the anchor, selection and focused row, along with the focused
+descendant's view ID. Restoration waits until the adapter has rows and can
+resolve those identities. Existing positional parcels remain readable.
 
 ## Where to look
 

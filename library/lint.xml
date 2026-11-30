@@ -8,4 +8,10 @@
     <issue id="AndroidGradlePluginVersion" severity="informational" />
     <!-- Also queries the network as it runs, so a library release fails an unchanged build. -->
     <issue id="GradleDependency" severity="informational" />
+    <!-- API 21–28 have no SDK getter for an application's item delegate. The guarded lookup
+         preserves that delegate and leaves it untouched if an OEM hides the field. API 29+
+         uses the SDK getter. ItemAccessibilityDelegateTest exercises both paths. -->
+    <issue id="DiscouragedPrivateApi">
+        <ignore path="src/main/java/mobi/parchment/widget/adapterview/ItemAccessibilityDelegate.java"/>
+    </issue>
 </lint>

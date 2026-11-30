@@ -3,9 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.database.DataSetObserver;
-
-public abstract class AdapterViewDataSetObserver extends DataSetObserver {
+public abstract class AdapterViewDataSetObserver extends ItemUpdateObserver {
 
     protected final AdapterViewManager mAdapterViewManager;
 

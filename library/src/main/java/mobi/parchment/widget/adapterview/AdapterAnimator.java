@@ -370,6 +370,20 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mFrameScheduler.requestAnimationFrame();
     }
 
+    final boolean isVertical() {
+        return mIsVerticalScroll;
+    }
+
+    final Animation discreteScroll(final int displacement) {
+        mScrollAnimator.forceFinished(true);
+        mPendingScrollDisplacement = 0;
+        mState = State.notMoving;
+        mAnimation.newAnimation(false);
+        mAnimation.setSeekTarget(Animation.NO_SEEK_TARGET);
+        mAnimation.setDisplacement(displacement);
+        return mAnimation;
+    }
+
     protected ViewGroup getViewGroup() {
         return mViewGroup;
     }

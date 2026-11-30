@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewParent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Adapter;
+import android.widget.ListAdapter;
+import mobi.parchment.R;
+
+final class ItemGestures implements Runnable {
+    private enum State {
+        IDLE,
+        TRACKING,
+        DRAGGING,
+        SWIPING
+    }
+
+    private final AbstractAdapterView<?, ?> mView;
+    private final OnItemGestureListener mListener;
+    private final LayoutManager<?> mLayout;
+    private final boolean mVertical;
+    private final int mSlop;
+    private State mState = State.IDLE;
+    private View mRow;
+    private int mPosition;
+    private float mStartX, mStartY, mX, mY, mTranslationX, mTranslationY;
+    private boolean mOwnsTouch;
+    private int mEdgeStep;
+    private int mScrolled;
+
+    ItemGestures(
+            final AbstractAdapterView<?, ?> view,
+            final OnItemGestureListener listener,
+            final LayoutManager<?> layout) {
+        mView = view;
+        mListener = listener;
+        mLayout = layout;
+        mVertical = layout.isVerticalScroll();
+        mSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
+    }
+
+    boolean touch(final MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            begin(event);
+            return false;
+        }
+        if (mState == State.IDLE) return false;
+        mX = event.getX();
+        mY = event.getY();
+        if (action == MotionEvent.ACTION_POINTER_DOWN
+                || action == MotionEvent.ACTION_CANCEL
+                || !mView.isEnabled()) {
+            final boolean consumed = mOwnsTouch;
+            cancel();
+            return consumed;
+        }
+        if (action == MotionEvent.ACTION_MOVE && mState == State.TRACKING) classifyMove();
+        if (mState == State.TRACKING || mState == State.IDLE) {
+            if (action == MotionEvent.ACTION_UP) cancel();
+            return false;
+        }
+        if (!mOwnsTouch) {
+            mOwnsTouch = true;
+            mView.cancelCollectionTouch(event);
+            final ViewParent parent = mView.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            drop();
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            followPointer();
+        }
+        return true;
+    }
+
+    private void begin(final MotionEvent event) {
+        cancel();
+        if (!mView.isEnabled()) return;
+        mX = event.getX();
+        mY = event.getY();
+        mStartX = mX;
+        mStartY = mY;
+        mRow = hit(null);
+        if (mRow == null) return;
+        mPosition = mView.getPositionForView(mRow);
+        if (!eligible(mPosition)) {
+            mRow = null;
+            return;
+        }
+        mTranslationX = mRow.getTranslationX();
+        mTranslationY = mRow.getTranslationY();
+        mState = State.TRACKING;
+    }
+
+    private void classifyMove() {
+        final float across = crossDistance();
+        final float along = mVertical ? mY - mStartY : mX - mStartX;
+        if (Math.max(Math.abs(across), Math.abs(along)) <= mSlop) return;
+        if (Math.abs(across) > Math.abs(along)
+                && mListener.canSwipe(mPosition, swipeDirection(across))) {
+            mState = State.SWIPING;
+        } else {
+            cancel();
+        }
+    }
+
+    boolean pickUp(final View row) {
+        if (mState != State.TRACKING || row != mRow || !mListener.canDrag(mPosition)) return false;
+        mState = State.DRAGGING;
+        final ViewParent parent = mView.getParent();
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        return true;
+    }
+
+    private void followPointer() {
+        if (mRow != null) {
+            if (mState == State.DRAGGING || mVertical)
+                mRow.setTranslationX(mTranslationX + mX - mStartX - (mVertical ? 0 : mScrolled));
+            if (mState == State.DRAGGING || !mVertical)
+                mRow.setTranslationY(mTranslationY + mY - mStartY - (mVertical ? mScrolled : 0));
+        }
+        if (mState != State.DRAGGING) return;
+        final int length = mVertical ? mView.getHeight() : mView.getWidth();
+        final float coordinate = mVertical ? mY : mX;
+        final int zone = Math.min(2 * mSlop, length / 4);
+        if (coordinate < zone) mEdgeStep = Math.max(1, zone / 2);
+        else if (coordinate > length - zone) mEdgeStep = -Math.max(1, zone / 2);
+        else mEdgeStep = 0;
+        mView.removeCallbacks(this);
+        if (mEdgeStep != 0) mView.postOnAnimation(this);
+    }
+
+    @Override
+    public void run() {
+        if (mState != State.DRAGGING || !mView.canScrollInDirection(-Integer.signum(mEdgeStep)))
+            return;
+        final int applied = mView.scrollForInput(mEdgeStep);
+        if (applied == 0) return;
+        if (mRow != null) {
+            mScrolled += applied;
+            if (mVertical) mRow.setTranslationY(mTranslationY + mY - mStartY - mScrolled);
+            else mRow.setTranslationX(mTranslationX + mX - mStartX - mScrolled);
+        }
+        mView.postOnAnimation(this);
+    }
+
+    private void drop() {
+        final int from = mPosition;
+        if (mState == State.DRAGGING) {
+            final View target = hit(mRow);
+            final int to = target == null ? -1 : mView.getPositionForView(target);
+            cancel();
+            if (to != from && eligible(to) && eligible(from) && mListener.canDrag(from))
+                mListener.onMove(from, to);
+            return;
+        }
+        final float distance = crossDistance();
+        final int direction = swipeDirection(distance);
+        final int breadth = mVertical ? mRow.getWidth() : mRow.getHeight();
+        final boolean complete = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
+        cancel();
+        if (complete && eligible(from) && mListener.canSwipe(from, direction))
+            mListener.onSwipe(from, direction);
+    }
+
+    private float crossDistance() {
+        return mVertical ? mX - mStartX : mY - mStartY;
+    }
+
+    private int swipeDirection(final float distance) {
+        if (mVertical) return distance < 0 ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
+        return distance < 0 ? View.FOCUS_UP : View.FOCUS_DOWN;
+    }
+
+    private View hit(final View exclude) {
+        if (mX < 0 || mY < 0 || mX >= mView.getWidth() || mY >= mView.getHeight()) return null;
+        for (int index = mView.getChildCount() - 1; index >= 0; index--) {
+            final View child = mView.getChildAt(index);
+            if (child == exclude) continue;
+            final float left = child.getX();
+            final float top = child.getY();
+            if (mX >= left
+                    && mX < left + child.getWidth()
+                    && mY >= top
+                    && mY < top + child.getHeight()) return child;
+        }
+        return null;
+    }
+
+    void removed(final View row) {
+        if (row != mRow) return;
+        if (mState == State.DRAGGING) {
+            restoreTranslation();
+            mRow = null;
+        } else {
+            cancel();
+        }
+    }
+
+    private void restoreTranslation() {
+        if (mRow == null || mState == State.TRACKING) return;
+        mRow.setTranslationX(mTranslationX);
+        mRow.setTranslationY(mTranslationY);
+    }
+
+    void cancel() {
+        mView.removeCallbacks(this);
+        if (mState == State.DRAGGING || mOwnsTouch) {
+            final ViewParent parent = mView.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+        }
+        restoreTranslation();
+        mState = State.IDLE;
+        mRow = null;
+        mOwnsTouch = false;
+        mEdgeStep = 0;
+        mScrolled = 0;
+    }
+
+    void describe(final int position, final AccessibilityNodeInfo info) {
+        if (!eligible(position)) return;
+        if (mListener.canDrag(position)) {
+            if (eligible(position - 1))
+                add(info, R.id.parchment_move_earlier, R.string.parchment_move_earlier);
+            if (eligible(position + 1))
+                add(info, R.id.parchment_move_later, R.string.parchment_move_later);
+        }
+        if (mListener.canSwipe(position, swipeDirection(-1)))
+            add(
+                    info,
+                    R.id.parchment_swipe_start,
+                    mVertical ? R.string.parchment_swipe_left : R.string.parchment_swipe_up);
+        if (mListener.canSwipe(position, swipeDirection(1)))
+            add(
+                    info,
+                    R.id.parchment_swipe_end,
+                    mVertical ? R.string.parchment_swipe_right : R.string.parchment_swipe_down);
+    }
+
+    private boolean eligible(final int position) {
+        if (!mView.isEnabled() || position < 0 || position >= mView.getCount()) return false;
+        final Adapter adapter = mView.getAdapter();
+        if (adapter instanceof ListAdapter && !((ListAdapter) adapter).isEnabled(position))
+            return false;
+        final View row = mLayout.getViewForPosition(position);
+        return row == null || row.isEnabled();
+    }
+
+    private void add(final AccessibilityNodeInfo info, final int id, final int label) {
+        info.addAction(
+                new AccessibilityNodeInfo.AccessibilityAction(
+                        id, mView.getResources().getText(label)));
+    }
+
+    boolean perform(final int position, final int action) {
+        if (!eligible(position)) return false;
+        if (action == R.id.parchment_move_earlier || action == R.id.parchment_move_later) {
+            final int to = position + (action == R.id.parchment_move_earlier ? -1 : 1);
+            return eligible(to) && mListener.canDrag(position) && mListener.onMove(position, to);
+        }
+        if (action != R.id.parchment_swipe_start && action != R.id.parchment_swipe_end)
+            return false;
+        final int direction = swipeDirection(action == R.id.parchment_swipe_start ? -1 : 1);
+        return mListener.canSwipe(position, direction) && mListener.onSwipe(position, direction);
+    }
+}

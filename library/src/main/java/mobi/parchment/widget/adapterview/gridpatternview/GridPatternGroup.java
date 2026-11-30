@@ -127,58 +127,16 @@ public class GridPatternGroup {
     }
 
     public int getWidth() {
-        if (mViews.isEmpty()) {
-            return 0;
-        }
-        int left = mIsVerticalScroll ? Integer.MAX_VALUE : 0;
-        int right = 0;
-
-        for (int index = 0; index < mViews.size(); index++) {
-            final int currentLeft =
-                    mGridPatternGroupDefinition.getLeftOffset(
-                            mViewGroup, mCellSpacing, mStretchRatio, index);
-            final int width =
-                    mGridPatternGroupDefinition.getItemWidth(
-                            mViewGroup, mCellSpacing, mStretchRatio, index);
-            final int currentRight = currentLeft + width;
-
-            if (left > currentLeft) {
-                left = currentLeft;
-            }
-            if (right < currentRight) {
-                right = currentRight;
-            }
-        }
-
-        final int width = right - left;
-        return width;
+        if (mViews.isEmpty()) return 0;
+        final PatternGeometry geometry =
+                mGridPatternGroupDefinition.geometry(mViewGroup, mCellSpacing, mStretchRatio);
+        return geometry.tile(mViews.size() - 1).mOccupiedWidth;
     }
 
     public int getHeight() {
-        if (mViews.isEmpty()) {
-            return 0;
-        }
-        int top = mIsVerticalScroll ? 0 : Integer.MAX_VALUE;
-        int bottom = 0;
-
-        for (int index = 0; index < mViews.size(); index++) {
-            final int currentTop =
-                    mGridPatternGroupDefinition.getTopOffset(
-                            mViewGroup, mCellSpacing, mStretchRatio, index);
-            final int height =
-                    mGridPatternGroupDefinition.getItemHeight(
-                            mViewGroup, mCellSpacing, mStretchRatio, index);
-            final int currentBottom = currentTop + height;
-
-            if (top > currentTop) {
-                top = currentTop;
-            }
-            if (bottom < currentBottom) {
-                bottom = currentBottom;
-            }
-        }
-
-        final int height = bottom - top;
-        return height;
+        if (mViews.isEmpty()) return 0;
+        final PatternGeometry geometry =
+                mGridPatternGroupDefinition.geometry(mViewGroup, mCellSpacing, mStretchRatio);
+        return geometry.tile(mViews.size() - 1).mOccupiedHeight;
     }
 }

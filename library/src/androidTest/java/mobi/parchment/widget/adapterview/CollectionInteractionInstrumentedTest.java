@@ -1,0 +1,575 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.junit.Assert.*;
+
+import android.content.Context;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
+import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import androidx.test.annotation.UiThreadTest;
+import androidx.test.core.app.ActivityScenario.ActivityAction;
+import androidx.test.ext.junit.rules.ActivityScenarioRule;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import java.util.Arrays;
+import mobi.parchment.harness.HarnessActivity;
+import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public final class CollectionInteractionInstrumentedTest
+        implements ActivityAction<HarnessActivity> {
+    private static final int SIZE = 300;
+    private static final int ITEM = 100;
+
+    @Rule
+    public final ActivityScenarioRule<HarnessActivity> mRule =
+            new ActivityScenarioRule<>(HarnessActivity.class);
+
+    private HarnessActivity mActivity;
+    private NestedParent mParent;
+
+    @Before
+    public void attachParent() {
+        mRule.getScenario().onActivity(this);
+    }
+
+    @Override
+    public void perform(final HarnessActivity activity) {
+        mActivity = activity;
+        mParent = new NestedParent(activity);
+        activity.content().addView(mParent, SIZE, SIZE);
+    }
+
+    @UiThreadTest
+    @Test
+    public void verticalDpadMovesFocusToAnUndrawnItemAndReleasesTheEnd() {
+        assertListNavigation(R.layout.instrumented_surface_list, KeyEvent.KEYCODE_DPAD_DOWN);
+    }
+
+    @UiThreadTest
+    @Test
+    public void horizontalDpadMovesFocusToAnUndrawnItemAndReleasesTheEnd() {
+        assertListNavigation(
+                R.layout.instrumented_orientation_horizontal, KeyEvent.KEYCODE_DPAD_RIGHT);
+    }
+
+    private void assertListNavigation(final int resource, final int key) {
+        final AbstractAdapterView<BaseAdapter, ?> view = attach(resource, 9, true);
+        focus(view.getChildAt(0));
+        for (int position = 1; position < 9; position++) {
+            assertTrue("key to position " + position, press(view, key));
+            final View focused = view.findFocus();
+            assertNotNull(focused);
+            assertEquals(position, view.getPositionForView(focused));
+            assertEquals(position, view.getSelectedItemPosition());
+            assertTrue(view.getLastVisiblePosition() >= position);
+        }
+        assertFalse(press(view, key));
+    }
+
+    @UiThreadTest
+    @Test
+    public void circularKeysWrapAtBothEnds() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_circular, 9, true);
+        focus(view.getChildAt(0));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_UP));
+        assertEquals(8, view.getPositionForView(view.findFocus()));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(0, view.getPositionForView(view.findFocus()));
+    }
+
+    @UiThreadTest
+    @Test
+    public void regularGridKeepsTheColumnAndSkipsDisabledItems() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_grid, 14, true);
+        ((Items) view.getAdapter()).mDisabled = 4;
+        focus(view.getChildAt(1));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(3, view.getPositionForView(view.findFocus()));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(6, view.getPositionForView(view.findFocus()));
+        assertFalse(press(view, KeyEvent.KEYCODE_DPAD_LEFT));
+    }
+
+    @UiThreadTest
+    @Test
+    public void aCollectionOfTextItemsCanTakeKeyboardFocusAndSelect() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 8, false);
+        assertTrue(view.isFocusable());
+        focus(view);
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(0, view.getSelectedItemPosition());
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(1, view.getSelectedItemPosition());
+        assertFalse(press(view, KeyEvent.KEYCODE_DPAD_RIGHT));
+    }
+
+    @UiThreadTest
+    @Test
+    public void patternedKeysFollowPhysicalNeighborsAndCrossGroups() {
+        final GridPatternView<BaseAdapter> view = pattern();
+        focus(view.getChildAt(1));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertEquals(2, view.getPositionForView(view.findFocus()));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(0, view.getPositionForView(view.findFocus()));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(3, view.getPositionForView(view.findFocus()));
+    }
+
+    @UiThreadTest
+    @Test
+    public void patternedNodesDescribeGlobalRowsColumnsAndSpansAcrossDifferentGroups() {
+        final GridPatternView<BaseAdapter> view = pattern();
+        final AccessibilityNodeInfo collection = view.createAccessibilityNodeInfo();
+        assertNotNull(collection.getCollectionInfo());
+        assertEquals(8, collection.getCollectionInfo().getRowCount());
+        assertEquals(3, collection.getCollectionInfo().getColumnCount());
+        assertItem(view.getChildAt(0), 1, 0, 1, 3);
+        assertItem(view.getChildAt(2), 0, 1, 1, 2);
+        focus(view.getChildAt(0));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertItem(view.findFocus(), 2, 0, 1, 1);
+    }
+
+    @UiThreadTest
+    @Test
+    public void gridNodesDescribeThePartialFinalRowAndSelectedItem() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_grid, 8, true);
+        final AccessibilityNodeInfo collection = view.createAccessibilityNodeInfo();
+        assertNotNull(collection.getCollectionInfo());
+        assertEquals(3, collection.getCollectionInfo().getRowCount());
+        assertEquals(3, collection.getCollectionInfo().getColumnCount());
+        view.setSelection(7);
+        assertItem(view.getChildAt(7), 2, 1, 1, 1);
+        assertTrue(
+                view.getChildAt(7)
+                        .createAccessibilityNodeInfo()
+                        .getCollectionItemInfo()
+                        .isSelected());
+    }
+
+    @UiThreadTest
+    @Test
+    public void horizontalNodesPageToTheEndAndRemoveUnavailableActions() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_orientation_horizontal, 5, false);
+        assertItem(view.getChildAt(2), 0, 2, 1, 1);
+        final AccessibilityNodeInfo before = view.createAccessibilityNodeInfo();
+        assertTrue(before.getActionList().contains(AccessibilityAction.ACTION_SCROLL_FORWARD));
+        assertFalse(before.getActionList().contains(AccessibilityAction.ACTION_SCROLL_BACKWARD));
+        assertTrue(
+                view.performAccessibilityAction(
+                        AccessibilityAction.ACTION_SCROLL_FORWARD.getId(), null));
+        assertEquals(4, view.getLastVisiblePosition());
+        assertFalse(
+                view.performAccessibilityAction(
+                        AccessibilityAction.ACTION_SCROLL_FORWARD.getId(), null));
+        assertTrue(
+                view.performAccessibilityAction(
+                        AccessibilityAction.ACTION_SCROLL_BACKWARD.getId(), null));
+        assertEquals(0, view.getFirstVisiblePosition());
+    }
+
+    @UiThreadTest
+    @Test
+    public void emptyAndShortCollectionsExposeNoScrollActions() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 1, false);
+        assertFalse(view.createAccessibilityNodeInfo().isScrollable());
+        assertFalse(
+                view.performAccessibilityAction(
+                        AccessibilityAction.ACTION_SCROLL_FORWARD.getId(), null));
+        view.setAdapter(null);
+        measure();
+        final AccessibilityNodeInfo node = view.createAccessibilityNodeInfo();
+        assertNotNull(node.getCollectionInfo());
+        assertEquals(0, node.getCollectionInfo().getRowCount());
+        assertFalse(node.isScrollable());
+    }
+
+    @UiThreadTest
+    @Test
+    public void verticalNestedDragsAccountForEveryPixelIncludingTheTrailingEdge() {
+        assertNestedDrag(R.layout.instrumented_surface_list, true);
+    }
+
+    @UiThreadTest
+    @Test
+    public void horizontalNestedDragsAccountForEveryPixelIncludingTheTrailingEdge() {
+        assertNestedDrag(R.layout.instrumented_orientation_horizontal, false);
+    }
+
+    private void assertNestedDrag(final int layout, final boolean vertical) {
+        final AbstractAdapterView<BaseAdapter, ?> view = attach(layout, 5, false);
+        mParent.mVertical = vertical;
+        mParent.mPreLimit = 20;
+        final long down = SystemClock.uptimeMillis();
+        event(view, down, 0, MotionEvent.ACTION_DOWN, 250, vertical);
+        event(view, down, 150, MotionEvent.ACTION_MOVE, 150, vertical);
+        event(view, down, 300, MotionEvent.ACTION_MOVE, 10, vertical);
+        event(view, down, 450, MotionEvent.ACTION_MOVE, -90, vertical);
+        event(view, down, 650, MotionEvent.ACTION_UP, -90, vertical);
+        assertEquals(
+                vertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL, mParent.mAxes);
+        assertEquals(60, mParent.mPre);
+        assertEquals(200, mParent.mConsumed);
+        assertEquals(80, mParent.mRemainder);
+        assertEquals(1, mParent.mStops);
+        assertFalse(view.hasNestedScrollingParent());
+    }
+
+    @UiThreadTest
+    @Test
+    public void parentCanConsumeTheWholeDragAndFlingBeforeTheChildMoves() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 20, false);
+        mParent.mPreLimit = Integer.MAX_VALUE;
+        mParent.mInterceptFling = true;
+        final long down = SystemClock.uptimeMillis();
+        event(view, down, 0, MotionEvent.ACTION_DOWN, 250, true);
+        event(view, down, 10, MotionEvent.ACTION_MOVE, 150, true);
+        event(view, down, 20, MotionEvent.ACTION_MOVE, 50, true);
+        event(view, down, 30, MotionEvent.ACTION_UP, 0, true);
+        assertEquals(200, mParent.mPre);
+        assertEquals(0, mParent.mConsumed);
+        assertTrue(mParent.mFlingVelocity > 0);
+        assertFalse(mParent.mFlingOffered);
+        assertEquals(0, view.getFirstVisiblePosition());
+    }
+
+    @UiThreadTest
+    @Test
+    public void anEdgeFlingIsOfferedUnconsumedAndCancelEndsTheNextGesture() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 20, false);
+        final long down = SystemClock.uptimeMillis();
+        event(view, down, 0, MotionEvent.ACTION_DOWN, 50, true);
+        event(view, down, 10, MotionEvent.ACTION_MOVE, 150, true);
+        event(view, down, 20, MotionEvent.ACTION_UP, 250, true);
+        assertTrue(mParent.mFlingVelocity < 0);
+        assertTrue(mParent.mFlingOffered);
+        assertFalse(mParent.mChildTookFling);
+        event(view, down + 100, 0, MotionEvent.ACTION_DOWN, 250, true);
+        event(view, down + 100, 30, MotionEvent.ACTION_CANCEL, 250, true);
+        assertEquals(2, mParent.mStops);
+    }
+
+    @UiThreadTest
+    @Test
+    public void customItemDelegatesKeepTheirActionsAndReceiveCollectionCoordinates() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                inflate(R.layout.instrumented_surface_list);
+        final Items items = new Items(6, false);
+        items.mCustomAccessibility = true;
+        view.setAdapter(items);
+        measure();
+        for (int page = 0; page < 2; page++) {
+            final View child = view.getChildAt(1);
+            final AccessibilityNodeInfo node = child.createAccessibilityNodeInfo();
+            assertEquals("custom", node.getContentDescription());
+            assertItem(child, view.getPositionForView(child), 0, 1, 1);
+            assertTrue(child.performAccessibilityAction(99, null));
+            view.performAccessibilityAction(
+                    AccessibilityAction.ACTION_SCROLL_FORWARD.getId(), null);
+        }
+    }
+
+    @UiThreadTest
+    @Test
+    public void arrowMovesBetweenControlsInOneAdapterItemBeforeLeavingTheCollection() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                inflate(R.layout.instrumented_surface_list);
+        final Items items = new Items(6, true);
+        items.mHasControls = true;
+        view.setAdapter(items);
+        measure();
+        final ViewGroup row = (ViewGroup) view.getChildAt(0);
+        focus(row.getChildAt(0));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertSame(row.getChildAt(1), view.findFocus());
+        assertEquals(0, view.getPositionForView(view.findFocus()));
+    }
+
+    @UiThreadTest
+    @Test
+    public void crossAxisGestureKeepsItsDirectionAndNeverOffersAScrollAxisFling() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 20, false);
+        final long down = SystemClock.uptimeMillis();
+        pointer(view, down, 0, MotionEvent.ACTION_DOWN, 270, 250);
+        pointer(view, down, 10, MotionEvent.ACTION_MOVE, 70, 200);
+        pointer(view, down, 20, MotionEvent.ACTION_MOVE, 50, 40);
+        pointer(view, down, 30, MotionEvent.ACTION_UP, 40, 0);
+        assertEquals(0, mParent.mConsumed);
+        assertFalse(mParent.mFlingOffered);
+        assertEquals(0, view.getFirstVisiblePosition());
+    }
+
+    @UiThreadTest
+    @Test
+    public void nestedParentMovingTheChildDoesNotCreateExtraDragDistance() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 20, false);
+        mParent.mShift = 30;
+        final long down = SystemClock.uptimeMillis();
+        event(view, down, 0, MotionEvent.ACTION_DOWN, 280, true);
+        event(view, down, 100, MotionEvent.ACTION_MOVE, 180, true);
+        event(view, down, 200, MotionEvent.ACTION_MOVE, 50, true);
+        event(view, down, 300, MotionEvent.ACTION_CANCEL, 50, true);
+        assertEquals(200, mParent.mConsumed);
+        assertEquals(1, mParent.mStops);
+    }
+
+    @UiThreadTest
+    @Test
+    public void aRejectedNestedParentLeavesOrdinaryTouchesAndClicksWorking() {
+        final AbstractAdapterView<BaseAdapter, ?> view =
+                attach(R.layout.instrumented_surface_list, 8, false);
+        mParent.mAccepts = false;
+        final long down = SystemClock.uptimeMillis();
+        pointer(view, down, 0, MotionEvent.ACTION_DOWN, 150, 150);
+        pointer(view, down, 30, MotionEvent.ACTION_UP, 150, 150);
+        assertEquals(1, view.getSelectedItemPosition());
+        assertEquals(0, mParent.mStops);
+        assertFalse(view.hasNestedScrollingParent());
+    }
+
+    private static final class ItemDelegate extends View.AccessibilityDelegate {
+        @Override
+        public boolean performAccessibilityAction(
+                final View host, final int action, final android.os.Bundle args) {
+            return action == 99 || super.performAccessibilityAction(host, action, args);
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(
+                final View host, final AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(host, info);
+            info.setContentDescription("custom");
+        }
+    }
+
+    private GridPatternView<BaseAdapter> pattern() {
+        final GridPatternView<BaseAdapter> view = inflate(R.layout.instrumented_surface_pattern);
+        view.add(
+                Arrays.asList(
+                        new GridPatternItemDefinition(1, 0, 1, 3),
+                        new GridPatternItemDefinition(0, 0, 1, 1),
+                        new GridPatternItemDefinition(0, 1, 1, 2)));
+        view.add(Arrays.asList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        bind(view, 9, true);
+        return view;
+    }
+
+    private static void focus(final View view) {
+        view.setFocusableInTouchMode(true);
+        assertTrue(view.requestFocus());
+    }
+
+    private static boolean press(final View view, final int key) {
+        final boolean consumed = view.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+        view.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+        return consumed;
+    }
+
+    private static void assertItem(
+            final View view, final int row, final int column, final int rows, final int columns) {
+        final CollectionItemInfo item = view.createAccessibilityNodeInfo().getCollectionItemInfo();
+        assertNotNull(item);
+        assertEquals(row, item.getRowIndex());
+        assertEquals(column, item.getColumnIndex());
+        assertEquals(rows, item.getRowSpan());
+        assertEquals(columns, item.getColumnSpan());
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> attach(
+            final int layout, final int count, final boolean focusable) {
+        final AbstractAdapterView<BaseAdapter, ?> view = inflate(layout);
+        bind(view, count, focusable);
+        return view;
+    }
+
+    private <T extends AbstractAdapterView<BaseAdapter, ?>> T inflate(final int layout) {
+        final View root = mActivity.getLayoutInflater().inflate(layout, mParent, false);
+        mParent.addView(root, SIZE, SIZE);
+        return root.findViewById(R.id.parchment_view);
+    }
+
+    private void bind(
+            final AbstractAdapterView<BaseAdapter, ?> view,
+            final int count,
+            final boolean focusable) {
+        view.setAdapter(new Items(count, focusable));
+        measure();
+    }
+
+    private void measure() {
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
+        mParent.measure(spec, spec);
+        mParent.layout(0, 0, SIZE, SIZE);
+    }
+
+    private static void event(
+            final View view,
+            final long down,
+            final int elapsed,
+            final int action,
+            final int position,
+            final boolean vertical) {
+        pointer(view, down, elapsed, action, vertical ? 50 : position, vertical ? position : 50);
+    }
+
+    private static void pointer(
+            final View view,
+            final long down,
+            final int elapsed,
+            final int action,
+            final int x,
+            final int y) {
+        final MotionEvent event = MotionEvent.obtain(down, down + elapsed, action, x, y, 0);
+        try {
+            view.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static final class Items extends BaseAdapter {
+        private final int mCount;
+        private final boolean mFocusable;
+        private int mDisabled = -1;
+        private boolean mCustomAccessibility;
+        private boolean mHasControls;
+
+        Items(final int count, final boolean focusable) {
+            mCount = count;
+            mFocusable = focusable;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public boolean isEnabled(final int position) {
+            return position != mDisabled;
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            if (mHasControls) {
+                if (convert != null) return convert;
+                final LinearLayout row = new LinearLayout(parent.getContext());
+                row.setLayoutParams(new ViewGroup.LayoutParams(2 * ITEM, ITEM));
+                for (int index = 0; index < 2; index++) {
+                    final TextView control = new TextView(parent.getContext());
+                    control.setFocusableInTouchMode(true);
+                    row.addView(control, ITEM, ITEM);
+                }
+                return row;
+            }
+            final TextView view =
+                    convert == null ? new TextView(parent.getContext()) : (TextView) convert;
+            if (mCustomAccessibility) view.setAccessibilityDelegate(new ItemDelegate());
+            view.setText(String.valueOf(position));
+            view.setFocusable(mFocusable);
+            view.setFocusableInTouchMode(mFocusable);
+            view.setLayoutParams(new ViewGroup.LayoutParams(ITEM, ITEM));
+            return view;
+        }
+    }
+
+    private static final class NestedParent extends FrameLayout {
+        boolean mVertical = true;
+        boolean mAccepts = true;
+        int mShift;
+        int mAxes, mPreLimit, mPre, mConsumed, mRemainder, mStops;
+        boolean mInterceptFling, mFlingOffered, mChildTookFling;
+        float mFlingVelocity;
+
+        NestedParent(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onStartNestedScroll(final View child, final View target, final int axes) {
+            mAxes = axes;
+            return mAccepts;
+        }
+
+        @Override
+        public void onNestedPreScroll(
+                final View target, final int dx, final int dy, final int[] consumed) {
+            assertEquals(0, mVertical ? dx : dy);
+            final int distance = mVertical ? dy : dx;
+            final int amount = Integer.signum(distance) * Math.min(Math.abs(distance), mPreLimit);
+            consumed[mVertical ? 1 : 0] = amount;
+            mPre += amount;
+            target.offsetTopAndBottom(mShift);
+        }
+
+        @Override
+        public void onNestedScroll(
+                final View target,
+                final int dx,
+                final int dy,
+                final int remainingX,
+                final int remainingY) {
+            mConsumed += mVertical ? dy : dx;
+            mRemainder += mVertical ? remainingY : remainingX;
+        }
+
+        @Override
+        public boolean onNestedPreFling(final View target, final float vx, final float vy) {
+            mFlingVelocity = mVertical ? vy : vx;
+            return mInterceptFling;
+        }
+
+        @Override
+        public boolean onNestedFling(
+                final View target, final float vx, final float vy, final boolean consumed) {
+            mFlingOffered = true;
+            mChildTookFling = consumed;
+            return true;
+        }
+
+        @Override
+        public void onStopNestedScroll(final View child) {
+            mStops++;
+            super.onStopNestedScroll(child);
+        }
+    }
+}

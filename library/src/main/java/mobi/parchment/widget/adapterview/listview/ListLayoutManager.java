@@ -26,6 +26,11 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean usesStandardCellLayout() {
+        return getClass() == ListLayoutManager.class;
+    }
+
+    @Override
     public void measure(final View view, final ViewGroup viewGroup) {
         final int heightMeasureSpec = getChildHeightMeasureSpec(0);
         final int widthMeasureSpec = getChildWidthMeasureSpec(0);
@@ -107,6 +112,11 @@ public class ListLayoutManager extends LayoutManager<View> {
                 ViewGroupUtilities.getViewGroupMeasuredWidthPadding(viewGroup);
         final int maxWidth = viewGroupMeasuredWidth;
         return maxWidth;
+    }
+
+    @Override
+    protected boolean canShiftDrawnCells() {
+        return true;
     }
 
     @Override

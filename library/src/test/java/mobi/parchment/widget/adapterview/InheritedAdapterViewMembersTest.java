@@ -172,7 +172,7 @@ public class InheritedAdapterViewMembersTest {
 
     @Test
     @Config(sdk = {Build.VERSION_CODES.N, Build.VERSION_CODES.N_MR1, Build.VERSION_CODES.BAKLAVA})
-    public void theFocusableState_isNotRefreshedOnADataSetChange_unlikeThePlatformListView() {
+    public void focusabilityFollowsEmptyAndRepopulatedDataLikePlatformListView() {
         final InheritedListView listView = inflateListView();
         attach(listView);
         final android.widget.ListView platformListView = attachedPlatformListView();
@@ -187,9 +187,26 @@ public class InheritedAdapterViewMembersTest {
 
         adapter.setCount(0);
         platformAdapter.setCount(0);
-
         assertThat(platformListView.isFocusable()).isFalse();
-        assertThat(listView.isFocusable()).isTrue();
+        assertThat(listView.isFocusable()).isEqualTo(platformListView.isFocusable());
+        assertThat(listView.isFocusableInTouchMode())
+                .isEqualTo(platformListView.isFocusableInTouchMode());
+
+        adapter.setCount(3);
+        platformAdapter.setCount(3);
+        assertThat(listView.isFocusable()).isEqualTo(platformListView.isFocusable());
+        assertThat(listView.isFocusableInTouchMode())
+                .isEqualTo(platformListView.isFocusableInTouchMode());
+
+        listView.setFocusable(false);
+        platformListView.setFocusable(false);
+        adapter.setCount(0);
+        platformAdapter.setCount(0);
+        adapter.setCount(3);
+        platformAdapter.setCount(3);
+        assertThat(listView.isFocusable()).isEqualTo(platformListView.isFocusable());
+        assertThat(listView.isFocusableInTouchMode())
+                .isEqualTo(platformListView.isFocusableInTouchMode());
     }
 
     private static LayoutAnimationController layoutAnimation() {

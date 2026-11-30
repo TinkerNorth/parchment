@@ -19,7 +19,7 @@ public class LayoutManagerState<Cell> extends View.BaseSavedState {
         mStartCellPosition = startOffset;
     }
 
-    private LayoutManagerState(Parcel in) {
+    LayoutManagerState(final Parcel in) {
         super(in);
         mOffset = in.readInt();
         mStartCellPosition = in.readInt();

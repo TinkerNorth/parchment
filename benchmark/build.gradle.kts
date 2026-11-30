@@ -1,0 +1,33 @@
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+val baseline = providers.gradleProperty("benchmarkBaseline").isPresent
+val archive = providers.gradleProperty("benchmarkAar")
+
+android {
+    namespace = "mobi.parchment.benchmark"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    defaultConfig {
+        applicationId = "mobi.parchment.benchmark"
+        minSdk = 31
+        targetSdk = libs.versions.targetSdk.get().toInt()
+    }
+    sourceSets.getByName("main").java.srcDir(
+        if (baseline) "src/baseline/java" else "src/candidate/java"
+    )
+    buildTypes.getByName("release") {
+        signingConfig = signingConfigs.getByName("debug")
+        isDebuggable = false
+    }
+    lint { warningsAsErrors = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    if (archive.isPresent) implementation(files(archive.get())) else implementation(project(":library"))
+    implementation(libs.recyclerview)
+}

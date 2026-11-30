@@ -18,7 +18,11 @@ public class SelectedPositionManager {
     }
 
     public boolean setSelectedPosition(final int position) {
-        if (mSelectedPosition == position) return false;
+        return setSelectedPosition(position, false);
+    }
+
+    boolean setSelectedPosition(final int position, final boolean identityChanged) {
+        if (mSelectedPosition == position && !identityChanged) return false;
         mSelectedPosition = position;
         mItemSelectedListenerCalled = false;
         return true;

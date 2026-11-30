@@ -15,6 +15,10 @@ every child in memory. The story, and a feature-by-feature comparison with
 `RecyclerView`, is in
 [the Parchment article on tinkernorth.com](https://tinkernorth.com/parchment-android-adapterview-library/).
 
+The [scrolling benchmark](benchmark/README.md) runs Parchment and RecyclerView
+through the same list and patterned-carousel workloads. Its [emulator results](benchmark/results/README.md)
+include frame timings and counts of row creation, binding, measurement and layout.
+
 ## Installation
 
 Parchment is on Maven Central as `mobi.parchment:parchment`, the same

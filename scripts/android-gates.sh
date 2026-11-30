@@ -9,7 +9,8 @@ case "${1:-}" in
     python3 -m unittest discover -s scripts -p '*_test.py'
     ./gradlew --console=plain --no-configuration-cache resolveRuntimeDependencies
     ./gradlew --console=plain spotlessCheck :library:lintDebug :sample:lintDebug \
-      :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug
+      :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug \
+      :benchmark:lintRelease :benchmark:assembleRelease
     ;;
   instrumented)
     ./gradlew --console=plain :library:connectedDebugAndroidTest

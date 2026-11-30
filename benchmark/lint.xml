@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Both inflated hosts get the exact same pixel-sized parent LayoutParams in BenchmarkActivity. -->
+    <issue id="InflateParams">
+        <ignore path="src/main/java/mobi/parchment/benchmark/Surface.java" />
+    </issue>
+    <!-- Cards are created by the two adapters and take the counters for their benchmark trial. -->
+    <issue id="ViewConstructor">
+        <ignore path="src/main/java/mobi/parchment/benchmark/Cards.java" />
+    </issue>
+    <!-- The runner starts an explicit activity; the benchmark has no launcher entry. -->
+    <issue id="MissingApplicationIcon">
+        <ignore path="src/main/AndroidManifest.xml" />
+    </issue>
+</lint>

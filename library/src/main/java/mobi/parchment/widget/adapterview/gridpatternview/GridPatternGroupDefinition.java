@@ -26,6 +26,8 @@ public class GridPatternGroupDefinition {
     private static final int ONE_COLUMN = 1;
 
     private final boolean mIsVerticalScroll;
+    private boolean mPrivateSnapshot;
+    private PatternGeometry mGeometry;
     private final List<GridPatternItemDefinition> mGridPatternItemDefinitions =
             new ArrayList<GridPatternItemDefinition>();
 
@@ -49,6 +51,7 @@ public class GridPatternGroupDefinition {
             final GridPatternGroupDefinition gridPatternGroupDefinition,
             final boolean isVerticalScroll) {
         mIsVerticalScroll = isVerticalScroll;
+        mPrivateSnapshot = true;
         final boolean hasNoGroup = gridPatternGroupDefinition == null;
         if (hasNoGroup) {
             return;
@@ -121,6 +124,7 @@ public class GridPatternGroupDefinition {
         final boolean isUndrawable = isUndrawable(top, left, height, width);
         if (isUndrawable) return;
         mGridPatternItemDefinitions.add(gridPatternItemDefinition);
+        mGeometry = null;
         final int gridPosition = mGridPatternItemDefinitions.size() - 1;
         final int endRow = top + height;
         final int endColumn = left + width;
@@ -168,7 +172,13 @@ public class GridPatternGroupDefinition {
         return mGridPatternItemDefinitions.size();
     }
 
+    final GridPatternItemDefinition itemAt(final int index) {
+        return mGridPatternItemDefinitions.get(index);
+    }
+
     public List<GridPatternItemDefinition> getGridPatternItemDefinitions() {
+        mPrivateSnapshot = false;
+        mGeometry = null;
         return mGridPatternItemDefinitions;
     }
 
@@ -258,6 +268,15 @@ public class GridPatternGroupDefinition {
         final int startPixel = pixelEdge(viewGroup, cellSpacing, ratio, across, start, Edge.START);
         final int endPixel = pixelEdge(viewGroup, cellSpacing, ratio, across, end, Edge.END);
         return Math.max(0, endPixel - startPixel);
+    }
+
+    final PatternGeometry geometry(final ViewGroup viewport, final int spacing, final float ratio) {
+        final int breadth = availableBreadth(viewport);
+        if (mGeometry != null && mGeometry.matches(breadth, spacing, ratio)) return mGeometry;
+        final PatternGeometry geometry =
+                new PatternGeometry(this, viewport, mIsVerticalScroll, breadth, spacing, ratio);
+        if (mPrivateSnapshot) mGeometry = geometry;
+        return geometry;
     }
 
     private int availableBreadth(final ViewGroup viewGroup) {
