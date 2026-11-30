@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <declare-styleable name="AbstractAdapterView">
+        <attr name="android:focusable"/>
+        <attr name="android:nestedScrollingEnabled"/>
+    </declare-styleable>
+
     <declare-styleable name="ListView">
         <attr name="parchment_orientation" format="enum">
             <enum name="horizontal" value="0"/>

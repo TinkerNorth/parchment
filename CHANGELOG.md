@@ -5,6 +5,20 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
+## [2.4.0] - In preparation
+
+### Changed
+
+- Scroll frames offset retained children and lay out newly visible rows or tiles. Repeating patterns reuse resolved pixel geometry and index group boundaries across repetitions.
+- Snapped jumps and endpoint recovery release temporary views. Recycled children follow changed measurement constraints, and adapters may use the platform's non-recyclable view type.
+
+### Added
+
+- Optional position caching and deadline-aware adjacent item prefetch for recurring binds.
+- Range and payload notifications, asynchronous stable-ID list updates and adapter composition.
+- Directional keyboard navigation, collection accessibility actions and item metadata, and nested drag and fling coordination.
+- A release-mode scrolling benchmark with a RecyclerView 1.4.0 comparator and paired-trial validation.
+
 ## [2.3.0] - 2026-11-29
 
 ### Added

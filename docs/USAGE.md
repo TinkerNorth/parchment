@@ -2,6 +2,14 @@
 
 The examples use Parchment views and a standard Android adapter. This guide follows the source on `main`. See the [release notes](../CHANGELOG.md) for the changes available in each published version.
 
+## Adapter updates and reuse
+
+All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
+
+`setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Notify the adapter whenever its data changes so the widget can invalidate saved bindings.
+
+`setItemPrefetchEnabled(true)` reserves at least one bound slot and lets the UI thread prepare an adjacent row after traversal. The scheduler uses the display interval, an allowance for other work, and observed costs for the row's type. The default is off. Enable it after measuring bind cost and retained memory with the application's real rows.
+
 ## XML
 
 ```xml
@@ -338,13 +346,31 @@ re-evaluates on attach, so it comes back showing the wrong one of the two
 no empty view set nothing touches the view's visibility, which is the
 framework's own guard.
 
-**Accessibility.** `AdapterView` populates the collection information on an
-accessibility event from `getCount()`, `getFirstVisiblePosition()` and
-`getLastVisiblePosition()`, so a screen reader was previously told a Parchment
-view held no items and showed item 0 through `getChildCount() - 1`. It is now
-told what the view actually holds and shows. Nothing else about accessibility
-is implemented yet: there are no scroll actions and no per-item collection item
-information.
+**Keyboard and D-pad.** Arrow keys move to the next enabled adapter item in the
+chosen direction and bring it into view. Grids preserve the current lane when
+possible. Patterned grids use the item rectangles, including spans and the
+transition between groups. In circular mode, arrows along the scroll axis wrap
+between the first and last groups. An arrow at a finite edge stays available
+for the containing screen to move focus. Focusable controls inside a row
+receive keys first. Rows of plain text use the collection's own keyboard focus
+and selection.
+
+**Accessibility.** The collection node reports row and column counts. Each
+attached item reports its current row, column, spans and selected state.
+Pattern groups occupy consecutive rows in a vertical collection and
+consecutive columns in a horizontal collection. Their definitions determine
+the space each group occupies. Scroll-forward and scroll-backward actions
+move by the viewport inside the padding. From API 23, the corresponding
+directional actions are also available. A finite edge exposes only the
+actions that can still move the view. Scroll events carry the adapter count
+and visible positions.
+
+**Nested scrolling.** All three views act as platform nested-scrolling
+children on API 21 and later. A cooperating parent can consume drag distance
+before Parchment moves, then consume the remaining distance at an edge. The
+parent can also take a fling before Parchment starts one. Set
+`android:nestedScrollingEnabled="false"` or call
+`setNestedScrollingEnabled(false)` to opt out.
 
 **Not supported.** Three inherited getters — `getOnItemClickListener()`,
 `getOnItemLongClickListener()` and `getOnItemSelectedListener()` — are `final`
@@ -358,10 +384,7 @@ set changes, and Parchment does not: a view made focusable while its adapter
 had items stays focusable when the adapter empties, where a platform `ListView`
 would not
 (`theFocusableState_isNotRefreshedOnADataSetChange_unlikeThePlatformListView`).
-Keeping Parchment's own copy of that desired state means overriding
-`setFocusable(int)`, which `AdapterView` declares only from API 26 while
-Parchment supports API 21. The focus-state comparison runs against APIs 24,
-25 and 36.
+The focus-state comparison runs against APIs 24, 25 and 36.
 
 A detached view reports nothing visible, because the engine drops its cells on
 detach; a platform `ListView` keeps its children and keeps reporting them

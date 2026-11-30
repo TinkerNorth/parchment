@@ -25,6 +25,14 @@ public class ScrollDirectionManager {
         return mIsVerticalScroll;
     }
 
+    public void offsetView(final View view, final int displacement) {
+        if (isVerticalScroll()) {
+            view.offsetTopAndBottom(displacement);
+        } else {
+            view.offsetLeftAndRight(displacement);
+        }
+    }
+
     public int getViewStart(final View view) {
         if (isVerticalScroll()) return view.getTop();
         return view.getLeft();

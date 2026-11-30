@@ -110,6 +110,11 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean canShiftDrawnCells() {
+        return true;
+    }
+
+    @Override
     protected int getCellPosition(int adapterPosition) {
         return adapterPosition;
     }

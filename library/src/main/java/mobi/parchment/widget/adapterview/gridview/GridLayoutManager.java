@@ -136,6 +136,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
+    protected boolean canShiftDrawnCells() {
+        return true;
+    }
+
+    @Override
     protected int getCellPosition(int adapterPosition) {
         final int numberOfItemsPerCell = mGridLayoutManagerAttributes.getNumberOfViewsPerCell();
         final int cellPosition = adapterPosition / numberOfItemsPerCell;
@@ -167,6 +172,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
     @Override
     public View getCellView(final Group group, final int viewIndex) {
         return group.getView(viewIndex);
+    }
+
+    @Override
+    protected int getCollectionBreadth() {
+        return getNumberOfViewsPerCell();
     }
 
     public int getNumberOfViewsPerCell() {

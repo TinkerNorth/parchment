@@ -4,19 +4,28 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.view.ViewConfiguration;
+import android.view.ViewParent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
+import androidx.annotation.RequiresApi;
+import mobi.parchment.R;
 
 public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         extends android.widget.AdapterView<ADAPTER>
@@ -37,6 +46,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final ScrollListenerDispatcher mScrollListenerDispatcher =
             new ScrollListenerDispatcher();
     private boolean mAnimationFrameRequested;
+    private AdjacentPrefetch mPrefetch;
+    private CollectionNavigation mNavigation;
+    private CollectionAccessibility mAccessibility;
+    private NestedDrag mNestedDrag;
+    private boolean mKeyboardFocusable;
+    private boolean mDispatchingTouch;
+    private boolean mGestureObserved;
+    private boolean mGestureConsumed;
+    private boolean mHandledOwnTouch;
 
     private final DataSetObserver mDataSetObserver = new AdapterDataSetObserver(this);
 
@@ -57,6 +75,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void initialize(final Context context, final AttributeSet attributeSet) {
         mAdapterViewInitializer = getAdapterViewInitializer(context, attributeSet);
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        mNavigation = new CollectionNavigation(this, layout);
+        mAccessibility = new CollectionAccessibility(this, layout);
+        mNestedDrag = new NestedDrag(this, layout.isVerticalScroll());
+        mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
+        final TypedArray input =
+                context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);
+        try {
+            mKeyboardFocusable =
+                    input.getBoolean(R.styleable.AbstractAdapterView_android_focusable, true);
+            setNestedScrollingEnabled(
+                    input.getBoolean(
+                            R.styleable.AbstractAdapterView_android_nestedScrollingEnabled, true));
+        } finally {
+            input.recycle();
+        }
     }
 
     protected AdapterViewInitializer<Cell> createAdapterViewInitializer(
@@ -205,6 +239,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        cancelPrefetch();
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -224,22 +259,61 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected void onAnimationFrame() {
         mAnimationFrameRequested = false;
         if (isLayoutRequested()) return;
-        layoutFrame(getLeft(), getTop(), getRight(), getBottom());
+        layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
         invalidate();
+    }
+
+    /** Retains up to this many detached, still-bound rows for immediate reuse on a reversal. */
+    public void setItemViewCacheSize(final int size) {
+        mAdapterViewInitializer.getAdapterViewManager().setItemViewCacheSize(size);
+    }
+
+    /** Allows the UI thread to prepare the next row when a frame has sufficient time remaining. */
+    public void setItemPrefetchEnabled(final boolean enabled) {
+        cancelPrefetch();
+        mAdapterViewInitializer.getAdapterViewManager().setItemPrefetchEnabled(enabled);
+        mPrefetch =
+                enabled
+                        ? new AdjacentPrefetch(this, mAdapterViewInitializer.getLayoutManager())
+                        : null;
+    }
+
+    private void cancelPrefetch() {
+        if (mPrefetch != null) mPrefetch.cancel();
+    }
+
+    @Override
+    public void setFocusable(final boolean focusable) {
+        mKeyboardFocusable = focusable;
+        super.setFocusable(focusable);
+    }
+
+    @Override
+    @RequiresApi(Build.VERSION_CODES.O)
+    public void setFocusable(final int focusable) {
+        mKeyboardFocusable = focusable != NOT_FOCUSABLE;
+        super.setFocusable(focusable);
+    }
+
+    private void enableKeyboardFocusWhenPopulated() {
+        if (mKeyboardFocusable && !isFocusable() && getCount() > 0) super.setFocusable(true);
     }
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
+        cancelPrefetch();
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.replaceAdapter(adapter);
 
+        enableKeyboardFocusWhenPopulated();
         updateTheEmptyViewVisibility();
         requestLayout();
     }
 
     private void onAdapterDataSetChanged() {
-        removeAllViewsInLayout();
+        cancelPrefetch();
+        enableKeyboardFocusWhenPopulated();
         updateTheEmptyViewVisibility();
         requestLayout();
         invalidate();
@@ -314,10 +388,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int top,
             final int right,
             final int bottom) {
-        layoutFrame(left, top, right, bottom);
+        layoutFrame(left, top, right, bottom, false);
     }
 
-    private void layoutFrame(final int left, final int top, final int right, final int bottom) {
+    private void layoutFrame(
+            final int left,
+            final int top,
+            final int right,
+            final int bottom,
+            final boolean movementFrame) {
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -327,7 +406,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final AdapterAnimator.State stateDuringTheFrame = childTouchListener.getState();
 
         final int frameDisplacement =
-                layOutCells(layoutManager, animation, left, top, right, bottom);
+                layOutCells(layoutManager, animation, left, top, right, bottom, movementFrame);
         childTouchListener.onFrameLaidOut();
         final AdapterAnimator.State state = childTouchListener.getState();
         switch (state) {
@@ -347,6 +426,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 reportTheSelectionAtRest(layoutManager);
                 break;
         }
+        if (mPrefetch != null && movementFrame) mPrefetch.schedule(frameDisplacement);
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         mScrollListenerDispatcher.dispatch(
@@ -365,11 +445,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int left,
             final int top,
             final int right,
-            final int bottom) {
+            final int bottom,
+            final boolean movementFrame) {
         if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
 
-        layoutManager.layout(this, animation, left, top, right, bottom);
-        return layoutManager.getFrameDisplacement();
+        layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
+        final int applied = layoutManager.getFrameDisplacement();
+        if (applied != 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+        return applied;
     }
 
     @Override
@@ -381,40 +464,135 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
-    public boolean dispatchTouchEvent(final MotionEvent motionEvent) {
-        final boolean isChildConsumingTouch = super.dispatchTouchEvent(motionEvent);
-        final ChildTouchGestureListener childTouchListener =
-                mAdapterViewInitializer.getChildTouchListener();
-        childTouchListener.setIsChildConsumingTouch(isChildConsumingTouch);
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        if (super.dispatchKeyEvent(event)) return true;
+        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return false;
+        return mNavigation.move(event.getKeyCode());
+    }
 
+    final void describeItem(final View item, final AccessibilityNodeInfo info) {
+        mAccessibility.describeItem(item, info);
+    }
+
+    final void focusItem(final int target, final int direction) {
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        layout.selectPosition(target);
+        layout.bringCellIntoLayout(target);
+        scrollForInput(0);
+        final View child = layout.getViewForPosition(target);
+        if (child == null) return;
+        final ScrollDirectionManager axis = layout.getScrollDirectionManager();
+        final int start = layout.getStartSizePadding();
+        final int end = start + layout.getSizeInsidePadding(this);
+        final int before = start - axis.getViewStart(child);
+        final int after = end - axis.getViewEnd(child);
+        if (before > 0) scrollForInput(before);
+        else if (after < 0) scrollForInput(after);
+        if (!child.requestFocus(direction)) requestFocus();
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (mAccessibility != null) mAccessibility.describe(info);
+    }
+
+    @Override
+    public boolean performAccessibilityAction(final int action, final Bundle arguments) {
+        final int direction = mAccessibility.direction(action);
+        if (direction == 0) return super.performAccessibilityAction(action, arguments);
+        if (!isEnabled() || !canScrollInDirection(direction)) return false;
+        final int page = mAdapterViewInitializer.getLayoutManager().getSizeInsidePadding(this);
+        return scrollForInput(-direction * page) != 0;
+    }
+
+    final boolean canScrollInDirection(final int direction) {
+        return mAdapterViewInitializer.getLayoutManager().canScrollForInput(direction);
+    }
+
+    @Override
+    public boolean canScrollHorizontally(final int direction) {
+        return mAdapterViewInitializer != null
+                && !mAdapterViewInitializer.getLayoutManager().isVerticalScroll()
+                && canScrollInDirection(direction);
+    }
+
+    @Override
+    public boolean canScrollVertically(final int direction) {
+        return mAdapterViewInitializer != null
+                && mAdapterViewInitializer.getLayoutManager().isVerticalScroll()
+                && canScrollInDirection(direction);
+    }
+
+    private int scrollForInput(final int displacement) {
+        final Animation animation =
+                mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        final int applied =
+                layOutCells(
+                        layout,
+                        animation,
+                        getLeft(),
+                        getTop(),
+                        getRight(),
+                        getBottom(),
+                        !isLayoutRequested());
+        mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
+        invalidate();
+        return applied;
+    }
+
+    final int layoutNestedDrag() {
+        layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !isLayoutRequested());
+        invalidate();
+        return -mAdapterViewInitializer.getLayoutManager().getFrameDisplacement();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(final MotionEvent event) {
+        mDispatchingTouch = true;
+        mGestureObserved = false;
+        mHandledOwnTouch = false;
+        final boolean handled;
+        try {
+            handled = super.dispatchTouchEvent(event);
+        } finally {
+            mDispatchingTouch = false;
+        }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mNestedDrag.start();
+            mAdapterViewInitializer
+                    .getChildTouchListener()
+                    .setIsChildConsumingTouch(handled && !mHandledOwnTouch);
+        } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
+            stopNestedScroll();
+        }
+        return true;
+    }
+
+    private boolean observeGesture(final MotionEvent event) {
+        if (!mDispatchingTouch || !mGestureObserved) {
+            final GestureDetector detector = mAdapterViewInitializer.getGestureDetector();
+            mGestureConsumed = mNestedDrag.observe(detector, event);
+            mGestureObserved = true;
+        }
+        return mGestureConsumed;
+    }
+
+    @Override
+    public boolean onTouchEvent(final MotionEvent event) {
+        mHandledOwnTouch = true;
+        observeGesture(event);
         return true;
     }
 
     @Override
-    public boolean onTouchEvent(MotionEvent motionEvent) {
-        final GestureDetector gestureDetector = mAdapterViewInitializer.getGestureDetector();
-        final boolean gestureConsumed = gestureDetector.onTouchEvent(motionEvent);
-
-        return gestureConsumed || super.onTouchEvent(motionEvent);
-    }
-
-    @Override
-    public boolean onInterceptTouchEvent(MotionEvent motionEvent) {
-        final GestureDetector gestureDetector = mAdapterViewInitializer.getGestureDetector();
-        final boolean gestureConsumed = gestureDetector.onTouchEvent(motionEvent);
-
-        if (gestureConsumed) {
-            final ChildTouchGestureListener childTouchListener =
-                    mAdapterViewInitializer.getChildTouchListener();
-            childTouchListener.setIsChildConsumingTouch(false);
-        }
-
-        return gestureConsumed || super.onTouchEvent(motionEvent);
-    }
-
-    @Override
-    public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
-        super.requestDisallowInterceptTouchEvent(disallowIntercept);
+    public boolean onInterceptTouchEvent(final MotionEvent event) {
+        final boolean consumed = observeGesture(event);
+        if (consumed)
+            mAdapterViewInitializer.getChildTouchListener().setIsChildConsumingTouch(false);
+        return consumed || super.onInterceptTouchEvent(event);
     }
 
     @Override
@@ -432,6 +610,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean addViewInAdapterView(
             final View child, final int index, final LayoutParams layoutParams) {
+        ItemAccessibilityDelegate.bind(child);
         final int childCount = getChildCount();
         final int drawPosition = Math.min(index, childCount);
         final boolean success = addViewInLayout(child, drawPosition, layoutParams, true);
@@ -452,7 +631,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             return INVALID_POSITION;
         }
 
-        final int position = layoutManager.getPosition(view);
+        View item = view;
+        while (item != null && item.getParent() != this) {
+            final ViewParent parent = item.getParent();
+            item = parent instanceof View ? (View) parent : null;
+        }
+        final int position = layoutManager.getPosition(item);
         if (position == LayoutManager.INVALID_POSITION) {
             return INVALID_POSITION;
         }
@@ -565,11 +749,19 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return layoutManager.isVerticalScroll();
     }
 
-    private static final class AdapterDataSetObserver extends DataSetObserver {
+    private static final class AdapterDataSetObserver extends ItemUpdateObserver {
         private final AbstractAdapterView<?, ?> mView;
 
         private AdapterDataSetObserver(final AbstractAdapterView<?, ?> view) {
             mView = view;
+        }
+
+        @Override
+        void onItemsUpdated(final AdapterUpdate update) {
+            if (!update.changesStructure()) return;
+            mView.cancelPrefetch();
+            mView.enableKeyboardFocusWhenPopulated();
+            mView.updateTheEmptyViewVisibility();
         }
 
         @Override

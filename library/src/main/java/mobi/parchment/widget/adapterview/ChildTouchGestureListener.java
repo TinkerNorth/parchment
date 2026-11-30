@@ -12,6 +12,8 @@ import android.view.ViewGroup;
 
 public class ChildTouchGestureListener extends AdapterAnimator {
 
+    private NestedDrag mNestedDrag;
+    private boolean mCrossAxisDrag;
     private final OnClickListener mOnClickListener;
     private OnLongClickListener mOnLongClickListener;
     private int mScaledTouchSlop;
@@ -42,6 +44,23 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         mScaledTouchSlop = viewConfiguration.getScaledTouchSlop();
     }
 
+    void setNestedDrag(final NestedDrag nestedDrag) {
+        mNestedDrag = nestedDrag;
+    }
+
+    @Override
+    public boolean onFling(
+            final MotionEvent first,
+            final MotionEvent last,
+            final float velocityX,
+            final float velocityY) {
+        if (mCrossAxisDrag) return false;
+        if (getViewGroup().hasNestedScrollingParent()
+                && mNestedDrag != null
+                && mNestedDrag.offerFling(velocityX, velocityY)) return true;
+        return super.onFling(first, last, velocityX, velocityY);
+    }
+
     @Override
     public void onLongPress(final MotionEvent motionEvent) {
         if (mInitialTouchView != null) {
@@ -61,10 +80,25 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             final float distanceY) {
         final float xTouchSlop = getXTouchSlop(e1, e2);
         final float yTouchSlop = getYTouchSlop(e1, e2);
-        if (xTouchSlop > mScaledTouchSlop || yTouchSlop > mScaledTouchSlop) {
+        if (isAFingerDown() || xTouchSlop > mScaledTouchSlop || yTouchSlop > mScaledTouchSlop) {
             if (mInitialTouchView != null) {
                 mInitialTouchView.setPressed(false);
                 mInitialTouchView = null;
+            }
+            if (!isAFingerDown() && !mCrossAxisDrag) {
+                mCrossAxisDrag = isVertical() ? xTouchSlop > yTouchSlop : yTouchSlop > xTouchSlop;
+            }
+            if (mCrossAxisDrag) return false;
+            if (mNestedDrag != null && getViewGroup().hasNestedScrollingParent()) {
+                final boolean vertical = isVertical();
+                final float travel = vertical ? yTouchSlop : xTouchSlop;
+                if (travel <= mScaledTouchSlop && !isAFingerDown()) return false;
+                final int distance = (int) (vertical ? distanceY : distanceX);
+                final int remaining = mNestedDrag.afterPreScroll(distance);
+                final boolean scrolling =
+                        super.onScroll(e1, e2, vertical ? 0 : remaining, vertical ? remaining : 0);
+                if (scrolling && remaining != 0) mNestedDrag.finishScroll(remaining);
+                return scrolling;
             }
             return super.onScroll(e1, e2, distanceX, distanceY);
         }
@@ -93,6 +127,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     @Override
     public boolean onDown(final MotionEvent event) {
         mInitialTouchView = null;
+        mCrossAxisDrag = false;
         mIsSingleTapUp = false;
 
         final ViewGroup viewGroup = getViewGroup();
@@ -140,6 +175,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     public void onCancel() {
         stopTouch();
+        super.onUp();
     }
 
     @Override
