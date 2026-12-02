@@ -33,7 +33,7 @@ public final class PatternSnapHelper extends SnapHelper {
         for (int index = 0; index < layout.getChildCount(); index++) {
             final View child = layout.getChildAt(index);
             final int position = layout.getPosition(child);
-            if (position < 0) continue;
+            if (!pattern.isPositionVisible(position)) continue;
             final long delta = Math.abs(pattern.snapDistance(position));
             if (delta < distance) {
                 nearest = child;

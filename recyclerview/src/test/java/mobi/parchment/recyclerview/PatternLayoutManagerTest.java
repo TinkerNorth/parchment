@@ -128,7 +128,8 @@ public final class PatternLayoutManagerTest {
     @Test
     public void collectionAndItemBoundsDescribeRealPatternRowsColumnsAndSpans() {
         final android.view.accessibility.AccessibilityManager accessibility =
-                (android.view.accessibility.AccessibilityManager) mActivity.getSystemService(Activity.ACCESSIBILITY_SERVICE);
+                (android.view.accessibility.AccessibilityManager)
+                        mActivity.getSystemService(Activity.ACCESSIBILITY_SERVICE);
         org.robolectric.Shadows.shadowOf(accessibility).setEnabled(true);
         setup(true);
         final android.view.accessibility.AccessibilityNodeInfo.CollectionInfo collection =
@@ -160,10 +161,49 @@ public final class PatternLayoutManagerTest {
         assertThat(second.requestFocus()).isTrue();
         final View next = mView.focusSearch(second, View.FOCUS_RIGHT);
         assertThat(next).isSameAs(mLayout.findViewByPosition(2)).isNotNull();
+        final AccessibilityEvent visible = new AccessibilityEvent();
+        mLayout.onInitializeAccessibilityEvent(visible);
+        assertThat(visible.getToIndex()).isEqualTo(1);
         mView.scrollToPosition(5);
         layout(false);
         final View last = mLayout.findViewByPosition(5);
         assertThat(mView.focusSearch(last, View.FOCUS_RIGHT)).isNull();
+    }
+
+    @Test
+    public void rtlKeepsPhysicalCoordinatesAndMarginsAndDecorationsInsideEachTile() {
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mView.addItemDecoration(new Insets());
+        mRows.mMargin = 2;
+        setup(false);
+        assertBounds(0, 10, 9, 46, 43);
+        assertBounds(1, 10, 61, 46, 95);
+        mView.scrollBy(10, 0);
+        assertBounds(0, 0, 9, 36, 43);
+    }
+
+    @Test
+    public void maximumCountPartialFinalGroupHasReachableTilesAndBoundedMetadata() {
+        mRows.mCount = Integer.MAX_VALUE;
+        setup(false);
+        mView.scrollToPosition(Integer.MAX_VALUE - 1);
+        layout(false);
+        final View last = mLayout.findViewByPosition(Integer.MAX_VALUE - 1);
+        assertThat(last).isNotNull();
+        assertThat(last.getRight()).isEqualTo(205);
+        assertThat(mView.canScrollHorizontally(1)).isFalse();
+        assertThat(mRows.mBinds).isLessThanOrEqualTo(8);
+    }
+
+    private static final class Insets extends RecyclerView.ItemDecoration {
+        @Override
+        public void getItemOffsets(
+                final android.graphics.Rect rect,
+                final View view,
+                final RecyclerView parent,
+                final RecyclerView.State state) {
+            rect.set(3, 4, 5, 6);
+        }
     }
 
     private void setup(final boolean vertical) {
@@ -225,6 +265,7 @@ public final class PatternLayoutManagerTest {
     private static final class Rows extends RecyclerView.Adapter<Holder> {
         private int mCount = 3000;
         private int mBinds;
+        private int mMargin;
 
         @Override
         public int getItemCount() {
@@ -235,6 +276,9 @@ public final class PatternLayoutManagerTest {
         public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
             final View row = new View(parent.getContext());
             row.setFocusable(true);
+            final RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-2, -2);
+            params.setMargins(mMargin, mMargin, mMargin, mMargin);
+            row.setLayoutParams(params);
             return new Holder(row);
         }
 

@@ -134,18 +134,22 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         for (int index = getChildCount() - 1; index >= 0; index--) {
             final View row = getChildAt(index);
             final int position = getPosition(row);
-            final int group = mPattern.groupForPosition(position);
-            final PatternGeometry.Tile tile =
-                    mPattern.geometry(group).tile(position - mPattern.first(group));
-            final long start = mPattern.start(group) - mOffset;
-            if (start + tile.mEnd <= 0 || start + tile.mStart >= viewport())
-                removeAndRecycleViewAt(index, recycler);
+            if (!isPositionVisible(position)) removeAndRecycleViewAt(index, recycler);
         }
         if (mVertical) offsetChildrenVertical(-consumed);
         else offsetChildrenHorizontal(-consumed);
         fill(recycler, mOffset, mOffset + viewport());
         rememberAnchor();
         return consumed;
+    }
+
+    boolean isPositionVisible(final int position) {
+        if (position < 0 || position >= mCount) return false;
+        final int group = mPattern.groupForPosition(position);
+        final PatternGeometry.Tile tile =
+                mPattern.geometry(group).tile(position - mPattern.first(group));
+        final long start = mPattern.start(group) - mOffset;
+        return start + tile.mEnd > 0 && start + tile.mStart < viewport();
     }
 
     private void fill(
@@ -334,9 +338,16 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final RecyclerView.State state,
             final AccessibilityEvent event) {
         super.onInitializeAccessibilityEvent(recycler, state, event);
-        if (getChildCount() == 0) return;
-        event.setFromIndex(getPosition(getChildAt(0)));
-        event.setToIndex(getPosition(getChildAt(getChildCount() - 1)));
+        int first = RecyclerView.NO_POSITION;
+        int last = RecyclerView.NO_POSITION;
+        for (int index = 0; index < getChildCount(); index++) {
+            final int position = getPosition(getChildAt(index));
+            if (!isPositionVisible(position)) continue;
+            if (first == RecyclerView.NO_POSITION) first = position;
+            last = position;
+        }
+        event.setFromIndex(first);
+        event.setToIndex(last);
     }
 
     private int metric(final long value) {
@@ -376,6 +387,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     long snapDistance(final int position) {
+        if (position < 0 || position >= mCount) return 0;
         final int group = mPattern.groupForPosition(position);
         if (group == mPattern.groupForPosition(mCount - 1) && mOffset == clamp(mContent)) return 0;
         return clamp(mPattern.start(group)) - mOffset;
