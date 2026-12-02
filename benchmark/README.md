@@ -76,3 +76,23 @@ The window records Android FrameMetrics on a dedicated thread. The measurement i
 | Composition | SectionAdapter reserves its view-type capacity. Sections can use positional or globally unique stable IDs. | ConcatAdapter also supports isolated stable IDs and opt-in shared view types |
 
 For an unstructured full refresh or restored state, resolving a moved or missing stable ID in Parchment can scan the adapter on the UI thread. Granular updates carry position mappings. The timed content-update workload uses granular notifications for both current implementations. [AndroidX RecyclerView 1.4.0 source](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.4.0/recyclerview-1.4.0-sources.jar)
+
+### Variable-row pixel jumps
+
+`VariableExtentBenchmarkInstrumentedTest` mounts 4,096 identical variable-height
+rows on Parchment's measured path, its exact-size index and AndroidX
+LinearLayoutManager. It checks each visible row's position and rectangle against
+the same pixel oracle. Three rounds rotate execution order. The first 48,013 px
+jump builds the index, followed by a reverse jump and a repeat of the forward
+jump. Run on a connected test device with:
+
+```sh
+./gradlew :library:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=mobi.parchment.widget.adapterview.VariableExtentBenchmarkInstrumentedTest
+adb logcat -d -s ParchmentExtentBench:I
+```
+
+Each JSON log entry records binds, creates, measures, size-metadata reads, UI
+thread CPU nanoseconds and elapsed nanoseconds for the synchronous scroll call.
+Initialization, geometry assertions and logging are outside the timed interval.
+Times describe that run. The test gates geometry and operation counts.

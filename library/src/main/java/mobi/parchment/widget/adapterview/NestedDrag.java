@@ -14,6 +14,7 @@ final class NestedDrag {
     private final int[] mOffset = new int[2];
     private NestedFlingConnection mFlingConnection;
     private NestedFlingConnection mActiveFling;
+    private int mFlingGeneration;
     private int mOfferedDistance;
     private int mRemainingDistance;
     private boolean mFlingFrame;
@@ -91,11 +92,20 @@ final class NestedDrag {
                 || !mView.isNestedScrollingEnabled()
                 || !mView.isAttachedToWindow()) return false;
         final int axis = mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
-        if (mFlingConnection.start(axis)) mActiveFling = mFlingConnection;
-        return mActiveFling != null;
+        final NestedFlingConnection connection = mFlingConnection;
+        final int generation = mFlingGeneration;
+        if (!connection.start(axis)) return false;
+        if (generation != mFlingGeneration) {
+            connection.stop();
+            return false;
+        }
+        mActiveFling = connection;
+        return true;
     }
 
     void stopFling() {
+        if (mFlingConnection == null) return;
+        mFlingGeneration++;
         final NestedFlingConnection active = mActiveFling;
         mActiveFling = null;
         mFlingFrame = false;
@@ -110,8 +120,9 @@ final class NestedDrag {
         }
         final int distance = -animation.getDisplacement();
         if (distance == 0) return;
+        final int generation = mFlingGeneration;
         final int taken = mActiveFling.preScroll(distance);
-        if (mActiveFling == null) return;
+        if (generation != mFlingGeneration) return;
         mOfferedDistance = distance;
         mRemainingDistance = distance - clampConsumption(distance, taken);
         mFlingFrame = true;
@@ -130,7 +141,9 @@ final class NestedDrag {
         mFlingFrame = false;
         final int consumed = clampConsumption(mRemainingDistance, -applied);
         final int remainder = mRemainingDistance - consumed;
+        final int generation = mFlingGeneration;
         final int taken = mActiveFling.scroll(consumed, remainder);
+        if (generation != mFlingGeneration) return false;
         if (remainder != clampConsumption(remainder, taken)) return true;
         return mChildStopped && mOfferedDistance == consumed;
     }

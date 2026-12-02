@@ -164,7 +164,50 @@ public class AnimationFrameSchedulingTest {
         assertThat(mListView.getChildAt(2).getLeft()).isEqualTo(CENTRED_CELL_START);
     }
 
+    @Test
+    public void replacingTheConnectionDuringStartBalancesTheAcceptingParentOnly() {
+        final SettlingParent original = new SettlingParent();
+        final SettlingParent replacement = new SettlingParent();
+        original.mList = mListView;
+        original.mReplacement = replacement;
+        mListView.setNestedFlingConnection(original);
+        fling();
+        assertThat(original.mStops).isOne();
+        idleMainLooper();
+        assertThat(original.mDistances).isZero();
+        assertThat(replacement.mStarts).isZero();
+        assertThat(replacement.mDistances).isZero();
+        assertThat(replacement.mStops).isZero();
+    }
+
+    @Test
+    public void disablingNestedScrollingDuringStartClosesTheAcceptedSession() {
+        final SettlingParent original = new SettlingParent();
+        original.mList = mListView;
+        mListView.setNestedFlingConnection(original);
+        fling();
+        assertThat(original.mStops).isOne();
+        idleMainLooper();
+        assertThat(original.mDistances).isZero();
+        assertThat(original.mStops).isOne();
+    }
+
+    @Test
+    public void removingTheConnectionDuringStartClosesTheAcceptedSession() {
+        final SettlingParent original = new SettlingParent();
+        original.mRemove = true;
+        original.mList = mListView;
+        mListView.setNestedFlingConnection(original);
+        fling();
+        assertThat(original.mStops).isOne();
+        idleMainLooper();
+        assertThat(original.mDistances).isZero();
+    }
+
     private static final class SettlingParent implements NestedFlingConnection {
+        private CountingListView mList;
+        private SettlingParent mReplacement;
+        private boolean mRemove;
         private int mStarts;
         private int mStops;
         private int mAxis;
@@ -179,6 +222,10 @@ public class AnimationFrameSchedulingTest {
         public boolean start(final int axis) {
             mStarts++;
             mAxis = axis;
+            if (mList != null) {
+                if (mRemove || mReplacement != null) mList.setNestedFlingConnection(mReplacement);
+                else mList.setNestedScrollingEnabled(false);
+            }
             return mAccept;
         }
 
