@@ -133,7 +133,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mAdapterViewManager.hasStableIds()) rememberUpdateTargets();
         else clearUpdateTargets();
         releaseDrawnCells();
-        mAdapterViewManager.invalidateBoundViews();
+        mAdapterViewManager.clearRecycledViews();
         super.destroy();
         mAStopIsOwedToAJump = false;
         mViewGroup.removeCallbacks(mRequestLayoutRunnable);

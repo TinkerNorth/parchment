@@ -74,7 +74,38 @@ public class AdapterViewManager {
     }
 
     void discard(final View row) {
-        mAttached.remove(row);
+        if (mAttached.remove(row) == null || !(row instanceof RowLifecycle)) return;
+        if (row.isAttachedToWindow()) {
+            row.addOnAttachStateChangeListener(ReleaseAfterDetach.INSTANCE);
+        } else {
+            releaseBound(row);
+        }
+    }
+
+    private static final class ReleaseAfterDetach implements View.OnAttachStateChangeListener {
+        private static final ReleaseAfterDetach INSTANCE = new ReleaseAfterDetach();
+
+        @Override
+        public void onViewAttachedToWindow(final View row) {}
+
+        @Override
+        public void onViewDetachedFromWindow(final View row) {
+            row.removeOnAttachStateChangeListener(this);
+            releaseBound(row);
+        }
+    }
+
+    private static void unbind(final View row) {
+        if (row instanceof RowLifecycle) ((RowLifecycle) row).onRowUnbound();
+    }
+
+    private static void release(final View row) {
+        if (row instanceof RowLifecycle) ((RowLifecycle) row).onRowReleased();
+    }
+
+    private static void releaseBound(final View row) {
+        unbind(row);
+        release(row);
     }
 
     public void recycle(final View removedView) {
@@ -83,9 +114,17 @@ public class AdapterViewManager {
     }
 
     private void addToScrap(final Entry entry) {
-        if (entry.mType == Adapter.IGNORE_ITEM_VIEW_TYPE || entry.mView.hasTransientState()) return;
+        if (!canKeepBinding(entry)) {
+            releaseBound(entry.mView);
+            return;
+        }
+        unbind(entry.mView);
         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
-        if (scrap.size() < mScrapLimit) scrap.addLast(entry);
+        if (scrap.size() < mScrapLimit && !entry.mView.hasTransientState()) {
+            scrap.addLast(entry);
+        } else {
+            release(entry.mView);
+        }
     }
 
     public void setItemViewCacheSize(final int size) {
@@ -158,7 +197,9 @@ public class AdapterViewManager {
         } else {
             bound = adapter.getView(position, view, parent, payload);
         }
-        return bound == view;
+        if (bound == view) return true;
+        releaseBound(bound);
+        return false;
     }
 
     private int capacity() {
@@ -191,7 +232,9 @@ public class AdapterViewManager {
 
     void keepJumpTarget(final View view) {
         final Entry entry = mAttached.remove(view);
+        if (entry == null) return;
         if (canKeepBinding(entry)) mJumpTarget = entry;
+        else releaseBound(view);
     }
 
     void finishJump() {
@@ -215,7 +258,7 @@ public class AdapterViewManager {
         int remaining = budget;
         for (final Pool pool : mScrap) {
             final int limit = Math.min(remaining, MAX_SCRAP_PER_TYPE);
-            while (pool.mViews.size() > limit) pool.mViews.removeLast();
+            while (pool.mViews.size() > limit) release(pool.mViews.removeLast().mView);
             remaining -= pool.mViews.size();
         }
     }
@@ -226,7 +269,11 @@ public class AdapterViewManager {
             return;
         }
         final Entry entry = mAttached.remove(view);
-        if (!canKeepBinding(entry)) return;
+        if (entry == null) return;
+        if (!canKeepBinding(entry)) {
+            releaseBound(view);
+            return;
+        }
         if (mPartialJumpRemaining != NO_BOUND_JUMP) {
             final Pool pool = mScrap.get(entry.mType);
             if (mPartialJumpRemaining == 0 || pool.mJumpDonors == 0) {
@@ -240,9 +287,7 @@ public class AdapterViewManager {
     }
 
     private static boolean canKeepBinding(final Entry entry) {
-        return entry != null
-                && entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE
-                && !entry.mView.hasTransientState();
+        return entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE && !entry.mView.hasTransientState();
     }
 
     void updateBoundViews(final AdapterUpdate update) {
@@ -296,7 +341,7 @@ public class AdapterViewManager {
             final Entry entry = mBound.get(index);
             if (entry.mPosition != position || entry.mType != type) continue;
             if (!entry.mView.hasTransientState()) return index;
-            removeBound(index);
+            releaseBound(removeBound(index).mView);
         }
         return -1;
     }
@@ -308,7 +353,10 @@ public class AdapterViewManager {
 
     private Entry takeScrap(final Pool pool, final int type) {
         Entry scrap = pool.mViews.pollFirst();
-        while (scrap != null && scrap.mView.hasTransientState()) scrap = pool.mViews.pollFirst();
+        while (scrap != null && scrap.mView.hasTransientState()) {
+            release(scrap.mView);
+            scrap = pool.mViews.pollFirst();
+        }
         if (scrap != null || mPriorBindingBudget == NO_BOUND_JUMP) return scrap;
         for (int index = 0;
                 index < mPriorBindings && mPriorBindings > mPriorBindingBudget;
@@ -316,7 +364,10 @@ public class AdapterViewManager {
             final Entry prior = mBound.get(index);
             if (prior.mType != type) continue;
             removeBound(index);
-            if (!prior.mView.hasTransientState()) return prior;
+            final boolean reusable = !prior.mView.hasTransientState();
+            unbind(prior.mView);
+            if (reusable && !prior.mView.hasTransientState()) return prior;
+            release(prior.mView);
             index--;
         }
         return null;
@@ -380,7 +431,14 @@ public class AdapterViewManager {
         final Entry scrap = pool == null ? null : takeScrap(pool, type);
         final View convert = scrap == null ? null : scrap.mView;
         final long start = mPrefetchCount != 0 ? nanoTime() : 0;
-        final View view = mAdapter.getView(position, convert, viewGroup);
+        final View view;
+        try {
+            view = mAdapter.getView(position, convert, viewGroup);
+        } catch (final RuntimeException | Error failure) {
+            release(convert);
+            throw failure;
+        }
+        if (view != convert) release(convert);
         final boolean reused = view == convert && scrap != null;
         final Entry entry = reused ? scrap : new Entry(view, type);
         entry.mPosition = position;
@@ -443,25 +501,22 @@ public class AdapterViewManager {
 
         final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
 
-        mJumpTarget = null;
-        mScrapLimit = MAX_SCRAP_PER_TYPE;
-        mPriorBindingBudget = NO_BOUND_JUMP;
-        mPartialJumpRemaining = NO_BOUND_JUMP;
-        mPriorBindings = 0;
-        mBound.clear();
+        clearRecycledViews();
+        for (final Entry entry : mAttached.values()) releaseBound(entry.mView);
+        mAttached.clear();
         mScrap.clear();
         for (int index = 0; index < typeCount; index++) mScrap.add(new Pool());
-        mAttached.clear();
     }
 
     public void clearRecycledViews() {
+        if (mJumpTarget != null) releaseBound(mJumpTarget.mView);
         mJumpTarget = null;
         mScrapLimit = MAX_SCRAP_PER_TYPE;
         mPriorBindingBudget = NO_BOUND_JUMP;
         mPartialJumpRemaining = NO_BOUND_JUMP;
         mPriorBindings = 0;
-        mBound.clear();
-        for (final Pool pool : mScrap) pool.mViews.clear();
+        while (!mBound.isEmpty()) releaseBound(mBound.remove(mBound.size() - 1).mView);
+        trimScrap(0);
     }
 
     public void registerDataSetObserver(final DataSetObserver dataSetObserver) {

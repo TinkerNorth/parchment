@@ -174,6 +174,27 @@ public final class FeedInteractionTest {
     }
 
     @Test
+    public void overlayRowRetainsItsResourcesUntilTheAnimationIsReleased() {
+        mView.setItemAnimationsEnabled(true);
+        final RowLifecycleTest.Row removed = (RowLifecycleTest.Row) mView.getChildAt(1);
+        removed.mEvents.clear();
+        mRows.mCount--;
+        mRows.notifyItemRangeRemoved(1, 1);
+        layout();
+        assertTrue(removed.mEvents.isEmpty());
+        mView.setItemAnimationsEnabled(false);
+        assertEquals(java.util.Arrays.asList("unbind", "release"), removed.mEvents);
+    }
+
+    @Test
+    public void detachingTheHostReleasesDrawnRows() {
+        final RowLifecycleTest.Row row = (RowLifecycleTest.Row) mView.getChildAt(0);
+        row.mEvents.clear();
+        mHost.removeView(mView);
+        assertEquals(java.util.Arrays.asList("unbind", "release"), row.mEvents);
+    }
+
+    @Test
     public void aSecondEditBeforeLayoutComposesThePositionsOfSurvivingRows() {
         mView.setItemAnimationsEnabled(true);
         mRows.mCount++;
@@ -371,7 +392,8 @@ public final class FeedInteractionTest {
 
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
-            final View view = recycled == null ? new View(parent.getContext()) : recycled;
+            final View view =
+                    recycled == null ? new RowLifecycleTest.Row(parent.getContext()) : recycled;
             view.setLayoutParams(new ViewGroup.LayoutParams(100, 100));
             view.setAlpha(ALPHA);
             return view;
