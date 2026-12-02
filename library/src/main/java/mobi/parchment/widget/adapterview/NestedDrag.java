@@ -3,7 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -36,7 +35,7 @@ final class NestedDrag {
                 mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL);
     }
 
-    boolean observe(final GestureDetector detector, final MotionEvent event) {
+    boolean observe(final AdapterViewInitializer<?> initializer, final MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN
                 || action == MotionEvent.ACTION_UP
@@ -48,7 +47,10 @@ final class NestedDrag {
         final MotionEvent previous = mObservedEvent;
         mObservedEvent = observed;
         try {
-            return detector.onTouchEvent(observed);
+            final int generation = mTouchGeneration;
+            final boolean handled = initializer.getGestureDetector().onTouchEvent(observed);
+            if (generation != mTouchGeneration) return handled;
+            return initializer.getChildTouchListener().finishObservedTouch(observed, handled);
         } finally {
             mObservedEvent = previous;
             if (adjust) observed.recycle();

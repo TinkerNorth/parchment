@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
@@ -18,6 +19,8 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.annotation.UiThreadTest;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -55,6 +58,80 @@ public final class CollectionInteractionInstrumentedTest
         mActivity = activity;
         mParent = new NestedParent(activity);
         activity.content().addView(mParent, SIZE, SIZE);
+    }
+
+    @UiThreadTest
+    @Test
+    public void fractionalMovesMatchRecyclerViewAtEveryEventOnBothAxes() {
+        mParent.mAccepts = false;
+        for (final boolean vertical : new boolean[] {false, true}) {
+            mParent.removeAllViews();
+            final int fixture =
+                    vertical
+                            ? R.layout.instrumented_surface_list
+                            : R.layout.instrumented_orientation_horizontal;
+            final ViewGroup parchment = attach(fixture, 20, false);
+            final RecyclerView stock = new RecyclerView(mActivity);
+            stock.setLayoutManager(
+                    new LinearLayoutManager(
+                            mActivity,
+                            vertical ? RecyclerView.VERTICAL : RecyclerView.HORIZONTAL,
+                            false));
+            stock.setAdapter(new TouchRows());
+            mParent.addView(stock, SIZE, SIZE);
+            measure();
+            final float start = 150.25f;
+            final float prime = start - ViewConfiguration.get(mActivity).getScaledTouchSlop() - 9;
+            final long down = SystemClock.uptimeMillis();
+            for (final ViewGroup view : new ViewGroup[] {stock, parchment}) {
+                event(view, down, 0, MotionEvent.ACTION_DOWN, start, vertical);
+                event(view, down, 4, MotionEvent.ACTION_MOVE, prime, vertical);
+                assertEquals(9, touchOffset(view, vertical));
+            }
+            for (int i = 1; i <= 40; i++) {
+                final int step = i <= 20 ? i : 40 - i;
+                final float position = prime - step * .6f;
+                final int elapsed = 4 * (i + 1);
+                event(stock, down, elapsed, MotionEvent.ACTION_MOVE, position, vertical);
+                event(parchment, down, elapsed, MotionEvent.ACTION_MOVE, position, vertical);
+                final int reference = touchOffset(stock, vertical);
+                if (i == 20) assertEquals(21, reference);
+                assertEquals(
+                        "vertical=" + vertical + " sample=" + i,
+                        reference,
+                        touchOffset(parchment, vertical));
+            }
+            event(stock, down, 170, MotionEvent.ACTION_CANCEL, prime, vertical);
+            event(parchment, down, 170, MotionEvent.ACTION_CANCEL, prime, vertical);
+        }
+    }
+
+    private static int touchOffset(final ViewGroup view, final boolean vertical) {
+        final View first = view.getChildAt(0);
+        return vertical ? -first.getTop() : -first.getLeft();
+    }
+
+    private static final class TouchHolder extends RecyclerView.ViewHolder {
+        TouchHolder(final View view) {
+            super(view);
+        }
+    }
+
+    private static final class TouchRows extends RecyclerView.Adapter<TouchHolder> {
+        @Override
+        public TouchHolder onCreateViewHolder(final ViewGroup parent, final int type) {
+            final View view = new View(parent.getContext());
+            view.setLayoutParams(new RecyclerView.LayoutParams(ITEM, ITEM));
+            return new TouchHolder(view);
+        }
+
+        @Override
+        public void onBindViewHolder(final TouchHolder holder, final int position) {}
+
+        @Override
+        public int getItemCount() {
+            return 20;
+        }
     }
 
     @UiThreadTest
@@ -436,7 +513,7 @@ public final class CollectionInteractionInstrumentedTest
             final long down,
             final int elapsed,
             final int action,
-            final int position,
+            final float position,
             final boolean vertical) {
         pointer(view, down, elapsed, action, vertical ? 50 : position, vertical ? position : 50);
     }
@@ -446,8 +523,8 @@ public final class CollectionInteractionInstrumentedTest
             final long down,
             final int elapsed,
             final int action,
-            final int x,
-            final int y) {
+            final float x,
+            final float y) {
         final MotionEvent event = MotionEvent.obtain(down, down + elapsed, action, x, y, 0);
         try {
             view.dispatchTouchEvent(event);

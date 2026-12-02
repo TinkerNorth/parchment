@@ -77,12 +77,66 @@ public final class SameAxisTouchTest {
         target.checkGeometry();
     }
 
+    @Test
+    public void fractionalNestedMotionConservesEveryOfferedPixelForBothEngines() {
+        for (final boolean recycler : new boolean[] {true, false}) {
+            final Activity activity =
+                    Robolectric.buildActivity(Activity.class).setup().visible().get();
+            final Parent parent = new Parent(activity);
+            activity.setContentView(parent);
+            final Cards cards = new Cards(false);
+            final Surface target =
+                    recycler
+                            ? new Surface.AndroidX(activity, cards)
+                            : new Surface.Parchment(activity, cards, 2, 1);
+            parent.addView(target.view(), 480, Cards.BREADTH);
+            parent.measure(
+                    View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(Cards.BREADTH, View.MeasureSpec.EXACTLY));
+            parent.layout(0, 0, 480, Cards.BREADTH);
+            final long start = SystemClock.uptimeMillis();
+            final float down = 300.25f;
+            final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
+            final float prime = down - slop - 16;
+            touch(target, start, 0, MotionEvent.ACTION_DOWN, down);
+            touch(target, start, 4, MotionEvent.ACTION_MOVE, prime);
+            final int afterPrime = target.offset();
+            if (!recycler) assertThat(parent.mOffered).containsExactly(slop + 16);
+            for (final boolean reverse : new boolean[] {false, true}) {
+                parent.mOffered.clear();
+                parent.mChild.clear();
+                parent.mRemaining.clear();
+                for (int n = 1; n <= 20; n++) {
+                    parent.mPreLimit = n <= 10 ? 0 : 7;
+                    final int i = reverse ? 20 - n : n;
+                    touch(
+                            target,
+                            start,
+                            (n + (reverse ? 21 : 1)) * 4,
+                            MotionEvent.ACTION_MOVE,
+                            prime - i * .6f);
+                }
+                int offered = 0;
+                for (final int distance : parent.mOffered) offered += distance;
+                assertThat(offered)
+                        .as("recycler=%s reverse=%s", recycler, reverse)
+                        .isEqualTo(reverse ? -12 : 12);
+                int child = 0;
+                for (final int distance : parent.mChild) child += distance;
+                assertThat(child).isEqualTo(reverse ? -6 : 6);
+                assertThat(parent.mRemaining).containsOnly(0);
+                assertThat(target.offset()).isEqualTo(afterPrime + (reverse ? 0 : 6));
+            }
+            touch(target, start, 170, MotionEvent.ACTION_CANCEL, prime);
+        }
+    }
+
     private static void touch(
             final Surface target,
             final long start,
             final int elapsed,
             final int action,
-            final int x) {
+            final float x) {
         final MotionEvent event = MotionEvent.obtain(start, start + elapsed, action, x, 30, 0);
         try {
             assertThat(target.view().dispatchTouchEvent(event)).isTrue();
@@ -96,6 +150,7 @@ public final class SameAxisTouchTest {
         final List<Integer> mChild = new ArrayList<>();
         final List<Integer> mRemaining = new ArrayList<>();
         private int mStops;
+        private int mPreLimit = 7;
 
         Parent(final Context context) {
             super(context);
@@ -110,7 +165,7 @@ public final class SameAxisTouchTest {
         public void onNestedPreScroll(
                 final View child, final int dx, final int dy, final int[] consumed) {
             mOffered.add(dx);
-            consumed[0] = Integer.signum(dx) * Math.min(Math.abs(dx), 7);
+            consumed[0] = Integer.signum(dx) * Math.min(Math.abs(dx), mPreLimit);
         }
 
         @Override

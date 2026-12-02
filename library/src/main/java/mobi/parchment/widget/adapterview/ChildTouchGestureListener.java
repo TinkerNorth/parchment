@@ -15,6 +15,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private NestedDrag mNestedDrag;
     private boolean mCrossAxisDrag;
     private boolean mTouchDragStarted;
+    private int mLastTouchPixel;
     private final OnClickListener mOnClickListener;
     private OnLongClickListener mOnLongClickListener;
     private final int mScaledTouchSlop;
@@ -107,26 +108,61 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         final boolean vertical = isVertical();
         final float travel = vertical ? yTouchSlop : xTouchSlop;
         if (first && travel <= mScaledTouchSlop) return false;
-        final int distance = (int) (vertical ? distanceY : distanceX);
-        final int remaining;
+        final boolean singlePointer = mNestedDrag.isObserving(e2) && e2.getPointerCount() == 1;
+        int distance =
+                singlePointer ? takeTouchDistance(e2) : (int) (vertical ? distanceY : distanceX);
+        if (first && !nested) {
+            final int travelPx = singlePointer ? Math.abs(distance) : (int) travel;
+            final int beyondSlop = Math.max(0, travelPx - mScaledTouchSlop);
+            distance = Integer.signum(distance) * Math.min(Math.abs(distance), beyondSlop);
+        }
+        applyTouchDistance(distance, nested);
+        return true;
+    }
+
+    boolean finishObservedTouch(final MotionEvent event, final boolean handled) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_POINTER_UP && event.getPointerCount() == 2) {
+            mLastTouchPixel = touchPixel(event, 1 - event.getActionIndex());
+        } else if (action == MotionEvent.ACTION_MOVE
+                && event.getPointerCount() == 1
+                && mTouchDragStarted
+                && !handled) {
+            // GestureDetector can suppress a MOVE smaller than one pixel even after ownership.
+            final int distance = takeTouchDistance(event);
+            if (distance != 0)
+                applyTouchDistance(distance, getViewGroup().hasNestedScrollingParent());
+            return true;
+        }
+        return handled;
+    }
+
+    private int touchPixel(final MotionEvent event, final int pointer) {
+        // RecyclerView rounds the pointer's absolute coordinate before differencing it.
+        return (int) ((isVertical() ? event.getY(pointer) : event.getX(pointer)) + 0.5f);
+    }
+
+    private int takeTouchDistance(final MotionEvent event) {
+        final int pixel = touchPixel(event, 0);
+        final int distance = mLastTouchPixel - pixel;
+        mLastTouchPixel = pixel;
+        return distance;
+    }
+
+    private void applyTouchDistance(final int distance, final boolean nested) {
+        int remaining = distance;
         if (nested) {
             final int gesture = mNestedDrag.touchGeneration();
             remaining = mNestedDrag.afterPreScroll(distance);
-            if (gesture != mNestedDrag.touchGeneration()) return true;
-        } else if (first) {
-            final int beyondSlop = (int) (travel - mScaledTouchSlop);
-            remaining = Integer.signum(distance) * Math.min(Math.abs(distance), beyondSlop);
-        } else {
-            remaining = distance;
+            if (gesture != mNestedDrag.touchGeneration()) return;
         }
         mTouchDragStarted = true;
-        accumulateDrag(vertical ? 0 : remaining, vertical ? remaining : 0);
+        accumulateDrag(isVertical() ? 0 : remaining, isVertical() ? remaining : 0);
         if (remaining == 0) {
             requestFrameForUndispatchedScrollState();
         } else {
             mNestedDrag.applyDrag(remaining, nested);
         }
-        return true;
     }
 
     @Override
@@ -150,6 +186,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     @Override
     public boolean onDown(final MotionEvent event) {
+        mLastTouchPixel = touchPixel(event, 0);
         if (mNestedDrag != null) mNestedDrag.stopFling();
         mInitialTouchView = null;
         mCrossAxisDrag = false;

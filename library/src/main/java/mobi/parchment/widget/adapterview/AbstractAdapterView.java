@@ -12,7 +12,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.AttributeSet;
-import android.view.GestureDetector;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -720,8 +719,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private boolean observeGesture(final MotionEvent event) {
         if (!mDispatchingTouch || !mGestureObserved) {
-            final GestureDetector detector = mAdapterViewInitializer.getGestureDetector();
-            mGestureConsumed = mNestedDrag.observe(detector, event);
+            mGestureConsumed = mNestedDrag.observe(mAdapterViewInitializer, event);
             mGestureObserved = true;
         }
         return mGestureConsumed;
