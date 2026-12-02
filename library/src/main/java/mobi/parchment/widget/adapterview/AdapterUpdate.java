@@ -11,4 +11,8 @@ interface AdapterUpdate {
     int mapPosition(int previous);
 
     Object payloadAt(int position);
+
+    default boolean mayChangeRows(final int first, final int last) {
+        return true;
+    }
 }

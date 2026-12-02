@@ -353,7 +353,8 @@ public class ListLayoutManagerScrollToPositionTest {
     @Test
     public void gridPatternScrollToPosition_targetsTheGroupHoldingThePosition() {
         setupGridPattern();
-        assertThat(startOf(FIFTH_POSITION)).isEqualTo(THE_THIRD_CELL_START);
+        assertThat(mLayoutManager.getDrawnCellStart(2)).isEqualTo(THE_THIRD_CELL_START);
+        assertThat(mLayoutManager.getViewForPosition(FIFTH_POSITION)).isNull();
 
         assertThat(distanceTo(SEVENTH_POSITION)).isEqualTo(THE_FOURTH_GROUP_TO_THE_START);
         assertThat(distanceTo(SEVENTH_POSITION)).isEqualTo(distanceTo(EIGHTH_POSITION));

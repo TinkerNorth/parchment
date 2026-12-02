@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.view.View;
@@ -29,6 +30,7 @@ import mobi.parchment.widget.adapterview.gridview.Group;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.GraphicsMode;
 
 @RunWith(RobolectricTestRunner.class)
 public class CellDividerGroupTest {
@@ -275,6 +277,28 @@ public class CellDividerGroupTest {
             if (viewEnd > end) end = viewEnd;
         }
         return end;
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void repeatedPatternDraw_emitsOnlySegmentsIntersectingTheCurrentClip() {
+        final LayoutManager<?> layout = layOutGridPatternTee(newViewGroup(), IS_VERTICAL);
+        final RecordingDrawable drawable = new RecordingDrawable();
+        final CellDivider divider =
+                new CellDivider(drawable, DIVIDER_SIZE, layout.getScrollDirectionManager());
+        final Bitmap bitmap =
+                Bitmap.createBitmap(VIEW_GROUP_SIZE, VIEW_GROUP_SIZE, Bitmap.Config.ARGB_8888);
+        final Canvas canvas = new Canvas(bitmap);
+        canvas.save();
+        canvas.clipRect(100, 0, 160, 100);
+        divider.draw(canvas, layout);
+        assertThat(drawable.getDrawCount()).isEqualTo(1);
+        assertThat(drawable.getDrawnBounds(0)).isEqualTo(new Rect(148, 0, 152, 145));
+        canvas.restore();
+        canvas.clipRect(155, 145, 299, 155);
+        divider.draw(canvas, layout);
+        assertThat(drawable.getDrawCount()).isEqualTo(2);
+        assertThat(drawable.getDrawnBounds(1)).isEqualTo(new Rect(155, 148, 300, 152));
     }
 
     @Test

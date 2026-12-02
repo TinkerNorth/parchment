@@ -38,6 +38,31 @@ public interface SnapPositionInterface<Cell> {
             final int size,
             final Cell cell);
 
+    int NO_FITTED_CONTENT = -1;
+
+    default int getFittedContentSize(
+            final LayoutManager<Cell> layout, final List<Cell> cells, final int size) {
+        return NO_FITTED_CONTENT;
+    }
+
+    default int getCellSettleDistance(
+            final LayoutManager<Cell> layout,
+            final List<Cell> cells,
+            final int size,
+            final Cell cell,
+            final int fittedContentSize) {
+        return getCellSettleDistance(layout, cells, size, cell);
+    }
+
+    default int getSnapToPixelDistance(
+            final LayoutManager<Cell> layout,
+            final List<Cell> cells,
+            final int size,
+            final Cell cell,
+            final int fittedContentSize) {
+        return getSnapToPixelDistance(layout, cells, size, cell);
+    }
+
     public int getUnboundedSnapToPixelDistance(
             final LayoutManager<Cell> layoutManager, final int size, final Cell cell);
 

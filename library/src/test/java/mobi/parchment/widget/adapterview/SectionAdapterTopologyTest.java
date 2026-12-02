@@ -117,6 +117,21 @@ public class SectionAdapterTopologyTest {
         assertThat(mChanges.mGranular).isEqualTo(1);
     }
 
+    @Test
+    public void nestedOverflowIsVisibleAtRootAndRemovingTheSubtreeRecovers() {
+        mFirst.insertSection(0, new VirtualRows(Integer.MAX_VALUE - 4));
+        mFirst.insertSection(1, mLeaf);
+        mRoot.insertSection(0, mFirst);
+        observeRoot();
+        assertThat(mRoot.getCount()).isEqualTo(Integer.MAX_VALUE);
+        assertThatIllegalStateException().isThrownBy(this::growLeaf);
+        assertThatIllegalStateException().isThrownBy(mRoot::getCount);
+        mRoot.removeSection(0);
+        assertThat(mRoot.getCount()).isZero();
+        assertThat(mChanges.mFull).isOne();
+        assertThat(mChanges.mGranular).isZero();
+    }
+
     private void observeRoot() {
         mRoot.registerDataSetObserver(mChanges);
     }

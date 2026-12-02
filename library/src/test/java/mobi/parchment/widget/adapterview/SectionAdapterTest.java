@@ -182,6 +182,99 @@ public class SectionAdapterTest {
         assertThatIllegalArgumentException().isThrownBy(this::makeCycle);
     }
 
+    @Test
+    public void observedQueriesUseIndexedStartsForEveryRowOperation() {
+        mSections.insertSection(0, mHeader);
+        mHeader.mCountReads = 0;
+        mBody.mCountReads = 0;
+        assertThat(mSections.getCount()).isEqualTo(5);
+        assertThat(mSections.getItem(4)).isEqualTo(23);
+        assertThat(mSections.getItemId(4)).isEqualTo(23);
+        assertThat(mSections.getItemViewType(4)).isEqualTo(1);
+        assertThat(mSections.isEnabled(4)).isTrue();
+        mSections.getView(4, null, mParent);
+        assertThat(mBody.mBoundPosition).isEqualTo(3);
+        assertThat(mHeader.mCountReads).isZero();
+        assertThat(mBody.mCountReads).isZero();
+    }
+
+    @Test
+    public void oneObserverKeepsCountsIndexedAndLastDetachRestoresLiveLookup() {
+        mSections.insertSection(0, mHeader);
+        final Changes second = new Changes();
+        mSections.registerDataSetObserver(second);
+        mSections.unregisterDataSetObserver(mChanges);
+        mHeader.mIds.add(101);
+        mHeader.notifyDataSetChanged();
+        mBody.mCountReads = 0;
+        assertThat(mSections.getItem(2)).isEqualTo(20);
+        assertThat(mBody.mCountReads).isZero();
+        mSections.unregisterDataSetObserver(second);
+        mHeader.mIds.add(102);
+        assertThat(mSections.getCount()).isEqualTo(7);
+        assertThat(mSections.getItem(2)).isEqualTo(102);
+        mSections.registerDataSetObserver(mChanges);
+        assertThat(mSections.getItem(3)).isEqualTo(20);
+        assertThat(mSections.getCount()).isEqualTo(7);
+    }
+
+    @Test
+    public void nestedEditsReindexEmptySectionsAndShiftTheFollowingSibling() {
+        final SectionAdapter root = new SectionAdapter(5, true);
+        root.insertSection(0, mSections);
+        root.insertSection(1, mHeader);
+        root.registerDataSetObserver(new Changes());
+        final Rows empty = new Rows();
+        mSections.insertSection(0, empty);
+        empty.mIds.add(1000);
+        empty.notifyItemRangeInserted(0, 1);
+        assertThat(root.getItem(0)).isEqualTo(1000);
+        assertThat(root.getItem(5)).isEqualTo(100);
+        empty.mIds.clear();
+        empty.notifyDataSetInvalidated();
+        assertThat(root.getItem(0)).isEqualTo(20);
+        assertThat(root.getItem(4)).isEqualTo(100);
+        mSections.removeSection(1);
+        assertThat(root.getCount()).isOne();
+        assertThat(root.getItem(0)).isEqualTo(100);
+    }
+
+    @Test
+    public void explicitCompositeNotificationsReconcileLiveCountsThroughoutTheTree() {
+        final SectionAdapter root = new SectionAdapter(5, true);
+        root.insertSection(0, mSections);
+        root.insertSection(1, mHeader);
+        root.registerDataSetObserver(mChanges);
+        assertThat(root.getCount()).isEqualTo(5);
+        mBody.mIds.add(24);
+        root.notifyDataSetChanged();
+        assertThat(root.getItem(4)).isEqualTo(24);
+        mBody.mIds.add(25);
+        root.notifyDataSetInvalidated();
+        assertThat(root.getItem(5)).isEqualTo(25);
+        mBody.mIds.add(26);
+        root.notifyItemRangeInserted(6, 1);
+        assertThat(root.getCount()).isEqualTo(8);
+        assertThat(root.getItem(6)).isEqualTo(26);
+        mBody.mIds.remove(6);
+        root.notifyItemRangeRemoved(6, 1);
+        assertThat(root.getItem(6)).isEqualTo(100);
+        mBody.mIds.add(26);
+        mBody.notifyItemRangeInserted(6, 1);
+        assertThat(mChanges.mUpdate.mapPosition(6)).isEqualTo(7);
+    }
+
+    @Test
+    public void childRegistrationCanReadTheWholeCompositeBeforeLaterSectionsAttach() {
+        final SectionAdapter composite = new SectionAdapter(4, true);
+        composite.insertSection(0, mHeader);
+        composite.insertSection(1, mBody);
+        mHeader.mCompositeDuringRegistration = composite;
+        composite.registerDataSetObserver(new Changes());
+        assertThat(mHeader.mCountDuringRegistration).isEqualTo(5);
+        assertThat(composite.getCount()).isEqualTo(5);
+    }
+
     private void makeCycle() {
         final SectionAdapter nested = new SectionAdapter(4, true);
         nested.insertSection(0, mSections);
@@ -262,6 +355,9 @@ public class SectionAdapterTest {
     private static final class Rows extends IncrementalAdapter {
         private final List<Integer> mIds;
         private int mRegistrations;
+        private int mCountReads;
+        private SectionAdapter mCompositeDuringRegistration;
+        private int mCountDuringRegistration;
         private int mTypes = 2;
         private boolean mIgnore;
         private View mConvert;
@@ -274,6 +370,7 @@ public class SectionAdapterTest {
 
         @Override
         public int getCount() {
+            mCountReads++;
             return mIds.size();
         }
 
@@ -316,6 +413,9 @@ public class SectionAdapterTest {
         public void registerDataSetObserver(final DataSetObserver observer) {
             super.registerDataSetObserver(observer);
             mRegistrations++;
+            if (mCompositeDuringRegistration != null) {
+                mCountDuringRegistration = mCompositeDuringRegistration.getCount();
+            }
         }
 
         @Override

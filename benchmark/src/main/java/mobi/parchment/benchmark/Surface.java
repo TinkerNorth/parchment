@@ -37,18 +37,35 @@ abstract class Surface {
 
     abstract void changed(int position);
 
+    int cardCount() {
+        return view().getChildCount();
+    }
+
+    Cards.Card cardAt(final int index) {
+        return (Cards.Card) view().getChildAt(index);
+    }
+
+    int cardLeft(final Cards.Card card) {
+        return card.getLeft();
+    }
+
+    int cardTop(final Cards.Card card) {
+        return card.getTop();
+    }
+
     final Cards.Card firstVisible() {
         final ViewGroup host = view();
-        for (int index = 0; index < host.getChildCount(); index++) {
-            final Cards.Card card = (Cards.Card) host.getChildAt(index);
-            if (card.getRight() > 0 && card.getLeft() < host.getWidth()) return card;
+        for (int index = 0; index < cardCount(); index++) {
+            final Cards.Card card = cardAt(index);
+            final int left = cardLeft(card);
+            if (left + card.getWidth() > 0 && left < host.getWidth()) return card;
         }
         throw new IllegalStateException("Empty viewport");
     }
 
     final int offset() {
         final Cards.Card first = firstVisible();
-        final int logical = mCards.start(first.mPosition) - first.getLeft();
+        final int logical = mCards.start(first.mPosition) - cardLeft(first);
         return Math.floorMod(logical, Cards.COUNT * Cards.UNIT);
     }
 
@@ -58,23 +75,25 @@ abstract class Surface {
         // The small top and bottom cards and the full-height card must cover both scanlines.
         for (int y = Cards.UNIT / 2; y < Cards.BREADTH; y += Cards.UNIT) {
             int covered = 0;
-            for (int index = 0; index < host.getChildCount(); index++) {
-                final Cards.Card card = (Cards.Card) host.getChildAt(index);
-                if (card.getRight() <= 0 || card.getLeft() >= host.getWidth()) continue;
+            for (int index = 0; index < cardCount(); index++) {
+                final Cards.Card card = cardAt(index);
+                final int left = cardLeft(card);
+                final int right = left + card.getWidth();
+                if (right <= 0 || left >= host.getWidth()) continue;
+                final int top = cardTop(card);
                 final int position = card.mPosition;
                 if (card.getWidth() != mCards.width(position)
                         || card.getHeight() != mCards.height(position)
-                        || card.getTop() != mCards.top(position))
+                        || top != mCards.top(position))
                     throw new IllegalStateException("Wrong card size or row at " + position);
                 final int logical =
-                        Math.floorMod(
-                                mCards.start(position) - card.getLeft(), Cards.COUNT * Cards.UNIT);
+                        Math.floorMod(mCards.start(position) - left, Cards.COUNT * Cards.UNIT);
                 if (logical != offset)
                     throw new IllegalStateException("Wrong card column at " + position);
-                if (card.getTop() <= y && card.getBottom() > y) {
-                    if (Math.max(0, card.getLeft()) != covered)
+                if (top <= y && top + card.getHeight() > y) {
+                    if (Math.max(0, left) != covered)
                         throw new IllegalStateException("Gap or overlap at " + position);
-                    covered = Math.min(host.getWidth(), card.getRight());
+                    covered = Math.min(host.getWidth(), right);
                 }
             }
             if (covered != host.getWidth()) throw new IllegalStateException("Viewport not filled");
@@ -89,7 +108,7 @@ abstract class Surface {
         private final MotionEvent mMove;
         private boolean mDragging;
 
-        Parchment(final Context context, final Cards cards) {
+        Parchment(final Context context, final Cards cards, final int cacheSize) {
             super(cards);
             if (cards.mPattern) {
                 final BenchmarkActivity.BenchPattern grid =
@@ -109,7 +128,7 @@ abstract class Surface {
                 mView = list;
                 mController = list.mController;
             }
-            BenchmarkAdapter.configure(mView);
+            BenchmarkAdapter.configure(mView, cacheSize);
             mAdapter = new Cards.PlatformAdapter(cards);
             mView.setAdapter(mAdapter);
             final long now = SystemClock.uptimeMillis();

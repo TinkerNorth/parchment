@@ -725,6 +725,44 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void firstFlingFrameReportsTheDistanceActuallyMovedSinceTheFlingStarted() {
+        fling();
+        final int before = firstChild().getLeft();
+        final int frameMillis = 16;
+        ShadowSystemClock.advanceBy(Duration.ofMillis(frameMillis));
+        measureAndLayout();
+
+        final int pixels = Math.abs(firstChild().getLeft() - before);
+        assertThat(pixels).isPositive();
+        assertThat(mListView.mLastVelocity).isEqualTo(pixels * 1000f / frameMillis);
+    }
+
+    @Test
+    public void smoothScrollReportsPositiveContentVelocityDuringMotionAndClearsItOnRest() {
+        mListView.smoothScrollToPosition(SEVENTH_CELL);
+        idleMainLooper();
+        assertThat(mListView.mPeakVelocity).isPositive();
+        assertThat(mListView.mLastVelocity).isZero();
+    }
+
+    @Test
+    public void nativeFlingReportsPositiveContentVelocityInBothDirections() {
+        mListView.setSelection(SEVENTH_CELL);
+        idleMainLooper();
+        fling(mListView);
+        idleMainLooper();
+        assertThat(mListView.mPeakVelocity).isPositive();
+        assertThat(mListView.mLastVelocity).isZero();
+        mListView.mPeakVelocity = 0;
+        mListView.mGestureListener.onDown(down());
+        mListView.mGestureListener.onFling(down(), moveTo(100f), -FLING_VELOCITY, 0f);
+        mListView.mGestureListener.onUp();
+        idleMainLooper();
+        assertThat(mListView.mPeakVelocity).isPositive();
+        assertThat(mListView.mLastVelocity).isZero();
+    }
+
+    @Test
     public void aSmoothScrollToPositionFromRest_reportsSettlingThenIdleOnceEach() {
         final RecordingScrollListener listener = new RecordingScrollListener();
         mListView.setOnScrollListener(listener);
@@ -1398,6 +1436,15 @@ public class AnimationFrameSchedulingTest {
         ChildTouchGestureListener mGestureListener;
         LayoutManager<View> mLayoutManager;
         private boolean mInLayout;
+
+        private float mPeakVelocity;
+        private float mLastVelocity;
+
+        @Override
+        public void setFrameContentVelocity(final float pixelsPerSecond) {
+            mPeakVelocity = Math.max(mPeakVelocity, pixelsPerSecond);
+            mLastVelocity = pixelsPerSecond;
+        }
 
         public CountingListView(final Context context, final AttributeSet attributeSet) {
             super(context, attributeSet);

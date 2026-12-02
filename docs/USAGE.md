@@ -60,6 +60,21 @@ varying size across the scroll axis are therefore better served by a fixed `layo
     parchment:parchment_orientation="horizontal" />
 ```
 
+A list adapter with a uniform row size can implement
+`mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider`. Return the
+measured scroll-axis size in pixels from `getFixedItemExtent(viewport, vertical)`,
+excluding cell spacing. The list can then calculate the destination of a large
+pixel move directly. Use the current viewport and configuration if the size
+depends on them. Return zero for variable or unknown sizes to use measured fill.
+
+A `GridPatternView` derives its pixel index from the admitted definitions and
+the current breadth. Its groups keep their full logical bounds while individual
+tiles are attached as they intersect the viewport. A selected tile in a drawn
+group and tiles carrying keyboard or accessibility focus can also stay attached.
+An attached tile whose transformed bounds still intersect the viewport keeps
+drawing. A legacy Android view animation can finish while its group remains in
+the layout.
+
 ## Dividers
 
 `parchment_divider` paints a drawable or a colour on every edge internal to

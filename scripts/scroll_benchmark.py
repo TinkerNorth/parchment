@@ -13,6 +13,7 @@ import uuid
 
 PACKAGE = "mobi.parchment.benchmark"
 WORKLOADS = ("steady", "reverse", "fling", "change", "jump")
+PAGE_WORKLOADS = ("steady", "reverse", "change", "jump")
 MINIMUM_FRAMES = {"short": 1, "singleChange": 1, "steady": 24, "reverse": 24,
                   "fling": 5, "change": 12, "jump": 8}
 
@@ -64,6 +65,12 @@ def compare(left, right):
         return ["trial_error"]
     reasons = [key for key in ("scene", "workload", "start_px", "end_px", "travel_px", "updates")
                if left[key] != right[key]]
+    if "page" in (left.get("engine"), right.get("engine")):
+        if any(row.get("visible_accessible_cards") != 3 for row in (left, right)):
+            reasons.append("visible_accessible_cards")
+    for row in (left, right):
+        if row.get("requested_cache_size") is not None and row.get("cache_size") != row["requested_cache_size"]:
+            reasons.append("cache_size")
     for error in check_motion(left) + check_motion(right):
         if error not in reasons:
             reasons.append(error)
@@ -89,11 +96,16 @@ class Device:
                                 timeout=90)
         return result.stdout.strip()
 
-    def trial(self, scene, engine, workload):
+    def trial(self, scene, engine, workload, cache_size=None, page_control=False):
         token = uuid.uuid4().hex
+        options = []
+        if cache_size is not None:
+            options.extend(("--ei", "cache_size", str(cache_size)))
+        if page_control:
+            options.extend(("--ez", "page_control", "true"))
         self.run("shell", "am", "start", "-n", PACKAGE + "/.BenchmarkActivity",
                  "--es", "engine", engine, "--es", "workload", workload,
-                 "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower())
+                 "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower(), *options)
         until = time.monotonic() + 30
         marker = "RESULT " + token + " "
         while time.monotonic() < until:
@@ -117,7 +129,19 @@ def main():
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--workload", choices=WORKLOADS + ("short", "singleChange"), action="append")
     parser.add_argument("--scene", choices=("list", "carousel"), action="append")
+    parser.add_argument("--control", choices=("recycler", "page"), default="recycler")
+    parser.add_argument("--cache-size", type=int, metavar="TILES",
+                        help="Parchment bound tile capacity, candidate builds only (default: 2)")
     args = parser.parse_args()
+    page_control = args.control == "page"
+    if args.cache_size is not None and args.cache_size < 0:
+        parser.error("cache-size must be nonnegative")
+    scenes = args.scene or (("carousel",) if page_control else ("list", "carousel"))
+    workloads = args.workload or (PAGE_WORKLOADS if page_control else WORKLOADS)
+    if page_control and ("list" in scenes or any(case not in PAGE_WORKLOADS for case in workloads)):
+        parser.error("the page control supports only carousel " + ", ".join(PAGE_WORKLOADS))
+    if "list" not in scenes and any(case in ("short", "singleChange") for case in workloads):
+        parser.error("short and singleChange require the list scene")
     if args.repetitions <= 0 or args.warmups < 0:
         parser.error("repetitions must be positive and warmups nonnegative")
     device = Device(args.serial)
@@ -133,23 +157,29 @@ def main():
     all_matched = True
     # Refuse to overwrite evidence from an earlier run.
     with args.output.open("x", encoding="utf-8") as output:
-        for scene in args.scene or ("list", "carousel"):
-            for workload in args.workload or WORKLOADS:
+        for scene in scenes:
+            for workload in workloads:
                 if workload in ("short", "singleChange") and scene != "list":
                     continue
                 for iteration in range(-args.warmups, args.repetitions):
-                    order = ("parchment", "recycler") if iteration % 2 == 0 else ("recycler", "parchment")
+                    order = ("parchment", args.control) if iteration % 2 == 0 else (args.control, "parchment")
                     for attempt in range(3):
                         samples = []
                         for engine in order:
                             load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
                             try:
-                                sample = device.trial(scene, engine, workload)
+                                size = args.cache_size if engine == "parchment" else None
+                                sample = device.trial(scene, engine, workload, size, page_control)
+                                if size is not None:
+                                    sample["requested_cache_size"] = size
                                 sample["host_load_1min_at_start"] = load
                                 samples.append(sample)
-                            except RuntimeError as failure:
+                            except (RuntimeError, subprocess.SubprocessError) as failure:
+                                detail = str(failure)
+                                if isinstance(failure, subprocess.CalledProcessError) and failure.stderr:
+                                    detail += "\n" + failure.stderr.strip()
                                 samples.append(dict(scene=scene, engine=engine, workload=workload,
-                                                    trial_error=str(failure)))
+                                                    trial_error=detail))
                         reasons = compare(*samples)
                         for order_index, trial in enumerate(samples):
                             trial.update(metadata, iteration=iteration, attempt=attempt, order=order_index,

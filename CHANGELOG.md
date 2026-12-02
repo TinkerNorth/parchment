@@ -11,6 +11,9 @@ All notable changes to Parchment, newest first. The format follows
 
 - Scroll frames offset retained children and lay out newly visible rows or tiles. Repeating patterns reuse resolved pixel geometry and index group boundaries across repetitions.
 - Snapped jumps and endpoint recovery release temporary views. Recycled children follow changed measurement constraints, and adapters may use the platform's non-recyclable view type.
+- Pattern windows bind intersecting tiles and keep logical bounds for snapping, selection, focus and dividers. Large displacements seek directly in repeating patterns and in lists whose adapters declare a fixed row extent.
+- Snaps share measured content bounds within each search. Full windows can keep their position bindings across jumps within the configured cache budget. Android 15 and newer receive movement velocity during settling.
+- Observed section adapters index child offsets, and bursts of list snapshots coalesce pending comparisons.
 
 ### Added
 

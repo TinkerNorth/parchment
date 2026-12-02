@@ -34,7 +34,7 @@ public class SelectedPositionManager {
     }
 
     public void onViewsDrawn(final Map<View, Integer> positions) {
-        if (mItemSelectedListenerCalled) return;
+        if (mSelectedPosition < 0 || mItemSelectedListenerCalled) return;
 
         View selectedView = null;
         for (final View view : positions.keySet())

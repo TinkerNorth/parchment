@@ -59,6 +59,11 @@ final class RangeUpdate implements AdapterUpdate {
     }
 
     @Override
+    public boolean mayChangeRows(final int first, final int last) {
+        return first < mStart + mCount && mStart <= last;
+    }
+
+    @Override
     public Object payloadAt(final int position) {
         if (mKind != Kind.CHANGE) return UNCHANGED;
         final boolean inRange = position >= mStart && position < mStart + mCount;

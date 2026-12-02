@@ -50,6 +50,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)
     testImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.recyclerview)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)

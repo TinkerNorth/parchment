@@ -25,13 +25,11 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
 
         final int lastCellIndex = cells.size() - 1;
         final Cell lastCell = cells.get(lastCellIndex);
-        final View lastView = layoutManager.getLastAdapterPositionView(lastCell);
-        final int lastViewPosition = layoutManager.getPosition(lastView);
+        final int lastViewPosition = layoutManager.getLastPositionInDrawnCell(lastCell);
         final boolean isLastItemOnScreen = lastViewPosition == layoutManager.getAdapterCount() - 1;
 
         final Cell firstCell = cells.get(0);
-        final View firstView = layoutManager.getFirstAdapterPositionView(firstCell);
-        final int firstViewPosition = layoutManager.getPosition(firstView);
+        final int firstViewPosition = layoutManager.getFirstPositionInDrawnCell(firstCell);
         final boolean isFirstItemOnScreen = firstViewPosition == 0;
 
         if (isFirstItemOnScreen && isLastItemOnScreen) {
@@ -58,14 +56,12 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
         final int drawLimit = startSizePadding + size - cellSize;
 
         final Cell firstCell = cells.get(0);
-        final View firstView = layoutManager.getFirstAdapterPositionView(firstCell);
-        final int firstViewPosition = layoutManager.getPosition(firstView);
+        final int firstViewPosition = layoutManager.getFirstPositionInDrawnCell(firstCell);
         final boolean isFirstItemOnScreen = firstViewPosition == 0;
 
         final int lastCellIndex = cells.size() - 1;
         final Cell lastCell = cells.get(lastCellIndex);
-        final View lastView = layoutManager.getLastAdapterPositionView(lastCell);
-        final int lastViewPosition = layoutManager.getPosition(lastView);
+        final int lastViewPosition = layoutManager.getLastPositionInDrawnCell(lastCell);
         final boolean isLastItemOnScreen = lastViewPosition == layoutManager.getAdapterCount() - 1;
 
         if (isFirstItemOnScreen && isLastItemOnScreen) {

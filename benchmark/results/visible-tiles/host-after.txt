@@ -1,0 +1,21 @@
+Source content sha256 46f74340a87d5a87076dd535b5cda86a3b23f294f10d638454afd963bba9f990
+JUnit version 4.13.2
+.CASE=dense.fitsnap=0 child=60 visible=60 bind=0 new=0 getCount=62 ids=0 type=0 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 60, 0, 0, 60] first=0
+.CASE=fixed.960 child=9 visible=8 bind=9 new=4 getCount=32 ids=9 type=9 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 8, 0, 0, 0] first=14
+.CASE=list.64k child=9 visible=8 bind=1000 new=4 getCount=3020 ids=1000 type=1000 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[8, 0, 8, 991, 0, 0] first=999
+.CASE=pattern.atrest child=3 visible=3 bind=0 new=0 getCount=0 ids=0 type=0 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 0, 0, 0, 0] first=0
+CASE=pattern.ordinary child=3 visible=3 bind=6 new=2 getCount=286 ids=8 type=6 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[202, 0, 0, 0, 0, 0] first=6
+CASE=pattern.64k child=4 visible=4 bind=4 new=0 getCount=33 ids=6 type=4 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 0, 0, 0, 0] first=1005
+.CASE=dense.ordinary child=62 visible=60 bind=6 new=1 getCount=190 ids=6 type=6 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[2933, 0, 61, 0, 0, 0] first=5
+CASE=dense.offscreenchanges child=62 visible=60 bind=0 new=0 getCount=24 ids=0 type=0 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 0, 0, 0, 0] first=5
+.CASE=list.ordinary child=9 visible=8 bind=6 new=1 getCount=190 ids=6 type=6 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[413, 0, 8, 0, 0, 0] first=5
+CASE=list.24changes child=9 visible=8 bind=24 new=0 getCount=24 ids=0 type=24 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 0, 0, 216, 0] first=5
+.SECTIONS 100x120 48x8px calls=0 attached=9 first=10085
+.CASE=64.tile.group.atrest child=3 visible=3 bind=0 new=0 getCount=0 ids=0 type=0 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 0, 0, 0, 0] first=0
+CASE=64.tile.group.drag child=4 visible=4 bind=1 new=1 getCount=289 ids=1 type=1 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[191, 0, 0, 0, 0, 0] first=0
+.CASE=list.960 child=9 visible=8 bind=15 new=4 getCount=65 ids=15 type=15 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[8, 0, 8, 6, 0, 0] first=14
+.CASE=fixed.64k child=9 visible=8 bind=9 new=4 getCount=32 ids=9 type=9 offsets,selectionVisits,snapCandidates,skippedOffscreen,payloadVisits,summedSizes=[0, 0, 8, 0, 0, 0] first=999
+
+Time: 5.036
+
+OK (10 tests)
