@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
 import android.database.DataSetObserver;
 import android.os.Looper;
 import android.view.View;
@@ -19,9 +20,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public class AsyncListAdapterTest {
@@ -165,6 +170,29 @@ public class AsyncListAdapterTest {
         assertThat(mLabels.getCount()).isZero();
     }
 
+    @Test
+    public void publishingAMovedChangedAndRemovedSnapshotKeepsOnlyTheUnchangedBinding() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final ListView<Labels> list =
+                View.inflate(activity, R.layout.surface_vertical_list_view, null)
+                        .findViewById(R.id.surface_vertical_list_view);
+        list.setItemViewCacheSize(3);
+        list.setAdapter(mLabels);
+        submit("apple", "banana", "cherry");
+        final AdapterViewInitializer<?> initializer =
+                ReflectionHelpers.getField(list, "mAdapterViewInitializer");
+        final AdapterViewManager recycler = initializer.getAdapterViewManager();
+        final int spec = View.MeasureSpec.makeMeasureSpec(64, View.MeasureSpec.EXACTLY);
+        final View apple = recycler.getView(list, 0, spec, spec);
+        recycler.recycleDetached(apple);
+        recycler.recycleDetached(recycler.getView(list, 1, spec, spec));
+        recycler.recycleDetached(recycler.getView(list, 2, spec, spec));
+        submit("blueberry", "date", "apple");
+        assertThat(recycler.getView(list, 2, spec, spec)).isSameAs(apple);
+        assertThat(recycler.getView(list, 0, spec, spec).getTag()).isEqualTo("blueberry");
+        assertThat(recycler.getView(list, 1, spec, spec).getTag()).isEqualTo("date");
+    }
+
     private void submit(final String... labels) {
         mLabels.submitList(Arrays.asList(labels));
         mTasks.run(0);
@@ -243,7 +271,9 @@ public class AsyncListAdapterTest {
 
         @Override
         public View getView(final int position, final View convertView, final ViewGroup parent) {
-            return new View(parent.getContext());
+            final View view = new View(parent.getContext());
+            view.setTag(getItem(position));
+            return view;
         }
     }
 }

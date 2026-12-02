@@ -44,6 +44,7 @@ public final class JumpCacheLayoutManagerTest {
                         new GridPatternItemDefinition(0, 0, 2, 2),
                         new GridPatternItemDefinition(0, 2, 1, 1),
                         new GridPatternItemDefinition(1, 2, 1, 1)));
+        mGrid.setItemViewCacheSize(2);
         mGrid.setItemPrefetchEnabled(true);
         mGrid.setAdapter(mTiles);
         activity.setContentView(mGrid, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
@@ -222,6 +223,39 @@ public final class JumpCacheLayoutManagerTest {
             assertRetainedBudget(mWindow);
         }
         assertThat(mTiles.mCreates).isEqualTo(creates);
+    }
+
+    @Test
+    public void alternatingJumpsKeepTwoWarmBindingsWithoutCreatingMoreTiles() {
+        mGrid.setItemViewCacheSize(2);
+        moveFrames(-8, 12);
+        moveFrames(8, 12);
+        final int binds = mTiles.mBinds;
+        final int creates = mTiles.mCreates;
+        for (int step = 0; step < 16; step++) {
+            jump(step % 2 == 0 ? FAR : NEAR);
+            assertRetainedBudget(2);
+        }
+        assertThat(mTiles.mBinds - binds).isEqualTo(20);
+        assertThat(mTiles.mCreates).isEqualTo(creates);
+        assertThat(creates).isEqualTo(mWindow + 2);
+    }
+
+    @Test
+    public void randomJumpsUseWarmDonorsWithoutIncreasingTheTwoTileBudget() {
+        mGrid.setItemViewCacheSize(2);
+        moveFrames(-8, 12);
+        moveFrames(8, 12);
+        final int binds = mTiles.mBinds;
+        final int creates = mTiles.mCreates;
+        final Random positions = new Random(46);
+        for (int step = 0; step < 32; step++) {
+            jump(positions.nextInt(COUNT / PAGE) * PAGE);
+            assertRetainedBudget(2);
+        }
+        assertThat(mTiles.mBinds - binds).isEqualTo(94);
+        assertThat(mTiles.mCreates).isEqualTo(creates);
+        assertThat(creates).isEqualTo(mWindow + 2);
     }
 
     @Test

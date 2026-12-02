@@ -27,12 +27,14 @@ public class AdapterViewManager {
     // Prior bindings precede the outgoing window in mBound until its replacement is attached.
     private int mPriorBindings;
     private int mPriorBindingBudget = NO_BOUND_JUMP;
+    private int mPartialJumpRemaining = NO_BOUND_JUMP;
     private int mCacheSize;
     private int mPrefetchCount;
     private int mBindingGeneration;
 
     private static final class Pool {
         private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
+        private int mJumpDonors;
         private long mCreateCost;
         private long mReuseCost;
 
@@ -166,11 +168,25 @@ public class AdapterViewManager {
     void beginJump(final int outgoingViewCount, final boolean bindingsAreCurrent) {
         finishJump();
         final int limit = capacity();
-        if (bindingsAreCurrent && outgoingViewCount > 0 && outgoingViewCount <= limit) {
-            mPriorBindingBudget = limit - outgoingViewCount;
+        if (bindingsAreCurrent && outgoingViewCount > 0 && limit > 0) {
+            mPriorBindingBudget = Math.max(0, limit - outgoingViewCount);
+            if (outgoingViewCount > limit) reserveJumpDonors(limit);
             mPriorBindings = mBound.size();
         }
         mScrapLimit = Math.max(MAX_SCRAP_PER_TYPE, outgoingViewCount);
+    }
+
+    private void reserveJumpDonors(final int limit) {
+        mPartialJumpRemaining = limit;
+        for (final Pool pool : mScrap) {
+            pool.mJumpDonors = 0;
+            for (final Entry scrap : pool.mViews) {
+                if (!scrap.mView.hasTransientState()) pool.mJumpDonors++;
+            }
+        }
+        for (final Entry prior : mBound) {
+            if (!prior.mView.hasTransientState()) mScrap.get(prior.mType).mJumpDonors++;
+        }
     }
 
     void keepJumpTarget(final View view) {
@@ -192,6 +208,7 @@ public class AdapterViewManager {
             trimScrap(Integer.MAX_VALUE);
         }
         mScrapLimit = MAX_SCRAP_PER_TYPE;
+        mPartialJumpRemaining = NO_BOUND_JUMP;
     }
 
     private void trimScrap(final int budget) {
@@ -209,13 +226,45 @@ public class AdapterViewManager {
             return;
         }
         final Entry entry = mAttached.remove(view);
-        if (canKeepBinding(entry)) mBound.add(entry);
+        if (!canKeepBinding(entry)) return;
+        if (mPartialJumpRemaining != NO_BOUND_JUMP) {
+            final Pool pool = mScrap.get(entry.mType);
+            if (mPartialJumpRemaining == 0 || pool.mJumpDonors == 0) {
+                addToScrap(entry);
+                return;
+            }
+            mPartialJumpRemaining--;
+            pool.mJumpDonors--;
+        }
+        mBound.add(entry);
     }
 
     private static boolean canKeepBinding(final Entry entry) {
         return entry != null
                 && entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE
                 && !entry.mView.hasTransientState();
+    }
+
+    void updateBoundViews(final AdapterUpdate update) {
+        mBindingGeneration++;
+        if (mJumpTarget != null && !remapUnchanged(mJumpTarget, update)) {
+            addToScrap(mJumpTarget);
+            mJumpTarget = null;
+        }
+        for (int index = mBound.size() - 1; index >= 0; index--) {
+            if (!remapUnchanged(mBound.get(index), update)) addToScrap(removeBound(index));
+        }
+    }
+
+    private boolean remapUnchanged(final Entry entry, final AdapterUpdate update) {
+        final int next = update.mapPosition(entry.mPosition);
+        if (next == LayoutManager.INVALID_POSITION
+                || update.payloadAt(next) != AdapterUpdate.UNCHANGED) return false;
+        if (entry.mView.hasTransientState() || mAdapter.getItemViewType(next) != entry.mType)
+            return false;
+        if (entry.mId != null && mAdapter.getItemId(next) != entry.mId.longValue()) return false;
+        entry.mPosition = next;
+        return true;
     }
 
     void invalidateBoundViews() {
@@ -397,6 +446,7 @@ public class AdapterViewManager {
         mJumpTarget = null;
         mScrapLimit = MAX_SCRAP_PER_TYPE;
         mPriorBindingBudget = NO_BOUND_JUMP;
+        mPartialJumpRemaining = NO_BOUND_JUMP;
         mPriorBindings = 0;
         mBound.clear();
         mScrap.clear();
@@ -408,6 +458,7 @@ public class AdapterViewManager {
         mJumpTarget = null;
         mScrapLimit = MAX_SCRAP_PER_TYPE;
         mPriorBindingBudget = NO_BOUND_JUMP;
+        mPartialJumpRemaining = NO_BOUND_JUMP;
         mPriorBindings = 0;
         mBound.clear();
         for (final Pool pool : mScrap) pool.mViews.clear();

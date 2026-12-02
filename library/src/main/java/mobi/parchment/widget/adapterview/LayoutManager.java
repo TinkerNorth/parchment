@@ -1720,7 +1720,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     void onItemsUpdated(final AdapterUpdate update) {
         invalidatePixelIndex();
         if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
-        mAdapterViewManager.invalidateBoundViews();
+        mAdapterViewManager.updateBoundViews(update);
         if (update.changesStructure()) {
             updateStructure(update);
         } else {
