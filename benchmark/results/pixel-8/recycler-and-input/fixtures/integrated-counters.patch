@@ -1,0 +1,38 @@
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+index 5106cae..7ef2be1 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+@@ -29,6 +29,8 @@ public class AdapterViewManager {
+     private int mPriorBindingBudget = NO_BOUND_JUMP;
+     private int mPartialJumpRemaining = NO_BOUND_JUMP;
+     private int mCacheSize;
++    public int mBenchmarkPrefetchBinds;
++    public int mBenchmarkSecondBinds;
+     private int mPrefetchCount;
+     private int mBindingGeneration;
+
+@@ -411,6 +413,7 @@ public class AdapterViewManager {
+             return false;
+         }
+         recycleDetached(view);
++        mBenchmarkPrefetchBinds++;
+         return true;
+     }
+
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
+index 3fe03d4..a644b5c 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
+@@ -1308,7 +1308,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+         final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+         final int second =
+                 findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
+-        if (second != INVALID_POSITION) prefetchPosition(second, deadline);
++        if (second != INVALID_POSITION) {
++            final int before = mAdapterViewManager.mBenchmarkPrefetchBinds;
++            prefetchPosition(second, deadline);
++            mAdapterViewManager.mBenchmarkSecondBinds += mAdapterViewManager.mBenchmarkPrefetchBinds - before;
++        }
+     }
+
+     private boolean prefetchPosition(final int position, final long deadline) {

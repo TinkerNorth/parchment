@@ -178,6 +178,57 @@ public final class IndexedListLayoutManagerTest {
         assertThat(indexed.mBinds).isGreaterThan(20);
     }
 
+    @Test
+    public void onlyTheFirstDisjointMoveAtTheCapBuysTheBoundedColdTable() {
+        final ExactRows capped = new ExactRows(false);
+        capped.mCount = 65_536;
+        final CountingListView list = list(R.layout.counting_list_view, capped);
+        scroll(list, -1);
+        assertThat(capped.mReads).isZero();
+        scroll(list, -801);
+        assertThat(capped.mReads).isEqualTo(65_536);
+        scroll(list, -801);
+        assertThat(capped.mReads).isEqualTo(65_536);
+        final ExactRows beyond = new ExactRows(false);
+        beyond.mCount = 65_537;
+        list.setAdapter(beyond);
+        layout(list, 192);
+        scroll(list, -801);
+        assertThat(beyond.mReads).isZero();
+        assertThat(beyond.mBinds).isGreaterThan(15);
+    }
+
+    @Test
+    public void moveAndRtlLayoutEachStartANewPrefixGeneration() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        final Rows measured = new Rows(false);
+        final ExactRows indexed = new ExactRows(false);
+        final CountingListView oracle = list(R.layout.counting_list_view, measured);
+        final CountingListView list = list(R.layout.counting_list_view, indexed);
+        scroll(oracle, -3000);
+        scroll(list, -3000);
+        indexed.mFirstMovedTo = 275;
+        measured.mFirstMovedTo = 275;
+        measured.notifyItemRangeMoved(0, 275, 1);
+        indexed.notifyItemRangeMoved(0, 275, 1);
+        layout(list, 192);
+        layout(oracle, 192);
+        scroll(oracle, -5400);
+        scroll(list, -5400);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mReads).isEqualTo(2 * indexed.mCount);
+        oracle.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        list.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        layout(oracle, 192);
+        layout(list, 192);
+        assertThat(list.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        scroll(oracle, 5100);
+        scroll(list, 5100);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mReads).isEqualTo(3 * indexed.mCount);
+    }
+
     private CountingListView list(final int resource, final Rows rows) {
         final CountingListView list = (CountingListView) View.inflate(mActivity, resource, null);
         list.setAdapter(rows);
@@ -217,13 +268,18 @@ public final class IndexedListLayoutManagerTest {
         int mBinds;
         int mScale = 1;
         int mLarge = -1;
+        int mFirstMovedTo = -1;
 
         Rows(final boolean vertical) {
             mVertical = vertical;
         }
 
         final int extent(final int position) {
-            return (position % 2 == 0 ? 32 : 48) * mScale + (position == mLarge ? 577 : 0);
+            final int original =
+                    position == mFirstMovedTo
+                            ? 0
+                            : position < mFirstMovedTo ? position + 1 : position;
+            return (original % 2 == 0 ? 32 : 48) * mScale + (position == mLarge ? 577 : 0);
         }
 
         @Override
