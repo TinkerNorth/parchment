@@ -2,6 +2,14 @@
 
 The phase probe runs against Android 16/API 36 or newer. It uses the window frame’s public `FRAME_TIMELINE_VSYNC_ID` to find the corresponding buffer from the benchmark activity in SurfaceFlinger FrameTimeline. A second join follows its display-frame token to the actual display-frame **end**. This measures compositor presentation of an application buffer. Panel scan-out and physical touchscreen sampling require additional hardware instrumentation.
 
+## Retrieve the measured revisions
+
+The published experiments reference exact commits from pull request 127. A clone containing only `main` after a squash merge may lack those intermediate commits and benchmark blobs. In a clone of TinkerNorth/parchment, fetch the retained GitHub pull request ref once before running the offline recipes.
+
+```sh
+git fetch origin refs/pull/127/head:refs/remotes/origin/parchment-benchmark-pr-127
+```
+
 ## Reproduce the release applications
 
 Use a full clone, the repository’s Android SDK and JDK, and a new output directory. The build uses AndroidX RecyclerView 1.4.0. The reference project is commit `72612918d2a66bc08c79b87699035aa36c6d6342`. The manifest pins the additional benchmark source blobs and the SHA-256 of each production AAR. The core patch captures the exact candidate used during the crossover. The second patch reconstructs the measuring application before the optional immutable-layout cache was added. The recipe verifies a hash over every ZIP entry name and its contents, allowing the release APK to use a different local debug signing key.

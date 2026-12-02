@@ -76,7 +76,7 @@ The release APKs use identical benchmark sources from `034d97193405461756f59119f
 
 An independent rebuild from git matched both AAR hashes and every ZIP entry of all four APKs. Installed-file hashes identify the actual captures. The ZIP-content digest hashes the name-to-SHA-256 map of uncompressed entries in sorted compact JSON. A different debug signing key can change the native v1 signature entries. For independent keys the last row uses the same digest after excluding `META-INF/CERT.SF`, `META-INF/CERT.RSA` and `META-INF/MANIFEST.MF`. The standard release APKs have no v1 signature entries. [Digest implementation](../../../phase-trace/rebuild.py)
 
-Start in a clone containing both commits, set `ANDROID_SERIAL` to the test device, and use an empty output directory. These commands use Bash, the repo’s Android toolchain, Python 3 and Android platform tools.
+Start in a clone containing both commits, set `ANDROID_SERIAL` to the test device, and use an empty output directory. [Retrieving the pinned commits](../../../phase-trace/README.md#retrieve-the-measured-revisions) These commands use Bash, the repo’s Android toolchain, Python 3 and Android platform tools.
 
 ```bash
 set -euo pipefail

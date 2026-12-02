@@ -49,7 +49,7 @@ Both release APKs use identical app sources from `ea21cfe0c70cbf22629b9616ddb34b
 | Installed release APK SHA-256 | `896a4a75b377368288d3c6a59c0d51201b00dd2f7e4311f8640113e42d3fd084` | `d4fac91451d23fe20df63bd09d6c21f30b9867169dc8af68a54ff1fd842e0e4d` |
 | Release APK ZIP-content SHA-256 | `53db24a68f73d652a721010d29a0f9d0a6704113d10c49b0f9e026adb1e5b7fc` | `54f91321595913c84b538951af0d085ded961ea53e6c2d6e258a6191330215d2` |
 
-Run from the repository root with Bash, the repo’s Android toolchain and `ANDROID_SERIAL` set to the API 37 virtual device. The ZIP-content digests allow verification across release APK signing-block differences. [Digest implementation](../../phase-trace/rebuild.py)
+Use a clone containing the measured revisions. Run from the repository root with Bash, the repo’s Android toolchain and `ANDROID_SERIAL` set to the API 37 virtual device. [Retrieving the pinned commits](../../phase-trace/README.md#retrieve-the-measured-revisions) The ZIP-content digests allow verification across release APK signing-block differences. [Digest implementation](../../phase-trace/rebuild.py)
 
 ```bash
 set -euo pipefail
