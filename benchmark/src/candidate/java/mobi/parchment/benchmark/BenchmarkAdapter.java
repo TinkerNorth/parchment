@@ -32,7 +32,7 @@ abstract class BenchmarkAdapter extends IncrementalAdapter {
         result.put("scrap_cards", scrap);
     }
 
-    final void changed(final int position) {
-        notifyItemRangeChanged(position, 1, null);
+    final void changed(final int position, final Object payload) {
+        notifyItemRangeChanged(position, 1, payload);
     }
 }

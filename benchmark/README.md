@@ -101,8 +101,10 @@ Times describe that run. The test gates geometry and operation counts.
 
 `PatternRecyclerParityInstrumentedTest` runs the same finite two-column square
 pattern through GridPatternView, the optional PatternLayoutManager, and AndroidX
-GridLayoutManager. It checks every visible label and rectangle after scrolling,
-reversing, and jumping 48,000 px. It also flings the optional host through
+GridLayoutManager. It checks every visible label and rectangle after small moves inside a tile,
+boundary crossings in both directions, reversals and a 48,000 px jump. Twelve
+trials rotate all six execution orders, recording wall and UI-thread time for
+each operation together with bind counts. It also flings the optional host through
 PatternSnapHelper and waits for its target group to settle at the padded start.
 
 ```sh

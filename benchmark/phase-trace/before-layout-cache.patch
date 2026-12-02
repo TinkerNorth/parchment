@@ -1,0 +1,206 @@
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+@@ -25,7 +25,6 @@
+     private final String[] mTitles = new String[COUNT];
+     private final int[] mRevisions = new int[COUNT];
+     boolean mStyled;
+-    StyledListing.Cache mLayoutCache;
+     boolean mPayloadUpdates;
+     int mPayloadBinds;
+     long mTextNanos;
+@@ -66,10 +65,6 @@
+     }
+ 
+     void resetOperations() {
+-        if (mLayoutCache != null) {
+-            mLayoutCache.mBuilds = 0;
+-            mLayoutCache.mHits = 0;
+-        }
+         mPayloadBinds = 0;
+         mTextNanos = 0;
+         mTextCpuNanos = 0;
+@@ -101,7 +96,7 @@
+             final long cpu = android.os.Debug.threadCpuTimeNanos();
+             final String label =
+                     ((StyledListing) view.getChildAt(0))
+-                            .bind(position, view.mRevision, width(position), mLayoutCache);
++                            .bind(position, view.mRevision, width(position));
+             mTextCpuNanos += android.os.Debug.threadCpuTimeNanos() - cpu;
+             mTextNanos += System.nanoTime() - wall;
+             view.setContentDescription(label);
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+@@ -75,12 +75,6 @@
+         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
+         mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
+         cards.mStyled = getIntent().getBooleanExtra("styled", false);
+-        if (getIntent().hasExtra("layout_cache")) {
+-            if (!cards.mStyled)
+-                throw new IllegalArgumentException("Layout cache requires styled cards");
+-            cards.mLayoutCache =
+-                    new StyledListing.Cache(getIntent().getIntExtra("layout_cache", 0));
+-        }
+         cards.mPayloadUpdates = "payloadChange".equals(mCase);
+         mSurface = createSurface(cards);
+         mSystemDrag = "systemDrag".equals(mCase);
+@@ -331,13 +325,6 @@
+                 result.put("configured_cache", mCacheSize);
+                 result.put("prefetch_enabled", mPrefetchCount > 0);
+                 result.put("styled", mSurface.mCards.mStyled);
+-                final StyledListing.Cache layouts = mSurface.mCards.mLayoutCache;
+-                if (layouts != null) {
+-                    result.put("layout_cache_capacity", getIntent().getIntExtra("layout_cache", 0));
+-                    result.put("layout_cache_size", layouts.size());
+-                    result.put("layout_cache_hits", layouts.mHits);
+-                    result.put("layout_cache_builds", layouts.mBuilds);
+-                }
+                 result.put(
+                         "visible_accessible_cards",
+                         PageControlSnapshot.visibleAccessibleCards(mSurface));
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/StyledListing.java b/benchmark/src/main/java/mobi/parchment/benchmark/StyledListing.java
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/StyledListing.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/StyledListing.java
+@@ -4,7 +4,6 @@
+ package mobi.parchment.benchmark;
+ 
+ import android.content.Context;
+-import android.content.res.Configuration;
+ import android.graphics.Canvas;
+ import android.graphics.Color;
+ import android.graphics.Paint;
+@@ -13,15 +12,12 @@
+ import android.text.Layout;
+ import android.text.SpannableString;
+ import android.text.Spanned;
+-import android.text.SpannedString;
+ import android.text.StaticLayout;
+ import android.text.TextPaint;
+ import android.text.style.ForegroundColorSpan;
+ import android.text.style.RelativeSizeSpan;
+ import android.text.style.StyleSpan;
+-import android.util.LruCache;
+ import android.view.View;
+-import java.util.Locale;
+ 
+ final class StyledListing extends View {
+     private static final String[] VENUES = {
+@@ -49,65 +45,6 @@
+                 + revision;
+     }
+ 
+-    record Style(int sizePx, int color, Locale textLocale) {
+-        TextPaint paint() {
+-            final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+-            paint.setColor(color);
+-            paint.setTextSize(sizePx);
+-            paint.setTextLocale(textLocale);
+-            return paint;
+-        }
+-    }
+-
+-    static final Style DEFAULT_STYLE = new Style(10, Color.WHITE, Locale.ENGLISH);
+-
+-    private record Key(int position, int revision, int width, Style style) {}
+-
+-    private record Content(String label, StaticLayout layout) {}
+-
+-    static final class Cache {
+-        private final LruCache<Key, Content> mEntries;
+-        private Configuration mConfig;
+-        int mHits;
+-        int mBuilds;
+-
+-        Cache(final int capacity) {
+-            if (capacity < 0) throw new IllegalArgumentException("Negative layout capacity");
+-            mEntries = capacity == 0 ? null : new LruCache<>(capacity);
+-        }
+-
+-        int size() {
+-            return mEntries == null ? 0 : mEntries.size();
+-        }
+-
+-        Content obtain(
+-                final int position,
+-                final int revision,
+-                final int width,
+-                final Style style,
+-                final Configuration configuration) {
+-            final Key key = new Key(position, revision, width, style);
+-            if (mEntries != null) {
+-                if (!configuration.equals(mConfig)) {
+-                    mEntries.evictAll();
+-                    mConfig = new Configuration(configuration);
+-                }
+-                final Content hit = mEntries.get(key);
+-                if (hit != null) {
+-                    mHits++;
+-                    return hit;
+-                }
+-            }
+-            final String text = listingText(position, revision);
+-            // No View, Context or mutable source spans are retained. Each stored layout owns its
+-            // paint.
+-            final Content content = new Content(text, build(text, width, style.paint(), true));
+-            if (mEntries != null) mEntries.put(key, content);
+-            mBuilds++;
+-            return content;
+-        }
+-    }
+-
+     private static final int INSET = 3;
+     private final TextPaint mPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+     private StaticLayout mLayout;
+@@ -119,28 +56,8 @@
+         mPaint.setTextLocale(java.util.Locale.ENGLISH);
+     }
+ 
+-    String bind(final int position, final int revision, final int width, final Cache cache) {
+-        final String label;
+-        if (cache == null) {
+-            label = listingText(position, revision);
+-            mLayout = build(label, width, mPaint, false);
+-        } else {
+-            final Content content =
+-                    cache.obtain(
+-                            position,
+-                            revision,
+-                            width,
+-                            DEFAULT_STYLE,
+-                            getResources().getConfiguration());
+-            mLayout = content.layout();
+-            label = content.label();
+-        }
+-        invalidate();
+-        return label;
+-    }
+-
+-    private static StaticLayout build(
+-            final String text, final int width, final TextPaint paint, final boolean freeze) {
++    String bind(final int position, final int revision, final int width) {
++        final String text = listingText(position, revision);
+         final int titleEnd = text.indexOf('\n');
+         final int footerStart = text.lastIndexOf('\n') + 1;
+         final int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+@@ -149,12 +66,14 @@
+         styled.setSpan(new RelativeSizeSpan(1.12f), 0, titleEnd, flags);
+         styled.setSpan(new ForegroundColorSpan(0xffe8dfad), footerStart, text.length(), flags);
+         styled.setSpan(new StyleSpan(Typeface.ITALIC), footerStart, text.length(), flags);
+-        final CharSequence snapshot = freeze ? new SpannedString(styled) : styled;
+-        return StaticLayout.Builder.obtain(snapshot, 0, snapshot.length(), paint, width - 2 * INSET)
+-                .setIncludePad(false)
+-                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+-                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
+-                .build();
++        mLayout =
++                StaticLayout.Builder.obtain(styled, 0, styled.length(), mPaint, width - 2 * INSET)
++                        .setIncludePad(false)
++                        .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
++                        .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
++                        .build();
++        invalidate();
++        return text;
+     }
+ 
+     @Override

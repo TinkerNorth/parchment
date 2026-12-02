@@ -1,0 +1,831 @@
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java b/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java
+index 7cbabd9..90935f7 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java
+@@ -488,7 +488,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+         layoutFrame(left, top, right, bottom, false);
+     }
+ 
+-    private void layoutFrame(
++    private int layoutFrame(
+             final int left,
+             final int top,
+             final int right,
+@@ -533,6 +533,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
+         mScrollListenerDispatcher.dispatch(
+                 this, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
++        return frameDisplacement;
+     }
+ 
+     private void reportFrameVelocity(final ScrollState state, final int displacement) {
+@@ -667,10 +668,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+         return applied;
+     }
+ 
+-    final int layoutNestedDrag() {
+-        layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !isLayoutRequested());
++    final int layoutTouchDrag() {
++        final boolean needsMeasure = isLayoutRequested();
++        if (needsMeasure) {
++            final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
++            layout.measure(this, layout.getWidthMeasureSpec(), layout.getHeightMeasureSpec());
++        }
++        final int applied =
++                layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !needsMeasure);
+         invalidate();
+-        return -mAdapterViewInitializer.getLayoutManager().getFrameDisplacement();
++        return -applied;
+     }
+ 
+     @Override
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterAnimator.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterAnimator.java
+index c50560b..701f827 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterAnimator.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterAnimator.java
+@@ -136,12 +136,16 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
+             return false;
+         }
+ 
+-        setState(State.scrolling);
++        accumulateDrag(distanceX, distanceY);
++        mFrameScheduler.requestAnimationFrame();
++        return true;
++    }
++
++    final void accumulateDrag(final float distanceX, final float distanceY) {
++        moveToState(State.scrolling);
+         final int displacement =
+                 (int) mLayoutManagerBridge.getScrollDisplacement(distanceX, distanceY);
+         mPendingScrollDisplacement += displacement;
+-        mFrameScheduler.requestAnimationFrame();
+-        return true;
+     }
+ 
+     @Override
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterUpdate.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterUpdate.java
+index 2337cdc..6df6f43 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterUpdate.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterUpdate.java
+@@ -12,7 +12,11 @@ interface AdapterUpdate {
+ 
+     Object payloadAt(int position);
+ 
+-    default boolean mayChangeRows(final int first, final int last) {
+-        return true;
++    default int changedStart() {
++        return 0;
++    }
++
++    default int changedEnd() {
++        return Integer.MAX_VALUE;
+     }
+ }
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+index 1387add..092c991 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+@@ -179,6 +179,12 @@ public class AdapterViewManager {
+         final int count = getAdapterCount();
+         if (previous >= 0 && previous < count && mAdapter.getItemId(previous) == id.longValue())
+             return previous;
++        if (mAdapter instanceof StableIdLookup) {
++            final int indexed = ((StableIdLookup) mAdapter).positionForStableId(id);
++            if (indexed == LayoutManager.INVALID_POSITION) return indexed;
++            if (indexed >= 0 && indexed < count && mAdapter.getItemId(indexed) == id.longValue())
++                return indexed;
++        }
+         for (int position = 0; position < count; position++) {
+             if (mAdapter.getItemId(position) == id.longValue()) return position;
+         }
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AsyncListAdapter.java b/library/src/main/java/mobi/parchment/widget/adapterview/AsyncListAdapter.java
+index 80c5149..120a138 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AsyncListAdapter.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AsyncListAdapter.java
+@@ -18,9 +18,10 @@ import java.util.concurrent.atomic.AtomicReference;
+ /**
+  * Compares immutable items on the supplied worker executor and publishes the newest list on main.
+  */
+-public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
++public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements StableIdLookup {
+     private final Executor mWorker;
+     private final Handler mMain = new Handler(Looper.getMainLooper());
++    private Map<Long, Integer> mPositions = Collections.emptyMap();
+     private List<T> mItems = Collections.emptyList();
+     private final PendingComparison<T> mPending = new PendingComparison<>();
+     private volatile long mGeneration;
+@@ -69,6 +70,12 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+         return getStableId(getItem(position));
+     }
+ 
++    @Override
++    public final int positionForStableId(final long id) {
++        final Integer position = mPositions.get(id);
++        return position == null ? LayoutManager.INVALID_POSITION : position;
++    }
++
+     private static final class PendingComparison<T> implements Runnable {
+         private final AtomicReference<Compare<T>> mLatest = new AtomicReference<>();
+ 
+@@ -92,6 +99,7 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+ 
+     private static final class Compare<T> implements Runnable {
+         private final AsyncListAdapter<T> mAdapter;
++        private final Map<Long, Integer> mPreviousPositions;
+         private final List<T> mPrevious;
+         private final List<T> mNext;
+         private final long mGeneration;
+@@ -103,27 +111,22 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+                 final long generation) {
+             mAdapter = adapter;
+             mPrevious = previous;
++            mPreviousPositions = adapter.mPositions;
+             mNext = next;
+             mGeneration = generation;
+         }
+ 
+         @Override
+         public void run() {
+-            final Map<Long, Integer> oldPositions = new HashMap<>();
+-            for (int index = 0; index < mPrevious.size(); index++) {
+-                if (isSuperseded()) return;
+-                final T old = mPrevious.get(index);
+-                final long id = mAdapter.getStableId(old);
+-                oldPositions.put(id, index);
+-            }
+-
+             if (isSuperseded()) return;
++            final Map<Long, Integer> nextPositions = new HashMap<>();
+             final Difference difference = new Difference(mPrevious.size(), mNext.size());
+             for (int index = 0; index < mNext.size(); index++) {
+                 if (isSuperseded()) return;
+                 final T next = mNext.get(index);
+                 final long id = mAdapter.getStableId(next);
+-                final Integer previous = oldPositions.get(id);
++                nextPositions.put(id, index);
++                final Integer previous = mPreviousPositions.get(id);
+                 if (previous == null) {
+                     difference.mStructureChanged = true;
+                     continue;
+@@ -138,7 +141,7 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+             }
+ 
+             if (isSuperseded()) return;
+-            final Publish<T> publish = new Publish<>(mAdapter, mNext, difference, mGeneration);
++            final Publish<T> publish = new Publish<>(mAdapter, mNext, nextPositions, difference, mGeneration);
+             mAdapter.mMain.post(publish);
+         }
+ 
+@@ -180,17 +183,20 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+     private static final class Publish<T> implements Runnable {
+         private final AsyncListAdapter<T> mAdapter;
+         private final List<T> mNext;
++        private final Map<Long, Integer> mPositions;
+         private final Difference mDifference;
+         private final long mGeneration;
+ 
+         private Publish(
+                 final AsyncListAdapter<T> adapter,
+                 final List<T> next,
++                final Map<Long, Integer> positions,
+                 final Difference difference,
+                 final long generation) {
+             mAdapter = adapter;
+             mNext = next;
+             mDifference = difference;
++            mPositions = positions;
+             mGeneration = generation;
+         }
+ 
+@@ -198,6 +204,7 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+         public void run() {
+             if (mGeneration != mAdapter.mGeneration) return;
+             mAdapter.mItems = mNext;
++            mAdapter.mPositions = mPositions;
+             if (mDifference.mStructureChanged || mDifference.mContentChanged) {
+                 mAdapter.dispatchUpdate(mDifference);
+             }
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/ChildTouchGestureListener.java b/library/src/main/java/mobi/parchment/widget/adapterview/ChildTouchGestureListener.java
+index f847b50..40a0c0a 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/ChildTouchGestureListener.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/ChildTouchGestureListener.java
+@@ -14,9 +14,10 @@ public class ChildTouchGestureListener extends AdapterAnimator {
+ 
+     private NestedDrag mNestedDrag;
+     private boolean mCrossAxisDrag;
++    private boolean mTouchDragStarted;
+     private final OnClickListener mOnClickListener;
+     private OnLongClickListener mOnLongClickListener;
+-    private int mScaledTouchSlop;
++    private final int mScaledTouchSlop;
+     private View mInitialTouchView;
+     private boolean mIsChildConsumingTouch;
+     private boolean mIsSingleTapUp;
+@@ -87,29 +88,43 @@ public class ChildTouchGestureListener extends AdapterAnimator {
+             final float distanceY) {
+         final float xTouchSlop = getXTouchSlop(e1, e2);
+         final float yTouchSlop = getYTouchSlop(e1, e2);
+-        if (isAFingerDown() || xTouchSlop > mScaledTouchSlop || yTouchSlop > mScaledTouchSlop) {
+-            if (mInitialTouchView != null) {
+-                mInitialTouchView.setPressed(false);
+-                mInitialTouchView = null;
+-            }
+-            if (!isAFingerDown() && !mCrossAxisDrag) {
+-                mCrossAxisDrag = isVertical() ? xTouchSlop > yTouchSlop : yTouchSlop > xTouchSlop;
+-            }
+-            if (mCrossAxisDrag) return false;
+-            if (mNestedDrag != null && getViewGroup().hasNestedScrollingParent()) {
+-                final boolean vertical = isVertical();
+-                final float travel = vertical ? yTouchSlop : xTouchSlop;
+-                if (travel <= mScaledTouchSlop && !isAFingerDown()) return false;
+-                final int distance = (int) (vertical ? distanceY : distanceX);
+-                final int remaining = mNestedDrag.afterPreScroll(distance);
+-                final boolean scrolling =
+-                        super.onScroll(e1, e2, vertical ? 0 : remaining, vertical ? remaining : 0);
+-                if (scrolling && remaining != 0) mNestedDrag.finishScroll(remaining);
+-                return scrolling;
+-            }
++        final boolean first = !mTouchDragStarted && !isAFingerDown();
++        if (first && xTouchSlop <= mScaledTouchSlop && yTouchSlop <= mScaledTouchSlop) return false;
++        if (mInitialTouchView != null) {
++            mInitialTouchView.setPressed(false);
++            mInitialTouchView = null;
++        }
++        if (first && !mCrossAxisDrag) {
++            mCrossAxisDrag = isVertical() ? xTouchSlop > yTouchSlop : yTouchSlop > xTouchSlop;
++        }
++        if (mCrossAxisDrag) return false;
++
++        final boolean nested = mNestedDrag != null && getViewGroup().hasNestedScrollingParent();
++        if (!nested && (mNestedDrag == null || !mNestedDrag.isObserving(e2))) {
+             return super.onScroll(e1, e2, distanceX, distanceY);
+         }
+-        return false;
++
++        final boolean vertical = isVertical();
++        final float travel = vertical ? yTouchSlop : xTouchSlop;
++        if (first && travel <= mScaledTouchSlop) return false;
++        final int distance = (int) (vertical ? distanceY : distanceX);
++        final int remaining;
++        if (nested) {
++            remaining = mNestedDrag.afterPreScroll(distance);
++        } else if (first) {
++            final int beyondSlop = (int) (travel - mScaledTouchSlop);
++            remaining = Integer.signum(distance) * Math.min(Math.abs(distance), beyondSlop);
++        } else {
++            remaining = distance;
++        }
++        mTouchDragStarted = true;
++        accumulateDrag(vertical ? 0 : remaining, vertical ? remaining : 0);
++        if (remaining == 0) {
++            requestFrameForUndispatchedScrollState();
++        } else {
++            mNestedDrag.applyDrag(remaining, nested);
++        }
++        return true;
+     }
+ 
+     @Override
+@@ -136,6 +151,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
+         if (mNestedDrag != null) mNestedDrag.stopFling();
+         mInitialTouchView = null;
+         mCrossAxisDrag = false;
++        mTouchDragStarted = false;
+         mIsSingleTapUp = false;
+ 
+         final ViewGroup viewGroup = getViewGroup();
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
+index f26d5b1..8a9e39c 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
+@@ -1313,6 +1313,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+ 
+     final void prefetchAdjacent(final int displacement, final long deadline) {
+         if (mAdapterViewManager.nanoTime() >= deadline) return;
++        if (usesStandardCellLayout() && !approachingAdjacentCell(displacement)) return;
+         final int position = adjacentPosition(displacement);
+         if (position == INVALID_POSITION) return;
+         if (!prefetchPosition(position, deadline)) return;
+@@ -1326,6 +1327,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+         if (second != INVALID_POSITION) prefetchPosition(second, deadline);
+     }
+ 
++    private boolean approachingAdjacentCell(final int displacement) {
++        if (displacement > 0) return (long) mOffset + displacement > 0;
++        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
++        return (long) mNextCellOffset + displacement <= viewportEnd;
++    }
++
+     private boolean prefetchPosition(final int position, final long deadline) {
+         return mAdapterViewManager.prefetch(
+                 mViewGroup,
+@@ -1812,29 +1819,49 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+     }
+ 
+     private void bindChangedViews(final AdapterUpdate update) {
+-        if (!mayChangeDrawnRows(update)) return;
++        if (usesStandardCellLayout() && !hasPinnedChildren()) {
++            bindChangedWindow(update);
++            return;
++        }
+         for (final Map.Entry<View, Integer> entry : mPositions.entrySet()) {
+-            final int position = entry.getValue();
+-            final Object payload = update.payloadAt(position);
+-            if (payload == AdapterUpdate.UNCHANGED) continue;
+-            final View view = entry.getKey();
+-            final boolean retained =
+-                    mAdapterViewManager.rebind(mViewGroup, view, position, payload);
+-            if (!retained) {
+-                rebuildAfterUpdate(update);
+-                return;
+-            }
+-            view.invalidate();
++            if (!rebindChangedView(update, entry.getKey(), entry.getValue())) return;
+         }
+     }
+ 
+-    private boolean mayChangeDrawnRows(final AdapterUpdate update) {
+-        if (!usesStandardCellLayout() || hasPinnedChildren()) return true;
+-        if (mCells.isEmpty()) return false;
++    private void bindChangedWindow(final AdapterUpdate update) {
++        if (mCells.isEmpty()) return;
+         final int first = getFirstPositionInDrawnCell(mCells.get(0));
+         final int last = getLastPositionInDrawnCell(mCells.get(mCells.size() - 1));
+-        if (first <= last) return update.mayChangeRows(first, last);
+-        return update.mayChangeRows(first, getAdapterCount() - 1) || update.mayChangeRows(0, last);
++        if (first <= last) {
++            bindChangedRange(update, first, last + 1, 0);
++            return;
++        }
++        final int count = getAdapterCount();
++        if (bindChangedRange(update, first, count, 0)) {
++            bindChangedRange(update, 0, last + 1, count - first);
++        }
++    }
++
++    private boolean bindChangedRange(
++            final AdapterUpdate update, final int first, final int end, final int firstChild) {
++        final int start = Math.max(first, update.changedStart());
++        final int limit = Math.min(end, update.changedEnd());
++        for (int position = start; position < limit; position++) {
++            final View view = mViewGroup.getChildAt(firstChild + (position - first));
++            if (!rebindChangedView(update, view, position)) return false;
++        }
++        return true;
++    }
++
++    private boolean rebindChangedView(final AdapterUpdate update, final View view, final int position) {
++        final Object payload = update.payloadAt(position);
++        if (payload == AdapterUpdate.UNCHANGED) return true;
++        if (!mAdapterViewManager.rebind(mViewGroup, view, position, payload)) {
++            rebuildAfterUpdate(update);
++            return false;
++        }
++        view.invalidate();
++        return true;
+     }
+ 
+     private void clearUpdateTargets() {
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/NestedDrag.java b/library/src/main/java/mobi/parchment/widget/adapterview/NestedDrag.java
+index b283bf9..d9f9d60 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/NestedDrag.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/NestedDrag.java
+@@ -19,6 +19,7 @@ final class NestedDrag {
+     private int mRemainingDistance;
+     private boolean mFlingFrame;
+     private boolean mChildStopped;
++    private MotionEvent mObservedEvent;
+     private int mWindowX;
+     private int mWindowY;
+ 
+@@ -35,18 +36,24 @@ final class NestedDrag {
+     }
+ 
+     boolean observe(final GestureDetector detector, final MotionEvent event) {
+-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN || mWindowX == 0 && mWindowY == 0) {
+-            return detector.onTouchEvent(event);
+-        }
+-        final MotionEvent adjusted = MotionEvent.obtain(event);
++        final boolean adjust =
++                event.getActionMasked() != MotionEvent.ACTION_DOWN && (mWindowX != 0 || mWindowY != 0);
++        final MotionEvent observed = adjust ? MotionEvent.obtain(event) : event;
++        if (adjust) observed.offsetLocation(mWindowX, mWindowY);
++        final MotionEvent previous = mObservedEvent;
++        mObservedEvent = observed;
+         try {
+-            adjusted.offsetLocation(mWindowX, mWindowY);
+-            return detector.onTouchEvent(adjusted);
++            return detector.onTouchEvent(observed);
+         } finally {
+-            adjusted.recycle();
++            mObservedEvent = previous;
++            if (adjust) observed.recycle();
+         }
+     }
+ 
++    boolean isObserving(final MotionEvent event) {
++        return event != null && event == mObservedEvent;
++    }
++
+     int afterPreScroll(final int distance) {
+         mConsumed[0] = 0;
+         mConsumed[1] = 0;
+@@ -58,12 +65,10 @@ final class NestedDrag {
+         return distance - mConsumed[mVertical ? 1 : 0];
+     }
+ 
+-    void finishScroll(final int distance) {
+-        final int applied = mView.layoutNestedDrag();
+-        final int consumed =
+-                distance > 0
+-                        ? Math.max(0, Math.min(distance, applied))
+-                        : Math.min(0, Math.max(distance, applied));
++    void applyDrag(final int distance, final boolean nested) {
++        final int applied = mView.layoutTouchDrag();
++        if (!nested) return;
++        final int consumed = clampConsumption(distance, applied);
+         final int remainder = distance - consumed;
+         mOffset[0] = 0;
+         mOffset[1] = 0;
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/RangeUpdate.java b/library/src/main/java/mobi/parchment/widget/adapterview/RangeUpdate.java
+index 2cd1298..5f97a41 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/RangeUpdate.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/RangeUpdate.java
+@@ -59,8 +59,13 @@ final class RangeUpdate implements AdapterUpdate {
+     }
+ 
+     @Override
+-    public boolean mayChangeRows(final int first, final int last) {
+-        return first < mStart + mCount && mStart <= last;
++    public int changedStart() {
++        return mStart;
++    }
++
++    @Override
++    public int changedEnd() {
++        return mStart + mCount;
+     }
+ 
+     @Override
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java b/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java
+index d394bae..e538939 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java
+@@ -15,13 +15,34 @@ import java.util.Collections;
+ import java.util.IdentityHashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Objects;
+ import java.util.Set;
+ import java.util.WeakHashMap;
+ 
+-/** Presents a sequence of platform adapters as one adapter with isolated row types. */
++/** Presents a sequence of platform adapters as one adapter. */
+ public final class SectionAdapter extends IncrementalAdapter {
++    /** Determines how child item IDs identify rows in the composite. */
++    public enum StableIdMode {
++        /** The composite reports that its IDs are unstable. */
++        NONE,
++        /** Children provide full-width stable IDs that are unique throughout the composite. */
++        SHARED,
++        /** Children provide signed 32-bit stable IDs within explicit persistent section keys. */
++        ISOLATED
++    }
++
++    /** Determines which child adapters can receive each other's recycled rows. */
++    public enum ViewTypeMode {
++        /** Each installed section owns a separate set of row types. */
++        ISOLATED,
++        /** Equal local type numbers across sections must describe interchangeable views. */
++        SHARED
++    }
++
++    private static final int NO_NAMESPACE = -1;
+     private final boolean[] mUsedTypes;
+-    private final boolean mSharedStableIds;
++    private final StableIdMode mStableIdMode;
++    private final ViewTypeMode mViewTypeMode;
+     private final List<Section> mSections = new ArrayList<>();
+     private final Map<View, Type> mBindings = new WeakHashMap<>();
+     private int mObservers;
+@@ -35,13 +56,45 @@ public final class SectionAdapter extends IncrementalAdapter {
+      * stable IDs that are unique across the entire composite.
+      */
+     public SectionAdapter(final int viewTypeCapacity, final boolean sharedStableIds) {
++        this(viewTypeCapacity, sharedStableIds ? StableIdMode.SHARED : StableIdMode.NONE,
++                ViewTypeMode.ISOLATED);
++    }
++
++    /**
++     * Reserves a fixed number of row types. Isolated types require the sum of the installed child
++     * type counts. Shared types require the largest child type count.
++     */
++    public SectionAdapter(final int viewTypeCapacity, final StableIdMode stableIdMode,
++            final ViewTypeMode viewTypeMode) {
+         if (viewTypeCapacity < 1) throw new IllegalArgumentException("Empty view type capacity");
+         mUsedTypes = new boolean[viewTypeCapacity];
+-        mSharedStableIds = sharedStableIds;
++        mStableIdMode = Objects.requireNonNull(stableIdMode);
++        mViewTypeMode = Objects.requireNonNull(viewTypeMode);
+     }
+ 
++    /** Installs a section in NONE or SHARED stable-ID mode. */
+     @MainThread
+     public void insertSection(final int index, final Adapter adapter) {
++        if (mStableIdMode == StableIdMode.ISOLATED)
++            throw new IllegalArgumentException("Isolated IDs require a section key");
++        installSection(index, adapter, NO_NAMESPACE);
++    }
++
++    /**
++     * Installs a section in ISOLATED stable-ID mode. Keep the nonnegative key unique across
++     * installed sections and stable for this logical section across removal and recreation.
++     */
++    @MainThread
++    public void insertSection(final int index, final Adapter adapter, final int sectionKey) {
++        if (mStableIdMode != StableIdMode.ISOLATED || sectionKey < 0)
++            throw new IllegalArgumentException("A nonnegative section key requires isolated IDs");
++        for (final Section section : mSections) {
++            if (section.mKey == sectionKey) throw new IllegalArgumentException("Duplicate section key");
++        }
++        installSection(index, adapter, sectionKey);
++    }
++
++    private void installSection(final int index, final Adapter adapter, final int sectionKey) {
+         if (index < 0 || index > mSections.size()) throw new IndexOutOfBoundsException();
+         final SectionAdapter root = root();
+         final Set<Adapter> installed = Collections.newSetFromMap(new IdentityHashMap<>());
+@@ -53,11 +106,11 @@ public final class SectionAdapter extends IncrementalAdapter {
+         }
+         final long total = root.rowCountBefore(null) + rowCount(adapter);
+         if (total > Integer.MAX_VALUE) throw new IllegalArgumentException("Too many combined rows");
+-        if (mSharedStableIds && !adapter.hasStableIds()) {
+-            throw new IllegalArgumentException("Shared IDs require a stable adapter");
++        if (hasStableIds() && !adapter.hasStableIds()) {
++            throw new IllegalArgumentException("Stable IDs require a stable adapter");
+         }
+         final Section section =
+-                new Section(this, adapter, allocateTypes(adapter.getViewTypeCount()));
++                new Section(this, adapter, allocateTypes(adapter.getViewTypeCount()), sectionKey);
+         mSections.add(index, section);
+         if (adapter instanceof SectionAdapter) {
+             ((SectionAdapter) adapter).mOwner = new WeakReference<>(this);
+@@ -79,7 +132,9 @@ public final class SectionAdapter extends IncrementalAdapter {
+         if (section.mAdapter instanceof SectionAdapter) {
+             ((SectionAdapter) section.mAdapter).mOwner.clear();
+         }
+-        for (final Type type : section.mTypes) mUsedTypes[type.mIndex] = false;
++        if (mViewTypeMode == ViewTypeMode.ISOLATED) {
++            for (final Type type : section.mTypes) mUsedTypes[type.mIndex] = false;
++        }
+         if (previousTotal > Integer.MAX_VALUE || mNeedsFullRefresh) {
+             mNeedsFullRefresh = previousTotal - count > Integer.MAX_VALUE;
+             if (!mNeedsFullRefresh) notifyDataSetChanged();
+@@ -112,6 +167,17 @@ public final class SectionAdapter extends IncrementalAdapter {
+     private Type[] allocateTypes(final int count) {
+         if (count < 1 || count > mUsedTypes.length)
+             throw new IllegalArgumentException("Insufficient view type capacity");
++        if (mViewTypeMode == ViewTypeMode.SHARED) return sharedTypes(count);
++        return allocateIsolatedTypes(count);
++    }
++
++    private static Type[] sharedTypes(final int count) {
++        final Type[] types = new Type[count];
++        for (int index = 0; index < count; index++) types[index] = new Type(index);
++        return types;
++    }
++
++    private Type[] allocateIsolatedTypes(final int count) {
+         final Type[] types = new Type[count];
+         int found = 0;
+         for (int index = 0; index < mUsedTypes.length && found < count; index++) {
+@@ -294,12 +360,16 @@ public final class SectionAdapter extends IncrementalAdapter {
+     @Override
+     public long getItemId(final int position) {
+         final Section section = sectionAt(position);
+-        return section.mAdapter.getItemId(section.localPosition(position));
++        final long childId = section.mAdapter.getItemId(section.localPosition(position));
++        if (mStableIdMode != StableIdMode.ISOLATED) return childId;
++        if ((int) childId != childId)
++            throw new IllegalArgumentException("Isolated child IDs must fit in a signed int");
++        return ((long) section.mKey << Integer.SIZE) | (childId & 0xffffffffL);
+     }
+ 
+     @Override
+     public boolean hasStableIds() {
+-        return mSharedStableIds;
++        return mStableIdMode != StableIdMode.NONE;
+     }
+ 
+     @Override
+@@ -346,9 +416,14 @@ public final class SectionAdapter extends IncrementalAdapter {
+         final Adapter adapter = section.mAdapter;
+         final int localType = adapter.getItemViewType(local);
+         final Type type = localType < 0 ? null : section.mTypes[localType];
+-        final View recycled = type != null && mBindings.get(view) == type ? view : null;
++        final Type previous = mBindings.get(view);
++        final boolean sameOwner = type != null && previous == type;
++        final boolean shared =
++                mViewTypeMode == ViewTypeMode.SHARED && type != null && previous != null
++                        && previous.mIndex == type.mIndex;
++        final View recycled = sameOwner || shared ? view : null;
+         final View bound;
+-        if (payload != null && recycled != null && adapter instanceof IncrementalAdapter) {
++        if (payload != null && sameOwner && adapter instanceof IncrementalAdapter) {
+             bound = ((IncrementalAdapter) adapter).getView(local, recycled, parent, payload);
+         } else {
+             bound = adapter.getView(local, recycled, parent);
+@@ -369,13 +444,16 @@ public final class SectionAdapter extends IncrementalAdapter {
+         private final SectionAdapter mParent;
+         private final Adapter mAdapter;
+         private final Type[] mTypes;
++        private final int mKey;
+         private int mPreviousCount;
+         private long mStart;
+ 
+-        private Section(final SectionAdapter parent, final Adapter adapter, final Type[] types) {
++        private Section(final SectionAdapter parent, final Adapter adapter, final Type[] types,
++                final int key) {
+             mParent = parent;
+             mAdapter = adapter;
+             mTypes = types;
++            mKey = key;
+         }
+ 
+         private int localPosition(final int position) {
+@@ -454,10 +532,13 @@ public final class SectionAdapter extends IncrementalAdapter {
+         }
+ 
+         @Override
+-        public boolean mayChangeRows(final int first, final int last) {
+-            final int localFirst = Math.max(0, first - mStart);
+-            final int localLast = Math.min(mNext - 1, last - mStart);
+-            return localFirst <= localLast && mChild.mayChangeRows(localFirst, localLast);
++        public int changedStart() {
++            return mStart + Math.min(mNext, mChild.changedStart());
++        }
++
++        @Override
++        public int changedEnd() {
++            return mStart + Math.min(mNext, mChild.changedEnd());
+         }
+ 
+         @Override
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroup.java b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroup.java
+index f305b38..2298173 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroup.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroup.java
+@@ -19,6 +19,11 @@ public class GridPatternGroup {
+     private final float mStretchRatio;
+     private final int mCellSpacing;
+     private int mStartOffset;
++    private PatternGeometry mVisibleGeometry;
++    private int mViewportEnd;
++    private int mSelectedPosition;
++    private int mMinimumStart;
++    private int mMaximumStart;
+ 
+     private int mFirstPosition = -1;
+     private int mLogicalCount;
+@@ -45,6 +50,32 @@ public class GridPatternGroup {
+         mLogicalCount = itemCount;
+     }
+ 
++    boolean retainsVisibleTiles(
++            final PatternGeometry geometry, final int viewportEnd, final int selected) {
++        return mVisibleGeometry == geometry
++                && mViewportEnd == viewportEnd
++                && mSelectedPosition == selected
++                && mStartOffset >= mMinimumStart
++                && mStartOffset <= mMaximumStart;
++    }
++
++    void rememberViewport(
++            final PatternGeometry geometry,
++            final int viewportEnd,
++            final int selected,
++            final int minimumStart,
++            final int maximumStart) {
++        mVisibleGeometry = geometry;
++        mViewportEnd = viewportEnd;
++        mSelectedPosition = selected;
++        mMinimumStart = minimumStart;
++        mMaximumStart = maximumStart;
++    }
++
++    void invalidateViewport() {
++        mVisibleGeometry = null;
++    }
++
+     int firstPosition() {
+         return mFirstPosition;
+     }
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java
+index 215db0b..a8adf32 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java
+@@ -491,9 +491,17 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+             final int count = group.getLogicalItemCount();
+             final int start = getCellStart(group);
+             final PatternGeometry geometry = group.geometry();
+-            geometry.intersecting(-(long) start, (long) viewportEnd - start, count, mVisibleTiles);
+-            includeRequiredPosition(getSelectedPosition(), first, count);
+-            includeRequiredPosition(getFocusPositionToRestore(), first, count);
++            final int selected = getSelectedPosition();
++            final int restore = getFocusPositionToRestore();
++            final boolean ordinaryWindow = !hadPins && restore == INVALID_POSITION;
++            if (ordinaryWindow && group.retainsVisibleTiles(geometry, viewportEnd, selected)) {
++                childStart += group.getNumberOfItems();
++                continue;
++            }
++            geometry.visibleTiles(group, start, viewportEnd, selected, mVisibleTiles);
++            if (!ordinaryWindow) group.invalidateViewport();
++            includeRequiredPosition(selected, first, count);
++            includeRequiredPosition(restore, first, count);
+             for (int pin = 0; pin < mPinned.size(); pin++) {
+                 includeRequiredPosition(getPosition(mPinned.get(pin)), first, count);
+             }
+@@ -505,6 +513,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+                         || hasAccessibilityFocus(view)
+                         || mTransformedTiles.keep(view, true)) {
+                     mVisibleTiles.set(index);
++                    group.invalidateViewport();
+                 } else {
+                     detachViewportView(view);
+                     group.remove(child);
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternGeometry.java b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternGeometry.java
+index a46a58b..4d31482 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternGeometry.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternGeometry.java
+@@ -96,6 +96,14 @@ final class PatternGeometry {
+ 
+     void intersecting(final long start, final long end, final int limit, final BitSet visible) {
+         visible.clear();
++        for (int index = firstEndingAfter(start); index < mByStart.length; index++) {
++            final Tile tile = mByStart[index];
++            if (tile.mStart >= end) break;
++            if (tile.mEnd > start && tile.mIndex < limit) visible.set(tile.mIndex);
++        }
++    }
++
++    private int firstEndingAfter(final long start) {
+         int low = 0;
+         int high = mByStart.length;
+         while (low < high) {
+@@ -103,11 +111,38 @@ final class PatternGeometry {
+             if (mMaxEnds[mid] <= start) low = mid + 1;
+             else high = mid;
+         }
+-        for (int index = low; index < mByStart.length; index++) {
++        return low;
++    }
++
++    void visibleTiles(
++            final GridPatternGroup group,
++            final int start,
++            final int viewportEnd,
++            final int selected,
++            final BitSet visible) {
++        visible.clear();
++        final long left = -(long) start;
++        final long right = (long) viewportEnd - start;
++        final int limit = group.getLogicalItemCount();
++        int index = firstEndingAfter(left);
++        int minimumStart = Integer.MIN_VALUE;
++        int maximumStart = index == 0 ? Integer.MAX_VALUE : -mMaxEnds[index - 1];
++        for (; index < mByStart.length; index++) {
+             final Tile tile = mByStart[index];
+-            if (tile.mStart >= end) break;
+-            if (tile.mEnd > start && tile.mIndex < limit) visible.set(tile.mIndex);
++            if (tile.mStart >= right) {
++                minimumStart = Math.max(minimumStart, viewportEnd - tile.mStart);
++                break;
++            }
++            if (tile.mIndex >= limit) continue;
++            if (tile.mEnd <= left) {
++                maximumStart = Math.min(maximumStart, -tile.mEnd);
++                continue;
++            }
++            visible.set(tile.mIndex);
++            minimumStart = Math.max(minimumStart, 1 - tile.mEnd);
++            maximumStart = Math.min(maximumStart, viewportEnd - tile.mStart - 1);
+         }
++        group.rememberViewport(this, viewportEnd, selected, minimumStart, maximumStart);
+     }
+ 
+     boolean matches(final int breadth, final int spacing, final float ratio) {
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/StableIdLookup.java b/library/src/main/java/mobi/parchment/widget/adapterview/StableIdLookup.java
+new file mode 100644
+--- /dev/null
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/StableIdLookup.java
+@@ -0,0 +1,10 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.widget.adapterview;
++
++/** Optional index over the current rows of an adapter with stable IDs. */
++public interface StableIdLookup {
++    /** Returns the current position for the ID, or -1 if the current snapshot has no such row. */
++    int positionForStableId(long id);
++}

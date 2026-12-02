@@ -96,6 +96,14 @@ final class PatternGeometry {
 
     void intersecting(final long start, final long end, final int limit, final BitSet visible) {
         visible.clear();
+        for (int index = firstEndingAfter(start); index < mByStart.length; index++) {
+            final Tile tile = mByStart[index];
+            if (tile.mStart >= end) break;
+            if (tile.mEnd > start && tile.mIndex < limit) visible.set(tile.mIndex);
+        }
+    }
+
+    private int firstEndingAfter(final long start) {
         int low = 0;
         int high = mByStart.length;
         while (low < high) {
@@ -103,11 +111,38 @@ final class PatternGeometry {
             if (mMaxEnds[mid] <= start) low = mid + 1;
             else high = mid;
         }
-        for (int index = low; index < mByStart.length; index++) {
+        return low;
+    }
+
+    void visibleTiles(
+            final GridPatternGroup group,
+            final int start,
+            final int viewportEnd,
+            final int selected,
+            final BitSet visible) {
+        visible.clear();
+        final long left = -(long) start;
+        final long right = (long) viewportEnd - start;
+        final int limit = group.getLogicalItemCount();
+        int index = firstEndingAfter(left);
+        int minimumStart = Integer.MIN_VALUE;
+        int maximumStart = index == 0 ? Integer.MAX_VALUE : -mMaxEnds[index - 1];
+        for (; index < mByStart.length; index++) {
             final Tile tile = mByStart[index];
-            if (tile.mStart >= end) break;
-            if (tile.mEnd > start && tile.mIndex < limit) visible.set(tile.mIndex);
+            if (tile.mStart >= right) {
+                minimumStart = Math.max(minimumStart, viewportEnd - tile.mStart);
+                break;
+            }
+            if (tile.mIndex >= limit) continue;
+            if (tile.mEnd <= left) {
+                maximumStart = Math.min(maximumStart, -tile.mEnd);
+                continue;
+            }
+            visible.set(tile.mIndex);
+            minimumStart = Math.max(minimumStart, 1 - tile.mEnd);
+            maximumStart = Math.min(maximumStart, viewportEnd - tile.mStart - 1);
         }
+        group.rememberViewport(this, viewportEnd, selected, minimumStart, maximumStart);
     }
 
     boolean matches(final int breadth, final int spacing, final float ratio) {

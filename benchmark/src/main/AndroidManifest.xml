@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name=".TouchInjector" android:targetPackage="mobi.parchment.benchmark"/>
     <application android:label="Parchment benchmark" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <profileable android:shell="true"/>
         <activity android:name=".BenchmarkActivity" android:exported="true"/>

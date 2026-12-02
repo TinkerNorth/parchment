@@ -19,6 +19,8 @@ final class NestedDrag {
     private int mRemainingDistance;
     private boolean mFlingFrame;
     private boolean mChildStopped;
+    private MotionEvent mObservedEvent;
+    private int mTouchGeneration;
     private int mWindowX;
     private int mWindowY;
 
@@ -35,16 +37,30 @@ final class NestedDrag {
     }
 
     boolean observe(final GestureDetector detector, final MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN || mWindowX == 0 && mWindowY == 0) {
-            return detector.onTouchEvent(event);
-        }
-        final MotionEvent adjusted = MotionEvent.obtain(event);
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN
+                || action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) mTouchGeneration++;
+        final boolean adjust =
+                action != MotionEvent.ACTION_DOWN && (mWindowX != 0 || mWindowY != 0);
+        final MotionEvent observed = adjust ? MotionEvent.obtain(event) : event;
+        if (adjust) observed.offsetLocation(mWindowX, mWindowY);
+        final MotionEvent previous = mObservedEvent;
+        mObservedEvent = observed;
         try {
-            adjusted.offsetLocation(mWindowX, mWindowY);
-            return detector.onTouchEvent(adjusted);
+            return detector.onTouchEvent(observed);
         } finally {
-            adjusted.recycle();
+            mObservedEvent = previous;
+            if (adjust) observed.recycle();
         }
+    }
+
+    boolean isObserving(final MotionEvent event) {
+        return event != null && event == mObservedEvent;
+    }
+
+    int touchGeneration() {
+        return mTouchGeneration;
     }
 
     int afterPreScroll(final int distance) {
@@ -58,12 +74,11 @@ final class NestedDrag {
         return distance - mConsumed[mVertical ? 1 : 0];
     }
 
-    void finishScroll(final int distance) {
-        final int applied = mView.layoutNestedDrag();
-        final int consumed =
-                distance > 0
-                        ? Math.max(0, Math.min(distance, applied))
-                        : Math.min(0, Math.max(distance, applied));
+    void applyDrag(final int distance, final boolean nested) {
+        final int gesture = mTouchGeneration;
+        final int applied = mView.layoutTouchDrag();
+        if (!nested || gesture != mTouchGeneration) return;
+        final int consumed = clampConsumption(distance, applied);
         final int remainder = distance - consumed;
         mOffset[0] = 0;
         mOffset[1] = 0;

@@ -19,6 +19,11 @@ public class GridPatternGroup {
     private final float mStretchRatio;
     private final int mCellSpacing;
     private int mStartOffset;
+    private PatternGeometry mVisibleGeometry;
+    private int mViewportEnd;
+    private int mSelectedPosition;
+    private int mMinimumStart;
+    private int mMaximumStart;
 
     private int mFirstPosition = -1;
     private int mLogicalCount;
@@ -43,6 +48,35 @@ public class GridPatternGroup {
     void virtualize(final int firstPosition, final int itemCount) {
         mFirstPosition = firstPosition;
         mLogicalCount = itemCount;
+    }
+
+    boolean retainsVisibleTiles(
+            final PatternGeometry geometry,
+            final int start,
+            final int viewportEnd,
+            final int selected) {
+        return mVisibleGeometry == geometry
+                && mViewportEnd == viewportEnd
+                && mSelectedPosition == selected
+                && start >= mMinimumStart
+                && start <= mMaximumStart;
+    }
+
+    void rememberViewport(
+            final PatternGeometry geometry,
+            final int viewportEnd,
+            final int selected,
+            final int minimumStart,
+            final int maximumStart) {
+        mVisibleGeometry = geometry;
+        mViewportEnd = viewportEnd;
+        mSelectedPosition = selected;
+        mMinimumStart = minimumStart;
+        mMaximumStart = maximumStart;
+    }
+
+    void invalidateViewport() {
+        mVisibleGeometry = null;
     }
 
     int firstPosition() {

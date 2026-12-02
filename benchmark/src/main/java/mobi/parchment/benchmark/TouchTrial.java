@@ -107,6 +107,10 @@ final class TouchTrial {
         mParentOffset = parentOffset;
     }
 
+    boolean released() {
+        return mReleaseStep >= 0;
+    }
+
     void report(final JSONObject result) throws JSONException {
         result.put("input_dispatch", "MotionEvent");
         result.put("prime_travel_px", mPrimeTravel);

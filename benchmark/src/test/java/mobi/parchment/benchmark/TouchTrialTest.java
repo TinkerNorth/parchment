@@ -114,12 +114,14 @@ public final class TouchTrialTest {
         touch.down();
         frame();
         touch.crossSlop();
+        assertThat(target.offset()).isEqualTo(initial + 6);
         frame();
         touch.advance();
+        assertThat(target.offset()).isEqualTo(initial + 12);
         frame();
         touch.align();
         frame();
-        assertThat(touch.mPrimeTravel).isPositive();
+        assertThat(touch.mPrimeTravel).isEqualTo(12);
         assertThat(target.offset()).isEqualTo(initial);
         final int steps = reverse ? 32 : 16;
         for (int step = 0; step < steps; step++) {

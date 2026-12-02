@@ -488,7 +488,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutFrame(left, top, right, bottom, false);
     }
 
-    private void layoutFrame(
+    private int layoutFrame(
             final int left,
             final int top,
             final int right,
@@ -533,6 +533,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
         mScrollListenerDispatcher.dispatch(
                 this, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
+        return frameDisplacement;
     }
 
     private void reportFrameVelocity(final ScrollState state, final int displacement) {
@@ -667,10 +668,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return applied;
     }
 
-    final int layoutNestedDrag() {
-        layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !isLayoutRequested());
+    final int layoutTouchDrag() {
+        final boolean needsMeasure = isLayoutRequested();
+        if (needsMeasure) {
+            final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+            layout.measure(this, layout.getWidthMeasureSpec(), layout.getHeightMeasureSpec());
+        }
+        final int applied =
+                layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !needsMeasure);
         invalidate();
-        return -mAdapterViewInitializer.getLayoutManager().getFrameDisplacement();
+        return -applied;
     }
 
     @Override

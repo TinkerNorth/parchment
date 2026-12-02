@@ -8,7 +8,7 @@ All three views accept an Android adapter. Applications that update individual r
 
 `setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Report range edits or submit immutable snapshots so the cache can follow unchanged items across moves, insertions and removals. A full data-set notification invalidates every cached binding.
 
-`setItemPrefetchEnabled(true)` reserves at least one bound slot and lets the UI thread prepare an adjacent row after traversal. The scheduler uses the display interval, an allowance for other work, and observed costs for the row's type. The default is off. Use `setItemPrefetchCount(2)` to let the built-in patterned viewport consider a second entering tile under the same deadline and cache budget. The boolean setter continues to select one candidate. Profile both settings with the application's rows.
+`setItemPrefetchEnabled(true)` reserves at least one bound slot and lets the UI thread prepare an adjacent row after traversal. The scheduler uses the display interval, an allowance for other work, and observed costs for the row’s type. Moving views on the same UI thread take turns getting the first opportunity to prepare a row when the available time is short. The default is off. Use `setItemPrefetchCount(2)` to let the built-in patterned viewport consider a second entering tile under the same deadline and cache budget. The boolean setter continues to select one candidate. Profile both settings with the application's rows.
 
 ### Row resources
 
@@ -258,8 +258,10 @@ public static final class ParallaxHeader implements OnScrollListener {
 listView.setOnScrollListener(new ParallaxHeader(header));
 ```
 
-`onScrolled` fires once per frame in which the content moved, carrying the
-signed distance it moved along the scroll axis. Parchment scrolls one axis at a
+`onScrolled` fires after each layout step that moves content and carries the
+signed distance along the scroll axis. During a touch drag, each accepted
+`ACTION_MOVE` lays out its displacement before returning. Several moves may
+arrive before the display draws. Flings and snaps advance on animation frames. Parchment scrolls one axis at a
 time, so that is one value rather than a `(dx, dy)` pair with one half always
 zero. The sign is Parchment's own, not RecyclerView's: it is the displacement
 applied to the content, so positive moves cells toward larger coordinates (right,
@@ -415,6 +417,12 @@ move by the viewport inside the padding. From API 23, the corresponding
 directional actions are also available. A finite edge exposes only the
 actions that can still move the view. Scroll events carry the adapter count
 and visible positions.
+
+**Touch slop.** A standalone drag starts when the finger travels beyond the
+device’s touch slop along the scroll axis. Its first movement applies the
+distance beyond that threshold. Later moves and reversals apply their full
+deltas. An accepting nested parent receives the full first distance so it can
+account for the pixels consumed by the parent and child.
 
 **Nested scrolling.** All three views act as platform nested-scrolling
 children on API 21 and later. A cooperating parent can consume drag distance

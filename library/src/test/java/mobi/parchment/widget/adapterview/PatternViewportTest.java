@@ -9,7 +9,10 @@ import android.app.Activity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import mobi.parchment.test.R;
@@ -61,6 +64,142 @@ public final class PatternViewportTest {
         assertWindow(10, 3, 0);
         scroll(576);
         assertWindow(1, 3, 0);
+    }
+
+    @Test
+    public void movingWithinTheSameTileBoundariesDoesNotRebuildTheVisibleSet()
+            throws ReflectiveOperationException {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 64; index++) {
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        }
+        mGrid.addGridPatternGroupDefinition(tiles);
+        final CountingVisibleSet visible = countVisibleSets(mGrid.mLayoutManager);
+        start();
+        scroll(-1);
+        assertWindow(0, 4, -1);
+        visible.mQueries = 0;
+        for (int frame = 0; frame < 31; frame++) scroll(-1);
+        for (int frame = 0; frame < 31; frame++) scroll(1);
+        assertWindow(0, 4, -1);
+        assertThat(visible.mQueries).isZero();
+        scroll(1);
+        assertWindow(0, 3, 0);
+        assertThat(visible.mQueries).isOne();
+    }
+
+    @Test
+    public void carouselInteriorMovementRetainsBothGroupsAcrossTheCircularSeam()
+            throws ReflectiveOperationException {
+        final SettleGridPatternView grid =
+                (SettleGridPatternView)
+                        View.inflate(mActivity, R.layout.settle_grid_pattern_carousel, null);
+        grid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 2, 2),
+                        new GridPatternItemDefinition(0, 2, 1, 1),
+                        new GridPatternItemDefinition(1, 2, 1, 1)));
+        mTiles.mCount = 1200;
+        grid.setAdapter(mTiles);
+        layout(grid, WIDTH, HEIGHT * 2);
+        grid.setSelection(1197);
+        layout(grid, WIDTH, HEIGHT * 2);
+        final AbstractAdapterView<?, ?> host = grid;
+        host.scrollForInput(-1);
+        final CountingVisibleSet visible = countVisibleSets(grid.getLayoutManager());
+        final View first = grid.getLayoutManager().getViewForPosition(0);
+        final View last = grid.getLayoutManager().getViewForPosition(1199);
+        for (int frame = 0; frame < 12; frame++) host.scrollForInput(-8);
+        for (int frame = 0; frame < 12; frame++) host.scrollForInput(8);
+        assertThat(visible.mQueries).isZero();
+        assertThat(grid.getLayoutManager().getViewForPosition(0)).isSameAs(first);
+        assertThat(grid.getLayoutManager().getViewForPosition(1199)).isSameAs(last);
+        assertThat(first.getLeft()).isEqualTo(191);
+        assertThat(last.getLeft()).isEqualTo(127);
+    }
+
+    private static CountingVisibleSet countVisibleSets(final LayoutManager<?> manager)
+            throws ReflectiveOperationException {
+        final CountingVisibleSet visible = new CountingVisibleSet();
+        final Field scratch = GridPatternLayoutManager.class.getDeclaredField("mVisibleTiles");
+        scratch.setAccessible(true);
+        scratch.set(manager, visible);
+        return visible;
+    }
+
+    @Test
+    public void aSelectionChangeInsideAStableWindowAddsAndReleasesTheOffscreenTile() {
+        mGrid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 1, 8),
+                        new GridPatternItemDefinition(0, 1, 1, 1),
+                        new GridPatternItemDefinition(0, 5, 1, 1)));
+        start();
+        scroll(-1);
+        final LayoutManager<?> manager = mGrid.mLayoutManager;
+        manager.selectPosition(2);
+        scroll(-1);
+        assertThat(manager.getViewForPosition(2).isSelected()).isTrue();
+        manager.selectPosition(0);
+        scroll(1);
+        assertThat(manager.getViewForPosition(2)).isNull();
+        scroll(-126);
+        assertThat(manager.getViewForPosition(1)).isNotNull();
+        scroll(-1);
+        assertThat(manager.getViewForPosition(1)).isNull();
+        scroll(1);
+        assertThat(manager.getViewForPosition(1)).isNotNull();
+    }
+
+    @Test
+    public void contentNotificationsBindOnlyTheMatchingVisibleTileInsideALongGroup() {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 64; index++) {
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        }
+        mGrid.addGridPatternGroupDefinition(tiles);
+        final TaggedTiles rows = new TaggedTiles();
+        mGrid.setAdapter(rows);
+        layout(mGrid, WIDTH, HEIGHT);
+        scroll(-640);
+        assertWindow(10, 3, 0);
+        final int binds = rows.mBinds;
+        rows.notifyItemRangeChanged(0, 1, "offscreen");
+        assertThat(rows.mBinds).isEqualTo(binds);
+        assertThat(mGrid.getChildAt(0).getTag()).isEqualTo(10);
+        rows.notifyItemRangeChanged(11, 1, "onscreen");
+        assertThat(rows.mBinds).isEqualTo(binds + 1);
+        assertThat(mGrid.getChildAt(0).getTag()).isEqualTo(10);
+        assertThat(mGrid.getChildAt(1).getTag()).isEqualTo("onscreen");
+        assertThat(mGrid.getChildAt(2).getTag()).isEqualTo(12);
+    }
+
+    private static final class TaggedTiles extends CountingTiles {
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            final View tile = super.getView(position, reusable, parent);
+            tile.setTag(position);
+            return tile;
+        }
+
+        @Override
+        public View getView(
+                final int position, final View tile, final ViewGroup parent, final Object payload) {
+            mBinds++;
+            tile.setTag(payload);
+            return tile;
+        }
+    }
+
+    private static final class CountingVisibleSet extends BitSet {
+        private static final long serialVersionUID = 1L;
+        private int mQueries;
+
+        @Override
+        public void clear() {
+            mQueries++;
+            super.clear();
+        }
     }
 
     @Test

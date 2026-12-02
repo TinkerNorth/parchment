@@ -53,10 +53,12 @@ public class ListLayoutManagerUpdatesTest {
         mRows.mBinds.clear();
     }
 
+    private AdapterViewInitializer<?> initializer() {
+        return ReflectionHelpers.getField(mList, "mAdapterViewInitializer");
+    }
+
     private AdapterViewManager recycler() {
-        final AdapterViewInitializer<?> initializer =
-                ReflectionHelpers.getField(mList, "mAdapterViewInitializer");
-        return initializer.getAdapterViewManager();
+        return initializer().getAdapterViewManager();
     }
 
     private View obtain(final int position) {
@@ -64,10 +66,63 @@ public class ListLayoutManagerUpdatesTest {
         return recycler().getView(mList, position, spec, spec);
     }
 
+    @Test
+    public void adjacentPrefetchWaitsForAnEnteringRowAndReusesItsBindingAtTheEdge() {
+        mList.setItemViewCacheSize(2);
+        mList.setItemPrefetchEnabled(true);
+        recycler().recycle(obtain(7));
+        mRows.mBinds.clear();
+        final AbstractAdapterView<?, ?> host = mList;
+        final LayoutManager<?> layout = initializer().getLayoutManager();
+        layout.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mRows.mBinds).isEmpty();
+        host.scrollForInput(-16);
+        layout.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mRows.mBinds).containsExactly(5);
+        mRows.mBinds.clear();
+        host.scrollForInput(-8);
+        assertThat(layout.getViewForPosition(5)).isNotNull();
+        assertThat(mRows.mBinds).isEmpty();
+    }
+
     private View cache(final int position) {
         final View row = obtain(position);
         recycler().recycleDetached(row);
         return row;
+    }
+
+    @Test
+    public void indexedIdentityLookupChecksOneCandidateAndFallsBackForAnIncorrectHint() {
+        final IndexedRows rows = new IndexedRows();
+        mList.setAdapter(rows);
+        rows.mReads = 0;
+        rows.mPosition = 7;
+        assertThat(recycler().findStableId(17L, 1)).isEqualTo(7);
+        assertThat(rows.mReads).isEqualTo(2);
+        rows.mPosition = 2;
+        assertThat(recycler().findStableId(17L, 1)).isEqualTo(7);
+        rows.mPosition = rows.getCount();
+        assertThat(recycler().findStableId(17L, 1)).isEqualTo(7);
+        rows.mReads = 0;
+        rows.mPosition = -1;
+        assertThat(recycler().findStableId(100L, -1)).isEqualTo(-1);
+        assertThat(rows.mReads).isZero();
+    }
+
+    private static final class IndexedRows extends Rows implements StableIdLookup {
+        private int mPosition;
+        private int mReads;
+
+        @Override
+        public int positionForStableId(final long id) {
+            return mPosition;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            mReads++;
+            return super.getItemId(position);
+        }
     }
 
     @Test
@@ -125,8 +180,10 @@ public class ListLayoutManagerUpdatesTest {
 
     @Test
     public void contentOnly_bindsOneOfFiveCardsWithNoLayout() {
+        final CountingPositions positions = CountingPositions.install(mList);
         final View before = mList.getChildAt(2);
         mRows.notifyItemRangeChanged(2, 1, "badge");
+        assertThat(positions.mScans).isZero();
         assertThat(mRows.mBinds).containsExactly(2);
         assertThat(before.getTag()).isEqualTo("badge");
         assertThat(mList.getChildAt(2)).isSameAs(before);
@@ -172,6 +229,7 @@ public class ListLayoutManagerUpdatesTest {
         first.notifyItemRangeChanged(6, 1, "past window");
         assertThat(positions.mScans).isZero();
         first.notifyItemRangeChanged(1, 1, "visible");
+        assertThat(positions.mScans).isZero();
         assertThat(first.mBinds).containsExactly(1);
         assertThat(second.mBinds).isEmpty();
     }
@@ -200,6 +258,7 @@ public class ListLayoutManagerUpdatesTest {
         assertThat(positions.mScans).isZero();
         mRows.notifyItemRangeChanged(first, 1, "tail");
         mRows.notifyItemRangeChanged(last, 1, "head");
+        assertThat(positions.mScans).isZero();
         assertThat(mRows.mBinds).containsExactly(first, last);
     }
 
@@ -477,12 +536,29 @@ public class ListLayoutManagerUpdatesTest {
     public void moveInsideTheWindow_changesOrderAndKeepsSelectedIdentity() {
         mList.setSelection(2);
         layout();
+        final View moved = mList.getChildAt(2);
+        mRows.mBinds.clear();
         Collections.swap(mRows.mIds, 2, 3);
         mRows.notifyItemRangeMoved(2, 3, 1);
         layout();
         assertThat(mList.getChildAt(2).getTag()).isEqualTo(13);
         assertThat(mList.getChildAt(3).getTag()).isEqualTo(12);
         assertThat(mList.getSelectedItemPosition()).isEqualTo(3);
+        assertThat(mList.getChildAt(3)).isSameAs(moved);
+        assertThat(mRows.mBinds).isEmpty();
+    }
+
+    @Test
+    public void insertAndRemoveBeforeTraversalBindOnlyTheNewVisibleRow() {
+        final View survivor = mList.getChildAt(2);
+        mRows.mIds.add(1, 88);
+        mRows.notifyItemRangeInserted(1, 1);
+        mRows.mIds.remove(2);
+        mRows.notifyItemRangeRemoved(2, 1);
+        layout();
+        assertThat(mList.getChildAt(2)).isSameAs(survivor);
+        assertThat(mList.getChildAt(1).getTag()).isEqualTo(88);
+        assertThat(mRows.mBinds).containsExactly(1);
     }
 
     @Test
@@ -714,7 +790,7 @@ public class ListLayoutManagerUpdatesTest {
         }
     }
 
-    private static final class Rows extends IncrementalAdapter {
+    private static class Rows extends IncrementalAdapter {
         private int mLayoutCalls;
         private static final int CHILD = 0x2030001;
         private static final int ORDINARY = 0x2030002;

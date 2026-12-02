@@ -36,13 +36,20 @@ and margins fit inside the tile rectangle. Give the RecyclerView a bounded
 viewport in both dimensions.
 
 The groups repeat until the last adapter item, which can end in a partial group.
-Scrolling binds only the tiles intersecting the viewport. A focus search can
+Scrolling attaches the tiles intersecting the viewport. A focus search can
 also prepare the next viewport. `scrollToPosition(position)` reveals an individual
 tile, including tiles deep inside a wide group. `PatternSnapHelper` snaps to
 the nearest visible group start and flings one group boundary at a time. The
 finite content edges bound the final scroll distance. Standard RecyclerView
 state restoration retains the group anchor and its offset when data arrive
 after the first layout.
+
+During scrolling, the layout manager reports up to two tiles at the next
+entering edge within one viewport of travel, with their pixel distance from
+the padded viewport. For a nested RecyclerView, it reports a pending target,
+a saved visible tile, or up to two tiles on the starting row or column.
+AndroidX schedules prefetch and uses the host's view cache and recycled view
+pool. Call `layoutManager.setItemPrefetchEnabled(false)` to disable it.
 
 Horizontal coordinates follow the physical left edge and increase to the right,
 including in RTL layouts. Vertical patterns increase downwards. The module

@@ -12,6 +12,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import java.util.List;
 
 final class Cards {
     static final int COUNT = 1200;
@@ -23,6 +24,12 @@ final class Cards {
     final boolean mPattern;
     private final String[] mTitles = new String[COUNT];
     private final int[] mRevisions = new int[COUNT];
+    boolean mStyled;
+    StyledListing.Cache mLayoutCache;
+    boolean mPayloadUpdates;
+    int mPayloadBinds;
+    long mTextNanos;
+    long mTextCpuNanos;
     int mCreates;
     int mBinds;
     int mLayouts;
@@ -59,6 +66,13 @@ final class Cards {
     }
 
     void resetOperations() {
+        if (mLayoutCache != null) {
+            mLayoutCache.mBuilds = 0;
+            mLayoutCache.mHits = 0;
+        }
+        mPayloadBinds = 0;
+        mTextNanos = 0;
+        mTextCpuNanos = 0;
         mCreates = 0;
         mBinds = 0;
         mLayouts = 0;
@@ -82,29 +96,57 @@ final class Cards {
         final int position = Math.floorMod(virtualPosition, COUNT);
         view.mPosition = position;
         view.mRevision = mRevisions[position];
-        view.mLabel.setText(mTitles[position]);
-        view.setContentDescription(mTitles[position]);
+        if (mStyled) {
+            final long wall = System.nanoTime();
+            final long cpu = android.os.Debug.threadCpuTimeNanos();
+            final String label =
+                    ((StyledListing) view.getChildAt(0))
+                            .bind(position, view.mRevision, width(position), mLayoutCache);
+            mTextCpuNanos += android.os.Debug.threadCpuTimeNanos() - cpu;
+            mTextNanos += System.nanoTime() - wall;
+            view.setContentDescription(label);
+        } else {
+            ((TextView) view.getChildAt(0)).setText(mTitles[position]);
+            view.setContentDescription(mTitles[position]);
+        }
+        color(view, position);
+        mBinds++;
+    }
+
+    void bindPayload(final Card view, final int position) {
+        if (mStyled || view.mPosition != position)
+            throw new IllegalStateException("Invalid color payload");
+        view.mRevision = mRevisions[position];
+        color(view, position);
+        mPayloadBinds++;
+    }
+
+    private static void color(final Card view, final int position) {
         view.setBackgroundColor(
                 Color.rgb(58 + position % 90, 76 + view.mRevision % 48, 112 + position % 100));
-        mBinds++;
     }
 
     static final class Card extends FrameLayout {
         private final Cards mCards;
-        private final TextView mLabel;
         int mPosition;
         int mRevision;
 
         Card(final Context context, final Cards cards) {
             super(context);
             mCards = cards;
-            mLabel = new TextView(context);
+            final View label;
+            if (cards.mStyled) {
+                label = new StyledListing(context);
+            } else {
+                final TextView text = new TextView(context);
+                text.setGravity(Gravity.CENTER);
+                text.setTextSize(12);
+                label = text;
+            }
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             setScreenReaderFocusable(true);
-            mLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            mLabel.setGravity(Gravity.CENTER);
-            mLabel.setTextSize(12);
-            addView(mLabel, new LayoutParams(-1, -1));
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(label, new LayoutParams(-1, -1));
         }
 
         @Override
@@ -162,6 +204,18 @@ final class Cards {
             return mCards.type(position);
         }
 
+        public View getView(
+                final int position,
+                final View recycled,
+                final ViewGroup parent,
+                final Object payload) {
+            if (Boolean.TRUE.equals(payload) && recycled instanceof Card) {
+                mCards.bindPayload((Card) recycled, position);
+                return recycled;
+            }
+            return getView(position, recycled, parent);
+        }
+
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
             final Card view =
@@ -208,6 +262,16 @@ final class Cards {
         @Override
         public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
             return new Holder(mCards.create(parent, type, true));
+        }
+
+        @Override
+        public void onBindViewHolder(
+                final Holder holder, final int position, final List<Object> payloads) {
+            if (!payloads.isEmpty() && Boolean.TRUE.equals(payloads.get(0))) {
+                mCards.bindPayload(holder.mCard, Math.floorMod(position, COUNT));
+            } else {
+                onBindViewHolder(holder, position);
+            }
         }
 
         @Override

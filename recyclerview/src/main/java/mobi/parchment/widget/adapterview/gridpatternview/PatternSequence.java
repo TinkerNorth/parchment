@@ -121,6 +121,16 @@ final class PatternSequence {
         return mDefinitions[group % mGeometry.length].itemAt(position - first(group));
     }
 
+    int leadingTile(final int group, final int count) {
+        return mDefinitions[group % mDefinitions.length].getFirstGridGroupPosition(count);
+    }
+
+    int startLine(final int group, final int index) {
+        final GridPatternItemDefinition tile =
+                mDefinitions[group % mDefinitions.length].itemAt(index);
+        return mVertical ? tile.getTop() : tile.getLeft();
+    }
+
     int collectionSize(final int count, final boolean along) {
         if (count == 0) return 0;
         final int last = groupForPosition(count - 1);

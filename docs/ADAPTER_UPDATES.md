@@ -13,13 +13,13 @@
 
 A null payload runs the usual `getView(position, convertView, parent)` bind for the affected, drawn rows. Override `getView(position, view, parent, payload)` to update one field for a non-null payload. Returning the existing view without requesting layout preserves the row's geometry and avoids a layout pass. Requests for new dimensions use the next measure/layout pass. A different view type or replacement view uses the regular layout path. Always implement the normal full bind for newly visible rows.
 
-When a structural edit preserves every drawn row, its view type and the window’s cell geometry, Parchment can keep the attached views in place. A typical prepend above a list or append beyond its viewport needs no binds or layouts. Changes to visible membership or grouping rebuild the drawn cells on the next layout. Parchment remaps the selected row, focused row and first drawn cell through each edit. Give a focusable descendant a view ID to restore focus to that control. Viewport bounds and grid cell grouping constrain the final scroll offset. For a full `notifyDataSetChanged()`, adapters declaring `hasStableIds()` can preserve these identities by returning a unique, persistent `long` from `getItemId(position)`. If the selected item disappears, selection falls back to its previous index clamped to the new list. An empty list clears selection.
+When a structural edit preserves every drawn row, its view type and the window’s cell geometry, Parchment can keep the attached views in place. A typical prepend above a list or append beyond its viewport needs no binds or layouts. A finite built-in list or regular grid can reuse unchanged, compatible rows during the next layout even when their order or group changes. Removed, retyped, transient and content-changed rows follow the ordinary recycling and binding paths. Parchment remaps the selected row, focused row and first drawn cell through each edit. Give a focusable descendant a view ID to restore focus to that control. Viewport bounds and grid cell grouping constrain the final scroll offset. For a full `notifyDataSetChanged()`, adapters declaring `hasStableIds()` can preserve these identities by returning a unique, persistent `long` from `getItemId(position)`. If the selected item disappears, selection falls back to its previous index clamped to the new list. An empty list clears selection.
 
-Stable-ID adapters also save the scroll anchor’s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable.
+Stable-ID adapters also save the scroll anchor’s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable. Adapters with their own index can implement `StableIdLookup.positionForStableId(long)`. Return the position in the current snapshot, or `-1` for an absent ID. Parchment checks a positive hint against the adapter and falls back to a scan if it refers to a different row or is outside the adapter.
 
 ## Asynchronous snapshots
 
-Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list.
+Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list. Each published snapshot retains its worker-built ID index for restoration and the next comparison. Its memory use is proportional to the number of rows.
 
 Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. The application controls the worker executor's lifetime.
 
@@ -35,7 +35,7 @@ Each host retains up to two outstanding inputs or completed results and schedule
 
 ## Combining adapters
 
-`SectionAdapter` presents header, body and footer adapters through one platform adapter. Reserve enough view types for all simultaneously installed sections. The type count stays fixed for the lifetime of the composite, including when the header is removed.
+`SectionAdapter` presents header, body and footer adapters through one platform adapter. With the default isolated view types, reserve enough slots for all simultaneously installed sections. The type count stays fixed for the lifetime of the composite, including when the header is removed.
 
 ```java
 final int types = header.getViewTypeCount() + body.getViewTypeCount();
@@ -46,9 +46,22 @@ listView.setAdapter(feed);
 feed.removeSection(0);
 ```
 
-Section indices identify the child adapters. Item positions span their combined rows. Child range notifications translate to global positions, including moves and payloads. An ordinary platform change or invalidation refreshes the composite. Removed sections release their observers, and view types stay isolated when a newly inserted section reuses a released type slot.
+Section indices identify the child adapters. Item positions span their combined rows. Child range notifications translate to global positions, including moves and payloads. An ordinary platform change or invalidation refreshes the composite. Removed sections release their observers. In the default view-type mode, a newly installed section can reuse a released type slot while keeping its rows isolated.
 
 Pass `true` as the second constructor argument when every section has stable IDs and those IDs are globally unique. In this mode the composite returns the original item IDs. With `false`, it reports positional identity for updates.
+
+The three-argument constructor lets you choose ID and view-type policies independently. For example, two sections can both own local item ID 7. A persistent section key keeps these rows distinguishable when sections change position and when Android restores saved selection, focus and scroll position.
+
+```java
+final SectionAdapter feed = new SectionAdapter(
+        types, SectionAdapter.StableIdMode.ISOLATED, SectionAdapter.ViewTypeMode.ISOLATED);
+feed.insertSection(0, header, 1);
+feed.insertSection(1, body, 2);
+```
+
+In `StableIdMode.ISOLATED`, each installed section needs a unique nonnegative `int` key and each child must provide stable IDs in the signed 32-bit range. The composite places the section key in the upper 32 bits and the child ID's bits in the lower 32. Lookup rejects a child ID outside that range. Give a recreated logical section its original key, regardless of index. Use a fresh key for a different logical section. For applications with full-width, globally unique IDs, `StableIdMode.SHARED` preserves all 64 bits. Use the two-argument `insertSection` in `SHARED` and `NONE` modes.
+
+With `ViewTypeMode.SHARED`, reserve capacity for the largest child type count. Equal local type numbers across sections must describe interchangeable row views. A row passed to another section gets a full bind before that section can receive payloads. Parchment unbinds rows as they enter typed scrap and releases discarded rows through their own `RowLifecycle` callbacks. A child may decline a recycled view. Ignored and unknown types receive a fresh bind. Nested composites enforce their own recycling policies.
 
 Each adapter instance may appear once in a composition tree. A nested `SectionAdapter` belongs to one parent until removed. Separate top-level compositions may use the same leaf adapter. The composite checks the whole tree before installing a section, including additions made inside an attached child.
 

@@ -9,6 +9,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Owned touch drags apply movement during input dispatch. Standalone drags remove touch slop once and nested parents keep their full-distance consumption contract.
+- Patterned scrolling skips tile searches while visibility is unchanged. List and regular-grid prefetch follows the approaching edge, and typed prefetch can reuse the binding it would evict.
+- Range updates visit the changed part of regular windows. Structural edits reuse compatible surviving rows through the next layout. Async list comparisons reuse the ID index from the last published snapshot.
+
 - Scroll frames offset retained children and lay out newly visible rows or tiles. Repeating patterns reuse resolved pixel geometry and index group boundaries across repetitions.
 - Snapped jumps and endpoint recovery release temporary views. Recycled children follow changed measurement constraints, and adapters may use the platform's non-recyclable view type.
 - Pattern windows bind intersecting tiles and keep logical bounds for snapping, selection, focus and dividers. Large displacements seek directly in repeating patterns and in lists whose adapters declare a fixed row extent.
@@ -18,6 +22,9 @@ All notable changes to Parchment, newest first. The format follows
 - A jump can retain part of a visible window in a smaller cache. Granular updates preserve unaffected cached bindings.
 
 ### Added
+
+- Adapters with indexed identities can implement `StableIdLookup`. Section compositions can configure persistent namespaced IDs and share compatible row types.
+- The optional RecyclerView pattern layout supplies initial and adjacent positions to AndroidX prefetch.
 
 - Optional position caching and deadline-aware adjacent item prefetch for recurring binds.
 - Patterned viewports can prefetch up to two candidates within the frame deadline. Adapters can prepare immutable row content on a background executor and supply exact variable list extents for distant pixel scrolls.

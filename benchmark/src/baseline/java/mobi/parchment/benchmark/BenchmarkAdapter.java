@@ -29,7 +29,7 @@ abstract class BenchmarkAdapter extends BaseAdapter {
         result.put("scrap_cards", scrap);
     }
 
-    final void changed(final int position) {
+    final void changed(final int position, final Object payload) {
         notifyDataSetChanged();
     }
 }

@@ -4,13 +4,17 @@
 package mobi.parchment.widget.adapterview;
 
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.View;
 import androidx.annotation.RequiresApi;
+import java.util.ArrayDeque;
+import java.util.Objects;
 
 /** Runs predicted binds after traversal, against the deadline of the same display frame. */
-class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
+class AdjacentPrefetch implements Choreographer.FrameCallback {
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
     private static final long RESERVED_NANOS = 1_000_000L;
     private final View mView;
@@ -18,6 +22,8 @@ class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
     private int mDisplacement;
     private boolean mScheduled;
     private long mDeadline;
+    private ReadyHosts mReadyHosts;
+    private long mLastFirstTurn;
 
     private AdjacentPrefetch(final View view, final LayoutManager<?> layout) {
         mView = view;
@@ -61,6 +67,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
     }
 
     final void afterVsync(final long frameTimeNanos, final long preferred) {
+        if (!mScheduled || mReadyHosts != null) return;
         final Display display = mView.getDisplay();
         mDeadline =
                 deadline(frameTimeNanos, display == null ? 0 : display.getRefreshRate(), preferred);
@@ -68,11 +75,12 @@ class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
             mScheduled = false;
             return;
         }
-        mView.post(this);
+        mReadyHosts = ReadyHosts.current();
+        mReadyHosts.add(this);
     }
 
-    @Override
-    public void run() {
+    private void runAfterTraversal() {
+        mReadyHosts = null;
         mScheduled = false;
         if (!mView.isAttachedToWindow() || mView.isLayoutRequested()) return;
         mLayout.prefetchAdjacent(mDisplacement, mDeadline);
@@ -82,8 +90,65 @@ class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
         mLayout.getAdapterViewManager().cancelPreparedContent();
         if (!mScheduled) return;
         removeFrame(Choreographer.getInstance());
-        mView.removeCallbacks(this);
+        if (mReadyHosts != null) {
+            mReadyHosts.remove(this);
+            mReadyHosts = null;
+        }
         mScheduled = false;
+    }
+
+    private static final class ReadyHosts implements Runnable {
+        private static final ThreadLocal<ReadyHosts> LOCAL = new ThreadLocal<>();
+        private final Handler mHandler = new Handler(Objects.requireNonNull(Looper.myLooper()));
+        private ArrayDeque<AdjacentPrefetch> mWaiting = new ArrayDeque<>();
+        private ArrayDeque<AdjacentPrefetch> mRunning = new ArrayDeque<>();
+        private long mTurn;
+
+        static ReadyHosts current() {
+            ReadyHosts hosts = LOCAL.get();
+            if (hosts == null) {
+                hosts = new ReadyHosts();
+                LOCAL.set(hosts);
+            }
+            return hosts;
+        }
+
+        void add(final AdjacentPrefetch host) {
+            if (mWaiting.isEmpty()) mHandler.post(this);
+            mWaiting.addLast(host);
+        }
+
+        void remove(final AdjacentPrefetch host) {
+            if (mWaiting.remove(host)) {
+                if (mWaiting.isEmpty()) mHandler.removeCallbacks(this);
+            } else {
+                mRunning.remove(host);
+            }
+        }
+
+        @Override
+        public void run() {
+            final ArrayDeque<AdjacentPrefetch> empty = mRunning;
+            mRunning = mWaiting;
+            mWaiting = empty;
+            final AdjacentPrefetch first = takeFirst();
+            first.mLastFirstTurn = ++mTurn;
+            first.runAfterTraversal();
+            while (!mRunning.isEmpty()) mRunning.removeFirst().runAfterTraversal();
+        }
+
+        private AdjacentPrefetch takeFirst() {
+            int remaining = mRunning.size();
+            if (remaining == 1) return mRunning.removeFirst();
+            AdjacentPrefetch oldest = mRunning.getFirst();
+            while (remaining-- > 0) {
+                final AdjacentPrefetch host = mRunning.removeFirst();
+                if (host.mLastFirstTurn < oldest.mLastFirstTurn) oldest = host;
+                mRunning.addLast(host);
+            }
+            mRunning.remove(oldest);
+            return oldest;
+        }
     }
 
     @RequiresApi(33)

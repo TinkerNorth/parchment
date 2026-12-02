@@ -491,9 +491,18 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int count = group.getLogicalItemCount();
             final int start = getCellStart(group);
             final PatternGeometry geometry = group.geometry();
-            geometry.intersecting(-(long) start, (long) viewportEnd - start, count, mVisibleTiles);
-            includeRequiredPosition(getSelectedPosition(), first, count);
-            includeRequiredPosition(getFocusPositionToRestore(), first, count);
+            final int selected = getSelectedPosition();
+            final int restore = getFocusPositionToRestore();
+            final boolean ordinaryWindow = !hadPins && restore == INVALID_POSITION;
+            if (ordinaryWindow
+                    && group.retainsVisibleTiles(geometry, start, viewportEnd, selected)) {
+                childStart += group.getNumberOfItems();
+                continue;
+            }
+            geometry.visibleTiles(group, start, viewportEnd, selected, mVisibleTiles);
+            if (!ordinaryWindow) group.invalidateViewport();
+            includeRequiredPosition(selected, first, count);
+            includeRequiredPosition(restore, first, count);
             for (int pin = 0; pin < mPinned.size(); pin++) {
                 includeRequiredPosition(getPosition(mPinned.get(pin)), first, count);
             }
@@ -505,6 +514,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                         || hasAccessibilityFocus(view)
                         || mTransformedTiles.keep(view, true)) {
                     mVisibleTiles.set(index);
+                    group.invalidateViewport();
                 } else {
                     detachViewportView(view);
                     group.remove(child);
