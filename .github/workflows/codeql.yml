@@ -1,7 +1,7 @@
 name: CodeQL
 
 # Source-level static analysis for parchment. `java-kotlin` covers the Java
-# library, the sample app, and the test sources.
+# core library, optional RecyclerView integration, and sample app.
 
 on:
   push:
@@ -52,7 +52,7 @@ jobs:
       - name: Build
         run: |
           ./gradlew clean
-          ./gradlew :library:assembleDebug :sample:assembleDebug --no-build-cache
+          ./gradlew :library:assembleDebug :recyclerview:assembleDebug :sample:assembleDebug --no-build-cache
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
