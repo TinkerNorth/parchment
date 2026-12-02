@@ -3,12 +3,14 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.os.Build;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.View;
+import androidx.annotation.RequiresApi;
 
-/** Runs a predicted bind after traversal, against the deadline of the same display frame. */
-final class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
+/** Runs predicted binds after traversal, against the deadline of the same display frame. */
+class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
     private static final long RESERVED_NANOS = 1_000_000L;
     private final View mView;
@@ -17,28 +19,55 @@ final class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
     private boolean mScheduled;
     private long mDeadline;
 
-    AdjacentPrefetch(final View view, final LayoutManager<?> layout) {
+    private AdjacentPrefetch(final View view, final LayoutManager<?> layout) {
         mView = view;
         mLayout = layout;
     }
 
+    static AdjacentPrefetch create(final View view, final LayoutManager<?> layout) {
+        if (Build.VERSION.SDK_INT >= 33) return new TimelinePrefetch(view, layout);
+        return new AdjacentPrefetch(view, layout);
+    }
+
+    static long deadline(final long frameTime, final float refreshRate, final long preferred) {
+        if (refreshRate <= 0) return 0;
+        final long interval = (long) (NANOS_PER_SECOND / (double) refreshRate);
+        return Math.min(preferred, frameTime + interval - RESERVED_NANOS);
+    }
+
     void schedule(final int displacement) {
-        if (displacement == 0 || !mView.isAttachedToWindow()) return;
+        if (displacement == 0 || !mView.isAttachedToWindow()) {
+            cancel();
+            return;
+        }
+        if (Integer.signum(displacement) != Integer.signum(mDisplacement)) cancel();
         mDisplacement = displacement;
         if (mScheduled) return;
         mScheduled = true;
-        Choreographer.getInstance().postFrameCallback(this);
+        postFrame(Choreographer.getInstance());
+    }
+
+    void postFrame(final Choreographer clock) {
+        clock.postFrameCallback(this);
+    }
+
+    void removeFrame(final Choreographer clock) {
+        clock.removeFrameCallback(this);
     }
 
     @Override
     public void doFrame(final long frameTimeNanos) {
+        afterVsync(frameTimeNanos, Long.MAX_VALUE);
+    }
+
+    final void afterVsync(final long frameTimeNanos, final long preferred) {
         final Display display = mView.getDisplay();
-        if (display == null || display.getRefreshRate() <= 0) {
+        mDeadline =
+                deadline(frameTimeNanos, display == null ? 0 : display.getRefreshRate(), preferred);
+        if (mDeadline == 0) {
             mScheduled = false;
             return;
         }
-        final long interval = (long) (NANOS_PER_SECOND / (double) display.getRefreshRate());
-        mDeadline = frameTimeNanos + interval - RESERVED_NANOS;
         mView.post(this);
     }
 
@@ -50,9 +79,35 @@ final class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
     }
 
     void cancel() {
+        mLayout.getAdapterViewManager().cancelPreparedContent();
         if (!mScheduled) return;
-        Choreographer.getInstance().removeFrameCallback(this);
+        removeFrame(Choreographer.getInstance());
         mView.removeCallbacks(this);
         mScheduled = false;
+    }
+
+    @RequiresApi(33)
+    private static final class TimelinePrefetch extends AdjacentPrefetch
+            implements Choreographer.VsyncCallback {
+        private TimelinePrefetch(final View view, final LayoutManager<?> layout) {
+            super(view, layout);
+        }
+
+        @Override
+        void postFrame(final Choreographer clock) {
+            clock.postVsyncCallback(this);
+        }
+
+        @Override
+        void removeFrame(final Choreographer clock) {
+            clock.removeVsyncCallback(this);
+        }
+
+        @Override
+        public void onVsync(final Choreographer.FrameData frame) {
+            afterVsync(
+                    frame.getFrameTimeNanos(),
+                    frame.getPreferredFrameTimeline().getDeadlineNanos());
+        }
     }
 }

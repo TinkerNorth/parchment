@@ -10,7 +10,8 @@ case "${1:-}" in
     ./gradlew --console=plain --no-configuration-cache resolveRuntimeDependencies
     ./gradlew --console=plain spotlessCheck :library:lintDebug :sample:lintDebug \
       :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug \
-      :benchmark:lintRelease :benchmark:assembleRelease
+      :benchmark:lintRelease :benchmark:testDebugUnitTest :benchmark:assembleRelease \
+      :recyclerview:lintDebug :recyclerview:testDebugUnitTest :recyclerview:assembleRelease
     ;;
   instrumented)
     ./gradlew --console=plain :library:connectedDebugAndroidTest

@@ -53,6 +53,70 @@ public class ListLayoutManagerUpdatesTest {
         mRows.mBinds.clear();
     }
 
+    private AdapterViewManager recycler() {
+        final AdapterViewInitializer<?> initializer =
+                ReflectionHelpers.getField(mList, "mAdapterViewInitializer");
+        return initializer.getAdapterViewManager();
+    }
+
+    private View obtain(final int position) {
+        final int spec = View.MeasureSpec.makeMeasureSpec(CARD, View.MeasureSpec.EXACTLY);
+        return recycler().getView(mList, position, spec, spec);
+    }
+
+    private View cache(final int position) {
+        final View row = obtain(position);
+        recycler().recycleDetached(row);
+        return row;
+    }
+
+    @Test
+    public void changingOneDetachedRowPreservesTheUnchangedBinding() {
+        mList.setItemViewCacheSize(2);
+        final View unchanged = cache(5);
+        cache(6);
+        mRows.mBinds.clear();
+        mRows.notifyItemRangeChanged(6, 1, "badge");
+        assertThat(obtain(5)).isSameAs(unchanged);
+        obtain(6);
+        assertThat(mRows.mBinds).containsExactly(6);
+    }
+
+    @Test
+    public void detachedRowsFollowInsertMoveAndRemovalWithoutStableIds() {
+        mRows.mStable = false;
+        mList.setItemViewCacheSize(2);
+        final View survivor = cache(6);
+        cache(7);
+        mRows.mIds.add(5, 99);
+        mRows.notifyItemRangeInserted(5, 1);
+        Collections.swap(mRows.mIds, 7, 8);
+        mRows.notifyItemRangeMoved(7, 8, 1);
+        mRows.mIds.remove(7);
+        mRows.notifyItemRangeRemoved(7, 1);
+        mRows.mBinds.clear();
+        assertThat(obtain(7)).isSameAs(survivor);
+        assertThat(mRows.mBinds).isEmpty();
+        obtain(6);
+        assertThat(mRows.mBinds).containsExactly(6);
+    }
+
+    @Test
+    public void aRetypedOrReidentifiedDetachedRowRebindsAndItsNeighborSurvives() {
+        mList.setItemViewCacheSize(3);
+        final View unchanged = cache(5);
+        cache(6);
+        cache(7);
+        mRows.mAlternateAt = 6;
+        mRows.mIds.set(7, 77);
+        mRows.mBinds.clear();
+        mRows.notifyItemRangeChanged(1, 1, null);
+        assertThat(obtain(5)).isSameAs(unchanged);
+        assertThat(obtain(6).getId()).isEqualTo(Rows.ALTERNATE);
+        assertThat(obtain(7).getTag()).isEqualTo(77);
+        assertThat(mRows.mBinds).containsExactly(1, 6, 7);
+    }
+
     private void layout() {
         final int measure = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
         mList.measure(measure, measure);

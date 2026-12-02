@@ -1,0 +1,10 @@
+{"attached":8,"binds":2,"elapsed_ns":1578776,"mode":"CORE","offset_px":51,"phase":"forward","ui_cpu_ns":1505169,"visible":8}
+{"attached":6,"binds":0,"elapsed_ns":288168,"mode":"CORE","offset_px":23,"phase":"reverse","ui_cpu_ns":276042,"visible":6}
+{"attached":6,"binds":6,"elapsed_ns":3444906,"mode":"CORE","offset_px":48023,"phase":"jump","ui_cpu_ns":3342939,"visible":6}
+{"attached":8,"binds":2,"elapsed_ns":547241,"mode":"PATTERN","offset_px":51,"phase":"forward","ui_cpu_ns":540690,"visible":8}
+{"attached":6,"binds":0,"elapsed_ns":125529,"mode":"PATTERN","offset_px":23,"phase":"reverse","ui_cpu_ns":123535,"visible":6}
+{"attached":6,"binds":6,"elapsed_ns":2657959,"mode":"PATTERN","offset_px":48023,"phase":"jump","ui_cpu_ns":2620646,"visible":6}
+{"mode":"PATTERN","phase":"snap","position":1202,"top":0}
+{"attached":8,"binds":2,"elapsed_ns":1026896,"mode":"STOCK_GRID","offset_px":51,"phase":"forward","ui_cpu_ns":945230,"visible":8}
+{"attached":6,"binds":0,"elapsed_ns":156576,"mode":"STOCK_GRID","offset_px":23,"phase":"reverse","ui_cpu_ns":150797,"visible":6}
+{"attached":6,"binds":1200,"elapsed_ns":138638754,"mode":"STOCK_GRID","offset_px":48023,"phase":"jump","ui_cpu_ns":137482459,"visible":6}

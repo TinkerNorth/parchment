@@ -15,10 +15,13 @@ All notable changes to Parchment, newest first. The format follows
 - Snaps share measured content bounds within each search. Full windows can keep their position bindings across jumps within the configured cache budget. Android 15 and newer receive movement velocity during settling.
 - Patterned carousels prefetch entering tiles while protecting recent bindings on reversals. A snapped pattern fling uses the shorter of its native duration and the density-based time to the selected target.
 - Observed section adapters index child offsets, and bursts of list snapshots coalesce pending comparisons.
+- A jump can retain part of a visible window in a smaller cache. Granular updates preserve unaffected cached bindings.
 
 ### Added
 
 - Optional position caching and deadline-aware adjacent item prefetch for recurring binds.
+- Patterned viewports can prefetch up to two candidates within the frame deadline. Adapters can prepare immutable row content on a background executor and supply exact variable list extents for distant pixel scrolls.
+- Rows can observe binding loss and final disposal. The optional AndroidX integration supports pooling-container release, non-touch nested fling handoff, finite patterned RecyclerView layouts and group snapping.
 - Range and payload notifications, asynchronous stable-ID list updates and adapter composition.
 - Stable-ID adapters restore the viewport, selection and focused control after a reorder or view recreation, including when data arrives later.
 - Directional keyboard navigation, collection accessibility actions and item metadata, and nested drag and fling coordination.

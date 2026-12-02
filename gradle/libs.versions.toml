@@ -23,12 +23,14 @@ espresso = "3.7.0"
 
 # Benchmark
 recyclerview = "1.4.0"
+poolingcontainer = "1.0.0"
 
 # Sample
 picasso = "2.8"
 okhttp = "5.5.1"
 
 [libraries]
+poolingcontainer = { group = "androidx.customview", name = "customview-poolingcontainer", version.ref = "poolingcontainer" }
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "androidxAnnotation" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }

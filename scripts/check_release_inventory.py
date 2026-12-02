@@ -28,9 +28,9 @@ if __name__ == "__main__":
         return json.loads((args.bundle / name).read_text(encoding="utf-8"))
 
     try:
-        check_components(
-            read("parchment-components.cdx.json"), read("parchment.sbom.spdx.json"),
-            read("parchment.sbom.cdx.json")
-        )
+        spdx = read("parchment.sbom.spdx.json")
+        cdx = read("parchment.sbom.cdx.json")
+        for artifact in ("parchment", "parchment-recyclerview"):
+            check_components(read(f"{artifact}-components.cdx.json"), spdx, cdx)
     except ValueError as error:
         parser.exit(1, f"{error}\n")

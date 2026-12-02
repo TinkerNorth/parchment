@@ -83,6 +83,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             final MotionEvent e2,
             final float velocityX,
             final float velocityY) {
+        return fling(velocityX, velocityY, false);
+    }
+
+    final boolean fling(
+            final float velocityX, final float velocityY, final boolean sharedDistance) {
         setState(State.flinging);
         if (mIsViewPager) {
             final int viewPageDistance =
@@ -91,7 +96,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             mScrollAnimator.snapTo(viewPageDistance);
         } else {
             mScrollAnimator.flingBy(velocityX, velocityY);
-            endTheFlingOnASnapPosition();
+            // The parent and child share this trajectory. The child snaps after their consumption.
+            if (!sharedDistance) endTheFlingOnASnapPosition();
         }
 
         mFrameScheduler.requestAnimationFrame();

@@ -1,0 +1,1417 @@
+diff --git a/benchmark/src/baseline/java/mobi/parchment/benchmark/BenchmarkAdapter.java b/benchmark/src/baseline/java/mobi/parchment/benchmark/BenchmarkAdapter.java
+index 32f037a..2eee239 100644
+--- a/benchmark/src/baseline/java/mobi/parchment/benchmark/BenchmarkAdapter.java
++++ b/benchmark/src/baseline/java/mobi/parchment/benchmark/BenchmarkAdapter.java
+@@ -16,7 +16,11 @@ abstract class BenchmarkAdapter extends BaseAdapter {
+         return DEFAULT_CACHE_SIZE;
+     }
+
+-    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize) {}
++    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize, final int prefetchCount) {}
++
++    static int prefetchBinds(final AdapterViewManager manager, final boolean second) {
++        return 0;
++    }
+
+     static void recordCache(final AdapterViewManager manager, final JSONObject result)
+             throws ReflectiveOperationException, JSONException {
+diff --git a/benchmark/src/candidate/java/mobi/parchment/benchmark/BenchmarkAdapter.java b/benchmark/src/candidate/java/mobi/parchment/benchmark/BenchmarkAdapter.java
+index bdd6596..2d86c81 100644
+--- a/benchmark/src/candidate/java/mobi/parchment/benchmark/BenchmarkAdapter.java
++++ b/benchmark/src/candidate/java/mobi/parchment/benchmark/BenchmarkAdapter.java
+@@ -16,9 +16,13 @@ abstract class BenchmarkAdapter extends IncrementalAdapter {
+         return requested;
+     }
+
+-    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize) {
++    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize, final int prefetchCount) {
+         view.setItemViewCacheSize(cacheSize);
+-        view.setItemPrefetchEnabled(true);
++        view.setItemPrefetchCount(prefetchCount);
++    }
++
++    static int prefetchBinds(final AdapterViewManager manager, final boolean second) {
++        return second ? manager.mBenchmarkSecondBinds : manager.mBenchmarkPrefetchBinds;
+     }
+
+     static void recordCache(final AdapterViewManager manager, final JSONObject result)
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+index 640a3c1..08e0894 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable;
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.HandlerThread;
++import android.os.SystemClock;
+ import android.util.AttributeSet;
+ import android.util.Log;
+ import android.view.Choreographer;
+@@ -35,12 +36,20 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+     private Surface mSurface;
+     private int mFlingVelocity;
+     private int mCacheSize;
++    private int mPrefetchCount;
+     private String mCase;
+     private String mEngine;
+     private String mToken;
+     private int mStep;
+     private long mStart;
+     private long mEnd;
++    private long mEndRichTextNs;
++    private long mMaxRichTextNs;
++    private int mMeasuredBinds;
++    private long mUiCpuNs;
++    private long mTextCpuNs;
++    private int mPrefetchBinds;
++    private int mSecondBinds;
+     private int mInitial;
+     private int mPrevious;
+     private int mTravel;
+@@ -61,6 +70,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+         mFlingVelocity = getMatchedFlingVelocity();
+         final Cards cards = new Cards(pattern);
+         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
++        mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
+         mSurface = createSurface(cards);
+         final FrameLayout container = new FrameLayout(this);
+         final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
+@@ -83,7 +93,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+             case "recycler":
+                 return new Surface.AndroidX(this, cards);
+             default:
+-                return new Surface.Parchment(this, cards, mCacheSize);
++                return new Surface.Parchment(this, cards, mCacheSize, mPrefetchCount);
+         }
+     }
+
+@@ -133,6 +143,9 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+                 mRevision = mSurface.firstVisible().mRevision;
+                 mSurface.mCards.resetOperations();
+
++                mPrefetchBinds = prefetchCount(false);
++                mSecondBinds = prefetchCount(true);
++                mUiCpuNs = android.os.Debug.threadCpuTimeNanos();
+                 mStart = frameTime;
+             }
+             if (step >= 0) {
+@@ -207,8 +220,20 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+         return Math.floorMod(offset - previous + length / 2, length) - length / 2;
+     }
+
++    private int prefetchCount(final boolean second) {
++        if (!(mSurface.view() instanceof BenchPattern)) return 0;
++        return BenchmarkAdapter.prefetchBinds(((BenchPattern) mSurface.view()).mRecycler, second);
++    }
++
+     private void finishTrial(final long frameTime) {
++        mUiCpuNs = android.os.Debug.threadCpuTimeNanos() - mUiCpuNs;
++        mTextCpuNs = mSurface.mCards.mRichTextCpuNs;
++        mPrefetchBinds = prefetchCount(false) - mPrefetchBinds;
++        mSecondBinds = prefetchCount(true) - mSecondBinds;
+         mEnd = frameTime;
++        mMeasuredBinds = mSurface.mCards.mBinds;
++        mEndRichTextNs = mSurface.mCards.mRichTextNs;
++        mMaxRichTextNs = mSurface.mCards.mMaxRichTextNs;
+
+         mSurface.checkGeometry();
+         if (mChanges != 0 && mSurface.firstVisible().mRevision != mRevision + mChanges) {
+@@ -235,6 +260,28 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+         final JSONObject result = new JSONObject();
+         try {
+             mFrames.report(result, mStart, mEnd);
++            result.put("main_thread_cpu_ns", mUiCpuNs);
++            result.put("rich_text_cpu_ns", mTextCpuNs);
++            result.put("prefetch_binds", mPrefetchBinds);
++            result.put("second_candidate_binds", mSecondBinds);
++            result.put("fixture", "styled-listing-v1");
++            result.put("measured_start_intended_vsync_ns", mStart);
++            result.put("measured_end_intended_vsync_ns", mEnd);
++            final long monotonicBefore = System.nanoTime();
++            final long boottime = SystemClock.elapsedRealtimeNanos();
++            final long monotonicAfter = System.nanoTime();
++            result.put("clock_sample_boottime_ns", boottime);
++            result.put(
++                    "clock_sample_monotonic_ns",
++                    monotonicBefore + (monotonicAfter - monotonicBefore) / 2);
++            result.put("clock_sample_uncertainty_ns", monotonicAfter - monotonicBefore);
++            result.put("rich_text_binds", mMeasuredBinds);
++            result.put("rich_text_build_ns", mEndRichTextNs);
++            result.put("rich_text_build_max_ns", mMaxRichTextNs);
++            result.put(
++                    "visible_accessible_cards",
++                    PageControlSnapshot.visibleAccessibleCards(mSurface));
++            result.put("visible_card_pixels_sha256", VisiblePixels.digest(mSurface));
+             result.put("engine", mEngine);
+             result.put("workload", mCase);
+             result.put("fling_velocity_px_s", mFlingVelocity);
+@@ -242,6 +289,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+             result.put("start_px", mInitial);
+             result.put("attached", mSurface.cardCount());
+             if (mSurface instanceof Surface.Parchment) {
++                result.put("requested_prefetch_count", mPrefetchCount);
+                 result.put("cache_size", BenchmarkAdapter.effectiveCacheSize(mCacheSize));
+             }
+             if (getIntent().getBooleanExtra("page_control", false)) {
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java.orig b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java.orig
+new file mode 100644
+index 0000000..a6d1d83
+--- /dev/null
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java.orig
+@@ -0,0 +1,332 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.benchmark;
++
++import android.app.Activity;
++import android.content.Context;
++import android.graphics.drawable.Drawable;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.util.AttributeSet;
++import android.util.Log;
++import android.view.Choreographer;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.FrameLayout;
++import mobi.parchment.widget.adapterview.AdapterViewInitializer;
++import mobi.parchment.widget.adapterview.AdapterViewManager;
++import mobi.parchment.widget.adapterview.ChildTouchGestureListener;
++import mobi.parchment.widget.adapterview.LayoutManager;
++import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
++import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
++import mobi.parchment.widget.adapterview.listview.ListView;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++public final class BenchmarkActivity extends Activity implements Choreographer.FrameCallback {
++    private static final String TAG = "ParchmentBench";
++    private static final int WARM_FRAMES = 24;
++    private static final int MOVE_FRAMES = 48;
++    private static final int SETTLE_LIMIT = 180;
++    private final FrameSamples mFrames = new FrameSamples();
++    private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
++    private Surface mSurface;
++    private int mFlingVelocity;
++    private int mCacheSize;
++    private int mPrefetchCount;
++    private String mCase;
++    private String mEngine;
++    private String mToken;
++    private int mStep;
++    private long mStart;
++    private long mEnd;
++    private int mInitial;
++    private int mPrevious;
++    private int mTravel;
++    private int mOffsetAtTurn;
++    private int mQuiet;
++    private int mRevision;
++    private int mChanges;
++
++    private boolean mReported;
++
++    @Override
++    protected void onCreate(final Bundle saved) {
++        super.onCreate(saved);
++        final boolean pattern = getIntent().getBooleanExtra("pattern", false);
++        mCase = getIntent().getStringExtra("workload");
++        mEngine = getIntent().getStringExtra("engine");
++        mToken = getIntent().getStringExtra("token");
++        mFlingVelocity = getMatchedFlingVelocity();
++        final Cards cards = new Cards(pattern);
++        mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
++        mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
++        mSurface = createSurface(cards);
++        final FrameLayout container = new FrameLayout(this);
++        final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
++        final int width = pattern ? Cards.PAGE : operationProbe ? 300 : 480;
++        container.addView(
++                mSurface.view(),
++                new FrameLayout.LayoutParams(width, Cards.BREADTH, Gravity.CENTER));
++        setContentView(container);
++        mMetricsThread.start();
++        getWindow()
++                .addOnFrameMetricsAvailableListener(
++                        mFrames, new Handler(mMetricsThread.getLooper()));
++        Choreographer.getInstance().postFrameCallback(this);
++    }
++
++    private Surface createSurface(final Cards cards) {
++        switch (mEngine) {
++            case "page":
++                return new PageSurface(this, cards);
++            case "recycler":
++                return new Surface.AndroidX(this, cards);
++            default:
++                return new Surface.Parchment(this, cards, mCacheSize, mPrefetchCount);
++        }
++    }
++
++    private int getMatchedFlingVelocity() {
++        final android.widget.Scroller legacy = new android.widget.Scroller(this);
++        final android.widget.OverScroller modern = new android.widget.OverScroller(this);
++        // The two framework scrollers round their predictions differently at some densities.
++        for (int velocity = 2400; velocity < 2500; velocity++) {
++            legacy.forceFinished(true);
++            modern.forceFinished(true);
++            legacy.fling(0, 0, -velocity, 0, Integer.MIN_VALUE, Integer.MAX_VALUE, 0, 0);
++            modern.fling(0, 0, velocity, 0, Integer.MIN_VALUE, Integer.MAX_VALUE, 0, 0);
++            if (-legacy.getFinalX() == modern.getFinalX()) return velocity;
++        }
++        throw new IllegalStateException("No shared fling distance near 2400 px/s");
++    }
++
++    @Override
++    protected void onDestroy() {
++        Choreographer.getInstance().removeFrameCallback(this);
++        getWindow().removeOnFrameMetricsAvailableListener(mFrames);
++        mMetricsThread.quitSafely();
++        super.onDestroy();
++    }
++
++    @Override
++    public void doFrame(final long frameTime) {
++        try {
++            if (mSurface.view().getChildCount() == 0) {
++                next();
++                return;
++            }
++            if (mStep == 0 && mSurface.mCards.mPattern) mSurface.jump(Cards.COUNT - 3);
++            if (mStep >= 4 && mStep < 4 + WARM_FRAMES) {
++                mSurface.scroll(mStep < 4 + WARM_FRAMES / 2 ? 8 : -8);
++            }
++            if (mStep == 5 + WARM_FRAMES) mSurface.release();
++            final int step = mStep - WARM_FRAMES - 16;
++            if (step == 0) {
++                mSurface.checkGeometry();
++                mInitial = mSurface.offset();
++                mPrevious = mInitial;
++                final int expected = mSurface.mCards.mPattern ? (Cards.COUNT - 3) * Cards.UNIT : 0;
++                if (mInitial != expected)
++                    throw new IllegalStateException(
++                            "Warm-up left offset " + mInitial + " expected " + expected);
++                mRevision = mSurface.firstVisible().mRevision;
++                mSurface.mCards.resetOperations();
++
++                mStart = frameTime;
++            }
++            if (step >= 0) {
++                final int offset = mSurface.offset();
++                final int delta = distance(offset, mPrevious);
++                mTravel += Math.abs(delta);
++                mPrevious = offset;
++                if (step == MOVE_FRAMES / 2) mOffsetAtTurn = offset;
++                final int lastAction = runWorkload(step);
++                if (step > lastAction + 2) {
++                    mQuiet = delta == 0 ? mQuiet + 1 : 0;
++                    if (mQuiet >= 6) {
++                        finishTrial(frameTime);
++                        return;
++                    }
++                }
++                if (step > lastAction + SETTLE_LIMIT)
++                    throw new IllegalStateException("Trial did not settle");
++            }
++            mStep++;
++            next();
++        } catch (final RuntimeException failure) {
++            Log.e(TAG, "FAILED " + mToken, failure);
++            finish();
++        }
++    }
++
++    private void next() {
++        Choreographer.getInstance().postFrameCallback(this);
++    }
++
++    private int runWorkload(final int step) {
++        switch (mCase) {
++            case "short":
++                if (step == 0) mSurface.scroll(8);
++                if (step == 2) mSurface.release();
++                return 2;
++            case "singleChange":
++                if (step == 0) {
++                    mSurface.changed(mSurface.firstVisible().mPosition);
++                    mChanges++;
++                }
++                return 1;
++            case "steady":
++                if (step < MOVE_FRAMES) mSurface.scroll(8);
++                if (step == MOVE_FRAMES + 1) mSurface.release();
++                return MOVE_FRAMES + 1;
++            case "reverse":
++                if (step < MOVE_FRAMES) mSurface.scroll(step < MOVE_FRAMES / 2 ? 8 : -8);
++                if (step == MOVE_FRAMES + 1) mSurface.release();
++                return MOVE_FRAMES + 1;
++            case "fling":
++                if (step == 0) mSurface.fling(mFlingVelocity);
++                return 1;
++            case "change":
++                if (step < MOVE_FRAMES && step % 2 == 0) {
++                    mSurface.changed(mSurface.firstVisible().mPosition);
++                    mChanges++;
++                }
++                return MOVE_FRAMES;
++            case "jump":
++                if (step < MOVE_FRAMES && step % 3 == 0) mSurface.jump(step % 6 == 0 ? 900 : 60);
++                return MOVE_FRAMES;
++            default:
++                throw new IllegalArgumentException("Unknown workload " + mCase);
++        }
++    }
++
++    private int distance(final int offset, final int previous) {
++        if (!mSurface.mCards.mPattern) return offset - previous;
++        final int length = Cards.COUNT * Cards.UNIT;
++        return Math.floorMod(offset - previous + length / 2, length) - length / 2;
++    }
++
++    private void finishTrial(final long frameTime) {
++        mEnd = frameTime;
++
++        mSurface.checkGeometry();
++        if (mChanges != 0 && mSurface.firstVisible().mRevision != mRevision + mChanges) {
++            throw new IllegalStateException("Visible update was lost");
++        }
++        final int offset = mSurface.offset();
++        if ("short".equals(mCase)
++                && (mSurface.view().getChildCount() != 5 || offset - mInitial != 8))
++            throw new IllegalStateException("Short drag changed its window");
++        if ("jump".equals(mCase) && offset != 60 * Cards.UNIT)
++            throw new IllegalStateException("Jump left offset " + offset);
++        if ("reverse".equals(mCase) && offset != mInitial)
++            throw new IllegalStateException("Reverse did not return");
++        if ("steady".equals(mCase) && distance(offset, mInitial) != MOVE_FRAMES * 8)
++            throw new IllegalStateException("Steady scroll lost movement");
++        if (mSurface.mCards.mPattern && offset % Cards.PAGE != 0)
++            throw new IllegalStateException("Carousel did not snap to a page");
++        mSurface.view().postDelayed(new Reporter(this), 160);
++    }
++
++    private void report() {
++        if (mReported) return;
++        mReported = true;
++        final JSONObject result = new JSONObject();
++        try {
++            mFrames.report(result, mStart, mEnd);
++            result.put("engine", mEngine);
++            result.put("workload", mCase);
++            result.put("fling_velocity_px_s", mFlingVelocity);
++            result.put("scene", mSurface.mCards.mPattern ? "carousel" : "list");
++            result.put("start_px", mInitial);
++            result.put("attached", mSurface.cardCount());
++            if (mSurface instanceof Surface.Parchment) {
++                result.put("requested_prefetch_count", mPrefetchCount);
++                result.put("cache_size", BenchmarkAdapter.effectiveCacheSize(mCacheSize));
++            }
++            if (getIntent().getBooleanExtra("page_control", false)) {
++                PageControlSnapshot.record(mSurface, result);
++            }
++            result.put("end_px", mSurface.offset());
++            result.put("travel_px", mTravel);
++            if ("reverse".equals(mCase)) result.put("turn_px", mOffsetAtTurn);
++            result.put("creates", mSurface.mCards.mCreates);
++            result.put("binds", mSurface.mCards.mBinds);
++            result.put("measures", mSurface.mCards.mMeasures);
++            result.put("layouts", mSurface.mCards.mLayouts);
++            result.put("refresh_hz", getDisplay().getRefreshRate());
++            result.put("elapsed_ms", (mEnd - mStart) / 1000000.0);
++            result.put("updates", mChanges);
++            Log.i(TAG, "RESULT " + mToken + " " + result);
++        } catch (final JSONException | RuntimeException failure) {
++            Log.e(TAG, "FAILED " + mToken, failure);
++        }
++        finish();
++    }
++
++    private static final class Reporter implements Runnable {
++        private final BenchmarkActivity mActivity;
++
++        Reporter(final BenchmarkActivity activity) {
++            mActivity = activity;
++        }
++
++        @Override
++        public void run() {
++            mActivity.report();
++        }
++    }
++
++    public static final class BenchList extends ListView<Cards.PlatformAdapter> {
++        ChildTouchGestureListener mController;
++
++        public BenchList(final Context context, final AttributeSet attrs) {
++            super(context, attrs);
++        }
++
++        @Override
++        protected AdapterViewInitializer<View> createAdapterViewInitializer(
++                final Context context,
++                final boolean pager,
++                final AdapterViewManager views,
++                final LayoutManager<View> manager,
++                final boolean vertical,
++                final Drawable divider,
++                final int size) {
++            final AdapterViewInitializer<View> initializer =
++                    super.createAdapterViewInitializer(
++                            context, pager, views, manager, vertical, divider, size);
++            mController = initializer.getChildTouchListener();
++            return initializer;
++        }
++    }
++
++    public static final class BenchPattern extends GridPatternView<Cards.PlatformAdapter> {
++        AdapterViewManager mRecycler;
++        ChildTouchGestureListener mController;
++
++        public BenchPattern(final Context context, final AttributeSet attrs) {
++            super(context, attrs);
++        }
++
++        @Override
++        protected AdapterViewInitializer<GridPatternGroup> createAdapterViewInitializer(
++                final Context context,
++                final boolean pager,
++                final AdapterViewManager views,
++                final LayoutManager<GridPatternGroup> manager,
++                final boolean vertical,
++                final Drawable divider,
++                final int size) {
++            mRecycler = views;
++            final AdapterViewInitializer<GridPatternGroup> initializer =
++                    super.createAdapterViewInitializer(
++                            context, pager, views, manager, vertical, divider, size);
++            mController = initializer.getChildTouchListener();
++            return initializer;
++        }
++    }
++}
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+index bd488ca..ef817e6 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+@@ -4,12 +4,22 @@
+ package mobi.parchment.benchmark;
+
+ import android.content.Context;
++import android.graphics.Canvas;
+ import android.graphics.Color;
+-import android.view.Gravity;
++import android.graphics.Paint;
++import android.graphics.Typeface;
++import android.graphics.text.LineBreaker;
++import android.text.Layout;
++import android.text.SpannableString;
++import android.text.Spanned;
++import android.text.StaticLayout;
++import android.text.TextPaint;
++import android.text.style.ForegroundColorSpan;
++import android.text.style.RelativeSizeSpan;
++import android.text.style.StyleSpan;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.FrameLayout;
+-import android.widget.TextView;
+ import androidx.recyclerview.widget.GridLayoutManager;
+ import androidx.recyclerview.widget.RecyclerView;
+
+@@ -23,6 +33,9 @@ final class Cards {
+     final boolean mPattern;
+     private final String[] mTitles = new String[COUNT];
+     private final int[] mRevisions = new int[COUNT];
++    long mRichTextNs;
++    long mRichTextCpuNs;
++    long mMaxRichTextNs;
+     int mCreates;
+     int mBinds;
+     int mLayouts;
+@@ -59,6 +72,9 @@ final class Cards {
+     }
+
+     void resetOperations() {
++        mRichTextCpuNs = 0;
++        mRichTextNs = 0;
++        mMaxRichTextNs = 0;
+         mCreates = 0;
+         mBinds = 0;
+         mLayouts = 0;
+@@ -82,8 +98,14 @@ final class Cards {
+         final int position = Math.floorMod(virtualPosition, COUNT);
+         view.mPosition = position;
+         view.mRevision = mRevisions[position];
+-        view.mLabel.setText(mTitles[position]);
+-        view.setContentDescription(mTitles[position]);
++        final long cpuStart = android.os.Debug.threadCpuTimeNanos();
++        final long started = System.nanoTime();
++        final CharSequence label = view.mLabel.bind(position, view.mRevision, width(position));
++        final long elapsed = System.nanoTime() - started;
++        mRichTextCpuNs += android.os.Debug.threadCpuTimeNanos() - cpuStart;
++        mRichTextNs += elapsed;
++        mMaxRichTextNs = Math.max(mMaxRichTextNs, elapsed);
++        view.setContentDescription(label);
+         view.setBackgroundColor(
+                 Color.rgb(58 + position % 90, 76 + view.mRevision % 48, 112 + position % 100));
+         mBinds++;
+@@ -91,19 +113,17 @@ final class Cards {
+
+     static final class Card extends FrameLayout {
+         private final Cards mCards;
+-        private final TextView mLabel;
++        private final Listing mLabel;
+         int mPosition;
+         int mRevision;
+
+         Card(final Context context, final Cards cards) {
+             super(context);
+             mCards = cards;
+-            mLabel = new TextView(context);
++            mLabel = new Listing(context);
+             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+             setScreenReaderFocusable(true);
+             mLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+-            mLabel.setGravity(Gravity.CENTER);
+-            mLabel.setTextSize(12);
+             addView(mLabel, new LayoutParams(-1, -1));
+         }
+
+@@ -125,6 +145,76 @@ final class Cards {
+         }
+     }
+
++    private static final String[] VENUES = {
++        "Harbour market", "Museum courtyard", "North gallery", "Riverside pavilion"
++    };
++
++    private static final String[] DESCRIPTIONS = {
++        "Printmakers demonstrate colour and registration at the community workshop.",
++        "Join a guided walk through the exhibition with the resident photographer.",
++        "Browse a selection of local ceramics and hand-bound editions at the craft fair.",
++        "Meet the illustrators working on the newest collection of neighbourhood maps."
++    };
++
++    static String listingText(final int position, final int revision) {
++        final int venue = position % VENUES.length;
++        final int description = (position / VENUES.length) % DESCRIPTIONS.length;
++        return VENUES[venue]
++                + " "
++                + position
++                + "\n"
++                + DESCRIPTIONS[description]
++                + "\n"
++                + "المعرض مفتوح للجميع"
++                + " · Edition "
++                + revision;
++    }
++
++    private static final class Listing extends View {
++        private static final int INSET = 3;
++        private final TextPaint mPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
++        private StaticLayout mLayout;
++
++        Listing(final Context context) {
++            super(context);
++            mPaint.setColor(Color.WHITE);
++            mPaint.setTextSize(10);
++            mPaint.setTextLocale(java.util.Locale.ENGLISH);
++        }
++
++        String bind(final int position, final int revision, final int width) {
++            final String text = listingText(position, revision);
++            final int titleEnd = text.indexOf('\n');
++            final int footerStart = text.lastIndexOf('\n') + 1;
++            final int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
++            final SpannableString styled = new SpannableString(text);
++            styled.setSpan(new StyleSpan(Typeface.BOLD), 0, titleEnd, flags);
++            styled.setSpan(new RelativeSizeSpan(1.12f), 0, titleEnd, flags);
++            styled.setSpan(new ForegroundColorSpan(0xffe8dfad), footerStart, text.length(), flags);
++            styled.setSpan(new StyleSpan(Typeface.ITALIC), footerStart, text.length(), flags);
++            mLayout =
++                    StaticLayout.Builder.obtain(
++                                    styled, 0, styled.length(), mPaint, width - 2 * INSET)
++                            .setIncludePad(false)
++                            .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
++                            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
++                            .build();
++            invalidate();
++            return text;
++        }
++
++        @Override
++        protected void onDraw(final Canvas canvas) {
++            super.onDraw(canvas);
++            if (mLayout == null) return;
++            final int save = canvas.save();
++            canvas.clipRect(INSET, INSET, getWidth() - INSET, getHeight() - INSET);
++            canvas.translate(INSET, INSET);
++            mLayout.draw(canvas);
++            canvas.restoreToCount(save);
++        }
++    }
++
+     static final class PlatformAdapter extends BenchmarkAdapter {
+         private final Cards mCards;
+
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java b/benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java
+index 38e9678..4489799 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java
+@@ -28,7 +28,7 @@ final class PageControlSnapshot {
+         }
+     }
+
+-    private static int visibleAccessibleCards(final Surface surface) {
++    static int visibleAccessibleCards(final Surface surface) {
+         final int width = surface.view().getWidth();
+         int count = 0;
+         for (int index = 0; index < surface.cardCount(); index++) {
+@@ -36,7 +36,7 @@ final class PageControlSnapshot {
+             final int left = surface.cardLeft(tile);
+             if (left >= width || left + tile.getWidth() <= 0) continue;
+             final AccessibilityNodeInfo node = tile.createAccessibilityNodeInfo();
+-            final String label = Integer.toString(tile.mPosition);
++            final String label = Cards.listingText(tile.mPosition, tile.mRevision);
+             if (tile.isImportantForAccessibility()
+                     && node.isScreenReaderFocusable()
+                     && label.contentEquals(node.getContentDescription())) count++;
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java b/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java
+index 22e628a..b350f9e 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java
+@@ -108,7 +108,7 @@ abstract class Surface {
+         private final MotionEvent mMove;
+         private boolean mDragging;
+
+-        Parchment(final Context context, final Cards cards, final int cacheSize) {
++        Parchment(final Context context, final Cards cards, final int cacheSize, final int prefetchCount) {
+             super(cards);
+             if (cards.mPattern) {
+                 final BenchmarkActivity.BenchPattern grid =
+@@ -128,7 +128,7 @@ abstract class Surface {
+                 mView = list;
+                 mController = list.mController;
+             }
+-            BenchmarkAdapter.configure(mView, cacheSize);
++            BenchmarkAdapter.configure(mView, cacheSize, prefetchCount);
+             mAdapter = new Cards.PlatformAdapter(cards);
+             mView.setAdapter(mAdapter);
+             final long now = SystemClock.uptimeMillis();
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/VisiblePixels.java b/benchmark/src/main/java/mobi/parchment/benchmark/VisiblePixels.java
+new file mode 100644
+index 0000000..54a9687
+--- /dev/null
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/VisiblePixels.java
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.benchmark;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.drawable.ColorDrawable;
++import java.nio.ByteBuffer;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++
++final class VisiblePixels {
++    private VisiblePixels() {}
++
++    static String digest(final Surface surface) {
++        final int width = surface.view().getWidth();
++        final int height = surface.view().getHeight();
++        final Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
++        try {
++            final Canvas canvas = new Canvas(bitmap);
++            for (int index = 0; index < surface.cardCount(); index++) {
++                final Cards.Card card = surface.cardAt(index);
++                final int left = surface.cardLeft(card);
++                final int top = surface.cardTop(card);
++                if (left >= width || left + card.getWidth() <= 0) continue;
++                final int save = canvas.save();
++                canvas.translate(left, top);
++                card.draw(canvas);
++                canvas.restoreToCount(save);
++                requireRenderedText(bitmap, card, left, top);
++            }
++            final int[] pixels = new int[width * height];
++            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
++            final ByteBuffer bytes = ByteBuffer.allocate(pixels.length * Integer.BYTES);
++            bytes.asIntBuffer().put(pixels);
++            return hexadecimal(MessageDigest.getInstance("SHA-256").digest(bytes.array()));
++        } catch (final NoSuchAlgorithmException failure) {
++            throw new IllegalStateException(failure);
++        } finally {
++            bitmap.recycle();
++        }
++    }
++
++    private static void requireRenderedText(
++            final Bitmap bitmap, final Cards.Card card, final int left, final int top) {
++        final int background = ((ColorDrawable) card.getBackground()).getColor();
++        final int start = Math.max(0, left);
++        final int end = Math.min(bitmap.getWidth(), left + card.getWidth());
++        final int bottom = Math.min(bitmap.getHeight(), top + card.getHeight());
++        for (int y = Math.max(0, top); y < bottom; y++) {
++            for (int x = start; x < end; x++) {
++                if (bitmap.getPixel(x, y) != background) return;
++            }
++        }
++        throw new IllegalStateException("Visible tile has no rendered text at " + card.mPosition);
++    }
++
++    private static String hexadecimal(final byte[] bytes) {
++        final StringBuilder result = new StringBuilder(bytes.length * 2);
++        for (final byte value : bytes) {
++            result.append(Character.forDigit((value & 0xff) >>> 4, 16));
++            result.append(Character.forDigit(value & 0x0f, 16));
++        }
++        return result.toString();
++    }
++}
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java b/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java
+index 3470eb2..b2bdeea 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java
+@@ -235,6 +235,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+     @Override
+     public void setSelection(final int position) {
+         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
++        cancelPrefetch();
+         layoutManager.setSelected(position, this);
+         requestLayout();
+         invalidate();
+@@ -294,12 +295,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+
+     /** Allows the UI thread to prepare the next row when a frame has sufficient time remaining. */
+     public void setItemPrefetchEnabled(final boolean enabled) {
++        setItemPrefetchCount(enabled ? 1 : 0);
++    }
++
++    /**
++     * Sets the maximum number of adjacent items to prepare after a frame (0, 1 or 2). A second item
++     * is considered only by the built-in patterned viewport and uses the same cache budget.
++     */
++    public void setItemPrefetchCount(final int count) {
++        mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(count);
+         cancelPrefetch();
+-        mAdapterViewInitializer.getAdapterViewManager().setItemPrefetchEnabled(enabled);
+         mPrefetch =
+-                enabled
+-                        ? new AdjacentPrefetch(this, mAdapterViewInitializer.getLayoutManager())
+-                        : null;
++                count == 0
++                        ? null
++                        : AdjacentPrefetch.create(this, mAdapterViewInitializer.getLayoutManager());
+     }
+
+     private void cancelPrefetch() {
+@@ -498,7 +507,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+                 reportTheSelectionAtRest(layoutManager);
+                 break;
+         }
+-        if (mPrefetch != null && movementFrame) mPrefetch.schedule(frameDisplacement);
++        if (mPrefetch != null) mPrefetch.schedule(movementFrame ? frameDisplacement : 0);
+         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
+         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
+         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
+@@ -619,6 +628,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+     }
+
+     final int scrollForInput(final int displacement) {
++        cancelPrefetch();
+         final Animation animation =
+                 mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
+         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+@@ -876,8 +886,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
+         @Override
+         void onItemsUpdated(final AdapterUpdate update) {
+             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
+-            if (!update.changesStructure()) return;
+             mView.cancelPrefetch();
++            if (!update.changesStructure()) return;
+             mView.refreshAdapterFocus();
+             mView.updateTheEmptyViewVisibility();
+         }
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+index 8cf4dec..2bf6fac 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+@@ -28,7 +28,10 @@ public class AdapterViewManager {
+     private int mPriorBindings;
+     private int mPriorBindingBudget = NO_BOUND_JUMP;
+     private int mCacheSize;
+-    private boolean mPrefetchEnabled;
++    public int mBenchmarkPrefetchBinds;
++    public int mBenchmarkSecondBinds;
++    private int mPrefetchCount;
++    private int mBindingGeneration;
+
+     private static final class Pool {
+         private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
+@@ -93,7 +96,18 @@ public class AdapterViewManager {
+     }
+
+     public void setItemPrefetchEnabled(final boolean enabled) {
+-        mPrefetchEnabled = enabled;
++        setPrefetchCount(enabled ? 1 : 0);
++    }
++
++    int getPrefetchCount() {
++        return mPrefetchCount;
++    }
++
++    void setPrefetchCount(final int count) {
++        if (count < 0 || count > 2) {
++            throw new IllegalArgumentException("Item prefetch count must be between 0 and 2");
++        }
++        mPrefetchCount = count;
+         trimBoundViews(capacity());
+     }
+
+@@ -148,7 +162,7 @@ public class AdapterViewManager {
+     }
+
+     private int capacity() {
+-        return mPrefetchEnabled ? Math.max(1, mCacheSize) : mCacheSize;
++        return mPrefetchCount != 0 ? Math.max(1, mCacheSize) : mCacheSize;
+     }
+
+     void beginJump(final int outgoingViewCount, final boolean bindingsAreCurrent) {
+@@ -207,6 +221,7 @@ public class AdapterViewManager {
+     }
+
+     void invalidateBoundViews() {
++        mBindingGeneration++;
+         finishJump();
+         trimBoundViews(0);
+     }
+@@ -265,19 +280,31 @@ public class AdapterViewManager {
+         return mBound.get(0).mPosition;
+     }
+
+-    void prefetch(
++    boolean prefetch(
+             final ViewGroup parent,
+             final int position,
+             final int width,
+             final int height,
+             final long deadline) {
+-        if (!mPrefetchEnabled || position < 0 || position >= getAdapterCount()) return;
++        if (mPrefetchCount == 0 || position < 0 || position >= getAdapterCount()) return false;
++        final int generation = mBindingGeneration;
+         final int type = mAdapter.getItemViewType(position);
+-        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || cachedIndex(position, type) >= 0) return;
++        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
++        if (cachedIndex(position, type) >= 0) return true;
+         final long estimate = mScrap.get(type).estimatedCost();
+-        if (estimate == 0 || deadline - nanoTime() <= estimate) return;
++        if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
+         final View view = getView(parent, position, width, height);
++        if (generation != mBindingGeneration || mPrefetchCount == 0) {
++            discard(view);
++            return false;
++        }
++        if (view.hasTransientState()) {
++            discard(view);
++            return false;
++        }
+         recycleDetached(view);
++        mBenchmarkPrefetchBinds++;
++        return true;
+     }
+
+     long nanoTime() {
+@@ -306,14 +333,14 @@ public class AdapterViewManager {
+         final Pool pool = type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.get(type);
+         final Entry scrap = pool == null ? null : takeScrap(pool, type);
+         final View convert = scrap == null ? null : scrap.mView;
+-        final long start = mPrefetchEnabled ? nanoTime() : 0;
++        final long start = mPrefetchCount != 0 ? nanoTime() : 0;
+         final View view = mAdapter.getView(position, convert, viewGroup);
+         final boolean reused = view == convert && scrap != null;
+         final Entry entry = reused ? scrap : new Entry(view, type);
+         entry.mPosition = position;
+         entry.mId = stableIdAt(position);
+         takeView(entry, widthMeasureSpec, heightMeasureSpec, !reused);
+-        if (mPrefetchEnabled && pool != null) pool.record(reused, nanoTime() - start);
++        if (mPrefetchCount != 0 && pool != null) pool.record(reused, nanoTime() - start);
+         return view;
+     }
+
+@@ -364,6 +391,7 @@ public class AdapterViewManager {
+     }
+
+     public void setAdapter(final Adapter adapter) {
++        mBindingGeneration++;
+         mDataSetObserverManager.setAdapter(adapter);
+         mAdapter = adapter;
+
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java
+index a346fc4..77a13e6 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java
+@@ -3,12 +3,14 @@
+
+ package mobi.parchment.widget.adapterview;
+
++import android.os.Build;
+ import android.view.Choreographer;
+ import android.view.Display;
+ import android.view.View;
++import androidx.annotation.RequiresApi;
+
+-/** Runs a predicted bind after traversal, against the deadline of the same display frame. */
+-final class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
++/** Runs predicted binds after traversal, against the deadline of the same display frame. */
++class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
+     private static final long NANOS_PER_SECOND = 1_000_000_000L;
+     private static final long RESERVED_NANOS = 1_000_000L;
+     private final View mView;
+@@ -17,28 +19,55 @@ final class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
+     private boolean mScheduled;
+     private long mDeadline;
+
+-    AdjacentPrefetch(final View view, final LayoutManager<?> layout) {
++    private AdjacentPrefetch(final View view, final LayoutManager<?> layout) {
+         mView = view;
+         mLayout = layout;
+     }
+
++    static AdjacentPrefetch create(final View view, final LayoutManager<?> layout) {
++        if (Build.VERSION.SDK_INT >= 33) return new TimelinePrefetch(view, layout);
++        return new AdjacentPrefetch(view, layout);
++    }
++
++    static long deadline(final long frameTime, final float refreshRate, final long preferred) {
++        if (refreshRate <= 0) return 0;
++        final long interval = (long) (NANOS_PER_SECOND / (double) refreshRate);
++        return Math.min(preferred, frameTime + interval - RESERVED_NANOS);
++    }
++
+     void schedule(final int displacement) {
+-        if (displacement == 0 || !mView.isAttachedToWindow()) return;
++        if (displacement == 0 || !mView.isAttachedToWindow()) {
++            cancel();
++            return;
++        }
++        if (Integer.signum(displacement) != Integer.signum(mDisplacement)) cancel();
+         mDisplacement = displacement;
+         if (mScheduled) return;
+         mScheduled = true;
+-        Choreographer.getInstance().postFrameCallback(this);
++        postFrame(Choreographer.getInstance());
++    }
++
++    void postFrame(final Choreographer clock) {
++        clock.postFrameCallback(this);
++    }
++
++    void removeFrame(final Choreographer clock) {
++        clock.removeFrameCallback(this);
+     }
+
+     @Override
+     public void doFrame(final long frameTimeNanos) {
++        afterVsync(frameTimeNanos, Long.MAX_VALUE);
++    }
++
++    final void afterVsync(final long frameTimeNanos, final long preferred) {
+         final Display display = mView.getDisplay();
+-        if (display == null || display.getRefreshRate() <= 0) {
++        mDeadline =
++                deadline(frameTimeNanos, display == null ? 0 : display.getRefreshRate(), preferred);
++        if (mDeadline == 0) {
+             mScheduled = false;
+             return;
+         }
+-        final long interval = (long) (NANOS_PER_SECOND / (double) display.getRefreshRate());
+-        mDeadline = frameTimeNanos + interval - RESERVED_NANOS;
+         mView.post(this);
+     }
+
+@@ -51,8 +80,33 @@ final class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
+
+     void cancel() {
+         if (!mScheduled) return;
+-        Choreographer.getInstance().removeFrameCallback(this);
++        removeFrame(Choreographer.getInstance());
+         mView.removeCallbacks(this);
+         mScheduled = false;
+     }
++
++    @RequiresApi(33)
++    private static final class TimelinePrefetch extends AdjacentPrefetch
++            implements Choreographer.VsyncCallback {
++        private TimelinePrefetch(final View view, final LayoutManager<?> layout) {
++            super(view, layout);
++        }
++
++        @Override
++        void postFrame(final Choreographer clock) {
++            clock.postVsyncCallback(this);
++        }
++
++        @Override
++        void removeFrame(final Choreographer clock) {
++            clock.removeVsyncCallback(this);
++        }
++
++        @Override
++        public void onVsync(final Choreographer.FrameData frame) {
++            afterVsync(
++                    frame.getFrameTimeNanos(),
++                    frame.getPreferredFrameTimeline().getDeadlineNanos());
++        }
++    }
+ }
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
+index 0542cfb..590ca36 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java
+@@ -1275,6 +1275,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+         return adjacentCellPosition(displacement);
+     }
+
++    protected int findSecondAdjacentPosition(
++            final int displacement, final int viewportEnd, final int eviction, final int first) {
++        return INVALID_POSITION;
++    }
++
+     private int adjacentCellPosition(final int displacement) {
+         final int count = getCellCount();
+         if (mCells.size() >= count) return INVALID_POSITION;
+@@ -1290,7 +1295,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+         if (mAdapterViewManager.nanoTime() >= deadline) return;
+         final int position = adjacentPosition(displacement);
+         if (position == INVALID_POSITION) return;
+-        mAdapterViewManager.prefetch(
++        if (!prefetchPosition(position, deadline)) return;
++        if (mAdapterViewManager.getPrefetchCount() < 2 || !usesViewportTiles()) return;
++        if (mAdapterViewManager.nanoTime() >= deadline || mCells.isEmpty()) return;
++        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
++        if (eviction == position) return;
++        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
++        final int second =
++                findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
++        if (second != INVALID_POSITION) {
++            final int before = mAdapterViewManager.mBenchmarkPrefetchBinds;
++            prefetchPosition(second, deadline);
++            mAdapterViewManager.mBenchmarkSecondBinds += mAdapterViewManager.mBenchmarkPrefetchBinds - before;
++        }
++    }
++
++    private boolean prefetchPosition(final int position, final long deadline) {
++        return mAdapterViewManager.prefetch(
+                 mViewGroup,
+                 position,
+                 getChildWidthMeasureSpec(position),
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java
+index 1e4f636..176f29a 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java
+@@ -372,16 +372,28 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+     @Override
+     protected int findAdjacentPosition(
+             final int displacement, final int viewportEnd, final int eviction) {
++        return findEnteringTile(displacement, viewportEnd, eviction, INVALID_POSITION);
++    }
++
++    @Override
++    protected int findSecondAdjacentPosition(
++            final int displacement, final int viewportEnd, final int eviction, final int first) {
++        return findEnteringTile(displacement, viewportEnd, eviction, first);
++    }
++
++    private int findEnteringTile(
++            final int displacement, final int viewportEnd, final int eviction, final int skip) {
+         if (Math.abs((long) displacement) > viewportEnd) return INVALID_POSITION;
+         if (eviction != INVALID_POSITION
+-                && tileEnteringViewport(-displacement, viewportEnd, eviction) == eviction) {
++                && tileEnteringViewport(-displacement, viewportEnd, eviction, INVALID_POSITION)
++                        == eviction) {
+             return INVALID_POSITION;
+         }
+-        return tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION);
++        return tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION, skip);
+     }
+
+     private int tileEnteringViewport(
+-            final int displacement, final int viewportEnd, final int wanted) {
++            final int displacement, final int viewportEnd, final int wanted, final int skip) {
+         final boolean forward = displacement < 0;
+         final GridPatternGroup group = mCells.get(forward ? mCells.size() - 1 : 0);
+         final int edge = forward ? viewportEnd : 0;
+@@ -397,6 +409,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+                         low - start,
+                         high - start,
+                         wanted,
++                        skip,
+                         group);
+         if (tile != INVALID_POSITION) return tile;
+
+@@ -417,7 +430,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+                         mGridPatternLayoutManagerAttributes.getRatio());
+         final long neighborStart = forward ? boundary : boundary - groupExtent(geometry, count);
+         return tileIntersecting(
+-                geometry, first, count, low - neighborStart, high - neighborStart, wanted, null);
++                geometry,
++                first,
++                count,
++                low - neighborStart,
++                high - neighborStart,
++                wanted,
++                skip,
++                null);
+     }
+
+     private int tileIntersecting(
+@@ -427,6 +447,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+             final long low,
+             final long high,
+             final int wanted,
++            final int skip,
+             final GridPatternGroup drawn) {
+         if (wanted != INVALID_POSITION) {
+             final int index = wanted - first;
+@@ -439,6 +460,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
+                 tile >= 0;
+                 tile = mVisibleTiles.nextSetBit(tile + 1)) {
+             final int position = first + tile;
++            if (position == skip) continue;
+             if (drawn != null ? drawn.viewForTile(tile) == null : !isPinned(position))
+                 return position;
+         }
+diff --git a/library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java b/library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java
+index d768536..9e1942b 100644
+--- a/library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java
++++ b/library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java
+@@ -95,6 +95,18 @@ public class AnimationFrameSchedulingTest {
+         return mListView.getChildAt(0);
+     }
+
++    @Test
++    public void prefetchUsesTheEarlierOfThePreferredDeadlineAndTheReservedNextCallback() {
++        final long start = 1_000_000_000L;
++        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 3_000_000))
++                .isEqualTo(start + 3_000_000);
++        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 20_000_000))
++                .isEqualTo(start + 9_000_000);
++        assertThat(AdjacentPrefetch.deadline(start, 100f, Long.MAX_VALUE))
++                .isEqualTo(start + 9_000_000);
++        assertThat(AdjacentPrefetch.deadline(start, 0f, Long.MAX_VALUE)).isZero();
++    }
++
+     @Test
+     public void firstLayout_centersTheFirstCell() {
+         assertThat(mListView.getChildCount()).isGreaterThan(0);
+diff --git a/library/src/test/java/mobi/parchment/widget/adapterview/JumpCacheLayoutManagerTest.java b/library/src/test/java/mobi/parchment/widget/adapterview/JumpCacheLayoutManagerTest.java
+index ecd7b12..f1803a1 100644
+--- a/library/src/test/java/mobi/parchment/widget/adapterview/JumpCacheLayoutManagerTest.java
++++ b/library/src/test/java/mobi/parchment/widget/adapterview/JumpCacheLayoutManagerTest.java
+@@ -94,6 +94,73 @@ public final class JumpCacheLayoutManagerTest {
+                 .isEqualTo(mTiles.label(2));
+     }
+
++    @Test
++    public void pairedPrefetchBindsBothMissingTilesOnceAndReusesThemOnEntry() {
++        mGrid.setItemPrefetchCount(2);
++        mGrid.setItemViewCacheSize(8);
++        enterPairOnNextStep();
++        final LayoutManager<?> manager = mGrid.getLayoutManager();
++        final int before = mTiles.mBinds;
++        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
++        assertThat(mTiles.mBinds - before).isEqualTo(2);
++        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
++        assertThat(mTiles.mBinds - before).isEqualTo(2);
++        assertThat(manager.getViewForPosition(1)).isNull();
++        assertThat(manager.getViewForPosition(2)).isNull();
++        ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
++        assertThat(mTiles.mBinds - before).isEqualTo(2);
++        assertThat(manager.getViewForPosition(2)).isNotNull();
++    }
++
++    @Test
++    public void aSecondCandidateCannotEvictTheFirstEvenAcrossCallbacks() {
++        mGrid.setItemPrefetchCount(2);
++        mGrid.setItemViewCacheSize(1);
++        enterPairOnNextStep();
++        final int before = mTiles.mBinds;
++        final LayoutManager<?> manager = mGrid.getLayoutManager();
++        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
++        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
++        assertThat(mTiles.mBinds - before).isOne();
++    }
++
++    @Test
++    public void pairedPrefetchKeepsBothReturningBindings() {
++        mGrid.setItemPrefetchCount(2);
++        aPrefetchedPageReversalBindsOnlyEnteringTilesWithinTheTwoTileCache();
++    }
++
++    @Test
++    public void disablingPrefetchAndReenablingWithTheBooleanRestoresASingleCandidate() {
++        mGrid.setItemPrefetchCount(2);
++        mGrid.setItemViewCacheSize(8);
++        enterPairOnNextStep();
++        final int before = mTiles.mBinds;
++        final LayoutManager<?> manager = mGrid.getLayoutManager();
++        mGrid.setItemPrefetchCount(0);
++        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
++        assertThat(mTiles.mBinds).isEqualTo(before);
++        mGrid.setItemPrefetchEnabled(true);
++        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
++        assertThat(mTiles.mBinds - before).isOne();
++    }
++
++    @Test(expected = IllegalArgumentException.class)
++    public void aThirdCandidateIsRejected() {
++        mGrid.setItemPrefetchCount(3);
++    }
++
++    @Test(expected = IllegalArgumentException.class)
++    public void aNegativeCandidateCountIsRejected() {
++        mGrid.setItemPrefetchCount(-1);
++    }
++
++    private void enterPairOnNextStep() {
++        moveFrames(-8, 15);
++        ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
++        assertThat(mGrid.getLayoutManager().adjacentPosition(-8)).isOne();
++    }
++
+     @Test
+     public void aRetypedTileAtTheReversalEdgeGetsItsNewBinding() {
+         mGrid.setItemViewCacheSize(2);
+diff --git a/scripts/paired_styled_prefetch.py b/scripts/paired_styled_prefetch.py
+new file mode 100644
+index 0000000..19f7cd5
+--- /dev/null
++++ b/scripts/paired_styled_prefetch.py
+@@ -0,0 +1,88 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++"""Compare single and paired Parchment prefetch or matched engines on styled carousel cards."""
++import argparse
++import hashlib
++import json
++from pathlib import Path
++from statistics import median
++
++from scroll_benchmark import Device, PACKAGE, compare
++
++
++def validate(row, count, cache, engine):
++    reasons = []
++    if row["engine"] != engine:
++        reasons.append("engine")
++    if engine == "parchment":
++        if row.get("requested_prefetch_count") != count or row.get("cache_size") != cache:
++            reasons.append("prefetch_configuration")
++    if not 0 <= row["second_candidate_binds"] <= row["prefetch_binds"] <= row["binds"]:
++        reasons.append("prefetch_counts")
++    if count == 1 and row["second_candidate_binds"]:
++        reasons.append("unexpected_second_bind")
++    if not 0 <= row["rich_text_cpu_ns"] <= row["main_thread_cpu_ns"]:
++        reasons.append("cpu_counters")
++    if row["main_thread_cpu_ns"] <= 0 or (row["binds"] and row["rich_text_cpu_ns"] <= 0):
++        reasons.append("empty_cpu_sample")
++    return reasons
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--serial", required=True)
++    parser.add_argument("--apk", required=True, type=Path)
++    parser.add_argument("--output", required=True, type=Path)
++    parser.add_argument("--cache-size", default=2, type=int)
++    parser.add_argument("--repetitions", default=9, type=int)
++    parser.add_argument("--warmups", default=1, type=int)
++    parser.add_argument("--workload", choices=("reverse", "fling", "steady"), action="append")
++    parser.add_argument("--control", choices=("single", "recycler"), default="single")
++    parser.add_argument("--prepared", action="store_true", help="Pass the same prepared_content Boolean to both arms of a fixture with preparation implemented.")
++    args = parser.parse_args()
++    if args.cache_size < 0 or args.repetitions < 1 or args.warmups < 0:
++        parser.error("invalid cache-size, repetitions or warmups")
++    device = Device(args.serial)
++    device.run("install", "-r", str(args.apk))
++    if "Success" not in device.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE):
++        raise RuntimeError("ART speed compilation failed")
++    meta = dict(apk_sha256=hashlib.sha256(args.apk.read_bytes()).hexdigest(), serial=args.serial,
++                fingerprint=device.run("shell", "getprop", "ro.build.fingerprint"),
++                model=device.run("shell", "getprop", "ro.product.model"))
++    arms = (("parchment", 1), ("parchment", 2)) if args.control == "single" else (("recycler", 1), ("parchment", 2))
++    with args.output.open("x", encoding="utf-8") as stream:
++        for workload in args.workload or ("reverse", "fling"):
++            p95 = []
++            for iteration in range(-args.warmups, args.repetitions):
++                order = arms if iteration % 2 == 0 else arms[::-1]
++                for attempt in range(3):
++                    rows = []
++                    reasons = []
++                    for index, (engine, count) in enumerate(order):
++                        extras = ["--ei", "prefetch_count", str(count), "--ez", "prepared_content", str(args.prepared).lower()]
++                        row = device.trial("carousel", engine, workload, args.cache_size, extras=extras)
++                        reasons.extend(validate(row, count, args.cache_size, engine))
++                        if args.prepared and row.get("prepared_content") is not True:
++                            reasons.append("prepared_content was not enabled in this engine")
++                        row.update(meta, arm_count=count, arm_engine=engine, iteration=iteration, attempt=attempt, order=index)
++                        rows.append(row)
++                    reasons.extend(compare(*rows))
++                    for row in rows:
++                        row.update(comparable=not reasons, comparison_failures=reasons)
++                        stream.write(json.dumps(row, sort_keys=True) + "\n")
++                    stream.flush()
++                    print(workload, iteration, attempt, reasons or "matched", flush=True)
++                    if not reasons:
++                        if iteration >= 0:
++                            by_arm = {row["arm_count"]: row for row in rows}
++                            p95.append(by_arm[2]["p95_ms"] / by_arm[1]["p95_ms"])
++                        break
++                    if any(reason not in ("frames", "dropped_reports", "invalid_reports") for reason in reasons):
++                        raise SystemExit("Semantic mismatch " + str(reasons))
++                else:
++                    raise SystemExit("FrameMetrics did not yield a complete pair")
++            print(workload, "median paired P95 ratio (paired/control)", median(p95), flush=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/scroll_benchmark.py b/scripts/scroll_benchmark.py
+index bc3bc7d..92765d6 100644
+--- a/scripts/scroll_benchmark.py
++++ b/scripts/scroll_benchmark.py
+@@ -65,7 +65,16 @@ def compare(left, right):
+         return ["trial_error"]
+     reasons = [key for key in ("scene", "workload", "start_px", "end_px", "travel_px", "updates")
+                if left[key] != right[key]]
+-    if "page" in (left.get("engine"), right.get("engine")):
++    if any(row.get("fixture") != "styled-listing-v1" for row in (left, right)):
++        reasons.append("fixture")
++    if (not left.get("visible_card_pixels_sha256") or
++            left.get("visible_card_pixels_sha256") != right.get("visible_card_pixels_sha256")):
++        reasons.append("visible_card_pixels_sha256")
++    for row in (left, right):
++        if (row.get("rich_text_binds", -1) != row["binds"] or
++                bool(row["binds"]) != (row.get("rich_text_build_ns", 0) > 0)):
++            reasons.append("rich_text_binds")
++    if left["scene"] == "carousel":
+         if any(row.get("visible_accessible_cards") != 3 for row in (left, right)):
+             reasons.append("visible_accessible_cards")
+     for row in (left, right):
+@@ -96,9 +105,9 @@ class Device:
+                                 timeout=90)
+         return result.stdout.strip()
+
+-    def trial(self, scene, engine, workload, cache_size=None, page_control=False):
++    def trial(self, scene, engine, workload, cache_size=None, page_control=False, extras=()):
+         token = uuid.uuid4().hex
+-        options = []
++        options = list(extras)
+         if cache_size is not None:
+             options.extend(("--ei", "cache_size", str(cache_size)))
+         if page_control:

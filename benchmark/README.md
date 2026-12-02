@@ -2,7 +2,7 @@
 
 The benchmark application compares Parchment with AndroidX RecyclerView 1.4.0. It runs on Android 12 (API 31) or newer and has a non-debuggable, shell-profileable release build. Its local debug signing key allows installation on a test device. The benchmark packages RecyclerView, and the library’s instrumented tests use it as a behavioral control. Parchment’s release AAR has no RecyclerView dependency.
 
-The [physical Pixel 8 measurements](results/pixel-8/README.md) cover 120 Hz scrolling, heavy text cards, display presentation and foreground memory. The [tile virtualization results](results/visible-tiles/README.md) compare the latest changes with the preceding main branch and two RecyclerView controls. The [earlier API 35 results](results/README.md) include all measured pairs and warmups for the ordinary list and circular carousel. To reproduce the 2.3.0 input, build `:library:assembleRelease` from commit `7cd0772` in a separate checkout and use its `library/build/outputs/aar/library-release.aar`.
+The [reuse and preparation comparison](results/pixel-8/recycler-and-input/README.md) records before-and-after Pixel 8 frame times, touch dispatch, prepared text and the cost of long pixel scrolls through variable rows and finite grids. The [earlier runs](results/pixel-8/recycler-and-input/earlier-runs.md) include the emulator controls for those experiments. The [physical Pixel 8 measurements](results/pixel-8/README.md) cover 120 Hz scrolling, heavy text cards, display presentation and foreground memory. The [tile virtualization results](results/visible-tiles/README.md) compare the earlier tile changes with their preceding main branch and two RecyclerView controls. The [earlier API 35 results](results/README.md) include all measured pairs and warmups for the ordinary list and circular carousel. To reproduce the 2.3.0 input, build `:library:assembleRelease` from commit `7cd0772` in a separate checkout and use its `library/build/outputs/aar/library-release.aar`.
 
 Build the two APKs in the same checkout. Supply the release AAR from the baseline revision for the first build. The second build defaults to the library sources in this checkout. Supply `-PbenchmarkAar=/absolute/path/to/candidate.aar` to use a packaged candidate instead.
 
@@ -37,6 +37,19 @@ For the five-card operation probes, use a separate run. These single-frame trial
 python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label candidate --scene list --workload short --workload singleChange --output candidate-operations.jsonl
 ```
 
+### Touch-dispatch workloads
+
+`touchDrag` moves a list 96 px. `touchReverse` moves a list or carousel 96 px forward and 96 px back. `nestedTouchReverse` targets the lower of two independently populated carousels inside a vertical `ScrollView`. The sibling stays visible and the parent has vertical scroll range. Each workload uses a touchscreen `MotionEvent` stream delivered to the view hierarchy once per movement frame. The nested workload dispatches at the scroll parent so interception and coordinate translation take their normal paths.
+
+Before timing, the trial presses down, crosses the device’s touch slop, measures the actual content displacement and drags back to its starting offset while keeping the pointer down. Each measured leg contains sixteen 6 px moves. A stationary 250 ms hold before lifting suppresses a velocity-driven fling. The runner checks the turning point, total travel and ending offset. For the nested trial it also requires zero cumulative travel for the sibling and parent.
+
+```sh
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label touch-list --scene list --workload touchDrag --workload touchReverse --output touch-list.jsonl
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label touch-carousel --scene carousel --workload touchReverse --workload nestedTouchReverse --output touch-carousel.jsonl
+```
+
+These trials exercise in-process gesture recognition, touch dispatch, layout and window rendering. Input starts in a Choreographer callback. Hardware sampling, system input delivery and finger-to-display latency require separate measurements. The scripted `steady` and `reverse` workloads continue to exercise explicit scroll commands. Keep their results in separate comparisons.
+
 ### Page-holder carousel control
 
 Use `--control page` to compare the circular GridPatternView with a horizontal RecyclerView using a PagerSnapHelper and one holder per three-card page. Both controls bind the same cards and labels. The page adapter uses a payload to bind an individual changed card. This control supports the carousel’s steady, reversal, visible-change and deep-jump workloads.
@@ -57,9 +70,59 @@ The window records Android FrameMetrics on a dedicated thread. The measurement i
 | --- | --- | --- |
 | Scrolling layouts | Built-in lists, grids, repeating tile patterns, circular scrolling and snap modes | Linear, grid and staggered grids, replaceable layout managers and snap helpers |
 | List changes | Range and payload notifications, stable-ID snapshots, retained unchanged windows. A visible regroup can rebuild the window. | Adapter notifications and DiffUtil with caller-defined identity and individual edit operations |
-| Prefetch | One adjacent position per widget with an opt-in bound cache | Prioritizes requests across widgets and can prefetch nested RecyclerViews |
-| Nested scrolling | Platform drag consumption and fling handoff | Also dispatches non-touch nested scroll deltas as a fling settles |
+| Prefetch | Per-widget frame budget, one adjacent row or up to two patterned tiles, optional immutable preparation on an application executor | Prioritizes requests across widgets and can prefetch nested RecyclerViews |
+| Nested scrolling | Platform drag and fling handoff, with per-frame settling consumption through the optional AndroidX bridge | Built-in typed nested scrolling during touch and settling |
 | Animations and gestures | Opt-in insert, move, remove and change transitions plus drag and swipe callbacks with accessibility actions | Replaceable ItemAnimator, pre-layout animation support and ItemTouchHelper |
 | Composition | SectionAdapter reserves its view-type capacity. Sections can use positional or globally unique stable IDs. | ConcatAdapter also supports isolated stable IDs and opt-in shared view types |
 
-For an unstructured full refresh or restored state, resolving a moved or missing stable ID in Parchment can scan the adapter on the UI thread. Granular updates carry position mappings. The timed content-update workload uses granular notifications for both current implementations. [AndroidX RecyclerView 1.4.0 source](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.4.0/recyclerview-1.4.0-sources.jar)
+For an unstructured full refresh or restored state, resolving a moved or missing stable ID in Parchment can scan the adapter on the UI thread. Granular updates carry position mappings. The timed content-update workload uses granular notifications for both current implementations. The optional pattern manager lets applications keep their existing RecyclerView adapter, pool and item animator while using finite Parchment tile geometry. [AndroidX integration](../recyclerview/README.md) · [AndroidX RecyclerView 1.4.0 source](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.4.0/recyclerview-1.4.0-sources.jar)
+
+### Variable-row pixel jumps
+
+`VariableExtentBenchmarkInstrumentedTest` mounts 4,096 identical variable-height
+rows on Parchment's measured path, its exact-size index and AndroidX
+LinearLayoutManager. It checks each visible row's position and rectangle against
+the same pixel oracle. Three rounds rotate execution order. The first 48,013 px
+jump builds the index, followed by a reverse jump and a repeat of the forward
+jump. Run on a connected test device with:
+
+```sh
+./gradlew :library:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=mobi.parchment.widget.adapterview.VariableExtentBenchmarkInstrumentedTest
+adb logcat -d -s ParchmentExtentBench:I
+```
+
+Each JSON log entry records binds, creates, measures, size-metadata reads, UI
+thread CPU nanoseconds and elapsed nanoseconds for the synchronous scroll call.
+Initialization, geometry assertions and logging are outside the timed interval.
+Times describe that run. The test gates geometry and operation counts.
+
+### Finite RecyclerView pattern parity
+
+`PatternRecyclerParityInstrumentedTest` runs the same finite two-column square
+pattern through GridPatternView, the optional PatternLayoutManager, and AndroidX
+GridLayoutManager. It checks every visible label and rectangle after scrolling,
+reversing, and jumping 48,000 px. It also flings the optional host through
+PatternSnapHelper and waits for its target group to settle at the padded start.
+
+```sh
+./gradlew :library:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=mobi.parchment.widget.adapterview.PatternRecyclerParityInstrumentedTest
+adb logcat -d -s ParchmentPatternBench:I
+```
+
+For the reconstructed styled-listing count and preparation experiments, run
+the original fixture entry points through the current host capture:
+
+```sh
+python3 scripts/run_styled_fixture.py /tmp/styled-paired/work/scripts/paired_styled_prefetch.py \
+  --serial "$SERIAL" --apk /tmp/styled-paired/final-paired.apk \
+  --output /tmp/count.samples.jsonl --warmups 1 --repetitions 8
+python3 scripts/run_styled_fixture.py /tmp/styled-prepared/work/scripts/prepared_styled.py \
+  --serial "$SERIAL" --apk /tmp/styled-prepared/final-prepared.apk \
+  --output /tmp/prepared.samples.jsonl --warmups 1 --repetitions 8
+```
+
+The wrapper uses the original APK, comparison, arm ordering, extras and output
+schema. The current host waits for a unique marker on its live log stream before
+launching each trial. Use a new output path on each run.

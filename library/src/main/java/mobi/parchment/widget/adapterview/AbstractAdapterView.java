@@ -227,6 +227,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     public void smoothScrollToPosition(final int position) {
+        mNestedDrag.stopFling();
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
         childTouchListener.smoothScrollToPosition(position);
@@ -234,7 +235,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setSelection(final int position) {
+        mNestedDrag.stopFling();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        cancelPrefetch();
         layoutManager.setSelected(position, this);
         requestLayout();
         invalidate();
@@ -254,6 +257,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected void onDetachedFromWindow() {
+        mNestedDrag.stopFling();
         cancelItemInteractions();
         super.onDetachedFromWindow();
         cancelPrefetch();
@@ -294,12 +298,31 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     /** Allows the UI thread to prepare the next row when a frame has sufficient time remaining. */
     public void setItemPrefetchEnabled(final boolean enabled) {
+        setItemPrefetchCount(enabled ? 1 : 0);
+    }
+
+    /**
+     * Sets the maximum number of adjacent items to prepare after a frame (0, 1 or 2). A second item
+     * is considered only by the built-in patterned viewport and uses the same cache budget.
+     */
+    public void setItemPrefetchCount(final int count) {
+        mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(count);
         cancelPrefetch();
-        mAdapterViewInitializer.getAdapterViewManager().setItemPrefetchEnabled(enabled);
         mPrefetch =
-                enabled
-                        ? new AdjacentPrefetch(this, mAdapterViewInitializer.getLayoutManager())
-                        : null;
+                count == 0
+                        ? null
+                        : AdjacentPrefetch.create(this, mAdapterViewInitializer.getLayoutManager());
+    }
+
+    /** Installs a parent connection for finger-up fling frames. Passing null removes it. */
+    public void setNestedFlingConnection(final NestedFlingConnection connection) {
+        mNestedDrag.setFlingConnection(connection);
+    }
+
+    @Override
+    public void setNestedScrollingEnabled(final boolean enabled) {
+        if (!enabled && mNestedDrag != null) mNestedDrag.stopFling();
+        super.setNestedScrollingEnabled(enabled);
     }
 
     private void cancelPrefetch() {
@@ -344,6 +367,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
+        mNestedDrag.stopFling();
         cancelPrefetch();
         cancelItemInteractions();
         mAdapter = adapter;
@@ -356,6 +380,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void onAdapterDataSetChanged() {
+        mNestedDrag.stopFling();
         cancelPrefetch();
         cancelItemInteractions();
         refreshAdapterFocus();
@@ -477,10 +502,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final Animation animation = childTouchListener.getAnimation();
         final AdapterAnimator.State stateDuringTheFrame = childTouchListener.getState();
 
+        mNestedDrag.beforeFlingLayout(animation, stateDuringTheFrame);
         final int frameDisplacement =
                 layOutCells(layoutManager, animation, left, top, right, bottom, movementFrame);
+        if (mNestedDrag.afterFlingLayout(frameDisplacement))
+            childTouchListener.onAnimationStopped();
         childTouchListener.onFrameLaidOut();
         final AdapterAnimator.State state = childTouchListener.getState();
+        if (state != AdapterAnimator.State.flinging) mNestedDrag.stopFling();
         switch (state) {
             case animatingTo:
             case flinging:
@@ -498,7 +527,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 reportTheSelectionAtRest(layoutManager);
                 break;
         }
-        if (mPrefetch != null && movementFrame) mPrefetch.schedule(frameDisplacement);
+        if (mPrefetch != null) mPrefetch.schedule(movementFrame ? frameDisplacement : 0);
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
@@ -619,6 +648,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final int scrollForInput(final int displacement) {
+        mNestedDrag.stopFling();
+        cancelPrefetch();
         final Animation animation =
                 mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
@@ -876,8 +907,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
-            if (!update.changesStructure()) return;
             mView.cancelPrefetch();
+            if (!update.changesStructure()) return;
+            mView.mNestedDrag.stopFling();
             mView.refreshAdapterFocus();
             mView.updateTheEmptyViewVisibility();
         }

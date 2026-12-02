@@ -6,9 +6,17 @@ The examples use Parchment views and a standard Android adapter. This guide foll
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
 
-`setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Notify the adapter whenever its data changes so the widget can invalidate saved bindings.
+`setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Report range edits or submit immutable snapshots so the cache can follow unchanged items across moves, insertions and removals. A full data-set notification invalidates every cached binding.
 
-`setItemPrefetchEnabled(true)` reserves at least one bound slot and lets the UI thread prepare an adjacent row after traversal. The scheduler uses the display interval, an allowance for other work, and observed costs for the row's type. The default is off. Enable it after measuring bind cost and retained memory with the application's real rows.
+`setItemPrefetchEnabled(true)` reserves at least one bound slot and lets the UI thread prepare an adjacent row after traversal. The scheduler uses the display interval, an allowance for other work, and observed costs for the row's type. The default is off. Use `setItemPrefetchCount(2)` to let the built-in patterned viewport consider a second entering tile under the same deadline and cache budget. The boolean setter continues to select one candidate. Profile both settings with the application's rows.
+
+### Row resources
+
+A root view returned by any adapter can implement `mobi.parchment.widget.adapterview.RowLifecycle`. Both callbacks run on the UI thread. In `onRowUnbound()`, cancel work tied to the previous item, such as a thumbnail request. An exact cached row keeps that request across a scroll reversal. A row entering typed scrap receives the callback before an adapter can bind its next item.
+
+In `onRowReleased()`, dispose resources owned by the view itself. Parchment releases these rows on final eviction, adapter replacement and host detachment. A disappearing row keeps its resources until its removal animation releases it.
+
+The optional `parchment-recyclerview` artifact provides `mobi.parchment.recyclerview.PooledRowLayout`. Return it as the adapter row with a pooling-aware view, such as a `ComposeView`, inside. The wrapper keeps descendant resources through typed reuse and dispatches AndroidX's subtree release when Parchment relinquishes the row.
 
 ## XML
 
@@ -534,3 +542,21 @@ the snap position, measured from each cell's own start, so cells of different
 sizes still land on a cell boundary. Both modes wrap when
 `parchment_isCircularScroll` is on and stop at the adapter's ends when it is
 not.
+
+### Lists with known variable row sizes
+
+An adapter can implement `mobi.parchment.widget.adapterview.listview.ItemExtentProvider`
+when it can determine each row's exact scroll-axis measurement from its data and
+the current viewport. Return pixels excluding cell spacing. Return zero for an
+unknown extent. An adapter with one uniform extent can use `FixedItemExtentProvider`
+to avoid building an index.
+
+The first disjoint pixel scroll builds a prefix table, with at most one metadata
+call per row. A warm lookup uses binary search and binds only the destination
+window. The table uses eight bytes per row plus one sentinel, with a 65,536-row
+limit (about 512 KiB). Larger datasets, negative spacing, unavailable metadata
+and measured size disagreements use ordinary measured scrolling. The index is
+discarded on adapter replacement, data notifications, or a child layout request.
+Size, padding, measure specs, layout direction and configuration are checked on
+reuse. If offscreen size metadata changes independently, update the provider's
+`getItemExtentGeneration()` token before the next scroll.

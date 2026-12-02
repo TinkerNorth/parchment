@@ -1,0 +1,1243 @@
+diff --git a/benchmark/src/candidate/java/mobi/parchment/widget/adapterview/BenchmarkPreparations.java b/benchmark/src/candidate/java/mobi/parchment/widget/adapterview/BenchmarkPreparations.java
+new file mode 100644
+index 0000000..ec980c1
+--- /dev/null
++++ b/benchmark/src/candidate/java/mobi/parchment/widget/adapterview/BenchmarkPreparations.java
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.widget.adapterview;
++
++import android.view.View;
++
++/** Exposes the same two-result preparation queue to the RecyclerView control in this fixture. */
++public final class BenchmarkPreparations<K,V> {
++    private final ItemPreparations<K,V> mQueue;
++
++    public BenchmarkPreparations(final ItemContentAdapter<K,V> adapter) {
++        mQueue = new ItemPreparations<>(adapter);
++    }
++    public void predict(final int position, final int width, final int height) {
++        mQueue.readyForView(position, width, height);
++    }
++    public boolean bind(final int position, final int width, final int height, final View view) {
++        return mQueue.bindIfReady(position, width, height, view, null) != null;
++    }
++    public void cancel() {mQueue.clear();}
++}
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+index 08e0894..fdbc080 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+@@ -68,7 +68,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+         mEngine = getIntent().getStringExtra("engine");
+         mToken = getIntent().getStringExtra("token");
+         mFlingVelocity = getMatchedFlingVelocity();
+-        final Cards cards = new Cards(pattern);
++        final Cards cards = new Cards(pattern, getIntent().getBooleanExtra("prepared_content", false));
+         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
+         mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
+         mSurface = createSurface(cards);
+@@ -116,6 +116,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+         Choreographer.getInstance().removeFrameCallback(this);
+         getWindow().removeOnFrameMetricsAvailableListener(mFrames);
+         mMetricsThread.quitSafely();
++        mSurface.mCards.close();
+         super.onDestroy();
+     }
+
+@@ -260,6 +261,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
+         final JSONObject result = new JSONObject();
+         try {
+             mFrames.report(result, mStart, mEnd);
++            mSurface.mCards.recordPreparation(result);
+             result.put("main_thread_cpu_ns", mUiCpuNs);
+             result.put("rich_text_cpu_ns", mTextCpuNs);
+             result.put("prefetch_binds", mPrefetchBinds);
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+index ef817e6..6150812 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+@@ -33,6 +33,13 @@ final class Cards {
+     final boolean mPattern;
+     private final String[] mTitles = new String[COUNT];
+     private final int[] mRevisions = new int[COUNT];
++    final boolean mPrepared;
++    private final java.util.concurrent.ExecutorService mExecutor;
++    private volatile WorkerStats mWorkers = new WorkerStats();
++    private WorkerStats mWarmWorkers;
++    int mPreparedHits;
++    private int mWarmBinds;
++    private int mWarmHits;
+     long mRichTextNs;
+     long mRichTextCpuNs;
+     long mMaxRichTextNs;
+@@ -41,7 +48,11 @@ final class Cards {
+     int mLayouts;
+     int mMeasures;
+
+-    Cards(final boolean pattern) {
++    Cards(final boolean pattern) { this(pattern, false); }
++
++    Cards(final boolean pattern, final boolean prepared) {
++        mPrepared = prepared;
++        mExecutor = prepared ? java.util.concurrent.Executors.newSingleThreadExecutor() : null;
+         mPattern = pattern;
+         for (int i = 0; i < COUNT; i++) mTitles[i] = Integer.toString(i);
+     }
+@@ -71,7 +82,45 @@ final class Cards {
+         mRevisions[position]++;
+     }
+
++    void close() { if (mExecutor != null) mExecutor.shutdownNow(); }
++
++    void recordPreparation(final org.json.JSONObject result) throws org.json.JSONException {
++        result.put("prepared_content", mPrepared);
++        result.put("warmup_ui_prepared_binds", mWarmHits);
++        result.put("warmup_ui_fallback_binds", mWarmBinds - mWarmHits);
++        result.put("ui_prepared_binds", mPreparedHits);
++        result.put("ui_fallback_binds", mBinds - mPreparedHits);
++        if (mWarmWorkers != null) mWarmWorkers.report(result, "warmup_");
++        mWorkers.report(result, "");
++    }
++
++    private static final class WorkerStats {
++        private int mStarted;
++        private int mCompleted;
++        private int mCancelled;
++        private long mCpu;
++        private long mWall;
++
++        synchronized void start() { mStarted++; }
++        synchronized void finish(final long cpu, final long wall, final boolean cancelled) {
++            mCompleted++; if (cancelled) mCancelled++;
++            mCpu += cpu; mWall += wall;
++        }
++        synchronized void report(final org.json.JSONObject result, final String prefix) throws org.json.JSONException {
++            result.put(prefix + "worker_started", mStarted);
++            result.put(prefix + "worker_finished", mCompleted);
++            result.put(prefix + "worker_cancelled_at_finish", mCancelled);
++            result.put(prefix + "worker_cpu_ns", mCpu);
++            result.put(prefix + "worker_wall_ns", mWall);
++        }
++    }
++
+     void resetOperations() {
++        mWarmBinds = mBinds;
++        mWarmHits = mPreparedHits;
++        mWarmWorkers = mWorkers;
++        mWorkers = new WorkerStats();
++        mPreparedHits = 0;
+         mRichTextCpuNs = 0;
+         mRichTextNs = 0;
+         mMaxRichTextNs = 0;
+@@ -95,12 +144,20 @@ final class Cards {
+     }
+
+     void bind(final Card view, final int virtualPosition) {
++        bind(view, virtualPosition, null);
++    }
++
++    void bind(final Card view, final int virtualPosition, final StaticLayout prepared) {
+         final int position = Math.floorMod(virtualPosition, COUNT);
+         view.mPosition = position;
+         view.mRevision = mRevisions[position];
+         final long cpuStart = android.os.Debug.threadCpuTimeNanos();
+         final long started = System.nanoTime();
+-        final CharSequence label = view.mLabel.bind(position, view.mRevision, width(position));
++        final StaticLayout layout = prepared != null ? prepared : Listing.build(position, view.mRevision, width(position));
++        view.mLabel.mLayout = layout;
++        view.mLabel.invalidate();
++        final CharSequence label = layout.getText().toString();
++        if (prepared != null) mPreparedHits++;
+         final long elapsed = System.nanoTime() - started;
+         mRichTextCpuNs += android.os.Debug.threadCpuTimeNanos() - cpuStart;
+         mRichTextNs += elapsed;
+@@ -172,17 +229,17 @@ final class Cards {
+
+     private static final class Listing extends View {
+         private static final int INSET = 3;
+-        private final TextPaint mPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+         private StaticLayout mLayout;
+
+         Listing(final Context context) {
+             super(context);
+-            mPaint.setColor(Color.WHITE);
+-            mPaint.setTextSize(10);
+-            mPaint.setTextLocale(java.util.Locale.ENGLISH);
+         }
+
+-        String bind(final int position, final int revision, final int width) {
++        static StaticLayout build(final int position, final int revision, final int width) {
++            final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
++            paint.setColor(Color.WHITE);
++            paint.setTextSize(10);
++            paint.setTextLocale(java.util.Locale.ENGLISH);
+             final String text = listingText(position, revision);
+             final int titleEnd = text.indexOf('\n');
+             final int footerStart = text.lastIndexOf('\n') + 1;
+@@ -192,15 +249,13 @@ final class Cards {
+             styled.setSpan(new RelativeSizeSpan(1.12f), 0, titleEnd, flags);
+             styled.setSpan(new ForegroundColorSpan(0xffe8dfad), footerStart, text.length(), flags);
+             styled.setSpan(new StyleSpan(Typeface.ITALIC), footerStart, text.length(), flags);
+-            mLayout =
+-                    StaticLayout.Builder.obtain(
+-                                    styled, 0, styled.length(), mPaint, width - 2 * INSET)
++            final android.text.SpannedString textSnapshot = new android.text.SpannedString(styled);
++            return StaticLayout.Builder.obtain(
++                                    textSnapshot, 0, textSnapshot.length(), paint, width - 2 * INSET)
+                             .setIncludePad(false)
+                             .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+                             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
+                             .build();
+-            invalidate();
+-            return text;
+         }
+
+         @Override
+@@ -215,7 +270,9 @@ final class Cards {
+         }
+     }
+
+-    static final class PlatformAdapter extends BenchmarkAdapter {
++    record Key(int position, int revision, int width) {}
++
++    static final class PlatformAdapter extends BenchmarkAdapter implements mobi.parchment.widget.adapterview.ItemContentAdapter<Key, StaticLayout> {
+         private final Cards mCards;
+
+         PlatformAdapter(final Cards cards) {
+@@ -227,6 +284,32 @@ final class Cards {
+             return COUNT;
+         }
+
++        @Override public java.util.concurrent.Executor getItemPreparationExecutor() { return mCards.mExecutor; }
++
++        @Override public Key getItemPreparationKey(final int position, final int widthSpec, final int heightSpec) {
++            if (!mCards.mPrepared) return null;
++            return new Key(position, mCards.mRevisions[position], mCards.width(position));
++        }
++
++        @Override public StaticLayout prepareItemContent(final Key key, final android.os.CancellationSignal cancellation) {
++            final WorkerStats stats = mCards.mWorkers;
++            stats.start();
++            final long cpu = android.os.Debug.threadCpuTimeNanos();
++            final long wall = System.nanoTime();
++            try {
++                if (cancellation.isCanceled()) return null;
++                return Listing.build(key.position(), key.revision(), key.width());
++            } finally {
++                stats.finish(android.os.Debug.threadCpuTimeNanos() - cpu, System.nanoTime() - wall, cancellation.isCanceled());
++            }
++        }
++
++        @Override public View bindPreparedItem(final int position, final View convert, final ViewGroup parent, final StaticLayout content) {
++            final Card card = convert == null ? mCards.create(parent, getItemViewType(position), false) : (Card) convert;
++            mCards.bind(card, position, content);
++            return card;
++        }
++
+         @Override
+         public Object getItem(final int position) {
+             return mCards.mTitles[position];
+@@ -275,11 +358,21 @@ final class Cards {
+     static final class RecyclerAdapter extends RecyclerView.Adapter<Holder> {
+         private final Cards mCards;
+
++        private final mobi.parchment.widget.adapterview.BenchmarkPreparations<Key, StaticLayout> mPreparations;
+         RecyclerAdapter(final Cards cards) {
+             mCards = cards;
++            mPreparations = cards.mPrepared ? new mobi.parchment.widget.adapterview.BenchmarkPreparations<>(new PlatformAdapter(cards)) : null;
+             setHasStableIds(true);
+         }
+
++        void observe(final int virtualPosition) {
++            if (mPreparations == null) return;
++            final int position = Math.floorMod(virtualPosition, COUNT);
++            mPreparations.predict(position, mCards.width(position), mCards.height(position));
++        }
++
++        void cancel() { if (mPreparations != null) mPreparations.cancel(); }
++
+         @Override
+         public int getItemCount() {
+             return mCards.mPattern ? VIRTUAL_BASE * 2 : COUNT;
+@@ -302,6 +395,8 @@ final class Cards {
+
+         @Override
+         public void onBindViewHolder(final Holder holder, final int position) {
++            final int logical = Math.floorMod(position, COUNT);
++            if (mPreparations != null && mPreparations.bind(logical, mCards.width(logical), mCards.height(logical), holder.mCard)) return;
+             mCards.bind(holder.mCard, position);
+         }
+     }
+diff --git a/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java b/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java
+index b350f9e..2a2f516 100644
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Surface.java
+@@ -183,9 +183,10 @@ abstract class Surface {
+         AndroidX(final Context context, final Cards cards) {
+             super(cards);
+             mView = new RecyclerView(context);
++            mAdapter = new Cards.RecyclerAdapter(cards);
+             if (cards.mPattern) {
+                 final GridLayoutManager grid =
+-                        new GridLayoutManager(context, 2, RecyclerView.HORIZONTAL, false);
++                        cards.mPrepared ? new PreparingGrid(context, mAdapter) : new GridLayoutManager(context, 2, RecyclerView.HORIZONTAL, false);
+                 grid.setSpanSizeLookup(new Cards.Spans());
+                 mLayout = grid;
+                 new GroupSnap().attachToRecyclerView(mView);
+@@ -195,7 +196,6 @@ abstract class Surface {
+             mView.setLayoutManager(mLayout);
+             // Content-only updates use the same fixed geometry and never animate changed rows.
+             mView.setItemAnimator(null);
+-            mAdapter = new Cards.RecyclerAdapter(cards);
+             mView.setAdapter(mAdapter);
+         }
+
+@@ -223,17 +223,46 @@ abstract class Surface {
+
+         @Override
+         void jump(final int position) {
++            mAdapter.cancel();
+             mLayout.scrollToPositionWithOffset(virtual(position), 0);
+         }
+
+         @Override
+         void changed(final int position) {
+             mCards.update(position);
++            mAdapter.cancel();
+             final int drawn = mView.getChildAdapterPosition(firstVisible());
+             mAdapter.notifyItemChanged(drawn);
+         }
+     }
+
++    private static final class PreparingGrid extends GridLayoutManager implements RecyclerView.LayoutManager.LayoutPrefetchRegistry {
++        private final Cards.RecyclerAdapter mCards;
++        private LayoutPrefetchRegistry mRegistry;
++        private int mBudget;
++        private int mDirection;
++
++        PreparingGrid(final Context context, final Cards.RecyclerAdapter cards) {
++            super(context, 2, RecyclerView.HORIZONTAL, false);
++            mCards = cards;
++        }
++
++        @Override public void collectAdjacentPrefetchPositions(final int dx, final int dy, final RecyclerView.State state, final LayoutPrefetchRegistry registry) {
++            final int direction = Integer.signum(dx);
++            if (direction != mDirection) mCards.cancel();
++            mDirection = direction;
++            mBudget = 2;
++            mRegistry = registry;
++            try { super.collectAdjacentPrefetchPositions(dx, dy, state, this); }
++            finally { mRegistry = null; }
++        }
++
++        @Override public void addPosition(final int position, final int distance) {
++            mRegistry.addPosition(position, distance);
++            if (mBudget > 0) { mBudget--; mCards.observe(position); }
++        }
++    }
++
+     private static final class GroupSnap extends LinearSnapHelper {
+         private static int start(final View card) {
+             return card.getLeft() - (((Cards.Card) card).mPosition % 3 == 0 ? 0 : Cards.BREADTH);
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+index 2bf6fac..79534b1 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
+@@ -27,6 +27,7 @@ public class AdapterViewManager {
+     // Prior bindings precede the outgoing window in mBound until its replacement is attached.
+     private int mPriorBindings;
+     private int mPriorBindingBudget = NO_BOUND_JUMP;
++    private int mPartialJumpRemaining = NO_BOUND_JUMP;
+     private int mCacheSize;
+     public int mBenchmarkPrefetchBinds;
+     public int mBenchmarkSecondBinds;
+@@ -35,6 +36,7 @@ public class AdapterViewManager {
+
+     private static final class Pool {
+         private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
++        private int mJumpDonors;
+         private long mCreateCost;
+         private long mReuseCost;
+
+@@ -58,6 +60,7 @@ public class AdapterViewManager {
+     }
+
+     private Adapter mAdapter;
++    private ItemPreparations<?, ?> mPreparations;
+
+     private static final class Entry {
+         private final View mView;
+@@ -74,7 +77,38 @@ public class AdapterViewManager {
+     }
+
+     void discard(final View row) {
+-        mAttached.remove(row);
++        if (mAttached.remove(row) == null || !(row instanceof RowLifecycle)) return;
++        if (row.isAttachedToWindow()) {
++            row.addOnAttachStateChangeListener(ReleaseAfterDetach.INSTANCE);
++        } else {
++            releaseBound(row);
++        }
++    }
++
++    private static final class ReleaseAfterDetach implements View.OnAttachStateChangeListener {
++        private static final ReleaseAfterDetach INSTANCE = new ReleaseAfterDetach();
++
++        @Override
++        public void onViewAttachedToWindow(final View row) {}
++
++        @Override
++        public void onViewDetachedFromWindow(final View row) {
++            row.removeOnAttachStateChangeListener(this);
++            releaseBound(row);
++        }
++    }
++
++    private static void unbind(final View row) {
++        if (row instanceof RowLifecycle) ((RowLifecycle) row).onRowUnbound();
++    }
++
++    private static void release(final View row) {
++        if (row instanceof RowLifecycle) ((RowLifecycle) row).onRowReleased();
++    }
++
++    private static void releaseBound(final View row) {
++        unbind(row);
++        release(row);
+     }
+
+     public void recycle(final View removedView) {
+@@ -83,9 +117,17 @@ public class AdapterViewManager {
+     }
+
+     private void addToScrap(final Entry entry) {
+-        if (entry.mType == Adapter.IGNORE_ITEM_VIEW_TYPE || entry.mView.hasTransientState()) return;
++        if (!canKeepBinding(entry)) {
++            releaseBound(entry.mView);
++            return;
++        }
++        unbind(entry.mView);
+         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
+-        if (scrap.size() < mScrapLimit) scrap.addLast(entry);
++        if (scrap.size() < mScrapLimit && !entry.mView.hasTransientState()) {
++            scrap.addLast(entry);
++        } else {
++            release(entry.mView);
++        }
+     }
+
+     public void setItemViewCacheSize(final int size) {
+@@ -107,6 +149,7 @@ public class AdapterViewManager {
+         if (count < 0 || count > 2) {
+             throw new IllegalArgumentException("Item prefetch count must be between 0 and 2");
+         }
++        if (count == 0) cancelPreparedContent();
+         mPrefetchCount = count;
+         trimBoundViews(capacity());
+     }
+@@ -158,7 +201,9 @@ public class AdapterViewManager {
+         } else {
+             bound = adapter.getView(position, view, parent, payload);
+         }
+-        return bound == view;
++        if (bound == view) return true;
++        releaseBound(bound);
++        return false;
+     }
+
+     private int capacity() {
+@@ -168,16 +213,32 @@ public class AdapterViewManager {
+     void beginJump(final int outgoingViewCount, final boolean bindingsAreCurrent) {
+         finishJump();
+         final int limit = capacity();
+-        if (bindingsAreCurrent && outgoingViewCount > 0 && outgoingViewCount <= limit) {
+-            mPriorBindingBudget = limit - outgoingViewCount;
++        if (bindingsAreCurrent && outgoingViewCount > 0 && limit > 0) {
++            mPriorBindingBudget = Math.max(0, limit - outgoingViewCount);
++            if (outgoingViewCount > limit) reserveJumpDonors(limit);
+             mPriorBindings = mBound.size();
+         }
+         mScrapLimit = Math.max(MAX_SCRAP_PER_TYPE, outgoingViewCount);
+     }
+
++    private void reserveJumpDonors(final int limit) {
++        mPartialJumpRemaining = limit;
++        for (final Pool pool : mScrap) {
++            pool.mJumpDonors = 0;
++            for (final Entry scrap : pool.mViews) {
++                if (!scrap.mView.hasTransientState()) pool.mJumpDonors++;
++            }
++        }
++        for (final Entry prior : mBound) {
++            if (!prior.mView.hasTransientState()) mScrap.get(prior.mType).mJumpDonors++;
++        }
++    }
++
+     void keepJumpTarget(final View view) {
+         final Entry entry = mAttached.remove(view);
++        if (entry == null) return;
+         if (canKeepBinding(entry)) mJumpTarget = entry;
++        else releaseBound(view);
+     }
+
+     void finishJump() {
+@@ -194,13 +255,14 @@ public class AdapterViewManager {
+             trimScrap(Integer.MAX_VALUE);
+         }
+         mScrapLimit = MAX_SCRAP_PER_TYPE;
++        mPartialJumpRemaining = NO_BOUND_JUMP;
+     }
+
+     private void trimScrap(final int budget) {
+         int remaining = budget;
+         for (final Pool pool : mScrap) {
+             final int limit = Math.min(remaining, MAX_SCRAP_PER_TYPE);
+-            while (pool.mViews.size() > limit) pool.mViews.removeLast();
++            while (pool.mViews.size() > limit) release(pool.mViews.removeLast().mView);
+             remaining -= pool.mViews.size();
+         }
+     }
+@@ -211,17 +273,53 @@ public class AdapterViewManager {
+             return;
+         }
+         final Entry entry = mAttached.remove(view);
+-        if (canKeepBinding(entry)) mBound.add(entry);
++        if (entry == null) return;
++        if (!canKeepBinding(entry)) {
++            releaseBound(view);
++            return;
++        }
++        if (mPartialJumpRemaining != NO_BOUND_JUMP) {
++            final Pool pool = mScrap.get(entry.mType);
++            if (mPartialJumpRemaining == 0 || pool.mJumpDonors == 0) {
++                addToScrap(entry);
++                return;
++            }
++            mPartialJumpRemaining--;
++            pool.mJumpDonors--;
++        }
++        mBound.add(entry);
+     }
+
+     private static boolean canKeepBinding(final Entry entry) {
+-        return entry != null
+-                && entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE
+-                && !entry.mView.hasTransientState();
++        return entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE && !entry.mView.hasTransientState();
++    }
++
++    void updateBoundViews(final AdapterUpdate update) {
++        mBindingGeneration++;
++        cancelPreparedContent();
++        if (mJumpTarget != null && !remapUnchanged(mJumpTarget, update)) {
++            addToScrap(mJumpTarget);
++            mJumpTarget = null;
++        }
++        for (int index = mBound.size() - 1; index >= 0; index--) {
++            if (!remapUnchanged(mBound.get(index), update)) addToScrap(removeBound(index));
++        }
++    }
++
++    private boolean remapUnchanged(final Entry entry, final AdapterUpdate update) {
++        final int next = update.mapPosition(entry.mPosition);
++        if (next == LayoutManager.INVALID_POSITION
++                || update.payloadAt(next) != AdapterUpdate.UNCHANGED) return false;
++        if (entry.mView.hasTransientState() || mAdapter.getItemViewType(next) != entry.mType)
++            return false;
++        if (entry.mId != null && mAdapter.getItemId(next) != entry.mId.longValue()) return false;
++        entry.mPosition = next;
++        return true;
+     }
+
+     void invalidateBoundViews() {
+         mBindingGeneration++;
++        cancelPreparedContent();
+         finishJump();
+         trimBoundViews(0);
+     }
+@@ -249,7 +347,7 @@ public class AdapterViewManager {
+             final Entry entry = mBound.get(index);
+             if (entry.mPosition != position || entry.mType != type) continue;
+             if (!entry.mView.hasTransientState()) return index;
+-            removeBound(index);
++            releaseBound(removeBound(index).mView);
+         }
+         return -1;
+     }
+@@ -261,7 +359,10 @@ public class AdapterViewManager {
+
+     private Entry takeScrap(final Pool pool, final int type) {
+         Entry scrap = pool.mViews.pollFirst();
+-        while (scrap != null && scrap.mView.hasTransientState()) scrap = pool.mViews.pollFirst();
++        while (scrap != null && scrap.mView.hasTransientState()) {
++            release(scrap.mView);
++            scrap = pool.mViews.pollFirst();
++        }
+         if (scrap != null || mPriorBindingBudget == NO_BOUND_JUMP) return scrap;
+         for (int index = 0;
+                 index < mPriorBindings && mPriorBindings > mPriorBindingBudget;
+@@ -269,7 +370,10 @@ public class AdapterViewManager {
+             final Entry prior = mBound.get(index);
+             if (prior.mType != type) continue;
+             removeBound(index);
+-            if (!prior.mView.hasTransientState()) return prior;
++            final boolean reusable = !prior.mView.hasTransientState();
++            unbind(prior.mView);
++            if (reusable && !prior.mView.hasTransientState()) return prior;
++            release(prior.mView);
+             index--;
+         }
+         return null;
+@@ -289,8 +393,14 @@ public class AdapterViewManager {
+         if (mPrefetchCount == 0 || position < 0 || position >= getAdapterCount()) return false;
+         final int generation = mBindingGeneration;
+         final int type = mAdapter.getItemViewType(position);
+-        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
++        if (generation != mBindingGeneration || type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
+         if (cachedIndex(position, type) >= 0) return true;
++        if (mPreparations != null) {
++            if (nanoTime() >= deadline) return false;
++            final boolean ready = mPreparations.readyForView(position, width, height);
++            if (generation != mBindingGeneration || mPrefetchCount == 0) return false;
++            if (!ready) return true;
++        }
+         final long estimate = mScrap.get(type).estimatedCost();
+         if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
+         final View view = getView(parent, position, width, height);
+@@ -334,7 +444,14 @@ public class AdapterViewManager {
+         final Entry scrap = pool == null ? null : takeScrap(pool, type);
+         final View convert = scrap == null ? null : scrap.mView;
+         final long start = mPrefetchCount != 0 ? nanoTime() : 0;
+-        final View view = mAdapter.getView(position, convert, viewGroup);
++        final View view;
++        try {
++            view = bindView(position, convert, viewGroup, widthMeasureSpec, heightMeasureSpec);
++        } catch (final RuntimeException | Error failure) {
++            release(convert);
++            throw failure;
++        }
++        if (view != convert) release(convert);
+         final boolean reused = view == convert && scrap != null;
+         final Entry entry = reused ? scrap : new Entry(view, type);
+         entry.mPosition = position;
+@@ -344,6 +461,24 @@ public class AdapterViewManager {
+         return view;
+     }
+
++    private View bindView(
++            final int position,
++            final View convert,
++            final ViewGroup parent,
++            final int width,
++            final int height) {
++        if (mPreparations != null) {
++            final View prepared =
++                    mPreparations.bindIfReady(position, width, height, convert, parent);
++            if (prepared != null) return prepared;
++        }
++        return mAdapter.getView(position, convert, parent);
++    }
++
++    void cancelPreparedContent() {
++        if (mPreparations != null) mPreparations.clear();
++    }
++
+     private View takeView(
+             final Entry entry, final int width, final int height, final boolean fresh) {
+         final View view = entry.mView;
+@@ -392,28 +527,33 @@ public class AdapterViewManager {
+
+     public void setAdapter(final Adapter adapter) {
+         mBindingGeneration++;
++        cancelPreparedContent();
+         mDataSetObserverManager.setAdapter(adapter);
+         mAdapter = adapter;
++        mPreparations =
++                adapter instanceof ItemContentAdapter
++                        ? new ItemPreparations<>((ItemContentAdapter<?, ?>) adapter)
++                        : null;
+
+         final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
+
+-        mJumpTarget = null;
+-        mScrapLimit = MAX_SCRAP_PER_TYPE;
+-        mPriorBindingBudget = NO_BOUND_JUMP;
+-        mPriorBindings = 0;
+-        mBound.clear();
++        clearRecycledViews();
++        for (final Entry entry : mAttached.values()) releaseBound(entry.mView);
++        mAttached.clear();
+         mScrap.clear();
+         for (int index = 0; index < typeCount; index++) mScrap.add(new Pool());
+-        mAttached.clear();
+     }
+
+     public void clearRecycledViews() {
++        cancelPreparedContent();
++        if (mJumpTarget != null) releaseBound(mJumpTarget.mView);
+         mJumpTarget = null;
+         mScrapLimit = MAX_SCRAP_PER_TYPE;
+         mPriorBindingBudget = NO_BOUND_JUMP;
++        mPartialJumpRemaining = NO_BOUND_JUMP;
+         mPriorBindings = 0;
+-        mBound.clear();
+-        for (final Pool pool : mScrap) pool.mViews.clear();
++        while (!mBound.isEmpty()) releaseBound(mBound.remove(mBound.size() - 1).mView);
++        trimScrap(0);
+     }
+
+     public void registerDataSetObserver(final DataSetObserver dataSetObserver) {
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java b/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java
+index 77a13e6..c377522 100644
+--- a/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdjacentPrefetch.java
+@@ -79,6 +79,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
+     }
+
+     void cancel() {
++        mLayout.getAdapterViewManager().cancelPreparedContent();
+         if (!mScheduled) return;
+         removeFrame(Choreographer.getInstance());
+         mView.removeCallbacks(this);
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/ItemContentAdapter.java b/library/src/main/java/mobi/parchment/widget/adapterview/ItemContentAdapter.java
+new file mode 100644
+index 0000000..42852fc
+--- /dev/null
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/ItemContentAdapter.java
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.widget.adapterview;
++
++import android.os.CancellationSignal;
++import android.view.View;
++import android.view.ViewGroup;
++import androidx.annotation.MainThread;
++import androidx.annotation.WorkerThread;
++import java.util.concurrent.Executor;
++
++/** Optional immutable content preparation for adapters with item prefetch enabled. */
++public interface ItemContentAdapter<K, V> {
++    /** Returns the application's background executor. */
++    @MainThread
++    Executor getItemPreparationExecutor();
++
++    /**
++     * Captures an immutable input. Equal inputs must identify the same item content, revision and
++     * relevant configuration. Return null to use the ordinary binder for this item.
++     */
++    @MainThread
++    K getItemPreparationKey(int position, int widthMeasureSpec, int heightMeasureSpec);
++
++    /** Computes content using only the captured input. Return null when no result is available. */
++    @WorkerThread
++    V prepareItemContent(K input, CancellationSignal cancellation);
++
++    /** Runs on a full bind with a current, completed result and the usual recyclable view. */
++    @MainThread
++    View bindPreparedItem(int position, View convertView, ViewGroup parent, V content);
++}
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/ItemPreparations.java b/library/src/main/java/mobi/parchment/widget/adapterview/ItemPreparations.java
+new file mode 100644
+index 0000000..7c64dba
+--- /dev/null
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/ItemPreparations.java
+@@ -0,0 +1,173 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.widget.adapterview;
++
++import android.os.CancellationSignal;
++import android.os.Looper;
++import android.view.View;
++import android.view.ViewGroup;
++import java.lang.ref.WeakReference;
++import java.util.ArrayList;
++import java.util.concurrent.RejectedExecutionException;
++
++final class ItemPreparations<K, V> {
++    private static final int CAPACITY = 2;
++    private final ItemContentAdapter<K, V> mAdapter;
++    private final ArrayList<Job<K, V>> mItems = new ArrayList<>(CAPACITY);
++    private final Worker mWorker = new Worker(this);
++    private boolean mScheduled;
++    private int mGeneration;
++
++    ItemPreparations(final ItemContentAdapter<K, V> adapter) {
++        mAdapter = adapter;
++    }
++
++    // All snapshot access and view binding take place on the host thread. Only the worker
++    // chooses an unstarted job under the same lock, then computes outside it.
++    boolean readyForView(final int position, final int width, final int height) {
++        final int generation = mGeneration;
++        final K key = mAdapter.getItemPreparationKey(position, width, height);
++        if (generation != mGeneration) return false;
++        if (key == null) return true;
++        final Job<K, V> job;
++        final Job<K, V> discarded;
++        final boolean schedule;
++        synchronized (mItems) {
++            final int previous = indexOf(position);
++            if (previous >= 0) {
++                final Job<K, V> cached = mItems.get(previous);
++                if (cached.matches(key, width, height)) return cached.mDone;
++                discarded = mItems.remove(previous);
++            } else if (mItems.size() == CAPACITY) {
++                discarded = mItems.remove(0);
++            } else {
++                discarded = null;
++            }
++            job = new Job<>(position, key, width, height);
++            mItems.add(job);
++            schedule = !mScheduled;
++            mScheduled = true;
++        }
++        if (discarded != null) discarded.mStop.cancel();
++        if (schedule) {
++            try {
++                mAdapter.getItemPreparationExecutor().execute(mWorker);
++            } catch (final RejectedExecutionException unavailable) {
++                synchronized (mItems) {
++                    mScheduled = false;
++                }
++                clear();
++                return true;
++            }
++        }
++        return job.mDone;
++    }
++
++    View bindIfReady(
++            final int position,
++            final int width,
++            final int height,
++            final View convert,
++            final ViewGroup parent) {
++        final Job<K, V> job;
++        synchronized (mItems) {
++            final int index = indexOf(position);
++            if (index < 0) return null;
++            job = mItems.remove(index);
++        }
++        if (!job.mDone) {
++            job.mStop.cancel();
++            return null;
++        }
++        if (job.mContent == null) return null;
++        final int generation = mGeneration;
++        final K key = mAdapter.getItemPreparationKey(position, width, height);
++        if (generation != mGeneration || !job.matches(key, width, height)) return null;
++        return mAdapter.bindPreparedItem(position, convert, parent, job.mContent);
++    }
++
++    void clear() {
++        mGeneration++;
++        while (true) {
++            final Job<K, V> removed;
++            synchronized (mItems) {
++                if (mItems.isEmpty()) return;
++                removed = mItems.remove(mItems.size() - 1);
++            }
++            removed.mStop.cancel();
++        }
++    }
++
++    private int indexOf(final int position) {
++        for (int index = 0; index < mItems.size(); index++) {
++            if (mItems.get(index).mPosition == position) return index;
++        }
++        return -1;
++    }
++
++    private Job<K, V> next() {
++        synchronized (mItems) {
++            for (int index = 0; index < mItems.size(); index++) {
++                final Job<K, V> job = mItems.get(index);
++                if (!job.mStarted) {
++                    job.mStarted = true;
++                    return job;
++                }
++            }
++            mScheduled = false;
++            return null;
++        }
++    }
++
++    private void drain() {
++        final boolean background = Thread.currentThread() != Looper.getMainLooper().getThread();
++        for (Job<K, V> job = next(); job != null; job = next()) {
++            try {
++                if (background && !job.mStop.isCanceled()) {
++                    job.mContent = mAdapter.prepareItemContent(job.mKey, job.mStop);
++                }
++            } catch (final RuntimeException unavailable) {
++                job.mContent = null;
++            } finally {
++                job.mDone = true;
++            }
++        }
++    }
++
++    private static final class Worker implements Runnable {
++        private final WeakReference<ItemPreparations<?, ?>> mOwner;
++
++        Worker(final ItemPreparations<?, ?> owner) {
++            mOwner = new WeakReference<>(owner);
++        }
++
++        @Override
++        public void run() {
++            final ItemPreparations<?, ?> owner = mOwner.get();
++            if (owner != null) owner.drain();
++        }
++    }
++
++    private static final class Job<K, V> {
++        private final int mPosition;
++        private final K mKey;
++        private final int mWidth;
++        private final int mHeight;
++        private final CancellationSignal mStop = new CancellationSignal();
++        private boolean mStarted;
++        private V mContent;
++        private volatile boolean mDone;
++
++        Job(final int position, final K key, final int width, final int height) {
++            mPosition = position;
++            mKey = key;
++            mWidth = width;
++            mHeight = height;
++        }
++
++        private boolean matches(final K key, final int width, final int height) {
++            return mWidth == width && mHeight == height && mKey.equals(key);
++        }
++    }
++}
+diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/RowLifecycle.java b/library/src/main/java/mobi/parchment/widget/adapterview/RowLifecycle.java
+new file mode 100644
+index 0000000..614696f
+--- /dev/null
++++ b/library/src/main/java/mobi/parchment/widget/adapterview/RowLifecycle.java
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.widget.adapterview;
++
++/** Optional main-thread callbacks for a View returned by an adapter. */
++public interface RowLifecycle {
++    /**
++     * The row has lost its item binding. Cancel work and clear references specific to that item. A
++     * detached row kept for the same item retains its binding and receives no callback.
++     */
++    default void onRowUnbound() {}
++
++    /**
++     * Parchment has finished using this row, including its time in typed scrap or a removal
++     * animation. Release resources owned by the view. An adapter that later returns the same
++     * instance starts a new lifecycle.
++     */
++    default void onRowReleased() {}
++}
+diff --git a/scripts/prepared_styled.py b/scripts/prepared_styled.py
+new file mode 100644
+index 0000000..011a09e
+--- /dev/null
++++ b/scripts/prepared_styled.py
+@@ -0,0 +1,87 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: Apache-2.0
++"""Counterbalanced styled-card preparation with identical two-slot background queues."""
++import argparse
++import hashlib
++import json
++from pathlib import Path
++from statistics import median
++import sys
++from paired_styled_prefetch import validate
++from scroll_benchmark import Device, PACKAGE, compare
++
++ARMS = (("parchment", False), ("recycler", True), ("recycler", False), ("parchment", True))
++ORDERS = ((0, 1, 3, 2), (1, 2, 0, 3), (2, 3, 1, 0), (3, 0, 2, 1))
++
++
++def check_preparation(row, enabled, count, cache, engine):
++    reasons = validate(row, count, cache, engine)
++    if row.get("prepared_content") != enabled:
++        reasons.append("prepared_content")
++    if row["ui_prepared_binds"] + row["ui_fallback_binds"] != row["binds"]:
++        reasons.append("bind_accounting")
++    if row["worker_finished"] != row["worker_started"] or row["warmup_worker_finished"] != row["warmup_worker_started"]:
++        reasons.append("worker_still_busy")
++    if not enabled and any(row[key] for key in ("worker_started", "ui_prepared_binds", "warmup_worker_started", "warmup_ui_prepared_binds", "worker_cpu_ns")):
++        reasons.append("background_work_in_fallback_arm")
++    return reasons
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--serial", required=True)
++    parser.add_argument("--apk", type=Path, required=True)
++    parser.add_argument("--output", type=Path, required=True)
++    parser.add_argument("--cache-size", type=int, default=2)
++    parser.add_argument("--repetitions", type=int, default=8)
++    parser.add_argument("--warmups", type=int, default=1)
++    parser.add_argument("--workload", choices=("reverse", "fling", "steady"), action="append")
++    args = parser.parse_args()
++    if args.cache_size < 0 or args.repetitions < 1 or args.warmups < 0:
++        parser.error("invalid sizes")
++    dev = Device(args.serial)
++    dev.run("install", "-r", str(args.apk))
++    if "Success" not in dev.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE):
++        sys.exit("ART speed compilation failed")
++    metadata = dict(serial=args.serial, apk_sha256=hashlib.sha256(args.apk.read_bytes()).hexdigest(),
++                    model=dev.run("shell", "getprop", "ro.product.model"),
++                    fingerprint=dev.run("shell", "getprop", "ro.build.fingerprint"))
++    with args.output.open("x", encoding="utf-8") as stream:
++        for workload in args.workload or ("reverse", "fling"):
++            ratios = {"parchment": [], "recycler": []}
++            for iteration in range(-args.warmups, args.repetitions):
++                order = ORDERS[iteration % len(ORDERS)]
++                for attempt in range(3):
++                    rows = []
++                    reasons = []
++                    for order_index, arm_index in enumerate(order):
++                        engine, prepared = ARMS[arm_index]
++                        extras = ("--ei", "prefetch_count", "2", "--ez", "prepared_content", str(prepared).lower())
++                        row = dev.trial("carousel", engine, workload, args.cache_size, extras=extras)
++                        reasons += check_preparation(row, prepared, 2, args.cache_size, engine)
++                        if rows:
++                            reasons += compare(rows[0], row)
++                        row.update(metadata, iteration=iteration, attempt=attempt, order=order_index, arm_engine=engine,
++                                   arm_count=2, preparation=prepared)
++                        rows.append(row)
++                    reasons = sorted(set(reasons))
++                    for row in rows:
++                        row.update(comparable=not reasons, comparison_failures=reasons)
++                        stream.write(json.dumps(row, sort_keys=True) + "\n")
++                    stream.flush()
++                    print(workload, iteration, attempt, reasons or "matched", flush=True)
++                    if not reasons:
++                        if iteration >= 0:
++                            by_arm = {(row["engine"], row["prepared_content"]): row for row in rows}
++                            for engine in ratios:
++                                ratios[engine].append(by_arm[engine, True]["p95_ms"] / by_arm[engine, False]["p95_ms"])
++                        break
++                    if any(r not in ("frames", "dropped_reports", "invalid_reports", "worker_still_busy") for r in reasons):
++                        sys.exit("Semantic mismatch: " + str(reasons))
++                else:
++                    sys.exit("Incomplete frame or worker accounting")
++            print(workload, {engine: median(values) for engine, values in ratios.items()}, flush=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/validation/HeavyCardParityTest.java b/validation/HeavyCardParityTest.java
+new file mode 100644
+index 0000000..ea21217
+--- /dev/null
++++ b/validation/HeavyCardParityTest.java
+@@ -0,0 +1,169 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.benchmark;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNotEquals;
++import static org.junit.Assert.assertTrue;
++import static org.junit.Assert.fail;
++
++import android.app.Activity;
++import android.text.StaticLayout;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import java.lang.ref.WeakReference;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.robolectric.Robolectric;
++import org.robolectric.RobolectricTestRunner;
++import org.robolectric.annotation.Config;
++import org.robolectric.annotation.GraphicsMode;
++
++@RunWith(RobolectricTestRunner.class)
++@Config(sdk = 35)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++public final class HeavyCardParityTest {
++    @Test
++    public void allEnginesDrawSameThreeAccessibleListingsAtBothJumpDestinations() {
++        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
++        final Surface parchment = new Surface.Parchment(activity, new Cards(true), 6, 2);
++        final Surface standard = new Surface.AndroidX(activity, new Cards(true));
++        final Surface pages = new PageSurface(activity, new Cards(true));
++        final String[] reference = snapshots(parchment, activity);
++        final String[] grid = snapshots(standard, activity);
++        final String[] page = snapshots(pages, activity);
++        assertNotEquals(reference[0], reference[1]);
++        for (int index = 0; index < 2; index++) {
++            assertEquals(reference[index], grid[index]);
++            assertEquals(reference[index], page[index]);
++        }
++    }
++
++    private static String[] snapshots(final Surface surface, final Activity activity) {
++        final FrameLayout host = new FrameLayout(activity);
++        host.addView(surface.view(), new FrameLayout.LayoutParams(Cards.PAGE, Cards.BREADTH));
++        activity.setContentView(host);
++        layout(host);
++        return new String[] {snapshot(surface, host, 900), snapshot(surface, host, 60)};
++    }
++
++    private static String snapshot(final Surface surface, final FrameLayout host, final int position) {
++        surface.jump(position);
++        layout(host);
++        surface.checkGeometry();
++        assertEquals(position * Cards.UNIT, surface.offset());
++        assertEquals(3, PageControlSnapshot.visibleAccessibleCards(surface));
++        assertTrue(surface.mCards.mBinds > 0);
++        assertTrue(surface.mCards.mRichTextNs >= surface.mCards.mMaxRichTextNs);
++        assertTrue(surface.mCards.mMaxRichTextNs > 0);
++        return VisiblePixels.digest(surface);
++    }
++
++    @Test
++    public void completedWorkerLayoutsHaveIdenticalPixelsAndAccessibleLabelsForBothEngines() throws Exception {
++        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
++        final Cards source = new Cards(true, true);
++        final FrameLayout host = new FrameLayout(activity);
++        final Cards.PlatformAdapter platform = new Cards.PlatformAdapter(source);
++        try {
++            for (final int position : new int[] {0, 1, 2, 60, 1199}) {
++                final Cards.Card fallback = source.create(host, source.type(position), false);
++                source.bind(fallback, position);
++                final int width = source.width(position);
++                final int height = source.height(position);
++                final Cards.Key key = platform.getItemPreparationKey(position, width, height);
++                final java.util.concurrent.FutureTask<StaticLayout> task = new java.util.concurrent.FutureTask<>(new Build(platform, key));
++                platform.getItemPreparationExecutor().execute(task);
++                final StaticLayout layout = task.get(5, java.util.concurrent.TimeUnit.SECONDS);
++                final Cards.Card prepared = (Cards.Card) platform.bindPreparedItem(position, null, host, layout);
++                assertEquals(fallback.getContentDescription().toString(), prepared.getContentDescription().toString());
++                assertTrue(render(fallback, width, height).sameAs(render(prepared, width, height)));
++                final Cards.Card recyclerCard = source.create(host, source.type(position), true);
++                platform.bindPreparedItem(position, recyclerCard, host, layout);
++                assertTrue(render(fallback, width, height).sameAs(render(recyclerCard, width, height)));
++            }
++            assertEquals(10, source.mPreparedHits);
++        } finally {
++            source.close();
++        }
++    }
++
++    private static final class Build implements java.util.concurrent.Callable<StaticLayout> {
++        private final Cards.PlatformAdapter mAdapter;
++        private final Cards.Key mKey;
++        private Build(final Cards.PlatformAdapter adapter, final Cards.Key key) { mAdapter = adapter; mKey = key; }
++        @Override public StaticLayout call() {return mAdapter.prepareItemContent(mKey, new android.os.CancellationSignal());}
++    }
++
++    private static android.graphics.Bitmap render(final View view, final int width, final int height) {
++        final int mode = View.MeasureSpec.EXACTLY;
++        view.measure(View.MeasureSpec.makeMeasureSpec(width, mode), View.MeasureSpec.makeMeasureSpec(height, mode));
++        view.layout(0, 0, width, height);
++        final android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
++        view.draw(new android.graphics.Canvas(bitmap));
++        return bitmap;
++    }
++
++    @Test
++    public void rebindingOneLiveTileReleasesItsPreviousTextLayouts() throws Exception {
++        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
++        final FrameLayout host = new FrameLayout(activity);
++        final Cards cards = new Cards(true);
++        final Cards.Card tile = cards.create(host, 0, false);
++        final View listing = tile.getChildAt(0);
++        final Field currentLayout = listing.getClass().getDeclaredField("mLayout");
++        currentLayout.setAccessible(true);
++        final List<WeakReference<StaticLayout>> previous = new ArrayList<>();
++        for (int index = 0; index < 100; index++) {
++            cards.bind(tile, index * 3);
++            previous.add(new WeakReference<>((StaticLayout) currentLayout.get(listing)));
++        }
++        cards.bind(tile, 300);
++        for (int attempt = 0; attempt < 8; attempt++) {
++            System.gc();
++            System.runFinalization();
++            if (countLive(previous) == 0) break;
++        }
++        assertEquals(0, countLive(previous));
++        final StaticLayout displayed = (StaticLayout) currentLayout.get(listing);
++        assertEquals(Cards.listingText(300, 0), displayed.getText().toString());
++    }
++
++    private static int countLive(final List<WeakReference<StaticLayout>> layouts) {
++        int live = 0;
++        for (final WeakReference<StaticLayout> layout : layouts) {
++            if (layout.get() != null) live++;
++        }
++        return live;
++    }
++
++    @Test
++    public void hiddenTextOrWrongLabelIsDetected() {
++        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
++        final Surface surface = new PageSurface(activity, new Cards(true));
++        snapshots(surface, activity);
++        final Cards.Card card = surface.firstVisible();
++        card.setContentDescription("stale label");
++        assertEquals(2, PageControlSnapshot.visibleAccessibleCards(surface));
++        final View listing = ((ViewGroup) card).getChildAt(0);
++        listing.setVisibility(View.INVISIBLE);
++        try {
++            VisiblePixels.digest(surface);
++            fail("Hidden card contents produced a valid digest");
++        } catch (final IllegalStateException expected) {
++            assertTrue(expected.getMessage().startsWith("Visible tile has no rendered text"));
++        }
++    }
++
++    private static void layout(final View view) {
++        final int mode = View.MeasureSpec.EXACTLY;
++        view.measure(View.MeasureSpec.makeMeasureSpec(Cards.PAGE, mode),
++                View.MeasureSpec.makeMeasureSpec(Cards.BREADTH, mode));
++        view.layout(0, 0, Cards.PAGE, Cards.BREADTH);
++    }
++}
+diff --git a/validation/validate.gradle b/validation/validate.gradle
+new file mode 100644
+index 0000000..c984035
+--- /dev/null
++++ b/validation/validate.gradle
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: Apache-2.0
++// Host validation dependencies are scoped to unit tests.
++gradle.beforeProject { project ->
++    if (project.path == ':benchmark') {
++        project.plugins.withId('com.android.application') {
++            project.android.testOptions.unitTests.includeAndroidResources = true
++            project.android.sourceSets.test.java.srcDir(System.getProperty('heavy.validation.dir'))
++            project.dependencies.add('testImplementation', project.libs.junit)
++            project.dependencies.add('testImplementation', project.libs.robolectric)
++            project.tasks.withType(Test).configureEach {
++                jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED',
++                    '--add-opens=java.base/java.lang.reflect=ALL-UNNAMED',
++                    '--add-opens=java.base/java.io=ALL-UNNAMED',
++                    '--add-opens=java.base/java.nio=ALL-UNNAMED',
++                    '--add-opens=java.base/java.util=ALL-UNNAMED',
++                    '--add-opens=java.base/java.util.concurrent=ALL-UNNAMED',
++                    '--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED'
++            }
++        }
++    }
++}

@@ -128,30 +128,19 @@ jobs:
           set -euo pipefail
           (cd release && sha256sum --check --strict SHA256SUMS)
           python3 scripts/check_release_inventory.py release
-          aar="parchment-${GITHUB_REF_NAME}.aar"
-          base="https://repo.maven.apache.org/maven2/mobi/parchment/parchment/${GITHUB_REF_NAME}"
-          status=$(curl --retry 3 --silent --show-error --output "$RUNNER_TEMP/central.aar" --write-out '%{http_code}' "$base/$aar")
-          case "$status" in
-            200)
-              cmp "release/$aar" "$RUNNER_TEMP/central.aar"
-              pom="parchment-${GITHUB_REF_NAME}.pom"
-              curl --fail --retry 3 --silent --show-error --output "$RUNNER_TEMP/central.pom" "$base/$pom"
-              cmp "release/$pom" "$RUNNER_TEMP/central.pom"
-              echo "present=true" >> "$GITHUB_OUTPUT"
-              ;;
-            404) echo "present=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "Maven Central returned HTTP $status" >&2; exit 1 ;;
-          esac
+          tasks=$(python3 scripts/pending_publications.py release "$GITHUB_REF_NAME")
+          echo "tasks=$tasks" >> "$GITHUB_OUTPUT"
       - name: Compare the staged AAR and POM before publishing to Maven Central
-        if: steps.central.outputs.present == 'false'
+        if: steps.central.outputs.tasks != ''
         run: |
           scripts/stage-release.sh
           for artifact in build/release-inputs/*; do
             cmp "$artifact" "release/$(basename "$artifact")"
           done
       - name: Publish the signed Maven artifacts
-        if: steps.central.outputs.present == 'false'
+        if: steps.central.outputs.tasks != ''
         env:
+          PUBLICATION_TASKS: ${{ steps.central.outputs.tasks }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
@@ -160,7 +149,8 @@ jobs:
           set -euo pipefail
           : "${ORG_GRADLE_PROJECT_mavenCentralUsername:?}" "${ORG_GRADLE_PROJECT_mavenCentralPassword:?}"
           : "${ORG_GRADLE_PROJECT_signingInMemoryKey:?}" "${ORG_GRADLE_PROJECT_signingInMemoryKeyPassword:?}"
-          ./gradlew :library:publishAndReleaseToMavenCentral
+          read -ra tasks <<< "$PUBLICATION_TASKS"
+          ./gradlew "${tasks[@]}"
       - name: Publish the completed GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

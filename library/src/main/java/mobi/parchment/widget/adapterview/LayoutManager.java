@@ -128,11 +128,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     public void destroy() {
+        invalidatePixelIndex();
         mDetached = true;
         if (mAdapterViewManager.hasStableIds()) rememberUpdateTargets();
         else clearUpdateTargets();
         releaseDrawnCells();
-        mAdapterViewManager.invalidateBoundViews();
+        mAdapterViewManager.detach();
         super.destroy();
         mAStopIsOwedToAJump = false;
         mViewGroup.removeCallbacks(mRequestLayoutRunnable);
@@ -148,6 +149,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public void replaceAdapter(final Adapter adapter) {
+        invalidatePixelIndex();
         clearUpdateTargets();
         releaseDrawnCells();
         mAdapterViewManager.setAdapter(adapter);
@@ -348,6 +350,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAdapterViewManager.recycleOutgoing(view);
     }
 
+    /** Drops exact size metadata when the lifetime or contents of the adapter change. */
+    protected void invalidatePixelIndex() {}
+
     /** Prepares an exact pixel index when all cell sizes are known for this frame. */
     protected boolean preparePixelIndex() {
         return false;
@@ -495,10 +500,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int breadth = mScrollDirectionManager.getDrawBreadth(left, top, right, bottom);
         final int viewportEnd = size;
         final long movedStart = (long) previousOffset + mFrameDisplacement;
-        seekDisjointWindow(movedStart, viewportEnd);
+        final int sourceCell = mStartCellPosition;
+        final boolean indexed = seekDisjointWindow(movedStart, viewportEnd);
         if (movementFrame && !mCells.isEmpty()) {
             moveCells(mFrameDisplacement, viewportEnd, breadth);
         } else {
+            layoutCells(viewportEnd, breadth);
+        }
+
+        if (indexed && !measuredIndexIsValid()) {
+            // A newly bound destination can disprove the metadata used to reach it. Replay the
+            // same displacement from the original cell using the ordinary measured walk.
+            while (!mCells.isEmpty()) removeEdgeCell(mCells.size() - 1);
+            mStartCellPosition = sourceCell;
+            mOffset = (int) movedStart;
             layoutCells(viewportEnd, breadth);
         }
 
@@ -1138,11 +1153,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private void seekDisjointWindow(final long movedStart, final int viewportEnd) {
-        if (mCells.isEmpty()) return;
+    private boolean seekDisjointWindow(final long movedStart, final int viewportEnd) {
+        if (mCells.isEmpty()) return false;
         final long span = (long) mNextCellOffset - getCellStart(mCells.get(0)) - getCellSpacing();
-        if (movedStart <= viewportEnd && movedStart + span >= 0) return;
-        if (!preparePixelIndex()) return;
+        if (movedStart <= viewportEnd && movedStart + span >= 0) return false;
+        if (!preparePixelIndex()) return false;
         final long origin = getIndexedCellStart(mStartCellPosition);
         final int count = getCellCount();
         // Prepending walks from the trailing edge. A short circular adapter can occupy only one
@@ -1152,7 +1167,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         long pixel = origin - movedStart + edge;
         if (isCircular()) {
             final long cycle = getIndexedCellStart(count);
-            if (cycle <= 0) return;
+            if (cycle <= 0) return false;
             pixel = Math.floorMod(pixel, cycle);
             if (!prepend && pixel == 0 && getCellSpacing() == 0) pixel = cycle;
         }
@@ -1165,6 +1180,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mOffset = (int) Math.max(-Integer.MAX_VALUE / 2, Math.min(Integer.MAX_VALUE / 2, offset));
         mNextCellOffset = mOffset;
         mLayoutSize = 0;
+        return true;
+    }
+
+    protected boolean measuredIndexIsValid() {
+        return true;
     }
 
     protected int findIndexedCell(final long minimumNextStart, final int count) {
@@ -1275,6 +1295,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return adjacentCellPosition(displacement);
     }
 
+    protected int findSecondAdjacentPosition(
+            final int displacement, final int viewportEnd, final int eviction, final int first) {
+        return INVALID_POSITION;
+    }
+
     private int adjacentCellPosition(final int displacement) {
         final int count = getCellCount();
         if (mCells.size() >= count) return INVALID_POSITION;
@@ -1290,7 +1315,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mAdapterViewManager.nanoTime() >= deadline) return;
         final int position = adjacentPosition(displacement);
         if (position == INVALID_POSITION) return;
-        mAdapterViewManager.prefetch(
+        if (!prefetchPosition(position, deadline)) return;
+        if (mAdapterViewManager.getPrefetchCount() < 2 || !usesViewportTiles()) return;
+        if (mAdapterViewManager.nanoTime() >= deadline || mCells.isEmpty()) return;
+        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+        if (eviction == position) return;
+        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+        final int second =
+                findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
+        if (second != INVALID_POSITION) prefetchPosition(second, deadline);
+    }
+
+    private boolean prefetchPosition(final int position, final long deadline) {
+        return mAdapterViewManager.prefetch(
                 mViewGroup,
                 position,
                 getChildWidthMeasureSpec(position),
@@ -1696,8 +1733,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
+        invalidatePixelIndex();
         if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
-        mAdapterViewManager.invalidateBoundViews();
+        mAdapterViewManager.updateBoundViews(update);
         if (update.changesStructure()) {
             updateStructure(update);
         } else {
@@ -1884,6 +1922,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     protected void onDataSetChanged() {
+        invalidatePixelIndex();
         mAdapterViewManager.invalidateBoundViews();
         if (mAdapterViewManager.hasStableIds()) {
             rebuildAfterUpdate(null);

@@ -2,20 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run matched Parchment and RecyclerView scrolling workloads on one Android device."""
 import argparse
+from collections import deque
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 
 PACKAGE = "mobi.parchment.benchmark"
 WORKLOADS = ("steady", "reverse", "fling", "change", "jump")
+TOUCH_WORKLOADS = ("touchDrag", "touchReverse", "nestedTouchReverse")
 PAGE_WORKLOADS = ("steady", "reverse", "change", "jump")
 MINIMUM_FRAMES = {"short": 1, "singleChange": 1, "steady": 24, "reverse": 24,
-                  "fling": 5, "change": 12, "jump": 8}
+                  "fling": 5, "change": 12, "jump": 8,
+                  "touchDrag": 8, "touchReverse": 16, "nestedTouchReverse": 16}
 
 
 def check_motion(trial):
@@ -33,6 +38,16 @@ def check_motion(trial):
     elif workload == "reverse":
         turn = start + 192
         expected.update(travel_px=384, end_px=start, turn_px=turn % circumference if carousel else turn)
+    elif workload in TOUCH_WORKLOADS:
+        turn = start + 96
+        reverse = workload != "touchDrag"
+        expected.update(input_dispatch="MotionEvent", travel_px=192 if reverse else 96,
+                        turn_px=turn % circumference if carousel else turn,
+                        end_px=start if reverse else turn)
+        if workload == "nestedTouchReverse":
+            expected.update(sibling_travel_px=0, parent_travel_px=0)
+        if trial.get("prime_travel_px", 0) <= 0:
+            return ["prime_travel_px"]
     elif workload in ("change", "singleChange"):
         expected.update(travel_px=0, end_px=start, updates=24 if workload == "change" else 1)
     elif workload == "jump":
@@ -57,7 +72,7 @@ def check_motion(trial):
         if delta < minimum or delta != travel or (carousel and end % 192 != 0):
             failed.append("end_px")
         return failed
-    return [key for key, value in expected.items() if trial[key] != value]
+    return [key for key, value in expected.items() if trial.get(key) != value]
 
 
 def compare(left, right):
@@ -85,38 +100,90 @@ def compare(left, right):
     return reasons
 
 
+@contextmanager
+def live_log(command):
+    # Separate file handles work on Windows and POSIX. adb continuously drains the device
+    # during am start and during the trial, even when the host is busy processing results.
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "trial.log"
+        with path.open("wb") as writer, path.open("rb") as reader:
+            process = subprocess.Popen(command + ["logcat", "-v", "raw", "-b", "main", "-b", "crash",
+                                       "-s", "ParchmentBench:I", "AndroidRuntime:E"],
+                                       stdout=writer, stderr=subprocess.STDOUT)
+            try:
+                yield process, reader
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=2)
+
+
+def await_log(process, reader, token, deadline, *, ready=False):
+    diagnostic = deque(maxlen=8)
+    fragment = b""
+    while time.monotonic() < deadline:
+        chunk = reader.readline()
+        if not chunk:
+            if process.poll() is not None:
+                raise RuntimeError(f"logcat exited ({process.returncode}) for {token}: "
+                                   + "\n".join(diagnostic) + fragment.decode(errors="replace"))
+            time.sleep(min(.025, max(0, deadline - time.monotonic())))
+            continue
+        fragment += chunk
+        if not fragment.endswith(b"\n"):
+            continue
+        line = fragment.decode("utf-8", errors="replace").rstrip("\r\n")
+        fragment = b""
+        diagnostic.append(line[-500:])
+        if ready and line == "READY-" + token:
+            return
+        if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
+            raise RuntimeError(line)
+        marker = "RESULT " + token + " "
+        if not ready and line.startswith(marker):
+            try:
+                row = json.loads(line[len(marker):])
+            except ValueError as error:
+                raise RuntimeError("Invalid result for " + token + ": " + line[-500:]) from error
+            if not isinstance(row, dict):
+                raise RuntimeError("Invalid result object for " + token)
+            return row
+    stage = "starting logcat" if ready else "waiting for result"
+    raise RuntimeError(f"Trial {token} timed out {stage}: " + "\n".join(diagnostic))
+
+
 class Device:
     def __init__(self, serial):
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
         executable = shutil.which("adb") or str(Path(sdk or "") / "platform-tools" / "adb")
         self.command = [executable, "-s", serial]
 
-    def run(self, *args):
+    def run(self, *args, timeout=90):
         result = subprocess.run(self.command + list(args), check=True, capture_output=True, text=True,
-                                timeout=90)
+                                timeout=timeout)
         return result.stdout.strip()
 
-    def trial(self, scene, engine, workload, cache_size=None, page_control=False):
+    def trial(self, scene, engine, workload, cache_size=None, page_control=False, *, timeout=30, extras=()):
         token = uuid.uuid4().hex
-        options = []
+        options = list(extras)
         if cache_size is not None:
             options.extend(("--ei", "cache_size", str(cache_size)))
         if page_control:
             options.extend(("--ez", "page_control", "true"))
-        self.run("shell", "am", "start", "-n", PACKAGE + "/.BenchmarkActivity",
-                 "--es", "engine", engine, "--es", "workload", workload,
-                 "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower(), *options)
-        until = time.monotonic() + 30
-        marker = "RESULT " + token + " "
-        while time.monotonic() < until:
-            time.sleep(.2)
-            log = self.run("logcat", "-d", "-t", "1000", "-s", "ParchmentBench", "AndroidRuntime")
-            if "FAILED " + token in log:
-                raise RuntimeError(log[log.index("FAILED " + token):][-5000:])
-            for line in reversed(log.splitlines()):
-                if marker in line:
-                    return json.loads(line.split(marker, 1)[1])
-        raise RuntimeError(f"Trial {token} timed out: {scene} {engine} {workload}\n{log[-3000:]}")
+        deadline = time.monotonic() + timeout
+        with live_log(self.command) as (process, reader):
+            self.run("shell", "log", "-p", "i", "-t", "ParchmentBench", "READY-" + token,
+                     timeout=max(.001, deadline - time.monotonic()))
+            await_log(process, reader, token, deadline, ready=True)
+            self.run("shell", "am", "start", "-n", PACKAGE + "/.BenchmarkActivity",
+                     "--es", "engine", engine, "--es", "workload", workload,
+                     "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower(),
+                     *options, timeout=max(.001, deadline - time.monotonic()))
+            return await_log(process, reader, token, deadline)
 
 
 def main():
@@ -127,7 +194,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repetitions", type=int, default=5)
     parser.add_argument("--warmups", type=int, default=1)
-    parser.add_argument("--workload", choices=WORKLOADS + ("short", "singleChange"), action="append")
+    parser.add_argument("--workload", choices=WORKLOADS + TOUCH_WORKLOADS + ("short", "singleChange"), action="append")
     parser.add_argument("--scene", choices=("list", "carousel"), action="append")
     parser.add_argument("--control", choices=("recycler", "page"), default="recycler")
     parser.add_argument("--cache-size", type=int, metavar="TILES",
@@ -142,6 +209,10 @@ def main():
         parser.error("the page control supports only carousel " + ", ".join(PAGE_WORKLOADS))
     if "list" not in scenes and any(case in ("short", "singleChange") for case in workloads):
         parser.error("short and singleChange require the list scene")
+    if "touchDrag" in workloads and "list" not in scenes:
+        parser.error("touchDrag requires the list scene")
+    if "nestedTouchReverse" in workloads and "carousel" not in scenes:
+        parser.error("nestedTouchReverse requires the carousel scene")
     if args.repetitions <= 0 or args.warmups < 0:
         parser.error("repetitions must be positive and warmups nonnegative")
     device = Device(args.serial)
@@ -159,7 +230,9 @@ def main():
     with args.output.open("x", encoding="utf-8") as output:
         for scene in scenes:
             for workload in workloads:
-                if workload in ("short", "singleChange") and scene != "list":
+                if workload == "nestedTouchReverse" and scene != "carousel":
+                    continue
+                if workload in ("short", "singleChange", "touchDrag") and scene != "list":
                     continue
                 for iteration in range(-args.warmups, args.repetitions):
                     order = ("parchment", args.control) if iteration % 2 == 0 else (args.control, "parchment")

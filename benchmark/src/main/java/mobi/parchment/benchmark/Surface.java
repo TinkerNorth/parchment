@@ -108,7 +108,11 @@ abstract class Surface {
         private final MotionEvent mMove;
         private boolean mDragging;
 
-        Parchment(final Context context, final Cards cards, final int cacheSize) {
+        Parchment(
+                final Context context,
+                final Cards cards,
+                final int cacheSize,
+                final int prefetchCount) {
             super(cards);
             if (cards.mPattern) {
                 final BenchmarkActivity.BenchPattern grid =
@@ -128,7 +132,7 @@ abstract class Surface {
                 mView = list;
                 mController = list.mController;
             }
-            BenchmarkAdapter.configure(mView, cacheSize);
+            BenchmarkAdapter.configure(mView, cacheSize, prefetchCount);
             mAdapter = new Cards.PlatformAdapter(cards);
             mView.setAdapter(mAdapter);
             final long now = SystemClock.uptimeMillis();

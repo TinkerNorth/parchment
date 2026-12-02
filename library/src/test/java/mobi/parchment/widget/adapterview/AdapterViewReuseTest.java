@@ -125,6 +125,43 @@ public final class AdapterViewReuseTest {
     }
 
     @Test
+    public void aTransientScrapDonorCannotAdmitACreateAtTheCheaperReuseCost() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.mStep = 10_000;
+        final View donor = obtain(0, SIZE);
+        mRecycler.recycle(donor);
+        mRecycler.mStep = 10;
+        final View reused = obtain(1, SIZE);
+        assertThat(reused).isSameAs(donor);
+        mRecycler.recycle(reused);
+        reused.setHasTransientState(true);
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
+        mRecycler.prefetch(mParent, 2, spec, spec, mRecycler.mNow + 300);
+        assertThat(mRows.mBinds).isEqualTo(2);
+        mRecycler.prefetch(mParent, 2, spec, spec, mRecycler.mNow + 20_000);
+        assertThat(mRows.mBinds).isEqualTo(3);
+        assertThat(mRows.mCreates).isEqualTo(2);
+    }
+
+    @Test
+    public void aHealthySecondScrapDonorStillAdmitsTheObservedReuseCost() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.mStep = 10_000;
+        final View first = obtain(0, SIZE);
+        final View second = obtain(1, SIZE);
+        mRecycler.recycle(first);
+        mRecycler.mStep = 10;
+        final View reused = obtain(2, SIZE);
+        mRecycler.recycle(reused);
+        mRecycler.recycle(second);
+        reused.setHasTransientState(true);
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
+        mRecycler.prefetch(mParent, 3, spec, spec, mRecycler.mNow + 300);
+        assertThat(mRows.mBinds).isEqualTo(4);
+        assertThat(mRows.mCreates).isEqualTo(2);
+    }
+
+    @Test
     public void aSlowFirstBindDoesNotPermanentlyPreventPrefetch() {
         mRecycler.setItemPrefetchEnabled(true);
         mRecycler.mStep = 10_000;

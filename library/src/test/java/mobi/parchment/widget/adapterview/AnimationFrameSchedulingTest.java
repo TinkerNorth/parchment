@@ -79,6 +79,176 @@ public class AnimationFrameSchedulingTest {
         mListView.reset();
     }
 
+    @Test
+    public void aFlingOffersMotionAfterFingerUpAndTheParentCanConsumeAllOfIt() {
+        final SettlingParent parent = new SettlingParent();
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        idleMainLooper();
+        assertThat(parent.mAxis).isEqualTo(View.SCROLL_AXIS_HORIZONTAL);
+        assertThat(parent.mDistances).isGreaterThan(0);
+        assertThat(parent.mChild).isZero();
+        assertThat(parent.mRemainders).isZero();
+        assertThat(parent.mStops).isOne();
+        assertThat(firstChild().getLeft()).isEqualTo(CENTRED_CELL_START);
+    }
+
+    @Test
+    public void aCollapsingParentCanTakeMoreThanOneFlingFramePastTheFiniteEdge() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mConsumeBefore = false;
+        mListView.setNestedFlingConnection(parent);
+        mListView.mGestureListener.onFling(down(), moveTo(100f), -12_000f, 0f);
+        mListView.mGestureListener.onUp();
+        idleMainLooper();
+        assertThat(parent.mChild).isEqualTo((ADAPTER_SIZE - 1) * CELL_SIZE);
+        assertThat(parent.mRemainderFrames).isGreaterThan(1);
+        assertThat(parent.mRemainders).isEqualTo(parent.mDistances - parent.mChild);
+        assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void aNewTouchStopsTheNonTouchSessionImmediately() {
+        final SettlingParent parent = new SettlingParent();
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        runFrames(3);
+        assertThat(parent.mDistances).isPositive();
+        mListView.mGestureListener.onDown(down());
+        assertThat(parent.mStops).isOne();
+        final int before = parent.mDistances;
+        idleMainLooper();
+        assertThat(parent.mDistances).isEqualTo(before);
+        assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void disablingNestedScrollingStopsTheFlingSessionAndAProgrammaticSeekNeverRestartsIt() {
+        final SettlingParent parent = new SettlingParent();
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        runFrames(3);
+        mListView.setNestedScrollingEnabled(false);
+        assertThat(parent.mStops).isOne();
+        idleMainLooper();
+        mListView.setNestedScrollingEnabled(true);
+        mListView.smoothScrollToPosition(0);
+        idleMainLooper();
+        assertThat(parent.mStarts).isOne();
+    }
+
+    @Test
+    public void detachingDuringAFlingStopsTheNestedParentExactlyOnce() {
+        final SettlingParent parent = new SettlingParent();
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        runFrames(3);
+        mContent.removeView(mListView);
+        assertThat(parent.mStops).isOne();
+        mContent.addView(mListView);
+        idleMainLooper();
+        assertThat(parent.mStarts).isOne();
+        assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void aParentThatDeclinesReceivesNoMoreFlingCalls() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mAccept = false;
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        idleMainLooper();
+        assertThat(parent.mStarts).isOne();
+        assertThat(parent.mStops).isZero();
+        assertThat(parent.mDistances).isZero();
+        assertThat(mListView.getChildAt(2).getLeft()).isEqualTo(CENTRED_CELL_START);
+    }
+
+    @Test
+    public void replacingTheConnectionDuringStartBalancesTheAcceptingParentOnly() {
+        final SettlingParent original = new SettlingParent();
+        final SettlingParent replacement = new SettlingParent();
+        original.mList = mListView;
+        original.mReplacement = replacement;
+        mListView.setNestedFlingConnection(original);
+        fling();
+        assertThat(original.mStops).isOne();
+        idleMainLooper();
+        assertThat(original.mDistances).isZero();
+        assertThat(replacement.mStarts).isZero();
+        assertThat(replacement.mDistances).isZero();
+        assertThat(replacement.mStops).isZero();
+    }
+
+    @Test
+    public void disablingNestedScrollingDuringStartClosesTheAcceptedSession() {
+        final SettlingParent original = new SettlingParent();
+        original.mList = mListView;
+        mListView.setNestedFlingConnection(original);
+        fling();
+        assertThat(original.mStops).isOne();
+        idleMainLooper();
+        assertThat(original.mDistances).isZero();
+        assertThat(original.mStops).isOne();
+    }
+
+    @Test
+    public void removingTheConnectionDuringStartClosesTheAcceptedSession() {
+        final SettlingParent original = new SettlingParent();
+        original.mRemove = true;
+        original.mList = mListView;
+        mListView.setNestedFlingConnection(original);
+        fling();
+        assertThat(original.mStops).isOne();
+        idleMainLooper();
+        assertThat(original.mDistances).isZero();
+    }
+
+    private static final class SettlingParent implements NestedFlingConnection {
+        private CountingListView mList;
+        private SettlingParent mReplacement;
+        private boolean mRemove;
+        private int mStarts;
+        private int mStops;
+        private int mAxis;
+        private int mDistances;
+        private int mChild;
+        private int mRemainders;
+        private int mRemainderFrames;
+        private boolean mConsumeBefore = true;
+        private boolean mAccept = true;
+
+        @Override
+        public boolean start(final int axis) {
+            mStarts++;
+            mAxis = axis;
+            if (mList != null) {
+                if (mRemove || mReplacement != null) mList.setNestedFlingConnection(mReplacement);
+                else mList.setNestedScrollingEnabled(false);
+            }
+            return mAccept;
+        }
+
+        @Override
+        public int preScroll(final int distance) {
+            mDistances += distance;
+            return mConsumeBefore ? distance : 0;
+        }
+
+        @Override
+        public int scroll(final int consumed, final int unconsumed) {
+            mChild += consumed;
+            mRemainders += unconsumed;
+            if (unconsumed != 0) mRemainderFrames++;
+            return unconsumed;
+        }
+
+        @Override
+        public void stop() {
+            mStops++;
+        }
+    }
+
     private void measureAndLayout() {
         final int measureSpec =
                 View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY);
@@ -93,6 +263,18 @@ public class AnimationFrameSchedulingTest {
 
     private View firstChild() {
         return mListView.getChildAt(0);
+    }
+
+    @Test
+    public void prefetchUsesTheEarlierOfThePreferredDeadlineAndTheReservedNextCallback() {
+        final long start = 1_000_000_000L;
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 3_000_000))
+                .isEqualTo(start + 3_000_000);
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 20_000_000))
+                .isEqualTo(start + 9_000_000);
+        assertThat(AdjacentPrefetch.deadline(start, 100f, Long.MAX_VALUE))
+                .isEqualTo(start + 9_000_000);
+        assertThat(AdjacentPrefetch.deadline(start, 0f, Long.MAX_VALUE)).isZero();
     }
 
     @Test

@@ -1,7 +1,7 @@
 name: CodeQL
 
 # Source-level static analysis for parchment. `java-kotlin` covers the Java
-# library, the sample app, and the test sources.
+# core library, optional RecyclerView integration, and sample app.
 
 on:
   push:
@@ -47,12 +47,8 @@ jobs:
           languages: java-kotlin
           queries: security-extended,security-and-quality
 
-      # Gradle serves cached modules without running javac, so CodeQL's tracer sees
-      # no source and finalises an empty database.
       - name: Build
-        run: |
-          ./gradlew clean
-          ./gradlew :library:assembleDebug :sample:assembleDebug --no-build-cache
+        run: bash scripts/codeql-build.sh
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

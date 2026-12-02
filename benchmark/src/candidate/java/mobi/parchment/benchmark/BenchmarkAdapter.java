@@ -16,9 +16,10 @@ abstract class BenchmarkAdapter extends IncrementalAdapter {
         return requested;
     }
 
-    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize) {
+    static void configure(
+            final AbstractAdapterView<?, ?> view, final int cacheSize, final int prefetchCount) {
         view.setItemViewCacheSize(cacheSize);
-        view.setItemPrefetchEnabled(true);
+        view.setItemPrefetchCount(prefetchCount);
     }
 
     static void recordCache(final AdapterViewManager manager, final JSONObject result)
