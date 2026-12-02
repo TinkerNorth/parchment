@@ -43,3 +43,10 @@ the nearest visible group start and flings one group boundary at a time. The
 finite content edges bound the final scroll distance. Standard RecyclerView
 state restoration retains the group anchor and its offset when data arrive
 after the first layout.
+
+
+Horizontal coordinates follow the physical left edge and increase to the right,
+including in RTL layouts. Vertical patterns increase downwards. The module
+supports finite data and nonnegative spacing. It uses AndroidX focus search,
+reports logical row and column spans for accessibility, and accepts standard
+RecyclerView adapters, including ListAdapter and ConcatAdapter.

@@ -37,6 +37,8 @@ apply(from = rootProject.file("gradle/android-java-tests.gradle.kts"))
 
 mavenPublishing {
     configure(AndroidSingleVariantLibrary(JavadocJar.Javadoc(), SourcesJar.Sources(), "release"))
+    publishToMavenCentral()
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
     coordinates(artifactId = "parchment-recyclerview")
     pom {
         name.set("Parchment RecyclerView")
