@@ -20,6 +20,7 @@ android {
         signingConfig = signingConfigs.getByName("debug")
         isDebuggable = false
     }
+    testOptions.unitTests.isIncludeAndroidResources = true
     lint { warningsAsErrors = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -30,4 +31,9 @@ android {
 dependencies {
     if (archive.isPresent) implementation(files(archive.get())) else implementation(project(":library"))
     implementation(libs.recyclerview)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.assertj.core)
 }
+
+apply(from = rootProject.file("gradle/android-java-tests.gradle.kts"))

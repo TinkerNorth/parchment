@@ -13,9 +13,11 @@ import uuid
 
 PACKAGE = "mobi.parchment.benchmark"
 WORKLOADS = ("steady", "reverse", "fling", "change", "jump")
+TOUCH_WORKLOADS = ("touchDrag", "touchReverse", "nestedTouchReverse")
 PAGE_WORKLOADS = ("steady", "reverse", "change", "jump")
 MINIMUM_FRAMES = {"short": 1, "singleChange": 1, "steady": 24, "reverse": 24,
-                  "fling": 5, "change": 12, "jump": 8}
+                  "fling": 5, "change": 12, "jump": 8,
+                  "touchDrag": 8, "touchReverse": 16, "nestedTouchReverse": 16}
 
 
 def check_motion(trial):
@@ -33,6 +35,16 @@ def check_motion(trial):
     elif workload == "reverse":
         turn = start + 192
         expected.update(travel_px=384, end_px=start, turn_px=turn % circumference if carousel else turn)
+    elif workload in TOUCH_WORKLOADS:
+        turn = start + 96
+        reverse = workload != "touchDrag"
+        expected.update(input_dispatch="MotionEvent", travel_px=192 if reverse else 96,
+                        turn_px=turn % circumference if carousel else turn,
+                        end_px=start if reverse else turn)
+        if workload == "nestedTouchReverse":
+            expected.update(sibling_travel_px=0, parent_travel_px=0)
+        if trial.get("prime_travel_px", 0) <= 0:
+            return ["prime_travel_px"]
     elif workload in ("change", "singleChange"):
         expected.update(travel_px=0, end_px=start, updates=24 if workload == "change" else 1)
     elif workload == "jump":
@@ -57,7 +69,7 @@ def check_motion(trial):
         if delta < minimum or delta != travel or (carousel and end % 192 != 0):
             failed.append("end_px")
         return failed
-    return [key for key, value in expected.items() if trial[key] != value]
+    return [key for key, value in expected.items() if trial.get(key) != value]
 
 
 def compare(left, right):
@@ -127,7 +139,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repetitions", type=int, default=5)
     parser.add_argument("--warmups", type=int, default=1)
-    parser.add_argument("--workload", choices=WORKLOADS + ("short", "singleChange"), action="append")
+    parser.add_argument("--workload", choices=WORKLOADS + TOUCH_WORKLOADS + ("short", "singleChange"), action="append")
     parser.add_argument("--scene", choices=("list", "carousel"), action="append")
     parser.add_argument("--control", choices=("recycler", "page"), default="recycler")
     parser.add_argument("--cache-size", type=int, metavar="TILES",
@@ -142,6 +154,10 @@ def main():
         parser.error("the page control supports only carousel " + ", ".join(PAGE_WORKLOADS))
     if "list" not in scenes and any(case in ("short", "singleChange") for case in workloads):
         parser.error("short and singleChange require the list scene")
+    if "touchDrag" in workloads and "list" not in scenes:
+        parser.error("touchDrag requires the list scene")
+    if "nestedTouchReverse" in workloads and "carousel" not in scenes:
+        parser.error("nestedTouchReverse requires the carousel scene")
     if args.repetitions <= 0 or args.warmups < 0:
         parser.error("repetitions must be positive and warmups nonnegative")
     device = Device(args.serial)
@@ -159,7 +175,9 @@ def main():
     with args.output.open("x", encoding="utf-8") as output:
         for scene in scenes:
             for workload in workloads:
-                if workload in ("short", "singleChange") and scene != "list":
+                if workload == "nestedTouchReverse" and scene != "carousel":
+                    continue
+                if workload in ("short", "singleChange", "touchDrag") and scene != "list":
                     continue
                 for iteration in range(-args.warmups, args.repetitions):
                     order = ("parchment", args.control) if iteration % 2 == 0 else (args.control, "parchment")

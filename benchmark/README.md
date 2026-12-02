@@ -37,6 +37,19 @@ For the five-card operation probes, use a separate run. These single-frame trial
 python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label candidate --scene list --workload short --workload singleChange --output candidate-operations.jsonl
 ```
 
+### Touch-dispatch workloads
+
+`touchDrag` moves a list 96 px. `touchReverse` moves a list or carousel 96 px forward and 96 px back. `nestedTouchReverse` targets the lower of two independently populated carousels inside a vertical `ScrollView`. The sibling stays visible and the parent has vertical scroll range. Each workload uses a touchscreen `MotionEvent` stream delivered to the view hierarchy once per movement frame. The nested workload dispatches at the scroll parent so interception and coordinate translation take their normal paths.
+
+Before timing, the trial presses down, crosses the device’s touch slop, measures the actual content displacement and drags back to its starting offset while keeping the pointer down. Each measured leg contains sixteen 6 px moves. A stationary 160 ms hold before lifting suppresses a velocity-driven fling. The runner checks the turning point, total travel and ending offset. For the nested trial it also requires zero cumulative travel for the sibling and parent.
+
+```sh
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label touch-list --scene list --workload touchDrag --workload touchReverse --output touch-list.jsonl
+python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchmark-candidate.apk --label touch-carousel --scene carousel --workload touchReverse --workload nestedTouchReverse --output touch-carousel.jsonl
+```
+
+These trials exercise in-process gesture recognition, touch dispatch, layout and window rendering. Input starts in a Choreographer callback. Hardware sampling, system input delivery and finger-to-display latency require separate measurements. The scripted `steady` and `reverse` workloads continue to exercise explicit scroll commands. Keep their results in separate comparisons.
+
 ### Page-holder carousel control
 
 Use `--control page` to compare the circular GridPatternView with a horizontal RecyclerView using a PagerSnapHelper and one holder per three-card page. Both controls bind the same cards and labels. The page adapter uses a payload to bind an individual changed card. This control supports the carousel’s steady, reversal, visible-change and deep-jump workloads.

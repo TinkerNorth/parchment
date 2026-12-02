@@ -33,6 +33,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private final FrameSamples mFrames = new FrameSamples();
     private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
     private Surface mSurface;
+    private TouchTrial mTouch;
     private int mFlingVelocity;
     private int mCacheSize;
     private int mPrefetchCount;
@@ -64,12 +65,18 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
         mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
         mSurface = createSurface(cards);
+        if ("touchDrag".equals(mCase) || "touchReverse".equals(mCase)) {
+            mTouch = new TouchTrial(mSurface, null, "touchReverse".equals(mCase));
+        } else if ("nestedTouchReverse".equals(mCase)) {
+            mTouch = new TouchTrial(mSurface, createSurface(new Cards(true)), true);
+        }
         final FrameLayout container = new FrameLayout(this);
         final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
         final int width = pattern ? Cards.PAGE : operationProbe ? 300 : 480;
         container.addView(
-                mSurface.view(),
-                new FrameLayout.LayoutParams(width, Cards.BREADTH, Gravity.CENTER));
+                mTouch == null ? mSurface.view() : mTouch.view(),
+                new FrameLayout.LayoutParams(
+                        width, mTouch == null ? Cards.BREADTH : mTouch.height(), Gravity.CENTER));
         setContentView(container);
         mMetricsThread.start();
         getWindow()
@@ -124,6 +131,12 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             }
             if (mStep == 5 + WARM_FRAMES) mSurface.release();
             final int step = mStep - WARM_FRAMES - 16;
+            if (mTouch != null) {
+                if (step == -8) mTouch.down();
+                if (step == -6) mTouch.crossSlop();
+                if (step == -4) mTouch.advance();
+                if (step == -2) mTouch.align();
+            }
             if (step == 0) {
                 mSurface.checkGeometry();
                 mInitial = mSurface.offset();
@@ -142,7 +155,8 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 final int delta = distance(offset, mPrevious);
                 mTravel += Math.abs(delta);
                 mPrevious = offset;
-                if (step == MOVE_FRAMES / 2) mOffsetAtTurn = offset;
+                final int turnStep = mTouch == null ? MOVE_FRAMES / 2 : TouchTrial.LEG_STEPS;
+                if (step == turnStep) mOffsetAtTurn = offset;
                 final int lastAction = runWorkload(step);
                 if (step > lastAction + 2) {
                     mQuiet = delta == 0 ? mQuiet + 1 : 0;
@@ -167,6 +181,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     }
 
     private int runWorkload(final int step) {
+        if (mTouch != null) return mTouch.step(step);
         switch (mCase) {
             case "short":
                 if (step == 0) mSurface.scroll(8);
@@ -252,12 +267,13 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             }
             result.put("end_px", mSurface.offset());
             result.put("travel_px", mTravel);
-            if ("reverse".equals(mCase)) result.put("turn_px", mOffsetAtTurn);
+            if ("reverse".equals(mCase) || mTouch != null) result.put("turn_px", mOffsetAtTurn);
+            if (mTouch != null) mTouch.report(result);
             result.put("creates", mSurface.mCards.mCreates);
             result.put("binds", mSurface.mCards.mBinds);
             result.put("measures", mSurface.mCards.mMeasures);
             result.put("layouts", mSurface.mCards.mLayouts);
-            result.put("refresh_hz", getDisplay().getRefreshRate());
+            result.put("refresh_hz", mSurface.view().getDisplay().getRefreshRate());
             result.put("elapsed_ms", (mEnd - mStart) / 1000000.0);
             result.put("updates", mChanges);
             Log.i(TAG, "RESULT " + mToken + " " + result);

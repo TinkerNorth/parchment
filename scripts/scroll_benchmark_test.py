@@ -72,6 +72,25 @@ class GeometryComparisonTest(unittest.TestCase):
         row["end_px"] = row["start_px"]
         self.assertIn("end_px", compare(row, dict(row)))
 
+    def test_touch_drag_and_reversal_require_real_content_travel(self):
+        for case, travel, end in (("touchDrag", 96, 96), ("touchReverse", 192, 0)):
+            with self.subTest(case=case):
+                row = dict(self.sample, workload=case, end_px=end, travel_px=travel, turn_px=96,
+                           input_dispatch="MotionEvent", prime_travel_px=13)
+                self.assertEqual([], compare(row, dict(row, prime_travel_px=20)))
+                self.assertIn("travel_px", compare(dict(row, travel_px=0), row))
+                self.assertIn("input_dispatch", compare(dict(row, input_dispatch="scrollBy"), row))
+                self.assertIn("prime_travel_px", compare(dict(row, prime_travel_px=0), row))
+
+    def test_nested_touch_reversal_requires_a_stationary_sibling_and_vertical_parent(self):
+        row = dict(self.sample, workload="nestedTouchReverse", scene="carousel", end_px=0,
+                   travel_px=192, turn_px=96, input_dispatch="MotionEvent", prime_travel_px=17,
+                   sibling_travel_px=0, parent_travel_px=0)
+        self.assertEqual([], compare(row, row))
+        self.assertIn("sibling_travel_px", compare(dict(row, sibling_travel_px=8), row))
+        self.assertIn("parent_travel_px", compare(dict(row, parent_travel_px=8), row))
+        self.assertIn("turn_px", compare(dict(row, turn_px=8), row))
+
     def test_dropped_frame_reports_invalidate_timing(self):
         self.assertIn("dropped_reports", compare(self.sample, dict(self.sample, dropped_reports=2)))
 
