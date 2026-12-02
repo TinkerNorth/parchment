@@ -184,8 +184,21 @@ public final class RowLifecycleTest {
         assertThat(probe.mEvents).containsExactly("bind 3", "unbind", "release");
     }
 
+    @Test
+    public void detachingRowsCanClearThePoolFromAnApplicationReleaseCallback() {
+        final Row first = obtain(0);
+        final Row second = obtain(1);
+        mRecycler.recycle(first);
+        mRecycler.recycle(second);
+        first.mClearOnRelease = mRecycler;
+        mRecycler.detach();
+        assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(second.mEvents).containsExactly("bind 1", "unbind", "release");
+    }
+
     static final class Row extends View implements RowLifecycle {
         final List<String> mEvents = new ArrayList<>();
+        private AdapterViewManager mClearOnRelease;
 
         Row(final Context context) {
             super(context);
@@ -199,6 +212,7 @@ public final class RowLifecycleTest {
         @Override
         public void onRowReleased() {
             mEvents.add("release");
+            if (mClearOnRelease != null) mClearOnRelease.clearRecycledViews();
         }
     }
 

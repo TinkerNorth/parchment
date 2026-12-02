@@ -11,6 +11,7 @@ import android.widget.Adapter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -28,6 +29,7 @@ public class AdapterViewManager {
     private int mPriorBindings;
     private int mPriorBindingBudget = NO_BOUND_JUMP;
     private int mPartialJumpRemaining = NO_BOUND_JUMP;
+    private boolean mRetainedPartialRow;
     private int mCacheSize;
     private int mPrefetchCount;
     private int mBindingGeneration;
@@ -248,12 +250,15 @@ public class AdapterViewManager {
             mPriorBindingBudget = NO_BOUND_JUMP;
             mPriorBindings = 0;
             trimBoundViews(capacity());
-            trimScrap(capacity() - mBound.size());
+            final boolean reservedBindings =
+                    mPartialJumpRemaining == NO_BOUND_JUMP || mRetainedPartialRow;
+            trimScrap(reservedBindings ? capacity() - mBound.size() : Integer.MAX_VALUE);
         } else if (mScrapLimit > MAX_SCRAP_PER_TYPE) {
             trimScrap(Integer.MAX_VALUE);
         }
         mScrapLimit = MAX_SCRAP_PER_TYPE;
         mPartialJumpRemaining = NO_BOUND_JUMP;
+        mRetainedPartialRow = false;
     }
 
     private void trimScrap(final int budget) {
@@ -284,6 +289,7 @@ public class AdapterViewManager {
             }
             mPartialJumpRemaining--;
             pool.mJumpDonors--;
+            mRetainedPartialRow = true;
         }
         mBound.add(entry);
     }
@@ -552,6 +558,22 @@ public class AdapterViewManager {
         mPriorBindings = 0;
         while (!mBound.isEmpty()) releaseBound(mBound.remove(mBound.size() - 1).mView);
         trimScrap(0);
+    }
+
+    void detach() {
+        invalidateBoundViews();
+        final List<View> retiring = new ArrayList<>();
+        for (final Pool pool : mScrap) {
+            final Iterator<Entry> views = pool.mViews.iterator();
+            while (views.hasNext()) {
+                final View row = views.next().mView;
+                if (row instanceof RowLifecycle) {
+                    views.remove();
+                    retiring.add(row);
+                }
+            }
+        }
+        for (final View row : retiring) release(row);
     }
 
     public void registerDataSetObserver(final DataSetObserver dataSetObserver) {

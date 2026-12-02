@@ -44,9 +44,14 @@ finite content edges bound the final scroll distance. Standard RecyclerView
 state restoration retains the group anchor and its offset when data arrive
 after the first layout.
 
-
 Horizontal coordinates follow the physical left edge and increase to the right,
 including in RTL layouts. Vertical patterns increase downwards. The module
 supports finite data and nonnegative spacing. It uses AndroidX focus search,
 reports logical row and column spans for accessibility, and accepts standard
 RecyclerView adapters, including ListAdapter and ConcatAdapter.
+
+## Using an AndroidX parent with a Parchment child
+
+Call `AndroidXNestedFling.install(parchmentView)` to let a typed nested-scrolling parent consume distance before and after each frame of a user fling. The child and parent share the available motion when the child reaches a finite edge. A page fling keeps its page target. A new drag, adapter replacement, disabled nested scrolling or a detached host closes the session. Use the core view's `setNestedFlingConnection(null)` to remove the bridge.
+
+For a row containing a pooling-aware child, such as a `ComposeView`, return a `mobi.parchment.recyclerview.PooledRowLayout` from the adapter. The wrapper dispatches AndroidX release to a subtree when a direct child is removed and to the remaining descendants when Parchment releases the row. The adapter can reuse the bound or unbound row until that point.
