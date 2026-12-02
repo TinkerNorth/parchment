@@ -127,7 +127,24 @@ public final class SameAxisTouchTest {
                 assertThat(parent.mRemaining).containsOnly(0);
                 assertThat(target.offset()).isEqualTo(afterPrime + (reverse ? 0 : 6));
             }
-            touch(target, start, 170, MotionEvent.ACTION_CANCEL, prime);
+            parent.mPreLimit = Integer.MAX_VALUE;
+            touch(target, start, 170, MotionEvent.ACTION_MOVE, 10.25f);
+            parent.mOffered.clear();
+            touch(target, start, 174, MotionEvent.ACTION_MOVE, -90);
+            touch(target, start, 178, MotionEvent.ACTION_MOVE, -90.6f);
+            touch(target, start, 182, MotionEvent.ACTION_MOVE, 10.25f);
+            // AndroidX casts (x + .5f) to int. Parchment's nested offer preserves signed pixels.
+            final int crossing = recycler ? 99 : 100;
+            assertThat(parent.mOffered).containsExactly(crossing, 1, -crossing - 1);
+            touch(target, start, 186, MotionEvent.ACTION_CANCEL, 10.25f);
+            if (!recycler) {
+                parent.mOffered.clear();
+                final long next = start + 700;
+                touch(target, next, 0, MotionEvent.ACTION_DOWN, -10.25f);
+                touch(target, next, 4, MotionEvent.ACTION_MOVE, 100.75f);
+                assertThat(parent.mOffered).containsExactly(-111);
+                touch(target, next, 8, MotionEvent.ACTION_CANCEL, 100.75f);
+            }
         }
     }
 
