@@ -101,8 +101,12 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private void endTheFlingOnASnapPosition() {
         final int finalOffset = mScrollAnimator.getFinalOffset();
         final int adjustment = mLayoutManagerBridge.getFlingSnapAdjustment(mViewGroup, finalOffset);
-        if (adjustment == 0) return;
-        mScrollAnimator.setFinalOffset(finalOffset + adjustment);
+        final int target = finalOffset + adjustment;
+        if (mLayoutManagerBridge.hasPatternFlingTarget()) {
+            mScrollAnimator.settleFlingAt(target);
+        } else if (adjustment != 0) {
+            mScrollAnimator.setFinalOffset(target);
+        }
     }
 
     @Override

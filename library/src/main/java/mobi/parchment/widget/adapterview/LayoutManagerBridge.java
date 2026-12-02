@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.view.View;
 import android.view.ViewGroup;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 
 public class LayoutManagerBridge {
 
@@ -33,6 +34,13 @@ public class LayoutManagerBridge {
         if (!mLayoutManager.isSnapToPosition()) return 0;
 
         return mLayoutManager.snapTo(viewGroup);
+    }
+
+    boolean hasPatternFlingTarget() {
+        return mLayoutManager != null
+                && mLayoutManager.getClass() == GridPatternLayoutManager.class
+                && mLayoutManager.usesViewportTiles()
+                && mLayoutManager.hasFlingSnapPosition();
     }
 
     public int getFlingSnapAdjustment(final ViewGroup viewGroup, final int displacement) {

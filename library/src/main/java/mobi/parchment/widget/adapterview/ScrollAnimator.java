@@ -42,9 +42,20 @@ public class ScrollAnimator {
     }
 
     public void snapTo(final int scrollDistance) {
-        final int duration = getSnapDuration(scrollDistance);
+        final int duration =
+                Math.min(getSnapDuration(scrollDistance), MAX_SNAP_DURATION_MILLISECONDS);
         mActiveScroller = mDeceleratingScroller;
         startScroll(scrollDistance, duration);
+    }
+
+    void settleFlingAt(final int target) {
+        // The cap for a release snap would turn a long, fast fling into a half-second jump.
+        final int snapDuration = getSnapDuration(target);
+        if (snapDuration < getDuration()) {
+            startScroll(target, snapDuration);
+        } else {
+            setFinalOffset(target);
+        }
     }
 
     public void seekBy(final int scrollDistance) {
@@ -65,9 +76,8 @@ public class ScrollAnimator {
     }
 
     private int getSnapDuration(final int scrollDistance) {
-        final float scrollTime = Math.abs(scrollDistance) * mSnapMillisecondsPerPixel;
-        final int duration = (int) Math.ceil(scrollTime / DECELERATION_TIME_RATIO);
-        return Math.min(duration, MAX_SNAP_DURATION_MILLISECONDS);
+        final float scrollTime = Math.abs((float) scrollDistance) * mSnapMillisecondsPerPixel;
+        return (int) Math.ceil(scrollTime / DECELERATION_TIME_RATIO);
     }
 
     private int getSeekDuration(final int scrollDistance) {

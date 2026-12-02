@@ -54,6 +54,70 @@ public final class JumpCacheLayoutManagerTest {
     }
 
     @Test
+    public void aPrefetchedPageReversalBindsOnlyEnteringTilesWithinTheTwoTileCache() {
+        mGrid.setItemViewCacheSize(2);
+        moveFrames(-8, 12);
+        moveFrames(8, 12);
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        final View upperTile = manager.getViewForPosition(COUNT - 2);
+        final View lowerTile = manager.getViewForPosition(COUNT - 1);
+        final int initialBinds = mTiles.mBinds;
+        moveFrames(-8, 24);
+        assertThat(manager.getViewForPosition(COUNT - 2)).isNull();
+        assertThat(manager.getViewForPosition(COUNT - 1)).isNull();
+        moveFrames(8, 24);
+        assertTiles(COUNT - PAGE);
+        assertThat(mTiles.mBinds - initialBinds).isLessThanOrEqualTo(3);
+        assertThat(manager.getViewForPosition(COUNT - 2)).isSameAs(upperTile);
+        assertThat(manager.getViewForPosition(COUNT - 1)).isSameAs(lowerTile);
+    }
+
+    @Test
+    public void aPartlyDrawnGroupPrefetchesAnEnteringTileOnceBeforeItIsVisible() {
+        mGrid.setItemViewCacheSize(2);
+        moveFrames(-8, 15);
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        assertThat(manager.adjacentPosition(-8)).isEqualTo(LayoutManager.INVALID_POSITION);
+        final AbstractAdapterView<?, ?> host = mGrid;
+        host.scrollForInput(-8);
+        assertThat(manager.adjacentPosition(-8)).isOne();
+        final int beforePrefetch = mTiles.mBinds;
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds - beforePrefetch).isOne();
+        assertThat(manager.getViewForPosition(1)).isNull();
+        host.scrollForInput(-8);
+        assertThat(mTiles.mBinds - beforePrefetch).isEqualTo(2);
+        assertThat(manager.getViewForPosition(1).getContentDescription())
+                .isEqualTo(mTiles.label(1));
+        assertThat(manager.getViewForPosition(2).getContentDescription())
+                .isEqualTo(mTiles.label(2));
+    }
+
+    @Test
+    public void aRetypedTileAtTheReversalEdgeGetsItsNewBinding() {
+        mGrid.setItemViewCacheSize(2);
+        moveFrames(-8, 24);
+        final int position = COUNT - 1;
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        assertThat(manager.getViewForPosition(position)).isNull();
+        mTiles.mChanged = position;
+        mTiles.notifyItemRangeChanged(position, 1, null);
+        moveFrames(8, 1);
+        final View tile = manager.getViewForPosition(position);
+        assertThat(tile.getTag()).isEqualTo(2);
+        assertThat(tile.getContentDescription()).isEqualTo(mTiles.label(position));
+    }
+
+    private void moveFrames(final int displacement, final int count) {
+        final AbstractAdapterView<?, ?> host = mGrid;
+        for (int frame = 0; frame < count; frame++) {
+            host.scrollForInput(displacement);
+            mGrid.getLayoutManager().prefetchAdjacent(displacement, Long.MAX_VALUE);
+        }
+    }
+
+    @Test
     public void twoAlternatingDestinationsReuseTheirBindingsWithinOneDetachedWindow() {
         final int initialBinds = mTiles.mBinds;
         for (int index = 0; index < 16; index++) {

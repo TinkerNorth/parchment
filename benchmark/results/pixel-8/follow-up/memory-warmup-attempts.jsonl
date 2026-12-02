@@ -1,0 +1,6 @@
+{"capture_error": "Activity already finished when snapshot was checked", "dump_end_after_launch_ms": 1603, "dump_start_after_launch_ms": 505, "engine": "recycler", "iteration": -1, "scene": "list", "warmup_attempt": 1}
+{"capture_error": null, "dump_end_after_launch_ms": 611, "dump_start_after_launch_ms": 502, "engine": "parchment", "iteration": -1, "scene": "list", "warmup_attempt": 1}
+{"capture_error": "Activity already finished when snapshot was checked", "dump_end_after_launch_ms": 854, "dump_start_after_launch_ms": 502, "engine": "recycler", "iteration": -1, "scene": "list", "warmup_attempt": 2}
+{"capture_error": null, "dump_end_after_launch_ms": 610, "dump_start_after_launch_ms": 505, "engine": "parchment", "iteration": -1, "scene": "list", "warmup_attempt": 2}
+{"capture_error": "Activity already finished when snapshot was checked", "dump_end_after_launch_ms": 839, "dump_start_after_launch_ms": 504, "engine": "recycler", "iteration": -1, "scene": "list", "warmup_attempt": 3}
+{"capture_error": null, "dump_end_after_launch_ms": 663, "dump_start_after_launch_ms": 502, "engine": "parchment", "iteration": -1, "scene": "list", "warmup_attempt": 3}

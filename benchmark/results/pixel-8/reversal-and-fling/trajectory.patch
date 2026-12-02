@@ -1,0 +1,199 @@
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+@@ -33,6 +33,7 @@
+     private final FrameSamples mFrames = new FrameSamples();
+     private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
+     private Surface mSurface;
++    private MotionProbe mProbe;
+     private int mFlingVelocity;
+     private int mCacheSize;
+     private String mCase;
+@@ -62,6 +63,10 @@
+         final Cards cards = new Cards(pattern);
+         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
+         mSurface = createSurface(cards);
++        if ("fling".equals(mCase) || "reverse".equals(mCase) || "steady".equals(mCase)) {
++            mProbe = new MotionProbe(mSurface);
++            cards.mProbe = mProbe;
++        }
+         final FrameLayout container = new FrameLayout(this);
+         final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
+         final int width = pattern ? Cards.PAGE : operationProbe ? 300 : 480;
+@@ -141,10 +146,14 @@
+                 mTravel += Math.abs(delta);
+                 mPrevious = offset;
+                 if (step == MOVE_FRAMES / 2) mOffsetAtTurn = offset;
++                if (mProbe != null) {
++                    if (step == 0) mProbe.start(mInitial);
++                    if (step == MOVE_FRAMES / 2 && "reverse".equals(mCase)) mProbe.reverse();
++                }
+                 final int lastAction = runWorkload(step);
+                 if (step > lastAction + 2) {
+                     mQuiet = delta == 0 ? mQuiet + 1 : 0;
+-                    if (mQuiet >= 6) {
++                    if (mQuiet >= 6 && (!"fling".equals(mCase) || mProbe.flingSettled())) {
+                         finishTrial(frameTime);
+                         return;
+                     }
+@@ -257,6 +266,7 @@
+             result.put("refresh_hz", getDisplay().getRefreshRate());
+             result.put("elapsed_ms", (mEnd - mStart) / 1000000.0);
+             result.put("updates", mChanges);
++            if (mProbe != null) mProbe.report(result);
+             Log.i(TAG, "RESULT " + mToken + " " + result);
+         } catch (final JSONException | RuntimeException failure) {
+             Log.e(TAG, "FAILED " + mToken, failure);
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+@@ -14,6 +14,7 @@
+ import androidx.recyclerview.widget.RecyclerView;
+
+ final class Cards {
++    MotionProbe mProbe;
+     static final int COUNT = 1200;
+     static final int UNIT = 64;
+     static final int TILES_PER_PAGE = 3;
+@@ -80,6 +81,7 @@
+
+     void bind(final Card view, final int virtualPosition) {
+         final int position = Math.floorMod(virtualPosition, COUNT);
++        if (mProbe != null) mProbe.bind(position);
+         view.mPosition = position;
+         view.mRevision = mRevisions[position];
+         view.mLabel.setText(mTitles[position]);
+--- /dev/null
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/MotionProbe.java
+@@ -0,0 +1,133 @@
++// SPDX-License-Identifier: Apache-2.0
++package mobi.parchment.benchmark;
++
++import android.view.ViewTreeObserver;
++import androidx.recyclerview.widget.RecyclerView;
++import mobi.parchment.widget.adapterview.AbstractAdapterView;
++import mobi.parchment.widget.adapterview.OnScrollListener;
++import mobi.parchment.widget.adapterview.ScrollState;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++/** Diagnostic APK only. Record offsets in the traversal that may draw them. */
++final class MotionProbe extends RecyclerView.OnScrollListener
++        implements OnScrollListener, ViewTreeObserver.OnPreDrawListener {
++    private final Surface surface;
++    private final Events motion = new Events();
++    private final Events binds = new Events();
++    private final Events states = new Events();
++    private boolean active;
++    private boolean sawSettling;
++    private int state;
++    private long start;
++    private int turnUs = -1;
++    private int previous;
++    private int displacement;
++    private int travel;
++
++    MotionProbe(final Surface surface) {
++        this.surface = surface;
++        surface.view().getViewTreeObserver().addOnPreDrawListener(this);
++        if (surface.view() instanceof RecyclerView) {
++            ((RecyclerView) surface.view()).addOnScrollListener(this);
++        } else {
++            ((AbstractAdapterView<?, ?>) surface.view()).setOnScrollListener(this);
++        }
++    }
++
++    void start(final int initial) {
++        previous = initial;
++        start = System.nanoTime();
++        active = true;
++        states.add(0, state);
++    }
++
++    void reverse() {
++        turnUs = elapsedUs();
++    }
++
++    private int elapsedUs() {
++        return (int) ((System.nanoTime() - start) / 1000);
++    }
++
++    @Override
++    public boolean onPreDraw() {
++        if (!active) return true;
++        final int offset = surface.offset();
++        if (offset != previous) {
++            final int length = Cards.COUNT * Cards.UNIT;
++            final int delta = surface.mCards.mPattern
++                    ? Math.floorMod(offset - previous + length / 2, length) - length / 2
++                    : offset - previous;
++            previous = offset;
++            displacement += delta;
++            travel += Math.abs(delta);
++            motion.add(elapsedUs(), displacement);
++        }
++        return true;
++    }
++
++    void bind(final int position) {
++        if (active) binds.add(elapsedUs(), position);
++    }
++
++    @Override
++    public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {}
++
++    @Override
++    public void onScrollStateChanged(final AbstractAdapterView<?, ?> view, final ScrollState state) {
++        setState(state == ScrollState.idle ? 0 : state == ScrollState.dragging ? 1 : 2);
++    }
++
++    @Override
++    public void onScrollStateChanged(final RecyclerView view, final int state) {
++        setState(state);
++    }
++
++    private void setState(final int next) {
++        state = next;
++        if (!active) return;
++        if (next == 2) sawSettling = true;
++        states.add(elapsedUs(), next);
++    }
++
++    boolean flingSettled() {
++        return sawSettling && state == 0;
++    }
++
++    void report(final JSONObject result) throws JSONException {
++        active = false;
++        if (previous != surface.offset() || motion.count == 0)
++            throw new IllegalStateException("Last observed pre-draw offset differs from trial endpoint or no motion");
++        if (binds.count != surface.mCards.mBinds)
++            throw new IllegalStateException("Missing bind events");
++        result.put("probe_version", 1);
++        result.put("predraw_us_displacement_px", motion.encode());
++        result.put("bind_us_position", binds.encode());
++        result.put("state_us_code", states.encode());
++        result.put("last_motion_us", motion.time[motion.count - 1]);
++        result.put("predraw_travel_px", travel);
++        if (turnUs >= 0) result.put("reverse_dispatch_us", turnUs);
++    }
++
++    private static final class Events {
++        final int[] time = new int[256];
++        final int[] value = new int[256];
++        int count;
++
++        void add(final int us, final int item) {
++            if (count == time.length) throw new IllegalStateException("Probe event buffer full");
++            time[count] = us;
++            value[count++] = item;
++        }
++
++        String encode() {
++            final StringBuilder output = new StringBuilder();
++            for (int i = 0; i < count; i++) {
++                if (i != 0) output.append(',');
++                output.append(time[i]).append('/').append(value[i]);
++            }
++            return output.toString();
++        }
++    }
++}

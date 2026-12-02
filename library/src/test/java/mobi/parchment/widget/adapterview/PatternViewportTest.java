@@ -246,6 +246,51 @@ public final class PatternViewportTest {
     }
 
     @Test
+    public void prefetchCrossesAnUnfilledGapAtBothEndsOfAPartialCircularGroup() {
+        final SettleGridPatternView grid =
+                (SettleGridPatternView)
+                        View.inflate(mActivity, R.layout.settle_grid_pattern_circular, null);
+        final List<GridPatternItemDefinition> pair = new ArrayList<>();
+        pair.add(new GridPatternItemDefinition(0, 0, 1, 1));
+        pair.add(new GridPatternItemDefinition(1, 0, 1, 1));
+        grid.addGridPatternGroupDefinition(pair);
+        mTiles.mCount = 7;
+        grid.setItemViewCacheSize(4);
+        grid.setItemPrefetchEnabled(true);
+        mActivity.setContentView(grid, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        grid.setAdapter(mTiles);
+        layout(grid, WIDTH, HEIGHT);
+        final AbstractAdapterView<?, ?> host = grid;
+        final LayoutManager<?> manager = grid.getLayoutManager();
+        host.scrollForInput(-(100 * 7 * 106 + 6 * 106 + 39));
+        assertThat(manager.getViewForPosition(6).getBottom()).isEqualTo(57);
+        assertThat(manager.getViewForPosition(0)).isNull();
+        assertThat(manager.adjacentPosition(-3)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(manager.adjacentPosition(-4)).isZero();
+        mTiles.mCountReads = 0;
+        manager.prefetchAdjacent(-4, 0);
+        assertThat(mTiles.mCountReads).isZero();
+        host.scrollForInput(-64);
+        assertThat(manager.getViewForPosition(0).getTop()).isEqualTo(3);
+        assertThat(manager.getViewForPosition(6)).isNull();
+        assertThat(manager.adjacentPosition(7)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(manager.adjacentPosition(8)).isEqualTo(6);
+        host.scrollForInput(8);
+        final View focused = manager.getViewForPosition(6);
+        focused.setFocusableInTouchMode(true);
+        assertThat(focused.requestFocus()).isTrue();
+        host.scrollForInput(-8);
+        final int binds = mTiles.mBinds;
+        manager.prefetchAdjacent(8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds).isEqualTo(binds);
+        mTiles.notifyItemRangeChanged(6, 1, null);
+        assertThat(mTiles.mBinds).isEqualTo(binds + 1);
+        host.scrollForInput(8);
+        assertThat(grid.findFocus()).isSameAs(focused);
+        assertThat(manager.getViewForPosition(6)).isSameAs(focused);
+    }
+
+    @Test
     public void theNextLargeMoveUsesTheResizedPatternAndKeepsTheSubgroupOffset() {
         mGrid.addGridPatternGroupDefinition(
                 Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
@@ -319,6 +364,8 @@ public final class PatternViewportTest {
         manager.addGridPatternGroupDefinition(new GridPatternGroupDefinition(false, tiles));
         manager.layout(host, new Animation(), 0, 0, WIDTH, HEIGHT);
         assertThat(manager.getViewForPosition(63).getLeft()).isGreaterThan(WIDTH);
+        final LayoutManager<?> layout = manager;
+        assertThat(layout.adjacentPosition(-8)).isEqualTo(64);
         if (custom) {
             manager.snapTo(host);
             assertThat(((CustomPatternLayout) manager).mSnapSelection)
@@ -340,6 +387,48 @@ public final class PatternViewportTest {
                 final AdapterViewManager views,
                 final GridPatternLayoutManagerAttributes attributes) {
             super(host, null, views, attributes);
+        }
+    }
+
+    @Test
+    public void customPatternGeometryDoesNotChangeItsFlingTiming() {
+        final GridPatternLayoutManagerTest.MyViewGroup host =
+                new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
+        layout(host, WIDTH, HEIGHT);
+        final AdapterViewManager views = new AdapterViewManager();
+        views.setAdapter(mTiles);
+        final GridPatternLayoutManagerAttributes attributes =
+                new GridPatternLayoutManagerAttributes(
+                        false,
+                        true,
+                        false,
+                        0,
+                        SnapPosition.start,
+                        false,
+                        0,
+                        false,
+                        false,
+                        false,
+                        1f);
+        final CustomViewportPattern manager = new CustomViewportPattern(host, views, attributes);
+        manager.layout(host, new Animation(), 0, 0, WIDTH, HEIGHT);
+        final LayoutManagerBridge bridge = new LayoutManagerBridge(manager);
+
+        assertThat(bridge.hasAScrollTarget()).isTrue();
+        assertThat(bridge.hasPatternFlingTarget()).isFalse();
+    }
+
+    private static final class CustomViewportPattern extends GridPatternLayoutManager {
+        CustomViewportPattern(
+                final ViewGroup host,
+                final AdapterViewManager views,
+                final GridPatternLayoutManagerAttributes attributes) {
+            super(host, null, views, attributes);
+        }
+
+        @Override
+        protected boolean usesViewportTiles() {
+            return true;
         }
     }
 

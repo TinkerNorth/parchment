@@ -474,7 +474,7 @@ exactly when part of that gap is still visible
 
 The recycler records the bound position, type, measurement specifications and optional stable ID for each checked-out view. Each type retains up to five unbound scrap views. A new bind receives compatible scrap and the child is remeasured on changed constraints or a layout request. The platform's ignored view type bypasses both pools. A snap measurement can supply its target directly to the following layout.
 
-An optional position cache keeps detached bindings across direction reversals. When an outgoing window fits in its configured capacity, a selection jump can retain those bindings for a return visit. Smaller budgets continue to recycle by view type. Transient-state and nonrecyclable Views are excluded. Adapter edits invalidate these entries. Optional prefetch uses a Choreographer timestamp and the display refresh interval to schedule one predicted row after traversal. It needs an observed cost for the type and available time before the deadline. Adapter binding and measurement stay on the UI thread.
+An optional position cache keeps detached bindings across direction reversals. When an outgoing window fits in its configured capacity, a selection jump can retain those bindings for a return visit. Smaller budgets continue to recycle by view type. Transient-state and nonrecyclable Views are excluded. Adapter edits invalidate these entries. Optional prefetch uses a Choreographer timestamp and the display refresh interval to schedule one predicted row after traversal. It needs an observed cost for the type and available time before the deadline. The built-in patterned layout uses the last displacement and tile bounds to look for a tile entering on the next step. If that bind would evict a tile needed after reversing the same distance, the layout keeps the returning tile cached. Adapter binding and measurement stay on the UI thread.
 
 `GridPatternLayoutManager` indexes the cumulative item counts within one repetition. Its admitted pattern definitions share tile rectangles and partial-group extents across drawn repetitions. A change in available breadth, spacing or ratio replaces that geometry.
 
@@ -800,17 +800,18 @@ Tapping a cell snaps that cell, not the view that was tapped:
 and asks for that cell's distance, so a tap and the settle that follows it
 agree on where the content stops.
 
-With `snapToPosition` on, a fling is retargeted when it starts:
-With `parchment_snapToPosition` on, a fling is retargeted when it starts:
+With `parchment_snapToPosition` enabled, the animator selects a target when the fling starts.
 `LayoutManager.getFlingSnapAdjustment` takes the distance the fling would
 travel, finds the cell that would land nearest the snap position (walking
 the visible cells, and extrapolating with the edge cell's size plus spacing
 when the end lies beyond them, never past the first or last cell unless
 scrolling is circular), and the animator moves the fling's end point there.
-The fling keeps its physics; only its end changes, so there is one motion
-from finger-up to rest. The snap that follows a stop still runs as a safety
-net for anything the extrapolation could not know, such as cells of
-different sizes.
+For a built-in pattern snapping to an alignment point, the animator compares
+the native fling duration with the density-based deceleration time to the
+selected endpoint. It uses the shorter motion. A farther target keeps the
+native spline when that spline arrives sooner. Lists, ordinary grids and
+custom layouts retain their existing fling timing. At rest the layout checks
+alignment again against the current cell sizes.
 
 ## Scrolling to a position
 

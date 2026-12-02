@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+// Host validation dependencies are scoped to unit tests.
+gradle.beforeProject { project ->
+    if (project.path == ':benchmark') {
+        project.plugins.withId('com.android.application') {
+            project.android.testOptions.unitTests.includeAndroidResources = true
+            project.android.sourceSets.test.java.srcDir(System.getProperty('heavy.validation.dir'))
+            project.dependencies.add('testImplementation', project.libs.junit)
+            project.dependencies.add('testImplementation', project.libs.robolectric)
+            project.tasks.withType(Test).configureEach {
+                jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED',
+                    '--add-opens=java.base/java.lang.reflect=ALL-UNNAMED',
+                    '--add-opens=java.base/java.io=ALL-UNNAMED',
+                    '--add-opens=java.base/java.nio=ALL-UNNAMED',
+                    '--add-opens=java.base/java.util=ALL-UNNAMED',
+                    '--add-opens=java.base/java.util.concurrent=ALL-UNNAMED',
+                    '--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED'
+            }
+        }
+    }
+}
