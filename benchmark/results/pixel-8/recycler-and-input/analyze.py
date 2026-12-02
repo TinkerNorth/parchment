@@ -3,7 +3,7 @@
 """Summarize matched, measured device trials. Output one JSON record per workload per file."""
 import argparse
 from collections import Counter, defaultdict
-from itertools import combinations
+from itertools import permutations
 import json
 from pathlib import Path
 from statistics import median
@@ -39,12 +39,19 @@ def summarize(path):
     for (scene, workload), groups in sorted(workloads.items()):
         arms = defaultdict(list)
         reasons = Counter()
-        iterations = set()
+        accepted_iterations = set()
         warmups = 0
         rejected = 0
         rejected_warmups = 0
         expected_arms = None
         for (iteration, _attempt), rows in sorted(groups.items()):
+            names = {arm_name(row) for row in rows}
+            if expected_arms is None:
+                expected_arms = names
+            expected_count = 4 if "preparation" in rows[0] else 2
+            if (len(rows) != expected_count or len(names) != len(rows) or names != expected_arms
+                    or {row["order"] for row in rows} != set(range(expected_count))):
+                raise ValueError(f"{path.name}: duplicate or incomplete comparison at {iteration}")
             flags = {row["comparable"] for row in rows}
             if len(flags) != 1:
                 raise ValueError(f"{path.name}: inconsistent comparability at {iteration}")
@@ -55,16 +62,12 @@ def summarize(path):
                     rejected += 1
                 reasons.update(set(reason for row in rows for reason in row["comparison_failures"]))
                 continue
+            if iteration in accepted_iterations:
+                raise ValueError(f"{path.name}: duplicate accepted comparison at {iteration}")
+            accepted_iterations.add(iteration)
             if iteration < 0:
                 warmups += 1
                 continue
-            names = {arm_name(row) for row in rows}
-            if expected_arms is None:
-                expected_arms = names
-            expected_count = 4 if "preparation" in rows[0] else 2
-            if len(rows) != expected_count or len(names) != len(rows) or names != expected_arms or iteration in iterations:
-                raise ValueError(f"{path.name}: duplicate or incomplete comparison at {iteration}")
-            iterations.add(iteration)
             for row in rows:
                 arms[arm_name(row)].append(row)
 
@@ -75,19 +78,24 @@ def summarize(path):
             values["frames_total"] = sum(row["frames"] for row in rows)
             values["misses_total"] = sum(row["missed_deadline"] for row in rows)
             if "ui_prepared_binds" in values:
-                for key in ("binds", "ui_prepared_binds", "worker_started", "worker_finished"):
+                values["ui_plus_worker_cpu_ns"] = median(row["main_thread_cpu_ns"] + row["worker_cpu_ns"]
+                                                         for row in rows)
+                for key in ("binds", "ui_prepared_binds", "ui_fallback_binds", "worker_started",
+                            "worker_finished", "warmup_ui_prepared_binds"):
                     values[key + "_total"] = sum(row[key] for row in rows)
             medians[arm] = values
 
         comparisons = {}
-        for left, right in combinations(sorted(arms), 2):
+        # Emit both directions. With an even sample count the median of inverse
+        # ratios can differ from the inverse of the median.
+        for left, right in permutations(sorted(arms), 2):
             ratios = [a["p95_ms"] / b["p95_ms"] for a, b in zip(arms[left], arms[right])]
             comparisons[left + "/" + right] = {
                 "median_p95_ratio": median(ratios),
                 "lower_p95": sum(x < 1 for x in ratios),
                 "pairs": len(ratios),
             }
-        yield dict(file=path.name, scene=scene, workload=workload, measured=len(iterations),
+        yield dict(file=path.name, scene=scene, workload=workload, measured=len(accepted_iterations) - warmups,
                    warmups=warmups, rejected_measured=rejected, rejected_warmups=rejected_warmups,
                    failures=dict(sorted(reasons.items())), medians=medians, comparisons=comparisons)
 
@@ -99,7 +107,7 @@ def summarize_native(path):
         cases[row["phase"], row["mode"]].append(row)
     for (phase, mode), rows in sorted(cases.items()):
         keys = ("offset_px", "visible", "attached", "binds", "creates", "measures", "metadata",
-                "elapsed_ns", "ui_cpu_ns", "target", "top")
+                "elapsed_ns", "ui_cpu_ns", "position", "target", "top")
         values = {key: median(r[key] for r in rows) for key in keys
                   if all(isinstance(r.get(key), (int, float)) for r in rows)}
         yield dict(file=path.name, phase=phase, mode=mode, observations=len(rows), medians=values)
@@ -110,7 +118,7 @@ def main():
     parser.add_argument("files", nargs="*", type=Path)
     paths = parser.parse_args().files or sorted(Path(__file__).resolve().parent.glob("*.jsonl"))
     for path in paths:
-        probe = path.stem in ("variable-extents", "finite-pattern")
+        probe = path.stem.removeprefix("pixel-final-") in ("variable-extents", "finite-pattern")
         for summary in (summarize_native(path) if probe else summarize(path)):
             print(json.dumps(summary, sort_keys=True))
 

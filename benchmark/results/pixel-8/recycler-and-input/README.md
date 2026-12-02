@@ -1,134 +1,151 @@
-# Recycler reuse on Pixel 8 and native emulator controls
+# Parchment and RecyclerView on Pixel 8
 
-On the physical Pixel 8, the early integrated core with a two-tile cache reduced median Parchment binds from **48 to 20** over sixteen alternating carousel jumps. The styled fixture created zero additional Parchment tiles in every measured jump trial. RecyclerView bound 20 and created three. Median Parchment styled-text construction time across the jumps fell from 31.24 to 14.93 ms. RecyclerView’s construction time also fell, from 15.84 to 12.71 ms. Both engines drew the same visible card pixels and exposed three accessible cards.
+With the same two-tile cache budget, Parchment’s jump-retention change cut its styled-carousel binds from **48 to 20** across sixteen alternating jumps, matching RecyclerView. Median Parchment text construction fell from **31.24 to 16.83 ms**, while RecyclerView went from 15.84 to 15.13 ms. RecyclerView still had the lower frame P95 in all seven final jump pairs. Median trial P95 was 11.65 ms for Parchment and 7.20 ms for RecyclerView.
 
-Each table uses measured trials that passed the runner’s geometry and timing checks. An entry written as Parchment / RecyclerView gives the median for each engine. The P95 ratio is the median of the individual paired Parchment / RecyclerView frame-P95 ratios. Parentheses count pairs with a lower Parchment P95. A ratio below 1 favors Parchment on that workload.
+Use exact row extents when an adapter can supply them cheaply and long pixel-distance jumps matter. On the warm 48,013 px jump, indexed Parchment bound six rows in 0.151 ms. The measured Parchment and RecyclerView paths each bound 980 rows, taking 5.036 and 22.003 ms respectively. For an existing RecyclerView adapter that needs finite repeating tiles, Parchment’s RecyclerView layout manager also reached the same visible grid with six binds. For ordinary list interaction, these results give no timing reason to migrate from RecyclerView.
 
-The lightweight and styled before-build used main at `df9ed23`. The styled after-build linked the candidate core AAR with SHA-256 `396471e7fca1260bcd8109d68f46fe15b610d7d632e50d971a2fa49194b5acdd`, corresponding to the early integrated core at `998d375`. Later revisions added guards for in-flight disposal and prefetch retention. Device benchmark samples retain their APK hashes. The one-versus-two Pixel 8 experiment used the earlier paired-prefetch fixture. The four-arm emulator experiment used production library sources at `30ce63f` with fixture counters. Its RecyclerView control implements the same two-slot preparation queue. Build instructions and APK entry manifests identify the exact comparators. [Reproducing the styled-card experiments](fixtures/README.md)
+All measurements on this page used one physical Pixel 8 running Android 17/API 37, reporting a 120 Hz display mode and an initial thermal status of 0. The final production sources match `ca862199a65f4f001b4eac552a17d0f149b15660`. The RecyclerView control used version 1.4.0. The original main baseline was `df9ed23`. The earlier Pixel experiments and the Android 15/API 35 emulator results have separate samples, acceptance counts and analysis. [Earlier runs and emulator controls](earlier-runs.md)
 
-## Lightweight cards
+## Lightweight list and carousel
 
-| Scene | Workload | Before ratio | After ratio | Before P95 ms | After P95 ms | Before binds | After binds |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| list | steady | 0.919 (4/5) | 1.004 (2/4) | 4.53 / 4.96 | 4.60 / 4.63 | 5 / 5 | 5 / 5 |
-| list | reverse | 1.016 (2/5) | 1.112 (1/5) | 4.91 / 4.83 | 5.05 / 4.55 | 4 / 3 | 4 / 3 |
-| list | fling | 1.016 (2/5) | 0.973 (2/4) | 4.71 / 4.55 | 4.67 / 4.79 | 6 / 7 | 6 / 7 |
-| list | change | 0.904 (4/5) | 0.964 (2/3) | 5.26 / 5.80 | 5.14 / 5.37 | 24 / 24 | 24 / 24 |
-| list | jump | 1.154 (1/5) | 0.995 (2/4) | 9.62 / 9.11 | 6.73 / 6.78 | 128 / 100 | 100 / 100 |
-| carousel | steady | 1.135 (0/5) | 1.039 (2/5) | 5.17 / 4.54 | 4.87 / 4.65 | 5 / 5 | 5 / 5 |
-| carousel | reverse | 0.967 (4/5) | 1.074 (0/3) | 4.82 / 5.42 | 5.25 / 4.68 | 3 / 3 | 3 / 3 |
-| carousel | fling | 1.101 (1/5) | 0.948 (3/3) | 4.97 / 5.09 | 4.78 / 5.04 | 5 / 6 | 5 / 6 |
-| carousel | change | 1.121 (2/5) | 0.975 (2/3) | 5.12 / 5.08 | 5.26 / 5.45 | 24 / 24 | 24 / 24 |
-| carousel | jump | 1.074 (1/5) | — | 7.33 / 6.37 | — | 48 / 20 | — |
+Paired values are Parchment / RecyclerView. Frame P95 is the median per-trial 95th percentile of Android application-window frame durations, in milliseconds. Each ratio is the median of the within-pair Parchment / RecyclerView P95 ratios. Parentheses give the number of pairs with lower Parchment P95 out of the total accepted. Calculating a ratio from the two displayed medians can give a different answer.
 
-The primary baseline list-steady run produced four accepted measured pairs. Its median paired ratio was 1.198, and six attempts including warmup failed the minimum-frame check. The table uses the separate five-pair baseline repeat, which produced a ratio of 0.919. The reversal in ranking on the same build limits what can be inferred from small timing differences. An em dash denotes a cell with no accepted measured pairs. [light-before](light-before.jsonl) · [light-before-steady-repeat](light-before-steady-repeat.jsonl) · [light-after](light-after.jsonl)
+| Scene | Workload | Baseline P95 ratio | Final P95 ratio | Final P95 (ms) | Baseline binds | Final binds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| list | steady | 0.919 (4/5) | 0.992 (3/5) | 4.29 / 4.32 | 5 / 5 | 5 / 5 |
+| list | reverse | 1.016 (2/5) | 1.045 (2/5) | 4.97 / 4.75 | 4 / 3 | 4 / 3 |
+| list | fling | 1.016 (2/5) | 0.970 (3/5) | 4.95 / 5.14 | 6 / 7 | 6 / 7 |
+| list | change | 0.904 (4/5) | 1.061 (2/5) | 5.54 / 5.38 | 24 / 24 | 24 / 24 |
+| list | jump | 1.154 (1/5) | 0.986 (3/5) | 8.62 / 8.20 | 128 / 100 | 100 / 100 |
+| carousel | steady | 1.135 (0/5) | 1.129 (0/5) | 5.06 / 4.57 | 5 / 5 | 5 / 5 |
+| carousel | reverse | 0.967 (4/5) | 1.092 (2/5) | 4.98 / 4.78 | 3 / 3 | 3 / 3 |
+| carousel | fling | 1.101 (1/5) | 0.993 (3/5) | 5.32 / 5.31 | 5 / 6 | 5 / 6 |
+| carousel | change | 1.121 (2/5) | 0.977 (4/5) | 5.05 / 5.17 | 24 / 24 | 24 / 24 |
+| carousel | jump | 1.074 (1/5) | 1.250 (0/5) | 8.29 / 6.72 | 48 / 20 | 20 / 20 |
 
-Measured Android deadline misses / valid frame reports across the ten selected baseline rows were parchment 0/1,825, recycler 0/1,826. The corresponding candidate counts were parchment 0/1,363, recycler 0/1,364.
+Parchment had a lower frame P95 in 22 of 50 final pairs and a median paired ratio below one in 5 of ten workloads. The two engines registered 0/1,825 and 1/1,826 missed deadlines / valid frame reports, respectively. The baseline list-steady repeat supplied five accepted pairs at 0.919. The initial run on that same baseline had four accepted pairs and a median ratio of 1.198. Small differences can change direction between batches. [Final lightweight samples](pixel-light-final.jsonl) · [Baseline](light-before.jsonl) · [List-steady repeat](light-before-steady-repeat.jsonl)
 
-## Styled cards with one-candidate prefetch
+## Styled carousel with two cached tiles
 
-| Workload | Before ratio | After ratio | Before P95 ms | After P95 ms | Before binds | After binds | After creates |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| jump | 1.349 (1/7) | 1.234 (1/7) | 10.11 / 8.33 | 7.82 / 6.33 | 48 / 20 | 20 / 20 | 0 / 3 |
-| reverse | 1.061 (2/8) | 1.030 (2/7) | 5.16 / 4.67 | 4.74 / 4.64 | 3 / 3 | 3 / 3 | 2 / 1 |
-| fling | 1.115 (1/8) | 1.028 (3/6) | 6.13 / 5.45 | 5.40 / 4.95 | 5 / 6 | 5 / 6 | 2 / 4 |
+Sixteen jumps alternated between two three-card pages. The reversal and fling used the same styled listings, one adjacent Parchment prefetch candidate and RecyclerView’s individual-tile grid control. Both arms rendered the same visible card pixels and exposed three accessible cards. Text build is total elapsed time inside the styled binder over one trial. Frame P95, bind counts, creates and text time are medians of accepted trials.
 
-The fixture enabled one-candidate prefetch and kept two detached cards. Consumers opt into caching and prefetch on the core views. The before and after batches contained seven accepted pairs apiece. Even after the bind-count reduction, RecyclerView had a lower median frame P95 in the styled jump comparison. The jump trial includes sixteen layout requests and a settling period. Its elapsed time is paced by the script. [heavy-before-jump](heavy-before-jump.jsonl) · [heavy-after-jump](heavy-after-jump.jsonl) · [heavy-before](heavy-before.jsonl) · [heavy-after](heavy-after.jsonl)
+| Workload | Build | P95 (ms) | Paired P95 ratio | Binds | Creates | Text build (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| jump | baseline | 10.11 / 8.33 | 1.349 (1/7) | 48 / 20 | 0 / 3 | 31.24 / 15.84 |
+| jump | final | 11.65 / 7.20 | 1.339 (0/7) | 20 / 20 | 0 / 3 | 16.83 / 15.13 |
+| reverse | baseline | 5.16 / 4.67 | 1.061 (2/8) | 3 / 3 | 2 / 1 | 4.91 / 3.36 |
+| reverse | final | 4.80 / 4.76 | 1.041 (3/8) | 3 / 3 | 2 / 1 | 2.08 / 2.17 |
+| fling | baseline | 6.13 / 5.45 | 1.115 (1/8) | 5 / 6 | 2 / 4 | 6.22 / 3.98 |
+| fling | final | 5.42 / 5.44 | 1.038 (3/8) | 5 / 6 | 2 / 4 | 4.17 / 3.70 |
 
-## One or two adjacent prefetch candidates
+Across all three final styled workloads, Parchment and RecyclerView recorded 0/760 and 0/761 missed deadlines / valid frame reports, respectively. The jump window includes scripted delays and settling. The per-trial text-construction timer isolates the cost of binding across the jumps. [Final jumps](pixel-heavy-jump-final.jsonl) · [Final reversal and fling](pixel-heavy-final.jsonl) · [Baseline jumps](heavy-before-jump.jsonl) · [Baseline reversal and fling](heavy-before.jsonl)
 
-| Fixture | Workload | Two / one P95 ratio (two lower) | P95 ms, one / two | UI CPU ms, one / two | Binds, one / two | Prefetch binds, one / two | Second-candidate binds, one / two |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| styled-paired | fling | 1.036 (3/7) | 5.04 / 5.21 | 35.32 / 37.59 | 5 / 5 | 1 / 2 | 0 / 1 |
-| styled-paired | reverse | 1.012 (3/7) | 4.12 / 4.13 | 46.23 / 47.12 | 3 / 3 | 2 / 3 | 0 / 1 |
+## One or two prefetch candidates
 
-Each comparison alternated one and two candidates in the same Parchment APK with an identical cache capacity. A prefetch bind counts toward total binds. The styled reversal and fling each moved one additional bind into prefetch at the median. [styled-paired](styled-paired.jsonl)
+Each pair used one APK with Parchment’s cache fixed at two tiles. Values are medians for one / two candidates. Prefetch binds are included in total binds. UI CPU covers the main thread during the measured interval.
 
-## API 35 emulator — Styled-text preparation
+| Workload | Two / one P95 ratio (two lower) | P95 (ms) | UI CPU (ms) | Binds | Prefetch binds | Second-candidate binds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| reverse | 1.022 (3/8) | 4.66 / 5.02 | 40.98 / 41.74 | 3 / 3 | 2 / 3 | 0 / 1 |
+| fling | 0.962 (5/8) | 5.87 / 5.46 | 32.44 / 32.76 | 5 / 5 | 1 / 2 | 0 / 1 |
 
-Four configurations shared one styled fixture and a counterbalanced order. Parchment and RecyclerView each had an ordinary binder and an optional two-slot background preparation path. Each background result had to reach its matching main-thread binder. Warmup work is accounted for separately from measured work. The runner checks geometry, rendered pixels, accessibility, bind accounting and that all started workers finish. The following counts are totals across the accepted measured blocks. Warmup-ready binds count work done before timing within those same trials. [emulator-prepared](emulator-prepared.jsonl)
+A second candidate moved one additional bind into prefetch at the median while total binds stayed the same. Both settings met every measured frame deadline (648 valid frame reports apiece). The paired P95 favored two candidates on flings and one on reversals, with slightly higher median main-thread CPU for two in both workloads. Keep one candidate as the general setting. Two is worth testing for a fling-heavy carousel. [Final prefetch samples](pixel-paired-final.jsonl)
 
-| Workload | Arm | Trials | Total binds | Ready binds | Fallback binds | Finished worker jobs | Warmup ready binds |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| fling | parchment-ordinary | 4 | 26 | 0 | 26 | 0 | 0 |
-| fling | parchment-prepared | 4 | 20 | 10 | 10 | 10 | 0 |
-| fling | recycler-ordinary | 4 | 24 | 0 | 24 | 0 | 0 |
-| fling | recycler-prepared | 4 | 24 | 4 | 20 | 16 | 0 |
-| reverse | parchment-ordinary | 4 | 10 | 0 | 10 | 0 | 0 |
-| reverse | parchment-prepared | 4 | 9 | 1 | 8 | 3 | 0 |
-| reverse | recycler-ordinary | 4 | 12 | 0 | 12 | 0 | 0 |
-| reverse | recycler-prepared | 4 | 12 | 0 | 12 | 0 | 0 |
+## Background text preparation
 
-Across four measured flings per arm, Parchment applied 10 prepared results to 20 binds after 10 measured worker completions. RecyclerView applied four to 24 binds after 16 completions. On reversals Parchment applied one to nine binds and RecyclerView applied none to twelve. Jobs that finish and results that reach a binder are distinct counts. Ready-hit rates depend on prediction, cached rows, timing and workload. Raw wall and CPU timings describe this software-rendered emulator. A physical-device timing advantage for preparation remains unmeasured.
+Each engine ran its ordinary binder and its worker-enabled binder in a counterbalanced four-arm trial. Both used one worker and a queue of two immutable text layouts. Parchment supplied patterned candidates and RecyclerView used its adjacent prefetch registry. A ready bind consumed a matching layout on the UI thread. A fallback bind built the text synchronously. The worker start and finish counts matched in every accepted trial. [Final preparation samples](pixel-prepared-final.jsonl)
 
-## API 35 emulator — Touch dispatch
+| Workload | Engine | Binder | Trials | Ready / total binds | Worker jobs finished | P95 (ms) | UI CPU (ms) | Worker CPU (ms) | UI + worker CPU (ms) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| reverse | Parchment | ordinary | 8 | 0 / 24 | 0 | 4.94 | 42.43 | 0.00 | 42.43 |
+| reverse | Parchment | prepared | 8 | 16 / 16 | 32 | 4.87 | 38.30 | 2.43 | 42.24 |
+| reverse | RecyclerView | ordinary | 8 | 0 / 24 | 0 | 4.97 | 38.56 | 0.00 | 38.56 |
+| reverse | RecyclerView | prepared | 8 | 0 / 24 | 0 | 4.68 | 36.46 | 0.00 | 36.46 |
+| fling | Parchment | ordinary | 8 | 0 / 40 | 0 | 5.38 | 33.74 | 0.00 | 33.74 |
+| fling | Parchment | prepared | 8 | 16 / 40 | 16 | 5.60 | 31.41 | 2.12 | 32.59 |
+| fling | RecyclerView | ordinary | 8 | 0 / 48 | 0 | 5.47 | 35.46 | 0.00 | 35.46 |
+| fling | RecyclerView | prepared | 8 | 1 / 48 | 30 | 5.63 | 35.81 | 3.28 | 39.60 |
 
-| Scene | Input | Pairs | Priming px | Measured travel px | Binds |
-| --- | --- | --- | --- | --- | --- |
-| carousel | nestedTouchReverse | 2 | 33 / 12 | 192 / 192 | 1 / 1 |
-| carousel | touchReverse | 2 | 33 / 12 | 192 / 192 | 1 / 1 |
-| list | touchDrag | 2 | 33 / 12 | 96 / 96 | 1 / 1 |
-| list | touchReverse | 2 | 33 / 12 | 192 / 192 | 1 / 1 |
+Counts are totals across measured trials. Times are per-trial medians. The last column takes the median after adding the two CPU counters within each trial. The raw samples also separate initialization and warmup jobs. All ready binds reported in the table occurred during measurement. Preparation reduced Parchment’s median main-thread CPU in both workloads. It also changed Parchment’s reversal bind count, so the CPU difference includes both worker use and fewer binds. Its prepared arm had lower frame P95 in three of eight blocks for each workload. Enable preparation selectively when binding costs UI-thread time and a target workload confirms a benefit.
 
-The release Activity delivered touchscreen DOWN, MOVE and UP events to each widget. It measured the distance consumed while crossing touch slop, dragged back to the common starting offset, then began timing with the pointer still down. Each measured leg moved 96 px. Reversal traveled 192 px and returned to the starting offset. A 250 ms stationary hold allowed velocity history to expire before lifting. The nested gesture targeted the lower of two independently populated carousels inside a vertically scrollable parent. The comparison required zero accumulated movement in the sibling and parent. This exercises in-process gesture dispatch. Physical input delivery and display presentation require separate tracing. [emulator-touch](emulator-touch.jsonl)
+| Workload | Parchment prepared / ordinary | RecyclerView prepared / ordinary | Parchment / RecyclerView ordinary | Parchment / RecyclerView prepared |
+| --- | ---: | ---: | ---: | ---: |
+| reverse | 1.037 (3/8) | 0.945 (5/8) | 0.993 (4/8) | 1.049 (1/8) |
+| fling | 1.020 (3/8) | 0.989 (5/8) | 1.002 (4/8) | 1.000 (4/8) |
 
-## API 35 emulator — Variable row dimensions
+The cross-engine ratios compare Parchment and RecyclerView under the same binder setting. Each ratio uses frame P95 within the same four-arm block. Parentheses count the blocks where the numerator had the lower P95.
 
-| Stage | Engine | Observations | Offset px | Binds | Metadata reads |
-| --- | --- | --- | --- | --- | --- |
-| cold_forward | ANDROIDX | 3 | 48013 | 980 | 0 |
-| cold_forward | INDEXED | 3 | 48013 | 6 | 4096 |
-| cold_forward | MEASURED | 3 | 48013 | 980 | 0 |
-| warm_forward | ANDROIDX | 3 | 48013 | 980 | 0 |
-| warm_forward | INDEXED | 3 | 48013 | 6 | 0 |
-| warm_forward | MEASURED | 3 | 48013 | 980 | 0 |
-| warm_reverse | ANDROIDX | 3 | 0 | 979 | 0 |
-| warm_reverse | INDEXED | 3 | 0 | 5 | 0 |
-| warm_reverse | MEASURED | 3 | 0 | 979 | 0 |
+## Touch dispatch
 
-On a finite 4,096-row list with heights repeating 31, 70, 43, 19 and 82 px, each engine scrolled by a 48,013 px displacement, reversed it, then repeated it. Parchment used its scroll-input layout path. RecyclerView used LinearLayoutManager and scrollBy. An independent oracle checked the visible positions, heights and edges after each displacement. Three rounds rotated engine order. This exercises a pixel-distance seek; the differences in binding work do not quantify scrolling directly to a known adapter position. The indexed list pays its metadata scan once and reuses it on both warm seeks. [variable-extents](variable-extents.jsonl)
+The release activity delivered touchscreen MotionEvents through the widget hierarchy. It crossed touch slop and moved back to the common start before timing. Priming travel was 33 px for Parchment and 12 px for RecyclerView throughout. Each measured leg covered 96 px. Reversal returned to the starting offset. The script held the final pointer position for 250 ms before lifting.
 
-The native framework ran on a headless Android 15/API 35 google_apis ARM64 emulator using a Pixel 8 profile, two virtual CPUs, 2 GiB RAM and software GLES. The table compares deterministic geometry and operations. Per-call elapsed and CPU durations are preserved in the raw file for diagnostics.
+| Scene | Input | Travel (px) | Binds | P95 (ms) | Paired P95 ratio | Misses/frames, Parchment · RecyclerView |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| list | touchDrag | 96 / 96 | 1 / 1 | 6.13 / 4.46 | 1.450 (0/5) | 2/80 · 0/234 |
+| list | touchReverse | 192 / 192 | 2 / 1 | 5.44 / 4.49 | 1.198 (0/5) | 0/160 · 0/312 |
+| carousel | touchReverse | 192 / 192 | 0 / 1 | 5.22 / 5.01 | 1.008 (2/5) | 0/160 · 0/314 |
+| carousel | nestedTouchReverse | 192 / 192 | 0 / 1 | 5.16 / 4.57 | 1.232 (0/5) | 0/160 · 0/314 |
 
-## API 35 emulator — Finite pattern and snap parity
+The nested trial targeted the lower carousel in a vertically scrollable parent. The sibling and parent each traveled zero pixels in every measured arm. RecyclerView had lower P95 in all five nested pairs and all ten list pairs. The arms produced different numbers of window frame reports during the same gesture. Measuring input-to-display latency requires a presentation trace. [Final touch samples](pixel-touch-final.jsonl)
 
-| Stage | Engine | Observations | Offset px | Binds | Attached |
-| --- | --- | --- | --- | --- | --- |
-| forward | CORE | 1 | 51 | 2 | 8 |
-| forward | PATTERN | 1 | 51 | 2 | 8 |
-| forward | STOCK_GRID | 1 | 51 | 2 | 8 |
-| jump | CORE | 1 | 48023 | 6 | 6 |
-| jump | PATTERN | 1 | 48023 | 6 | 6 |
-| jump | STOCK_GRID | 1 | 48023 | 1200 | 6 |
-| reverse | CORE | 1 | 23 | 0 | 6 |
-| reverse | PATTERN | 1 | 23 | 0 | 6 |
-| reverse | STOCK_GRID | 1 | 23 | 0 | 6 |
+## Variable-height pixel scrolls
 
-Three finite two-column grids displayed the same labeled 80 × 80 px tiles. Each scrolled forward by 51 px, back by 28 px and then forward by 48,000 px. The final scroll offset was 48,023 px in all three. The optional RecyclerView pattern manager also flung to position 1202 and snapped its top edge to 0 px. Each operation was observed once for each manager. [finite-pattern](finite-pattern.jsonl)
+Three rounds rotated engine order on the same 4,096-row list. Each round scrolled 48,013 px, reversed to zero and repeated the forward scroll. Row heights repeated 31, 70, 43, 19 and 82 px. An independent oracle checked each visible row’s adapter position and rectangle. The table gives medians of the three synchronous scroll calls per operation and engine, with initialization, verification and logging outside the interval. RecyclerView used LinearLayoutManager with its view cache set to zero. [Final variable-height operations](pixel-final-variable-extents.jsonl)
 
-The native framework ran on a headless Android 15/API 35 google_apis ARM64 emulator using a Pixel 8 profile, two virtual CPUs, 2 GiB RAM and software GLES. The table compares deterministic geometry and operations. Per-call elapsed and CPU durations are preserved in the raw file for diagnostics.
+| Operation | Engine | Binds | Extent reads | Elapsed (ms) | UI CPU (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| cold forward | Parchment measured | 980 | 0 | 6.283 | 6.252 |
+| cold forward | Parchment indexed | 6 | 4096 | 2.066 | 2.049 |
+| cold forward | RecyclerView linear | 980 | 0 | 24.955 | 24.846 |
+| warm reverse | Parchment measured | 979 | 0 | 6.740 | 6.704 |
+| warm reverse | Parchment indexed | 5 | 0 | 0.156 | 0.154 |
+| warm reverse | RecyclerView linear | 979 | 0 | 23.977 | 23.886 |
+| warm forward | Parchment measured | 980 | 0 | 5.036 | 5.004 |
+| warm forward | Parchment indexed | 6 | 0 | 0.151 | 0.146 |
+| warm forward | RecyclerView linear | 980 | 0 | 22.003 | 21.866 |
 
-## Acceptance and measurement
+The exact-size Parchment adapter scanned 4,096 scalar extents during the initial jump and reused the index in both directions. The ordinary Parchment adapter measured row geometry on demand. These timings cover pixel-distance scrolling. An adapter-position seek calls a different layout path.
 
-| Samples | Accepted measured comparisons | Accepted warmups | Rejected measured attempts | Rejected warmup attempts | Rejection reasons |
-| --- | --- | --- | --- | --- | --- |
-| [emulator-prepared](emulator-prepared.jsonl) | 8 | 2 | 0 | 0 | — |
-| [emulator-touch](emulator-touch.jsonl) | 8 | 4 | 0 | 0 | — |
-| [heavy-after-jump](heavy-after-jump.jsonl) | 7 | 1 | 0 | 0 | — |
-| [heavy-after](heavy-after.jsonl) | 13 | 2 | 3 | 0 | trial_error × 3 |
-| [heavy-before-jump](heavy-before-jump.jsonl) | 7 | 1 | 0 | 0 | — |
-| [heavy-before](heavy-before.jsonl) | 16 | 2 | 0 | 0 | — |
-| [light-after](light-after.jsonl) | 34 | 9 | 16 | 1 | trial_error × 17 |
-| [light-before-steady-repeat](light-before-steady-repeat.jsonl) | 5 | 1 | 0 | 0 | — |
-| [light-before](light-before.jsonl) | 49 | 9 | 3 | 3 | frames × 6 |
-| [styled-paired](styled-paired.jsonl) | 14 | 2 | 0 | 0 | — |
+## Finite pattern and snap
 
-A two-arm comparison runs two engines or two settings. The preparation fixture runs four arms per iteration. An accepted rerun contributes once for its iteration. A timeout excludes the whole comparison, including the other engine’s successful record. Warmups and rejected attempts remain in the raw files. Device serials, host-load metadata and raw command/log diagnostics have been removed.
+Three managers scrolled the same two-column grid of labeled 80 × 80 px tiles. The fixture checked the visible identities and bounds after every call. These are single observations per manager and operation. Values in each cell follow the order Parchment core / Parchment’s RecyclerView pattern manager / stock GridLayoutManager. Both RecyclerView paths used a zero-size view cache.
 
-The physical Pixel 8 reported Android 17/API 37 and approximately 120 Hz. The API 35 emulator reported approximately 60 Hz in the gesture trials. The early lightweight after-build lost 17 comparison attempts to result timeouts or unsuccessful ADB calls, including every measured carousel-jump attempt. Use the separate styled jump experiment for the accepted Pixel jump comparison. The benchmark uses release APKs and ART speed compilation. FrameMetrics measures application-window frame duration. The reported display mode alone does not count distinct presentations. CPU counters measure processor time accumulated by the named thread, elapsed time includes scheduled waits, and text-construction duration is a wall-clock measurement inside the binder. Changes across APK batches can affect both engines. Pairwise ratios help interpret those shifts, with the original values retained for each arm.
+| Displacement (px) | End offset (px) | Visible tiles | Binds | Elapsed (ms) | UI CPU (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| +51 | 51 | 8 | 2 / 2 / 2 | 1.579 / 0.547 / 1.027 | 1.505 / 0.541 / 0.945 |
+| −28 | 23 | 6 | 0 / 0 / 0 | 0.288 / 0.126 / 0.157 | 0.276 / 0.124 / 0.151 |
+| +48,000 | 48,023 | 6 | 6 / 6 / 1,200 | 3.445 / 2.658 / 138.639 | 3.343 / 2.621 / 137.482 |
 
-Recompute the counts, medians, deadline totals and paired ratios from this directory with Python 3.9 or later.
+The pattern manager then flung to adapter position 1202 and snapped its top edge to 0 px. The direct scroll-call timings in these geometry probes measure different work from the frame-duration experiments above. Both native instrumentation tests passed on the Pixel. [Final finite-pattern operations and snap](pixel-final-finite-pattern.jsonl)
 
-~~~sh
+## Sources and acceptance
+
+| Final Pixel sample | Accepted measured blocks | Accepted warmups | Rejected measured attempts | Rejected warmup attempts | Rejection reasons |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [pixel-light-final](pixel-light-final.jsonl) | 50 | 10 | 0 | 0 | — |
+| [pixel-touch-final](pixel-touch-final.jsonl) | 20 | 4 | 0 | 0 | — |
+| [pixel-heavy-jump-final](pixel-heavy-jump-final.jsonl) | 7 | 1 | 0 | 0 | — |
+| [pixel-heavy-final](pixel-heavy-final.jsonl) | 16 | 2 | 0 | 0 | — |
+| [pixel-paired-final](pixel-paired-final.jsonl) | 16 | 2 | 0 | 0 | — |
+| [pixel-prepared-final](pixel-prepared-final.jsonl) | 16 | 2 | 0 | 0 | — |
+
+The runners retain every attempted block. An unsuccessful arm excludes the entire block. Warmup iterations do not enter the medians. The early lightweight candidate had 17 unsuccessful attempts, including every measured carousel jump, and the early styled reversal/fling had three rejected measured attempts. Those samples remain available with their original exclusions. [Earlier acceptance table](earlier-runs.md#acceptance-and-measurement)
+
+The release APKs ran with ART speed compilation. The window listener recorded `FrameMetrics.TOTAL_DURATION` and counted a deadline miss when it exceeded `FrameMetrics.DEADLINE` for that frame. Display mode and window frame counts alone cannot establish distinct physical presentations. CPU uses per-thread processor time, and elapsed time includes scheduling and waits. The release trial samples retain the OS build fingerprint and APK SHA-256. Device serials, host load and raw command diagnostics are omitted.
+
+| Final artifact | SHA-256 |
+| --- | --- |
+| Lightweight and touch release APK | `5def3ab7527b454edd2bb80274528855b70585fc49d9a6f39de3c837504a3d06` |
+| Native instrumentation APK | `7b93e727d4669afefc73f5296b6523c905e02e2bd7134159eeee4c378cbd7ced` |
+| Production core AAR used by the ordinary styled APK | `c6a0c511fa0f651d0457c2592726e84af059f4b76139bafec5b33640c7d4e5e3` |
+| Ordinary styled release APK | `513f337ea18d49a2d6f6d4605590855cf27b29ed4e3b956d5329a8782d6f7a4c` |
+| Styled release APK for one vs. two candidates | `c6d9b4bf4b38de57cff7cc94a6e63319f0689d34b00910fcbba905233df942e2` |
+| Styled release APK for the four preparation arms | `60f8d160af83172de693268ae48671929cba6dfa53170a8f7d29348d7b8f2135` |
+
+The last two APKs add bind counters to the final production library. The fixture’s `final-paired` and `final-prepared` build modes reconstruct them. [Ordinary styled build script](fixtures/reproduce-heavy.sh) · [Styled fixture build and device instructions](fixtures/README.md) · [Lightweight, touch and native reproduction](../../../README.md)
+
+To recompute per-workload medians, counts and paired ratios in this directory, run the analyzer with Python 3.9 or later.
+
+```sh
 python3 analyze.py
-~~~
+```
