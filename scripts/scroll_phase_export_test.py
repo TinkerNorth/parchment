@@ -36,3 +36,17 @@ class ExportTest(unittest.TestCase):
             "surface": [[1, 51]]})
         with self.assertRaisesRegex(ValueError, "delays"):
             verify_presentations(row)
+
+    def test_unpaired_result_is_preserved_as_an_interruption_with_no_claimed_display_endpoint(self):
+        from scroll_phase_export import interrupted_trial
+        raw = dict(engine="parchment", workload="jump", end_px=3840, boot_minus_monotonic_ns=200,
+                   hold_start_ns=0, up_ns=0, phase={"frame": [[1000, 9876, 990]], "draw": [[1000, 6, 0]],
+                   "action": [[0, 1220, 6, 0, 1222]]})
+        prior = {"base": dict(apk_sha256="abc", fingerprint="build", producer_gap_ms=None)}
+        missing = interrupted_trial(raw, "jump-0-0-base-parchment", prior)
+        safe = public_trial(missing, {}, 0)
+        self.assertFalse(safe["comparable"])
+        self.assertEqual(safe["collection_status"], "interrupted before pair completion")
+        self.assertEqual(safe["comparison_failures"], ["incomplete block"])
+        self.assertEqual(safe["phase"]["surface"], [[1, "unresolved"]])
+        self.assertNotIn("visible_latency_ns", safe)
