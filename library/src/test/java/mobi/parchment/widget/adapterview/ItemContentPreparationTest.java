@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import android.os.CancellationSignal;
 import android.text.PrecomputedText;
@@ -201,6 +202,47 @@ public final class ItemContentPreparationTest {
         assertThat(demand(1).getTag()).isEqualTo("full");
     }
 
+    @Test
+    public void replacingAdapterDuringTheLastKeyCheckSkipsTheSupersededPrefetch() throws Exception {
+        predict(1);
+        mRows.runWorker();
+        mRows.mClearAdapter = mRecycler;
+        mRows.mChecksBeforeClear = 2;
+        assertThat(mRecycler.prefetch(mHost, 1, WIDTH, HEIGHT, Long.MAX_VALUE)).isFalse();
+        assertThat(mRows.mBinds).isZero();
+    }
+
+    @Test
+    public void aDemandBindRestartsWithTheNewAdaptersViewTypeAfterKeyValidationReplacesIt()
+            throws Exception {
+        predict(1);
+        mRows.runWorker();
+        final Rows replacement = new Rows();
+        replacement.mRejectOldConvert = true;
+        mRows.mReplacement = replacement;
+        mRows.mClearAdapter = mRecycler;
+        mRows.mChecksBeforeClear = 1;
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        assertThat(replacement.mBinds).isOne();
+        assertThat(mRows.mBinds).isZero();
+    }
+
+    @Test
+    public void demandForARowRemovedDuringFinalKeyValidationReportsItsMissingPosition()
+            throws Exception {
+        predict(1);
+        mRows.runWorker();
+        mRows.mClearAdapter = mRecycler;
+        mRows.mChecksBeforeClear = 1;
+        assertThatIllegalStateException()
+                .isThrownBy(this::demandRemovedRow)
+                .withMessageContaining("position 1");
+    }
+
+    private void demandRemovedRow() {
+        demand(1);
+    }
+
     private static final class Rows extends BaseAdapter
             implements ItemContentAdapter<String, PrecomputedText>, Executor {
         private final ArrayDeque<Runnable> mJobs = new ArrayDeque<>();
@@ -218,6 +260,10 @@ public final class ItemContentPreparationTest {
         private Thread mBinder;
         private AdapterViewManager mInvalidateOnSnapshot;
         private AdapterViewManager mClearDuringBind;
+        private AdapterViewManager mClearAdapter;
+        private int mChecksBeforeClear;
+        private Rows mReplacement;
+        private boolean mRejectOldConvert;
         private CountDownLatch mStarted;
         private CountDownLatch mResume;
         private CancellationSignal mSignal;
@@ -244,6 +290,8 @@ public final class ItemContentPreparationTest {
 
         @Override
         public String getItemPreparationKey(final int position, final int width, final int height) {
+            if (mClearAdapter != null && --mChecksBeforeClear == 0)
+                mClearAdapter.setAdapter(mReplacement);
             if (mInvalidateOnSnapshot != null) {
                 mInvalidateOnSnapshot.invalidateBoundViews();
                 mInvalidateOnSnapshot = null;
@@ -284,6 +332,7 @@ public final class ItemContentPreparationTest {
 
         @Override
         public View getView(final int position, final View convert, final ViewGroup parent) {
+            if (mRejectOldConvert) assertThat(convert).isNull();
             mBinds++;
             return bind(convert, parent, "full");
         }

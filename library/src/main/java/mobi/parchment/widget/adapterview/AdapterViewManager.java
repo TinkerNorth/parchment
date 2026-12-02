@@ -14,6 +14,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class AdapterViewManager {
 
@@ -411,7 +412,8 @@ public class AdapterViewManager {
         }
         final long estimate = mScrap.get(type).estimatedCost();
         if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
-        final View view = getView(parent, position, width, height);
+        final View view = obtainView(parent, position, width, height, generation);
+        if (view == null) return false;
         if (generation != mBindingGeneration || mPrefetchCount == 0) {
             discard(view);
             return false;
@@ -433,7 +435,36 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
+        View view =
+                obtainView(
+                        viewGroup,
+                        position,
+                        widthMeasureSpec,
+                        heightMeasureSpec,
+                        mBindingGeneration);
+        while (view == null) {
+            if (position < 0 || position >= getAdapterCount())
+                throw new IllegalStateException(
+                        "Adapter removed position " + position + " during binding");
+            view =
+                    obtainView(
+                            viewGroup,
+                            position,
+                            widthMeasureSpec,
+                            heightMeasureSpec,
+                            mBindingGeneration);
+        }
+        return view;
+    }
+
+    private View obtainView(
+            final ViewGroup viewGroup,
+            final int position,
+            final int widthMeasureSpec,
+            final int heightMeasureSpec,
+            final int generation) {
         final int type = mAdapter.getItemViewType(position);
+        if (generation != mBindingGeneration) return null;
         if (mJumpTarget != null
                 && mJumpTarget.mPosition == position
                 && mJumpTarget.mType == type
@@ -450,15 +481,27 @@ public class AdapterViewManager {
         final Pool pool = type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.get(type);
         final Entry scrap = pool == null ? null : takeScrap(pool, type);
         final View convert = scrap == null ? null : scrap.mView;
+        if (generation != mBindingGeneration) {
+            release(convert);
+            return null;
+        }
         final long start = mPrefetchCount != 0 ? nanoTime() : 0;
         final View view;
         try {
-            view = bindView(position, convert, viewGroup, widthMeasureSpec, heightMeasureSpec);
+            view =
+                    bindView(
+                            position,
+                            convert,
+                            viewGroup,
+                            widthMeasureSpec,
+                            heightMeasureSpec,
+                            generation);
         } catch (final RuntimeException | Error failure) {
             release(convert);
             throw failure;
         }
         if (view != convert) release(convert);
+        if (view == null) return null;
         final boolean reused = view == convert && scrap != null;
         final Entry entry = reused ? scrap : new Entry(view, type);
         entry.mPosition = position;
@@ -473,13 +516,15 @@ public class AdapterViewManager {
             final View convert,
             final ViewGroup parent,
             final int width,
-            final int height) {
+            final int height,
+            final int generation) {
         if (mPreparations != null) {
             final View prepared =
                     mPreparations.bindIfReady(position, width, height, convert, parent);
             if (prepared != null) return prepared;
+            if (generation != mBindingGeneration) return null;
         }
-        return mAdapter.getView(position, convert, parent);
+        return Objects.requireNonNull(mAdapter.getView(position, convert, parent));
     }
 
     void cancelPreparedContent() {

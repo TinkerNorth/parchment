@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run matched Parchment and RecyclerView scrolling workloads on one Android device."""
 import argparse
+from collections import deque
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -97,38 +100,90 @@ def compare(left, right):
     return reasons
 
 
+@contextmanager
+def live_log(command):
+    # Separate file handles work on Windows and POSIX. adb continuously drains the device
+    # during am start and during the trial, even when the host is busy processing results.
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "trial.log"
+        with path.open("wb") as writer, path.open("rb") as reader:
+            process = subprocess.Popen(command + ["logcat", "-v", "raw", "-b", "main", "-b", "crash",
+                                       "-s", "ParchmentBench:I", "AndroidRuntime:E"],
+                                       stdout=writer, stderr=subprocess.STDOUT)
+            try:
+                yield process, reader
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=2)
+
+
+def await_log(process, reader, token, deadline, *, ready=False):
+    diagnostic = deque(maxlen=8)
+    fragment = b""
+    while time.monotonic() < deadline:
+        chunk = reader.readline()
+        if not chunk:
+            if process.poll() is not None:
+                raise RuntimeError(f"logcat exited ({process.returncode}) for {token}: "
+                                   + "\n".join(diagnostic) + fragment.decode(errors="replace"))
+            time.sleep(min(.025, max(0, deadline - time.monotonic())))
+            continue
+        fragment += chunk
+        if not fragment.endswith(b"\n"):
+            continue
+        line = fragment.decode("utf-8", errors="replace").rstrip("\r\n")
+        fragment = b""
+        diagnostic.append(line[-500:])
+        if ready and line == "READY-" + token:
+            return
+        if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
+            raise RuntimeError(line)
+        marker = "RESULT " + token + " "
+        if not ready and line.startswith(marker):
+            try:
+                row = json.loads(line[len(marker):])
+            except ValueError as error:
+                raise RuntimeError("Invalid result for " + token + ": " + line[-500:]) from error
+            if not isinstance(row, dict):
+                raise RuntimeError("Invalid result object for " + token)
+            return row
+    stage = "starting logcat" if ready else "waiting for result"
+    raise RuntimeError(f"Trial {token} timed out {stage}: " + "\n".join(diagnostic))
+
+
 class Device:
     def __init__(self, serial):
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
         executable = shutil.which("adb") or str(Path(sdk or "") / "platform-tools" / "adb")
         self.command = [executable, "-s", serial]
 
-    def run(self, *args):
+    def run(self, *args, timeout=90):
         result = subprocess.run(self.command + list(args), check=True, capture_output=True, text=True,
-                                timeout=90)
+                                timeout=timeout)
         return result.stdout.strip()
 
-    def trial(self, scene, engine, workload, cache_size=None, page_control=False):
+    def trial(self, scene, engine, workload, cache_size=None, page_control=False, *, timeout=30):
         token = uuid.uuid4().hex
         options = []
         if cache_size is not None:
             options.extend(("--ei", "cache_size", str(cache_size)))
         if page_control:
             options.extend(("--ez", "page_control", "true"))
-        self.run("shell", "am", "start", "-n", PACKAGE + "/.BenchmarkActivity",
-                 "--es", "engine", engine, "--es", "workload", workload,
-                 "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower(), *options)
-        until = time.monotonic() + 30
-        marker = "RESULT " + token + " "
-        while time.monotonic() < until:
-            time.sleep(.2)
-            log = self.run("logcat", "-d", "-t", "1000", "-s", "ParchmentBench", "AndroidRuntime")
-            if "FAILED " + token in log:
-                raise RuntimeError(log[log.index("FAILED " + token):][-5000:])
-            for line in reversed(log.splitlines()):
-                if marker in line:
-                    return json.loads(line.split(marker, 1)[1])
-        raise RuntimeError(f"Trial {token} timed out: {scene} {engine} {workload}\n{log[-3000:]}")
+        deadline = time.monotonic() + timeout
+        with live_log(self.command) as (process, reader):
+            self.run("shell", "log", "-p", "i", "-t", "ParchmentBench", "READY-" + token,
+                     timeout=max(.001, deadline - time.monotonic()))
+            await_log(process, reader, token, deadline, ready=True)
+            self.run("shell", "am", "start", "-n", PACKAGE + "/.BenchmarkActivity",
+                     "--es", "engine", engine, "--es", "workload", workload,
+                     "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower(),
+                     *options, timeout=max(.001, deadline - time.monotonic()))
+            return await_log(process, reader, token, deadline)
 
 
 def main():
