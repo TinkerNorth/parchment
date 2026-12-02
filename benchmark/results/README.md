@@ -1,5 +1,7 @@
 # API 35 emulator scrolling results
 
+The next comparison covers patterned tile virtualization, adapter updates, a tuned RecyclerView page holder and cold foreground memory. [Newer measurements](visible-tiles/README.md)
+
 The 8-pixel list drag moved five attached cards with 5 child layouts on the baseline and 0 on the candidate. One visible color change used 5 binds and 5 layouts on the baseline, 1 bind and 0 layouts on the candidate, and 1 bind and 0 layouts on the paired RecyclerView control.
 
 Across six paired foreground memory samples per scene, the candidate’s median process PSS was 393 KiB lower than RecyclerView’s on the list and 454.5 KiB lower on the carousel. Its private resident Java heap category was 52 and 60 KiB higher, respectively. [Foreground process memory and raw samples](memory.md)

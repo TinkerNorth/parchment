@@ -25,7 +25,7 @@ Adapter (any android.widget.Adapter)
   ChildTouchGestureListener → AdapterAnimator → ScrollAnimator (android.widget.Scroller)
 ```
 
-On the built-in patterned layout, a logical group can touch the viewport while none of its tiles do. The group supplies the bounds for snap, clamp, focus navigation and divider geometry. Only intersecting tiles and Views needed for focus or selection need a live binding. A large displacement can locate a group by pixel offset across the repeating definitions. Variable-size list rows follow their measured layout unless the adapter supplies a fixed extent. Regular Android measure, layout and draw passes continue during settling.
+On the built-in patterned layout, a logical group can touch the viewport while none of its tiles do. The group supplies the bounds for snap, clamp, focus navigation and divider geometry. The layout binds intersecting tiles and retains the Views that own focus, selection or visible transformed pixels. Disappearing Views finish their Android animation before recycling can reuse them. A large displacement can locate a group by pixel offset across the repeating definitions. Variable-size list rows follow their measured layout unless the adapter supplies a fixed extent. Regular Android measure, layout and draw passes continue during settling.
 
 ## The measure pass
 

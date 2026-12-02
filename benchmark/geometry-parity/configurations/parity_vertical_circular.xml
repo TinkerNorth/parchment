@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<view xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    parchment:parchment_orientation="vertical"
+    parchment:parchment_cellSpacing="3px"
+    parchment:parchment_snapToPosition="true"
+    parchment:parchment_isCircularScroll="true" />
