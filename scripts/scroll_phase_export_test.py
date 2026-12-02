@@ -25,9 +25,24 @@ class ExportTest(unittest.TestCase):
     def test_failed_trials_keep_the_arm_and_failure_without_logcat_or_host_diagnostics(self):
         source = dict(comparable=False, comparison_failures=[
             "base/recycler: missing FrameMetrics for draw 930000000000",
+            "base/parchment: missing display frame for hold classification: 36549",
             "candidate/parchment: adb -s PRIVATE_SERIAL /Users/person/path"])
         self.assertEqual(public_trial(source, {}, 1)["comparison_failures"],
-                         ["base/recycler: missing FrameMetrics for draw", "candidate/parchment: trial error"])
+                         ["base/recycler: missing FrameMetrics for draw",
+                          "base/parchment: missing display frame for hold classification",
+                          "candidate/parchment: trial error"])
+
+    def test_missing_window_reports_preserve_relative_draws_and_application_counters(self):
+        row = dict(comparable=False, comparison_failures=["base/parchment: frame reports"],
+                   boot_minus_monotonic_ns=200, hold_start_ns=0, up_ns=0,
+                   phase={"draw": [[1000, 60, 0]], "action": [[0, 1190, 60, 0, 1192]],
+                          "ordinal": [[0, 60, 3, 3, 3, 900, 800, 0]]})
+        phase = public_trial(row, {}, 0)["phase"]
+        self.assertEqual(phase["frame"], [])
+        self.assertEqual(phase["surface"], [])
+        self.assertEqual(phase["draw"], [[0, 60, 0]])
+        self.assertEqual(phase["action"], [[0, -10, 60, 0, -8]])
+        self.assertEqual(phase["ordinal"], row["phase"]["ordinal"])
 
     def test_offline_verifier_detects_changed_public_presentation_timestamp(self):
         from scroll_phase_export import verify_presentations

@@ -37,7 +37,7 @@ def failure_category(message):
     if not ARM.fullmatch(arm):
         return "trial error"
     reason = next((failure for failure in FAILURES if detail == failure or
-                   detail.startswith(failure + " ")), "trial error")
+                   detail.startswith((failure + " ", failure + ": "))), "trial error")
     return f"{arm}: {reason}"
 
 
@@ -47,9 +47,17 @@ def public_trial(row, actual, attempt):
     safe["attempt"] = attempt
     phases = row.get("phase", {})
     frames = phases.get("frame", [])
-    if not frames:
+    if not phases:
         return safe
-    mono = min(min(f[0], f[2]) for f in frames)
+    if frames:
+        mono = min(min(f[0], f[2]) for f in frames)
+    elif phases.get("draw"):
+        mono = min(draw[0] for draw in phases["draw"])
+    elif phases.get("action"):
+        mono = phases["action"][0][1] - row["boot_minus_monotonic_ns"]
+    else:
+        safe["phase"] = {"ordinal": phases.get("ordinal", [])}
+        return safe
     boot = mono + row["boot_minus_monotonic_ns"]
     tokens = {token: i for i, token in enumerate(dict.fromkeys(f[1] for f in frames), 1)}
     safe["boot_minus_monotonic_ns"] = 0
@@ -137,7 +145,8 @@ def main():
                     complete_directories.add(directory)
                     metadata[row["build"]] = {k: row[k] for k in ("apk_sha256", "fingerprint", "producer_gap_ms")}
                     path = directory / "raw.pftrace"
-                    actual = parse(path) if row.get("phase", {}).get("action") else {}
+                    phase = row.get("phase", {})
+                    actual = parse(path) if phase.get("action") and phase.get("frame") else {}
                     result = public_trial(row, actual, attempts[key])
                     attempts[key] += 1
                     print(json.dumps(result, ensure_ascii=False, separators=(",", ":")), file=output)

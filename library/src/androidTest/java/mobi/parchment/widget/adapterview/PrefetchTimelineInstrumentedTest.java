@@ -11,6 +11,7 @@ import android.util.AttributeSet;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver.OnDrawListener;
 import android.widget.Adapter;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -62,7 +63,7 @@ public final class PrefetchTimelineInstrumentedTest {
             mView = new ProbeView(activity);
             mView.setAdapter(new SolidColourAdapter(activity, 20, VIEWPORT, ROW_HEIGHT, 0));
             activity.content().addView(mView, VIEWPORT, VIEWPORT);
-            mView.getViewTreeObserver().addOnDrawListener(() -> mView.mRecycler.mDrawn = true);
+            mView.getViewTreeObserver().addOnDrawListener(mView.mRecycler);
             Choreographer.getInstance().postVsyncCallback(this);
             mView.mPrefetch.schedule(-VIEWPORT);
         }
@@ -108,13 +109,19 @@ public final class PrefetchTimelineInstrumentedTest {
         }
     }
 
-    private static final class RecordingRecycler extends AdapterViewManager {
+    private static final class RecordingRecycler extends AdapterViewManager
+            implements OnDrawListener {
         private final CountDownLatch mReceived = new CountDownLatch(1);
         private boolean mDrawn;
         private boolean mReceivedAfterDraw;
         private int mAttachedRows;
         private int mPosition;
         private long mDeadline;
+
+        @Override
+        public void onDraw() {
+            mDrawn = true;
+        }
 
         @Override
         long nanoTime() {

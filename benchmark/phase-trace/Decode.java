@@ -14,6 +14,14 @@ import perfetto.protos.PerfettoTrace.TracePacket;
 public final class Decode {
     private final Map<String, Integer> mLayers = new HashMap<>();
 
+    private int layerId(final String name) {
+        final Integer previous = mLayers.get(name);
+        if (previous != null) return previous;
+        final int next = mLayers.size() + 1;
+        mLayers.put(name, next);
+        return next;
+    }
+
     private void read(final InputStream source) throws IOException {
         for (final TracePacket packet : Trace.parseFrom(source).getPacketList()) {
             if (packet.hasCompressedPackets()) {
@@ -34,7 +42,7 @@ public final class Decode {
                         || !name.contains("BenchmarkActivity")
                         || name.contains("Splash")
                         || name.contains("Starting Window")) continue;
-                final int layer = mLayers.computeIfAbsent(name, ignored -> mLayers.size() + 1);
+                final int layer = layerId(name);
                 System.out.printf(
                         "a %d %d %d %d %d %d %d%n",
                         sequence, frame.getCookie(), timestamp, layer, frame.getToken(),
