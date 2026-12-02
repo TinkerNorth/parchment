@@ -17,7 +17,7 @@ import org.json.JSONObject;
 final class TouchTrial {
     static final int LEG_STEPS = 16;
     private static final int STEP_PX = 6;
-    private static final int HOLD_MS = 160;
+    private static final int HOLD_MS = 250;
     private final Surface mTarget;
     private final Surface mSibling;
     private final ViewGroup mHost;
@@ -87,10 +87,12 @@ final class TouchTrial {
         final int moves = mReverse ? LEG_STEPS * 2 : LEG_STEPS;
         if (step < moves) {
             move(step < LEG_STEPS ? -STEP_PX : STEP_PX);
-        } else if (mReleaseStep < 0 && SystemClock.uptimeMillis() - mLastMove >= HOLD_MS) {
+        } else if (mReleaseStep < 0) {
             dispatch(MotionEvent.ACTION_MOVE);
-            dispatch(MotionEvent.ACTION_UP);
-            mReleaseStep = step;
+            if (SystemClock.uptimeMillis() - mLastMove >= HOLD_MS) {
+                dispatch(MotionEvent.ACTION_UP);
+                mReleaseStep = step;
+            }
         }
         return mReleaseStep < 0 ? step : mReleaseStep;
     }

@@ -64,7 +64,9 @@ public final class TouchTrialTest {
                 final boolean reverse = workload.equals("touchReverse");
                 assertThat(result.getInt("prime_travel_px")).isPositive();
                 assertThat(result.getInt("turn_px")).isEqualTo(96);
-                assertThat(result.getInt("end_px")).isEqualTo(reverse ? 0 : 96);
+                assertThat(result.getInt("end_px"))
+                        .as(result.toString())
+                        .isEqualTo(reverse ? 0 : 96);
                 assertThat(result.getInt("travel_px")).isEqualTo(reverse ? 192 : 96);
             }
         }
@@ -127,7 +129,7 @@ public final class TouchTrialTest {
                 assertThat(target.offset()).isEqualTo((initial + 96) % (Cards.COUNT * Cards.UNIT));
         }
         frame();
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300));
         touch.step(steps);
         frame();
         assertThat(target.offset()).isEqualTo(reverse ? initial : initial + 96);
