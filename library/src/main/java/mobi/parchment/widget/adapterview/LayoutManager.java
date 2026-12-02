@@ -259,6 +259,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int cellSpacing = getCellSpacing();
         final int cellCount = getCellCount();
         final int adapterCount = getAdapterCount();
+        final int generation = mAdapterViewManager.bindingGeneration();
         int largestBreadth = NO_BREADTH;
         int nextCellStart = getStartSizePadding();
         int cellPosition = getStartCellPositionToDraw();
@@ -273,7 +274,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final Cell cell = getCell(adapterPosition);
             final int cellBreadth = getCellBreadth(cell);
             final int cellSize = getCellSize(cell);
-            recycleViews(cell);
+            final int viewCount = getCellViewCount(cell);
+            for (int index = 0; index < viewCount; index++) {
+                mAdapterViewManager.recycleMeasured(getCellView(cell, index), generation);
+            }
+            if (generation != mAdapterViewManager.bindingGeneration()) break;
             final int cellStep = cellSize + cellSpacing;
             largestBreadth = Math.max(largestBreadth, cellBreadth);
             nextCellStart += cellStep;

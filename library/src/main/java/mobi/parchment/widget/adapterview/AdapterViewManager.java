@@ -76,6 +76,7 @@ public class AdapterViewManager {
         private Long mId;
         private int mWidthSpec;
         private int mHeightSpec;
+        private boolean mFromUpdateScrap;
 
         private Entry(final View view, final int type) {
             mView = view;
@@ -386,6 +387,18 @@ public class AdapterViewManager {
         }
     }
 
+    void recycleMeasured(final View view, final int generation) {
+        if (mUpdateScrap != null && generation == mBindingGeneration) {
+            final Entry entry = mAttached.get(view);
+            if (entry != null && entry.mFromUpdateScrap && canKeepBinding(entry)) {
+                mAttached.remove(view);
+                mUpdateScrap.put(entry.mPosition, entry);
+                return;
+            }
+        }
+        recycle(view);
+    }
+
     private boolean remapUnchanged(
             final Entry entry, final AdapterUpdate update, final int generation) {
         final int next = update.mapPosition(entry.mPosition);
@@ -576,8 +589,12 @@ public class AdapterViewManager {
             if (slot >= 0) {
                 final Entry entry = mUpdateScrap.valueAt(slot);
                 mUpdateScrap.removeAt(slot);
-                if (entry.mType == type && canKeepBinding(entry))
-                    return takeView(entry, widthMeasureSpec, heightMeasureSpec, false);
+                if (entry.mType == type && canKeepBinding(entry)) {
+                    final View retained =
+                            takeView(entry, widthMeasureSpec, heightMeasureSpec, false);
+                    entry.mFromUpdateScrap = true;
+                    return retained;
+                }
                 addToScrap(entry);
                 if (generation != mBindingGeneration) return null;
             }
@@ -650,6 +667,7 @@ public class AdapterViewManager {
 
     private View takeView(
             final Entry entry, final int width, final int height, final boolean fresh) {
+        entry.mFromUpdateScrap = false;
         final View view = entry.mView;
         mAttached.put(view, entry);
         if (fresh
