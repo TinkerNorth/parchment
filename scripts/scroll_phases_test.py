@@ -61,6 +61,13 @@ e 4 3 140"""
                            travel_px=102, visible_latency_ns=[10] * 16, phase={"action": [[0]] * 16})
         self.assertIn("independent move count", validate(independent))
 
+    def test_sparse_injection_waits_for_each_exact_next_dispatch_offset_and_final_offset(self):
+        actions = [[0, 100, -1, 0], [1, 200, -1, 6]]
+        phases = {"action": actions, "draw": [[11, 2, 0], [12, 6, 0], [13, 12, 1]],
+                  "frame": [[11, 41], [12, 42], [13, 43]]}
+        self.assertEqual(attribute(phases, {41: 110, 42: 130, 43: 240}, 12), [30, 40])
+        self.assertEqual(attribute(phases, {41: 110, 42: None, 43: 240}, 12), [None, 40])
+
     def test_layout_control_counts_every_full_bind_and_respects_budget(self):
         from scroll_phases import validate
         row = dict(workload="jump", scene="carousel", start_px=76608, end_px=3840,
@@ -80,6 +87,7 @@ e 4 3 140"""
                        phase={"action": [[i, 0, -1, px] for i, px in enumerate(offsets)]})
             self.assertEqual(validate(row), [])
             self.assertIn("post-slop movement", validate(dict(row, end_px=row["end_px"] + 7)))
+            self.assertIn("unattributed geometry", validate(dict(row, visible_latency_ns=[10] * 16 + [None])))
 
     def test_repeating_a_rejected_block_reuses_its_original_four_arm_order(self):
         from scroll_phases import iterations
@@ -104,3 +112,10 @@ e 4 3 140"""
         phases["draw"][0] = [1, 102, 0]
         with self.assertRaisesRegex(ValueError, "final offset"):
             dense_endpoint(row, {41: 143, 42: None, 43: 150, 44: 160})
+
+    def test_settling_after_pointer_up_cannot_be_attributed_to_the_last_dense_move(self):
+        from scroll_phases import dense_endpoint
+        row = {"end_px": 102, "up_ns": 130, "phase": {"action": [[0, 100, -1, 40, 105]],
+               "draw": [[1, 102, 0]], "frame": [[1, 41]]}}
+        with self.assertRaisesRegex(ValueError, "after pointer up"):
+            dense_endpoint(row, {41: 145})

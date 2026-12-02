@@ -64,10 +64,14 @@ def draw_frames(phases):
         yield ordinal, offset, frames[ts]
 
 
-def attribute(phases, actual):
+def attribute(phases, actual, settled_offset=None):
     actions = phases["action"]
     if any(i != action[0] for i, action in enumerate(actions)):
         raise ValueError("discontinuous action ordinals")
+    # For independently delivered MOVEs, the next pre-dispatch observation gives
+    # the exact offset reached by this MOVE. The trial supplies the last offset.
+    settled = [a[3] for a in actions[1:]] + [settled_offset]
+    targets = [a[2] if a[2] != -1 else settled[i] for i, a in enumerate(actions)]
     latency = [None] * len(actions)
     next_action = 0
     last_offset = None
@@ -82,8 +86,7 @@ def attribute(phases, actual):
         # The old widget can draw a previous MOVE's exact target on the next callback.
         # Reappearing offsets on reversal must not reuse a prior presentation.
         candidates = [i for i in range(next_action, latest + 1)
-                      if actions[i][2] == offset or
-                      (i == latest and actions[i][2] == -1 and offset != actions[i][3])]
+                      if targets[i] == offset and (actions[i][2] != -1 or offset != actions[i][3])]
         if len(candidates) == 1:
             index = candidates[0]
             delay = present - actions[index][1]
@@ -115,6 +118,8 @@ def dense_endpoint(row, actual):
     last = actions[-1]
     if ordinal != len(actions) - 1 or presented < last[4] or last[4] < last[1]:
         raise ValueError("final offset predates the last changing MOVE")
+    if presented >= row["up_ns"]:
+        raise ValueError("final offset presented after pointer up")
     return {"requested_changing_moves": 17, "delivered_changing_moves": len(actions),
             "final_event_present_ns": presented - last[1],
             "final_dispatch_present_ns": presented - last[4]}
@@ -189,7 +194,7 @@ def capture(device, parse, directory, engine, workload, cache, prefetch, gap, la
             row.update(dense_endpoint(row, actual))
             final = phases["action"][-1][1] + row["final_event_present_ns"]
         else:
-            row["visible_latency_ns"] = attribute(phases, actual)
+            row["visible_latency_ns"] = attribute(phases, actual, row["end_px"])
             last = row["visible_latency_ns"][-1]
             final = None if last is None else phases["action"][-1][1] + last
         if row.get("hold_start_ns"):
@@ -230,6 +235,8 @@ def validate(row):
             after_slop = [action[3] for action in row["phase"]["action"][1:]] + [row["end_px"]]
             if any(right - left != 6 for left, right in zip(after_slop, after_slop[1:])):
                 return ["post-slop movement"]
+            if len(row.get("visible_latency_ns", [])) != 17 or None in row["visible_latency_ns"]:
+                return ["unattributed geometry"]
         if row["hold_start_ns"] <= 0 or row["up_ns"] <= row["hold_start_ns"] or row["travel_px"] <= 0:
             return ["independent gesture"]
     return []

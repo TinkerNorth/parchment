@@ -9,7 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
-- Owned touch drags apply movement during input dispatch. Standalone drags remove touch slop once and nested parents keep their full-distance consumption contract.
+- Owned touch drags apply movement during input dispatch. Standalone drags remove touch slop once. Subpixel movement accumulates across dispatched events, and nested parents keep their full-distance consumption contract.
 - Patterned scrolling skips tile searches while visibility is unchanged. List and regular-grid prefetch follows the approaching edge, and typed prefetch can reuse the binding it would evict.
 - Range updates visit the changed part of regular windows. Structural edits reuse compatible surviving rows through the next layout. Async list comparisons reuse the ID index from the last published snapshot.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Export relative trial records and measured presentation timestamps from local Pixel captures."""
+"""Export relative trial records and measured presentation timestamps from local Android captures."""
 import argparse
 from collections import Counter
 import json
@@ -18,19 +18,20 @@ parent_travel_px payload_binds positive_overrun_p95_ms positive_overrun_p99_ms p
 prime_travel_px producer_gap_ms refresh_hz requested_prefetch_count scene sibling_travel_px start_px
 styled text_cpu_ns text_wall_ns travel_px turn_px updates visible_accessible_cards visible_card_pixels_sha256
 visible_latency_ns workload presentations_during_hold after_final_change_during_hold
-input_measurement requested_changing_moves delivered_changing_moves final_event_present_ns final_dispatch_present_ns
+collection_status input_measurement requested_changing_moves delivered_changing_moves final_event_present_ns final_dispatch_present_ns
 """.split())
 FAILURES = ("missing FrameMetrics for draw", "missing actual presentation for token",
             "missing display frame for hold classification", "frame reports", "independent move count",
             "post-slop movement", "unattributed geometry", "dense final offset", "missing presented final offset",
-            "final offset predates the last changing MOVE", "missing changing MotionEvent", "jump ordinals or labels",
+            "final offset predates the last changing MOVE", "final offset presented after pointer up",
+            "missing changing MotionEvent", "jump ordinals or labels",
             "layout cache accounting", "layout cache capacity", "updates or displacement",
             "payload bind", "independent gesture")
 ARM = re.compile(r"(base|candidate|cache[0-9]+)/(recycler|parchment)")
 
 
 def failure_category(message):
-    if message == "visible pixel parity":
+    if message in ("visible pixel parity", "incomplete block"):
         return message
     arm, _, detail = message.partition(": ")
     if not ARM.fullmatch(arm):
@@ -78,7 +79,7 @@ def verify_presentations(row):
         final = phases["action"][-1][1] + replay["final_event_present_ns"]
     elif "visible_latency_ns" in row:
         presented = dict(phases["surface"])
-        delays = attribute(phases, presented)
+        delays = attribute(phases, presented, row.get("end_px"))
         if delays != row["visible_latency_ns"]:
             raise ValueError("Relative presentation replay disagrees with the captured delays")
         final = None if delays[-1] is None else phases["action"][-1][1] + delays[-1]
@@ -92,6 +93,20 @@ def verify_presentations(row):
             raise ValueError("Relative hold replay disagrees with the captured counts")
 
 
+def interrupted_trial(raw, directory_name, metadata):
+    name = re.fullmatch(r"([A-Za-z]+)-(-?[0-9]+)-([0-9]+)-(base|candidate|cache[0-9]+)-(parchment|recycler)",
+                        directory_name)
+    if not name:
+        raise ValueError("Unrecognized interrupted trial directory")
+    workload, index, order, build, engine = name.groups()
+    if raw["workload"] != workload or raw["engine"] != engine:
+        raise ValueError("Interrupted trial does not match its captured arm")
+    row = dict(raw, **metadata[build], build=build, iteration=int(index), order=int(order),
+               comparable=False, comparison_failures=["incomplete block"],
+               collection_status="interrupted before pair completion")
+    return row
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -99,6 +114,8 @@ def main():
     mode.add_argument("--capture", nargs=2, type=Path, metavar=("JSONL", "TRACE_DIR"),
                         action="append", help="primary capture, followed by any retries")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--include-interrupted", action="store_true",
+                        help="retain app records from a manually stopped, unfinished block")
     args = parser.parse_args()
     if args.verify:
         with args.verify.open() as stream:
@@ -110,16 +127,29 @@ def main():
     attempts = Counter()
     with decoder() as parse, args.output.open("x") as output:
         for source, traces in args.capture:
+            complete_directories = set()
+            metadata = {}
             with source.open() as stream:
                 for line in stream:
                     row = json.loads(line)
                     key = tuple(row[k] for k in ("workload", "iteration", "order", "build", "engine"))
                     directory = traces / "-".join(map(str, key))
+                    complete_directories.add(directory)
+                    metadata[row["build"]] = {k: row[k] for k in ("apk_sha256", "fingerprint", "producer_gap_ms")}
                     path = directory / "raw.pftrace"
                     actual = parse(path) if row.get("phase", {}).get("action") else {}
                     result = public_trial(row, actual, attempts[key])
                     attempts[key] += 1
                     print(json.dumps(result, ensure_ascii=False, separators=(",", ":")), file=output)
+            if args.include_interrupted:
+                for app_record in sorted(traces.glob("*/trial.json")):
+                    if app_record.parent not in complete_directories:
+                        raw = json.loads(app_record.read_text())
+                        row = interrupted_trial(raw, app_record.parent.name, metadata)
+                        key = tuple(row[k] for k in ("workload", "iteration", "order", "build", "engine"))
+                        result = public_trial(row, {}, attempts[key])
+                        attempts[key] += 1
+                        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")), file=output)
 
 
 if __name__ == "__main__":
