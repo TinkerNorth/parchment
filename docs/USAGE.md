@@ -6,9 +6,17 @@ The examples use Parchment views and a standard Android adapter. This guide foll
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
 
-`setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Notify the adapter whenever its data changes so the widget can invalidate saved bindings.
+`setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Report range edits or submit immutable snapshots so the cache can follow unchanged items across moves, insertions and removals. A full data-set notification invalidates every cached binding.
 
 `setItemPrefetchEnabled(true)` reserves at least one bound slot and lets the UI thread prepare an adjacent row after traversal. The scheduler uses the display interval, an allowance for other work, and observed costs for the row's type. The default is off. Enable it after measuring bind cost and retained memory with the application's real rows.
+
+### Row resources
+
+A root view returned by any adapter can implement `mobi.parchment.widget.adapterview.RowLifecycle`. Both callbacks run on the UI thread. In `onRowUnbound()`, cancel work tied to the previous item, such as a thumbnail request. An exact cached row keeps that request across a scroll reversal. A row entering typed scrap receives the callback before an adapter can bind its next item.
+
+In `onRowReleased()`, dispose resources owned by the view itself. This happens when Parchment discards a row or clears the recycler on adapter replacement or host detach. A disappearing row keeps its resources until its removal animation releases it.
+
+The optional `parchment-recyclerview` artifact provides `mobi.parchment.recyclerview.PooledRowLayout`. Return it as the adapter row with a pooling-aware view, such as a `ComposeView`, inside. The wrapper keeps descendant resources through typed reuse and dispatches AndroidX's subtree release when Parchment relinquishes the row.
 
 ## XML
 
