@@ -191,6 +191,16 @@ public final class ItemContentPreparationTest {
         assertThat(mRows.mBinds).isOne();
     }
 
+    @Test
+    public void clearingTheRecyclerDuringAPreparedPrefetchCannotRepopulateTheDetachedHost()
+            throws Exception {
+        predict(1);
+        mRows.runWorker();
+        mRows.mClearDuringBind = mRecycler;
+        assertThat(mRecycler.prefetch(mHost, 1, WIDTH, HEIGHT, Long.MAX_VALUE)).isFalse();
+        assertThat(demand(1).getTag()).isEqualTo("full");
+    }
+
     private static final class Rows extends BaseAdapter
             implements ItemContentAdapter<String, PrecomputedText>, Executor {
         private final ArrayDeque<Runnable> mJobs = new ArrayDeque<>();
@@ -207,6 +217,7 @@ public final class ItemContentPreparationTest {
         private Thread mWorker;
         private Thread mBinder;
         private AdapterViewManager mInvalidateOnSnapshot;
+        private AdapterViewManager mClearDuringBind;
         private CountDownLatch mStarted;
         private CountDownLatch mResume;
         private CancellationSignal mSignal;
@@ -266,6 +277,7 @@ public final class ItemContentPreparationTest {
                 final View convert,
                 final ViewGroup parent,
                 final PrecomputedText content) {
+            if (mClearDuringBind != null) mClearDuringBind.clearRecycledViews();
             mBinder = Thread.currentThread();
             return bind(convert, parent, content);
         }

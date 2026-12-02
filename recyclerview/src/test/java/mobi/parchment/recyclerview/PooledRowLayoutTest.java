@@ -45,6 +45,50 @@ public final class PooledRowLayoutTest {
         assertThat(mRows.mListener.mReleases).isOne();
     }
 
+    @Test
+    public void aChildRemovedDuringRebindingReceivesReleaseBeforeTheRemainingTree() {
+        mRecycler.setAdapter(mRows);
+        final PooledRowLayout row = (PooledRowLayout) mRecycler.getView(mParent, 0, 0, 0);
+        final View removed = row.getChildAt(0);
+        row.removeView(removed);
+        assertThat(mRows.mListener.mReleases).isOne();
+        mRecycler.setAdapter(null);
+        assertThat(mRows.mListener.mReleases).isOne();
+    }
+
+    @Test
+    public void theApplicationCanObserveAndThenUnregisterChildHierarchyChanges() {
+        final PooledRowLayout row = new PooledRowLayout(mParent.getContext());
+        final HierarchyListener listener = new HierarchyListener();
+        row.setOnHierarchyChangeListener(listener);
+        final View child = new View(mParent.getContext());
+        final Listener releases = new Listener();
+        PoolingContainer.addPoolingContainerListener(child, releases);
+        row.addView(child);
+        row.removeView(child);
+        row.setOnHierarchyChangeListener(null);
+        row.addView(child);
+        row.removeView(child);
+        assertThat(releases.mReleases).isEqualTo(2);
+        assertThat(listener.mAdds).isOne();
+        assertThat(listener.mRemoves).isOne();
+    }
+
+    private static final class HierarchyListener implements ViewGroup.OnHierarchyChangeListener {
+        private int mAdds;
+        private int mRemoves;
+
+        @Override
+        public void onChildViewAdded(final View parent, final View child) {
+            mAdds++;
+        }
+
+        @Override
+        public void onChildViewRemoved(final View parent, final View child) {
+            mRemoves++;
+        }
+    }
+
     private static final class Listener implements PoolingContainerListener {
         private int mReleases;
 

@@ -542,6 +542,7 @@ public class AdapterViewManager {
     }
 
     public void clearRecycledViews() {
+        mBindingGeneration++;
         cancelPreparedContent();
         if (mJumpTarget != null) releaseBound(mJumpTarget.mView);
         mJumpTarget = null;
