@@ -6,6 +6,8 @@ A separate display trace of the merged build found 48 distinct presentations for
 
 The [heavy-card comparison](heavy/README.md) repeats the carousel workloads using the same styled English and Arabic listings in all three rendering paths. The [reversed-order carousel repeat and foreground memory measurements](follow-up/README.md) use the original release APKs.
 
+The [reversal and fling study](reversal-and-fling/README.md) compares the next set of optimizations with this merged build. It measures binds when direction changes, time to the snapped page, and frame duration for both lightweight and text-heavy cards.
+
 The Pixel also passed all four Android instrumentation tests for live child resize and redraw during a snap, patterned tile layout during settling, and accessibility focus after leaving and reentering the viewport. These run against the Android framework, including the RecyclerView live-snap control.
 
 ## Conditions and artifacts
