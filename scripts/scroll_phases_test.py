@@ -80,3 +80,27 @@ e 4 3 140"""
                        phase={"action": [[i, 0, -1, px] for i, px in enumerate(offsets)]})
             self.assertEqual(validate(row), [])
             self.assertIn("post-slop movement", validate(dict(row, end_px=row["end_px"] + 7)))
+
+    def test_repeating_a_rejected_block_reuses_its_original_four_arm_order(self):
+        from scroll_phases import iterations
+        self.assertEqual(list(iterations(0, 1, 4)), [-1, 0, 1, 2, 3])
+        self.assertEqual(list(iterations(3, 0, 1)), [3])
+
+    def test_dense_injection_joins_only_last_delivered_move_to_first_exact_final_buffer(self):
+        from scroll_phases import dense_endpoint, validate
+        phases = {"action": [[0, 100, -1, 0, 105], [1, 110, -1, 6, 115]],
+                  "draw": [[1, 6, 1], [2, 102, 1], [3, 102, 1], [4, 102, 1]],
+                  "frame": [[1, 41], [2, 42], [3, 43], [4, 44]]}
+        row = dict(workload="systemDrag", input_measurement="coalesced_endpoint", phase=phases,
+                   hold_start_ns=120, up_ns=400, start_px=0, end_px=102, travel_px=102, frames=4)
+        row.update(dense_endpoint(row, {41: 143, 42: None, 43: 150, 44: 160}))
+        self.assertEqual(row["delivered_changing_moves"], 2)
+        self.assertEqual(row["final_event_present_ns"], 40)
+        self.assertEqual(row["final_dispatch_present_ns"], 35)
+        self.assertEqual(validate(row), [])
+        self.assertNotIn("visible_latency_ns", row)
+        with self.assertRaisesRegex(ValueError, "final offset"):
+            dense_endpoint(dict(row, end_px=103), {41: 143, 42: None, 43: 150, 44: 160})
+        phases["draw"][0] = [1, 102, 0]
+        with self.assertRaisesRegex(ValueError, "final offset"):
+            dense_endpoint(row, {41: 143, 42: None, 43: 150, 44: 160})

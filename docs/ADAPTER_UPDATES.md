@@ -33,6 +33,12 @@ Enable adjacent prefetch on the view and implement `ItemContentAdapter<K, V>` on
 
 Each host retains up to two outstanding inputs or completed results and schedules a single worker at a time. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
 
+### Reusing expensive text across revisits
+
+When a feed repeatedly visits the same cards, the adapter can cache immutable text layouts independently of its view cache. Use a bounded `android.util.LruCache` keyed by the item identity, content revision, available text width and text style. Include locale, font scale, density and other configuration that affects layout in the key, or clear the cache when that configuration changes. Freeze styled text and give each cached layout its own paint. A recycled row still needs its current accessibility label, listeners and visual state on every bind.
+
+The benchmark includes a six-entry implementation for its alternating pair of three-card pages. It checks hit, eviction, content changes, width, style and configuration against a full bind. The appropriate capacity depends on how many distinct layouts recur and how much memory each holds. [Styled text example](../benchmark/src/main/java/mobi/parchment/benchmark/StyledListing.java) · [Cache regression tests](../benchmark/src/test/java/mobi/parchment/benchmark/StyledCacheTest.java)
+
 ## Combining adapters
 
 `SectionAdapter` presents header, body and footer adapters through one platform adapter. With the default isolated view types, reserve enough slots for all simultaneously installed sections. The type count stays fixed for the lifetime of the composite, including when the header is removed.

@@ -25,3 +25,12 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(result["change/base/recycler"]["window_p95_ms"], 7)
         self.assertEqual(result["change/base/recycler"]["accepted_trials"], 2)
         self.assertEqual(result["change/base/recycler"]["excluded_measured_trials"], 1)
+
+    def test_update_frames_keep_their_layout_draw_and_gpu_phase_timings(self):
+        row = dict(workload="payloadChange", p95_ms=4, frames=1, missed_deadline=0,
+                   end_px=0, travel_px=0, phase={"frame": [[0, 1, 0, 4_000_000, 16_000_000,
+                   300_000, 500_000, 80_000, 200_000, 700_000, 10_000]]})
+        result = metrics(row)
+        self.assertEqual(result["update_layout_measure_p50_ms"], .3)
+        self.assertEqual(result["update_draw_p50_ms"], .5)
+        self.assertEqual(result["update_gpu_p50_ms"], .7)

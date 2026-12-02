@@ -94,6 +94,32 @@ def attribute(phases, actual):
     return latency
 
 
+def dense_endpoint(row, actual):
+    actions = row["phase"]["action"]
+    if not actions:
+        raise ValueError("missing changing MotionEvent")
+    # At rates above display refresh, a changed frame can contain several source events.
+    # Only the first presentation of the settled, exact offset has an unambiguous target.
+    candidates = []
+    for ordinal, offset, frame in draw_frames(row["phase"]):
+        if offset != row["end_px"]:
+            continue
+        token = frame[1]
+        if token not in actual or actual[token] == "unresolved":
+            raise ValueError(f"missing actual presentation for token {token}")
+        if actual[token] is not None:
+            candidates.append((actual[token], ordinal))
+    if not candidates:
+        raise ValueError("missing presented final offset")
+    presented, ordinal = min(candidates)
+    last = actions[-1]
+    if ordinal != len(actions) - 1 or presented < last[4] or last[4] < last[1]:
+        raise ValueError("final offset predates the last changing MOVE")
+    return {"requested_changing_moves": 17, "delivered_changing_moves": len(actions),
+            "final_event_present_ns": presented - last[1],
+            "final_dispatch_present_ns": presented - last[4]}
+
+
 def hold_frames(row, actual, final_change):
     times = set()
     for frame in row["phase"]["frame"]:
@@ -119,7 +145,7 @@ def decoder():
         subprocess.run([jdk / "javac", "-cp", jars, "-d", directory, source], check=True)
         def parse(path):
             output = subprocess.check_output([jdk / "java", "-cp", directory + os.pathsep + jars,
-                                              "Decode", path], text=True)
+                                              "Decode", path], text=True, stderr=subprocess.PIPE)
             return presentations(output)
         yield parse
 
@@ -147,6 +173,10 @@ def capture(device, parse, directory, engine, workload, cache, prefetch, gap, la
             capture_process.stdin.close()
             time.sleep(.5)
             row = device.trial(scene, engine, workload, extras=extras)
+            if system and gap * row["refresh_hz"] < 1000:
+                row["input_measurement"] = "coalesced_endpoint"
+                row["requested_changing_moves"] = 17
+                row["delivered_changing_moves"] = len(row.get("phase", {}).get("action", []))
             (directory / "trial.json").write_text(json.dumps(row))
             if capture_process.wait(timeout=12) != 0:
                 raise ValueError("Perfetto capture failed")
@@ -155,10 +185,14 @@ def capture(device, parse, directory, engine, workload, cache, prefetch, gap, la
         raise ValueError("No phase records")
     if phases.get("action"):
         actual = parse(path)
-        row["visible_latency_ns"] = attribute(phases, actual)
-        if row.get("hold_start_ns"):
+        if row.get("input_measurement") == "coalesced_endpoint":
+            row.update(dense_endpoint(row, actual))
+            final = phases["action"][-1][1] + row["final_event_present_ns"]
+        else:
+            row["visible_latency_ns"] = attribute(phases, actual)
             last = row["visible_latency_ns"][-1]
             final = None if last is None else phases["action"][-1][1] + last
+        if row.get("hold_start_ns"):
             row.update(hold_frames(row, actual, final))
     return row
 
@@ -186,14 +220,24 @@ def validate(row):
         if workload == "payloadChange" and (row["payload_binds"] != 24 or row["binds"] != 0):
             return ["payload bind"]
     if workload == "systemDrag":
-        if len(row["phase"].get("action", [])) != 17:
-            return ["independent move count"]
-        after_slop = [action[3] for action in row["phase"]["action"][1:]] + [row["end_px"]]
-        if any(right - left != 6 for left, right in zip(after_slop, after_slop[1:])):
-            return ["post-slop movement"]
+        if row.get("input_measurement") == "coalesced_endpoint":
+            if (row.get("delivered_changing_moves", 0) < 1 or row["travel_px"] != row["end_px"] - row["start_px"]
+                    or row.get("final_dispatch_present_ns", -1) < 0):
+                return ["dense final offset"]
+        else:
+            if len(row["phase"].get("action", [])) != 17:
+                return ["independent move count"]
+            after_slop = [action[3] for action in row["phase"]["action"][1:]] + [row["end_px"]]
+            if any(right - left != 6 for left, right in zip(after_slop, after_slop[1:])):
+                return ["post-slop movement"]
         if row["hold_start_ns"] <= 0 or row["up_ns"] <= row["hold_start_ns"] or row["travel_px"] <= 0:
             return ["independent gesture"]
     return []
+
+
+def iterations(start, warmups, repetitions):
+    yield from range(-warmups, 0)
+    yield from range(start, start + repetitions)
 
 
 def main():
@@ -208,13 +252,15 @@ def main():
     parser.add_argument("--traces", type=Path, help="new local directory to retain raw traces")
     parser.add_argument("--workload", choices=("jump", "touchDrag", "touchReverse", "nestedTouchReverse",
                                                "systemDrag", "change", "payloadChange"), action="append")
+    parser.add_argument("--start-iteration", type=int, default=0,
+                        help="repeat a specific measured order in a supplemental output file")
     parser.add_argument("--repetitions", type=int, default=4)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--cache", type=int, default=2)
     parser.add_argument("--prefetch", type=int, choices=(0, 1), default=1)
     parser.add_argument("--gap-ms", type=int, default=47, help="independent producer spacing")
     args = parser.parse_args()
-    if args.repetitions < 1 or args.warmups < 0 or args.gap_ms < 1 or args.cache < 0:
+    if args.start_iteration < 0 or args.repetitions < 1 or args.warmups < 0 or args.gap_ms < 1 or args.cache < 0:
         parser.error("invalid counts")
     if args.layout_cache_crossover is not None:
         if args.layout_cache_crossover < 1 or args.workload not in (None, ["jump"]):
@@ -239,7 +285,7 @@ def main():
     valid = True
     with decoder() as parse, args.output.open("x") as output:
         for workload in args.workload or ("systemDrag", "jump"):
-            for iteration in range(-args.warmups, args.repetitions):
+            for iteration in iterations(args.start_iteration, args.warmups, args.repetitions):
                 block = []
                 reasons = []
                 for order, index in enumerate(square[iteration % len(square)]):

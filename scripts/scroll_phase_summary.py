@@ -30,6 +30,15 @@ def metrics(row):
         if row.get(field) is not None:
             result[field] = row[field]
     if not phases.get("action"):
+        if workload in ("change", "payloadChange"):
+            for col, name in ((5, "layout_measure"), (6, "draw"), (9, "gpu")):
+                durations(result, "update_" + name, [f[col] for f in phases.get("frame", [])])
+        return result
+    if row.get("input_measurement") == "coalesced_endpoint":
+        result["requested_changing_moves"] = row["requested_changing_moves"]
+        result["delivered_changing_moves"] = row["delivered_changing_moves"]
+        result["final_event_present_ms"] = row["final_event_present_ns"] / 1e6
+        result["final_dispatch_present_ms"] = row["final_dispatch_present_ns"] / 1e6
         return result
     latencies = row["visible_latency_ns"]
     result["observed_targets"] = sum(n is not None for n in latencies)
