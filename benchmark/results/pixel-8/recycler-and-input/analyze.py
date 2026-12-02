@@ -74,6 +74,9 @@ def summarize(path):
                       if all(key in row for row in rows)}
             values["frames_total"] = sum(row["frames"] for row in rows)
             values["misses_total"] = sum(row["missed_deadline"] for row in rows)
+            if "ui_prepared_binds" in values:
+                for key in ("binds", "ui_prepared_binds", "worker_started", "worker_finished"):
+                    values[key + "_total"] = sum(row[key] for row in rows)
             medians[arm] = values
 
         comparisons = {}

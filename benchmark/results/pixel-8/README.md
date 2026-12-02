@@ -1,5 +1,7 @@
 # Scrolling benchmarks on Pixel 8
 
+The [reuse and preparation comparison](recycler-and-input/README.md) includes later two-slot styled jump trials, per-workload frame times against RecyclerView, and native emulator geometry and preparation results.
+
 On one Pixel 8, the clearest gain from tile virtualization was a carousel jump between two repeatedly visited pages. With a six-card cache, Parchment reduced median binds from 96 to 6 and median P95 window-frame duration from 8.77 to 6.93 ms. The RecyclerView page holder also used six binds. Across the ten standard workloads, Parchment had the lower median paired P95 in three workloads both before and after the change. Both engines met Android’s reported frame deadline on all 9,325 measured window frames.
 
 A separate display trace of the merged build found 48 distinct presentations for 48 scrolling updates in each engine. Median presentation intervals were 8.308 ms for Parchment and 8.310 ms for RecyclerView. Android advertised 60 Hz and 120 Hz panel modes, and the presentation trace confirms 120 Hz during this scroll. The benchmark uses scripted scrolling and does not sample touch input. [Pixel 8 display specification](https://support.google.com/pixelphone/answer/7158570?hl=en#zippy=%2Cpixel-8) · [Trace analysis](cadence/README.md)
