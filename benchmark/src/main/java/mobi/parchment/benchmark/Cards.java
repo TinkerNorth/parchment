@@ -16,7 +16,8 @@ import androidx.recyclerview.widget.RecyclerView;
 final class Cards {
     static final int COUNT = 1200;
     static final int UNIT = 64;
-    static final int PAGE = 3 * UNIT;
+    static final int TILES_PER_PAGE = 3;
+    static final int PAGE = TILES_PER_PAGE * UNIT;
     static final int BREADTH = 2 * UNIT;
     static final int VIRTUAL_BASE = COUNT * 1000;
     final boolean mPattern;
@@ -64,7 +65,7 @@ final class Cards {
         mMeasures = 0;
     }
 
-    private Card create(final ViewGroup host, final int type, final boolean recycler) {
+    Card create(final ViewGroup host, final int type, final boolean recycler) {
         final int height = type == 0 ? BREADTH : UNIT;
         final int width = mPattern && type == 0 ? BREADTH : UNIT;
         final Card view = new Card(host.getContext(), this);
@@ -77,11 +78,12 @@ final class Cards {
         return view;
     }
 
-    private void bind(final Card view, final int virtualPosition) {
+    void bind(final Card view, final int virtualPosition) {
         final int position = Math.floorMod(virtualPosition, COUNT);
         view.mPosition = position;
         view.mRevision = mRevisions[position];
         view.mLabel.setText(mTitles[position]);
+        view.setContentDescription(mTitles[position]);
         view.setBackgroundColor(
                 Color.rgb(58 + position % 90, 76 + view.mRevision % 48, 112 + position % 100));
         mBinds++;
@@ -97,6 +99,9 @@ final class Cards {
             super(context);
             mCards = cards;
             mLabel = new TextView(context);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setScreenReaderFocusable(true);
+            mLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             mLabel.setGravity(Gravity.CENTER);
             mLabel.setTextSize(12);
             addView(mLabel, new LayoutParams(-1, -1));

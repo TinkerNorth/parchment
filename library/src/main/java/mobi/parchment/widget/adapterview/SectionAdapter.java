@@ -27,6 +27,8 @@ public final class SectionAdapter extends IncrementalAdapter {
     private int mObservers;
     private WeakReference<SectionAdapter> mOwner = new WeakReference<>(null);
     private boolean mNeedsFullRefresh;
+    private boolean mIndexValid;
+    private long mIndexedCount;
 
     /**
      * Reserves the maximum number of active row types. In shared-ID mode, all sections must supply
@@ -60,6 +62,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         if (adapter instanceof SectionAdapter) {
             ((SectionAdapter) adapter).mOwner = new WeakReference<>(this);
         }
+        invalidateIndex();
         if (mObservers > 0) section.observe();
         notifyItemRangeInserted(offsetOf(section), adapter.getCount());
     }
@@ -72,6 +75,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         final long count = rowCount(section.mAdapter);
         if (mObservers > 0) section.mAdapter.unregisterDataSetObserver(section);
         mSections.remove(index);
+        invalidateIndex();
         if (section.mAdapter instanceof SectionAdapter) {
             ((SectionAdapter) section.mAdapter).mOwner.clear();
         }
@@ -120,7 +124,7 @@ public final class SectionAdapter extends IncrementalAdapter {
 
     @Override
     public void registerDataSetObserver(final DataSetObserver observer) {
-        if (mObservers == 0) getCount();
+        if (mObservers == 0) prepareObservation();
         super.registerDataSetObserver(observer);
         mObservers++;
         if (mObservers == 1) {
@@ -128,11 +132,23 @@ public final class SectionAdapter extends IncrementalAdapter {
         }
     }
 
+    private void prepareObservation() {
+        long start = 0;
+        for (final Section section : mSections) {
+            section.mStart = start;
+            section.mPreviousCount = section.mAdapter.getCount();
+            start += section.mPreviousCount;
+        }
+        mIndexedCount = checkedOffset(start);
+        mIndexValid = true;
+    }
+
     @Override
     public void unregisterDataSetObserver(final DataSetObserver observer) {
         super.unregisterDataSetObserver(observer);
         mObservers--;
         if (mObservers == 0) {
+            invalidateIndex();
             for (final Section section : mSections)
                 section.mAdapter.unregisterDataSetObserver(section);
         }
@@ -143,8 +159,42 @@ public final class SectionAdapter extends IncrementalAdapter {
         return offsetOf(null);
     }
 
+    @Override
+    int countForUpdate() {
+        refreshObservedCounts();
+        return getCount();
+    }
+
+    @Override
+    public void notifyDataSetChanged() {
+        refreshObservedCounts();
+        super.notifyDataSetChanged();
+    }
+
+    @Override
+    public void notifyDataSetInvalidated() {
+        refreshObservedCounts();
+        super.notifyDataSetInvalidated();
+    }
+
+    private void refreshObservedCounts() {
+        if (mObservers == 0) return;
+        invalidateIndex();
+        for (final Section section : mSections) {
+            if (section.mAdapter instanceof SectionAdapter) {
+                final SectionAdapter nested = (SectionAdapter) section.mAdapter;
+                nested.refreshObservedCounts();
+            }
+            section.mPreviousCount = section.mAdapter.getCount();
+        }
+    }
+
     private int offsetOf(final Section target) {
         final long offset = rowCountBefore(target);
+        return checkedOffset(offset);
+    }
+
+    private static int checkedOffset(final long offset) {
         if (offset > Integer.MAX_VALUE) throw new IllegalStateException("Too many combined rows");
         return (int) offset;
     }
@@ -156,12 +206,39 @@ public final class SectionAdapter extends IncrementalAdapter {
     }
 
     private long rowCountBefore(final Section target) {
+        if (mObservers == 0) return liveRowCountBefore(target);
+        return indexedRowCountBefore(target);
+    }
+
+    private long liveRowCountBefore(final Section target) {
         long offset = 0;
         for (final Section section : mSections) {
             if (section == target) break;
             offset += rowCount(section.mAdapter);
         }
         return offset;
+    }
+
+    private long indexedRowCountBefore(final Section target) {
+        if (!mIndexValid) rebuildIndex();
+        if (target == null) return mIndexedCount;
+        return target.mStart;
+    }
+
+    private void rebuildIndex() {
+        long start = 0;
+        for (final Section section : mSections) {
+            section.mStart = start;
+            start += section.observedCount();
+        }
+        mIndexedCount = start;
+        mIndexValid = true;
+    }
+
+    private void invalidateIndex() {
+        mIndexValid = false;
+        final SectionAdapter owner = mOwner.get();
+        if (owner != null) owner.invalidateIndex();
     }
 
     private boolean consumePendingRefresh() {
@@ -176,25 +253,48 @@ public final class SectionAdapter extends IncrementalAdapter {
 
     private Section sectionAt(final int position) {
         if (position < 0) throw new IndexOutOfBoundsException();
-        int local = position;
+        if (mObservers == 0) return liveSectionAt(position);
+        return indexedSectionAt(position);
+    }
+
+    private Section liveSectionAt(final int position) {
+        long start = 0;
         for (final Section section : mSections) {
             final int count = section.mAdapter.getCount();
-            if (local < count) return section;
-            local -= count;
+            final long end = start + count;
+            if (position < end) {
+                section.mStart = start;
+                return section;
+            }
+            start = end;
         }
         throw new IndexOutOfBoundsException();
+    }
+
+    private Section indexedSectionAt(final int position) {
+        final long total = indexedRowCountBefore(null);
+        if (position >= total) throw new IndexOutOfBoundsException();
+        int low = 0;
+        int high = mSections.size();
+        while (low < high) {
+            final int middle = (low + high) >>> 1;
+            final Section section = mSections.get(middle);
+            if (section.mStart <= position) low = middle + 1;
+            else high = middle;
+        }
+        return mSections.get(low - 1);
     }
 
     @Override
     public Object getItem(final int position) {
         final Section section = sectionAt(position);
-        return section.mAdapter.getItem(position - offsetOf(section));
+        return section.mAdapter.getItem(section.localPosition(position));
     }
 
     @Override
     public long getItemId(final int position) {
         final Section section = sectionAt(position);
-        return section.mAdapter.getItemId(position - offsetOf(section));
+        return section.mAdapter.getItemId(section.localPosition(position));
     }
 
     @Override
@@ -210,7 +310,7 @@ public final class SectionAdapter extends IncrementalAdapter {
     @Override
     public int getItemViewType(final int position) {
         final Section section = sectionAt(position);
-        final int local = position - offsetOf(section);
+        final int local = section.localPosition(position);
         final int type = section.mAdapter.getItemViewType(local);
         return type < 0 ? type : section.mTypes[type].mIndex;
     }
@@ -230,7 +330,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         final Section section = sectionAt(position);
         final Adapter adapter = section.mAdapter;
         if (!(adapter instanceof ListAdapter)) return true;
-        return ((ListAdapter) adapter).isEnabled(position - offsetOf(section));
+        return ((ListAdapter) adapter).isEnabled(section.localPosition(position));
     }
 
     @Override
@@ -242,7 +342,7 @@ public final class SectionAdapter extends IncrementalAdapter {
     public View getView(
             final int position, final View view, final ViewGroup parent, final Object payload) {
         final Section section = sectionAt(position);
-        final int local = position - offsetOf(section);
+        final int local = section.localPosition(position);
         final Adapter adapter = section.mAdapter;
         final int localType = adapter.getItemViewType(local);
         final Type type = localType < 0 ? null : section.mTypes[localType];
@@ -270,6 +370,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         private final Adapter mAdapter;
         private final Type[] mTypes;
         private int mPreviousCount;
+        private long mStart;
 
         private Section(final SectionAdapter parent, final Adapter adapter, final Type[] types) {
             mParent = parent;
@@ -277,14 +378,30 @@ public final class SectionAdapter extends IncrementalAdapter {
             mTypes = types;
         }
 
+        private int localPosition(final int position) {
+            return (int) (position - mStart);
+        }
+
+        private long observedCount() {
+            if (mAdapter instanceof SectionAdapter) return rowCount(mAdapter);
+            return mPreviousCount;
+        }
+
+        private void reconcileCount() {
+            final int current = mAdapter.getCount();
+            if (current == mPreviousCount) return;
+            mPreviousCount = current;
+            mParent.invalidateIndex();
+        }
+
         private void observe() {
-            mPreviousCount = mAdapter.getCount();
+            reconcileCount();
             mAdapter.registerDataSetObserver(this);
         }
 
         @Override
         public void onChanged() {
-            mPreviousCount = mAdapter.getCount();
+            reconcileCount();
             mParent.consumePendingRefresh();
             mParent.notifyDataSetChanged();
         }
@@ -297,7 +414,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
             final int previous = mPreviousCount;
-            mPreviousCount = mAdapter.getCount();
+            reconcileCount();
             if ((update.changesStructure() || mParent.mNeedsFullRefresh)
                     && mParent.consumePendingRefresh()) {
                 mParent.notifyDataSetChanged();
@@ -334,6 +451,13 @@ public final class SectionAdapter extends IncrementalAdapter {
             if (local >= mPrevious) return previous + (mNext - mPrevious);
             final int next = mChild.mapPosition(local);
             return next < 0 ? next : mStart + next;
+        }
+
+        @Override
+        public boolean mayChangeRows(final int first, final int last) {
+            final int localFirst = Math.max(0, first - mStart);
+            final int localLast = Math.min(mNext - 1, last - mStart);
+            return localFirst <= localLast && mChild.mayChangeRows(localFirst, localLast);
         }
 
         @Override

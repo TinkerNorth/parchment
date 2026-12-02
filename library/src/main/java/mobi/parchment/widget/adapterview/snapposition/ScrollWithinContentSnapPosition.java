@@ -27,7 +27,8 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
             final List<Cell> cells,
             final int size,
             final Cell cell) {
-        final int contentStartLimit = getContentStartLimit(layoutManager, cells, size);
+        final int fittedSize = getFittedContentSize(layoutManager, cells, size);
+        final int contentStartLimit = getContentStartLimit(layoutManager, size, fittedSize);
         final int cellSize = layoutManager.getCellSize(cell);
         return contentStartLimit + cellSize;
     }
@@ -38,7 +39,8 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
             final List<Cell> cells,
             final int size,
             final Cell cell) {
-        final int contentEndLimit = getContentEndLimit(layoutManager, cells, size);
+        final int fittedSize = getFittedContentSize(layoutManager, cells, size);
+        final int contentEndLimit = getContentEndLimit(layoutManager, size, fittedSize);
         final int cellSize = layoutManager.getCellSize(cell);
         return contentEndLimit - cellSize;
     }
@@ -65,11 +67,34 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
             final List<Cell> cells,
             final int size,
             final Cell cell) {
+        final int fittedSize = getFittedContentSize(layoutManager, cells, size);
+        return getSnapToPixelDistance(layoutManager, cells, size, cell, fittedSize);
+    }
+
+    @Override
+    public int getCellSettleDistance(
+            final LayoutManager<Cell> layout,
+            final List<Cell> cells,
+            final int size,
+            final Cell cell,
+            final int fittedSize) {
+        return Math.abs(getSnapToPixelDistance(layout, cells, size, cell, fittedSize));
+    }
+
+    @Override
+    public int getSnapToPixelDistance(
+            final LayoutManager<Cell> layoutManager,
+            final List<Cell> cells,
+            final int size,
+            final Cell cell,
+            final int fittedSize) {
         final int snapDistance = getUnboundedSnapToPixelDistance(layoutManager, size, cell);
         final int cellStart = layoutManager.getCellStart(cell);
         final int snappedCellStart = cellStart + snapDistance;
-        final int lowestCellStart = getLowestCellStart(layoutManager, cells, size, cell);
-        final int highestCellStart = getHighestCellStart(layoutManager, cells, size, cell);
+        final int lowestCellStart =
+                getLowestCellStart(layoutManager, cells, size, cell, fittedSize);
+        final int highestCellStart =
+                getHighestCellStart(layoutManager, cells, size, cell, fittedSize);
         final int reachableCellStart = clamp(snappedCellStart, lowestCellStart, highestCellStart);
         return reachableCellStart - cellStart;
     }
@@ -98,50 +123,31 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
     }
 
     private int getContentStartLimit(
-            final LayoutManager<Cell> layoutManager, final List<Cell> cells, final int size) {
-        if (contentFitsTheView(layoutManager, cells, size)) {
-            return getFittedContentStart(layoutManager, size);
-        }
-        return layoutManager.getStartSizePadding();
+            final LayoutManager<Cell> layoutManager, final int size, final int fittedSize) {
+        if (fittedSize == NO_FITTED_CONTENT) return layoutManager.getStartSizePadding();
+        return mSnapPosition.getAbsoluteSnapPosition(layoutManager, size, fittedSize, Move.none);
     }
 
     private int getContentEndLimit(
+            final LayoutManager<Cell> layoutManager, final int size, final int fittedSize) {
+        if (fittedSize == NO_FITTED_CONTENT) return layoutManager.getStartSizePadding() + size;
+        return getContentStartLimit(layoutManager, size, fittedSize) + fittedSize;
+    }
+
+    @Override
+    public int getFittedContentSize(
             final LayoutManager<Cell> layoutManager, final List<Cell> cells, final int size) {
-        if (contentFitsTheView(layoutManager, cells, size)) {
-            return getFittedContentEnd(layoutManager, size);
-        }
-        final int startSizePadding = layoutManager.getStartSizePadding();
-        return startSizePadding + size;
-    }
-
-    private int getFittedContentStart(final LayoutManager<Cell> layoutManager, final int size) {
+        if (cells.isEmpty()) return NO_FITTED_CONTENT;
+        if (!isFirstCellDrawn(layoutManager, cells)) return NO_FITTED_CONTENT;
+        if (!isLastCellDrawn(layoutManager, cells)) return NO_FITTED_CONTENT;
         final int contentSize = layoutManager.getCellSizeTotal();
-        return mSnapPosition.getAbsoluteSnapPosition(layoutManager, size, contentSize, Move.none);
-    }
-
-    private int getFittedContentEnd(final LayoutManager<Cell> layoutManager, final int size) {
-        final int contentSize = layoutManager.getCellSizeTotal();
-        final int fittedContentStart = getFittedContentStart(layoutManager, size);
-        return fittedContentStart + contentSize;
-    }
-
-    private static <Cell> boolean contentFitsTheView(
-            final LayoutManager<Cell> layoutManager, final List<Cell> cells, final int size) {
-        final boolean isFirstCellDrawn = isFirstCellDrawn(layoutManager, cells);
-        final boolean isLastCellDrawn = isLastCellDrawn(layoutManager, cells);
-        final boolean isWholeContentDrawn = isFirstCellDrawn && isLastCellDrawn;
-        if (!isWholeContentDrawn) {
-            return false;
-        }
-        final int contentSize = layoutManager.getCellSizeTotal();
-        return contentSize <= size;
+        return contentSize <= size ? contentSize : NO_FITTED_CONTENT;
     }
 
     private static <Cell> boolean isFirstCellDrawn(
             final LayoutManager<Cell> layoutManager, final List<Cell> cells) {
         final Cell firstCell = cells.get(0);
-        final View firstView = layoutManager.getFirstAdapterPositionView(firstCell);
-        final int firstPosition = layoutManager.getPosition(firstView);
+        final int firstPosition = layoutManager.getFirstPositionInDrawnCell(firstCell);
         return firstPosition == FIRST_ADAPTER_POSITION;
     }
 
@@ -149,8 +155,7 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
             final LayoutManager<Cell> layoutManager, final List<Cell> cells) {
         final int lastCellIndex = cells.size() - 1;
         final Cell lastCell = cells.get(lastCellIndex);
-        final View lastView = layoutManager.getLastAdapterPositionView(lastCell);
-        final int lastPosition = layoutManager.getPosition(lastView);
+        final int lastPosition = layoutManager.getLastPositionInDrawnCell(lastCell);
         final int lastAdapterPosition = layoutManager.getAdapterCount() - 1;
         return lastPosition == lastAdapterPosition;
     }
@@ -159,7 +164,8 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
             final LayoutManager<Cell> layoutManager,
             final List<Cell> cells,
             final int size,
-            final Cell cell) {
+            final Cell cell,
+            final int fittedSize) {
         final boolean isFirstCellDrawn = isFirstCellDrawn(layoutManager, cells);
         if (!isFirstCellDrawn) {
             return NO_HIGHEST_CELL_START;
@@ -168,7 +174,7 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
         final int firstCellStart = layoutManager.getCellStart(firstCell);
         final int cellStart = layoutManager.getCellStart(cell);
         final int cellStartInsideTheContent = cellStart - firstCellStart;
-        final int contentStartLimit = getContentStartLimit(layoutManager, cells, size);
+        final int contentStartLimit = getContentStartLimit(layoutManager, size, fittedSize);
         return contentStartLimit + cellStartInsideTheContent;
     }
 
@@ -176,7 +182,8 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
             final LayoutManager<Cell> layoutManager,
             final List<Cell> cells,
             final int size,
-            final Cell cell) {
+            final Cell cell,
+            final int fittedSize) {
         final boolean isLastCellDrawn = isLastCellDrawn(layoutManager, cells);
         if (!isLastCellDrawn) {
             return NO_LOWEST_CELL_START;
@@ -186,7 +193,7 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
         final int lastCellEnd = layoutManager.getCellEnd(lastCell);
         final int cellStart = layoutManager.getCellStart(cell);
         final int contentFromTheCellStart = lastCellEnd - cellStart;
-        final int contentEndLimit = getContentEndLimit(layoutManager, cells, size);
+        final int contentEndLimit = getContentEndLimit(layoutManager, size, fittedSize);
         return contentEndLimit - contentFromTheCellStart;
     }
 

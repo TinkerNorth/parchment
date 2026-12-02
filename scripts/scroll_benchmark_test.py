@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -111,10 +112,52 @@ class GeometryComparisonTest(unittest.TestCase):
         self.assertEqual("Invalid card rectangle", trials[0]["trial_error"])
         self.assertEqual(["trial_error"], trials[1]["comparison_failures"])
 
+    def test_adb_disconnect_and_timeout_preserve_both_raw_trials(self):
+        disconnect = subprocess.CalledProcessError(1, ["adb", "shell"], stderr="device offline")
+        timeout = subprocess.TimeoutExpired(["adb", "logcat"], 90)
+        status, trials = self.run_pairs([disconnect, timeout])
+        self.assertEqual(1, status)
+        self.assertIn("device offline", trials[0]["trial_error"])
+        self.assertIn("timed out", trials[1]["trial_error"])
+        self.assertFalse(any(trial["comparable"] for trial in trials))
+
+    def test_carousel_only_cannot_succeed_without_running_a_requested_list_probe(self):
+        with self.assertRaises(SystemExit):
+            self.run_pairs([], scene="carousel", workload="short")
+
     def test_change_count_is_part_of_the_work(self):
         self.assertIn("updates", compare(self.sample, dict(self.sample, updates=1)))
 
-    def run_pairs(self, results):
+    def test_page_holder_pairs_use_the_carousel_and_configured_parchment_tile_budget(self):
+        options = ("--control", "page", "--cache-size", "6")
+        left = {"scene": "carousel", "engine": "parchment", "visible_accessible_cards": 3, "cache_size": 6}
+        right = dict(left, engine="page")
+        status, _ = self.run_pairs([left, right], *options, scene="carousel")
+        self.assertEqual(0, status)
+        self.assertEqual([("carousel", "parchment", "steady", 6, True),
+                          ("carousel", "page", "steady", None, True)],
+                         self.trial_arguments)
+
+    def test_unmatched_inner_accessibility_nodes_fail_a_page_comparison(self):
+        left = dict(self.sample, scene="carousel", engine="page", visible_accessible_cards=2)
+        right = dict(left, engine="parchment", visible_accessible_cards=3)
+        self.assertIn("visible_accessible_cards", compare(left, right))
+
+    def test_requested_cache_size_must_match_the_capacity_supported_by_the_apk(self):
+        candidate = dict(self.sample, requested_cache_size=6, cache_size=6)
+        self.assertEqual([], compare(candidate, self.sample))
+        baseline = dict(candidate, cache_size=0)
+        self.assertIn("cache_size", compare(baseline, self.sample))
+
+    def test_page_control_rejects_list_trials(self):
+        with self.assertRaises(SystemExit):
+            self.run_pairs([], "--control", "page")
+
+    def test_page_control_rejects_fling_with_a_different_snap_distance(self):
+        with self.assertRaises(SystemExit):
+            self.run_pairs([], "--control", "page", scene="carousel", workload="fling")
+
+    def run_pairs(self, results, *extra_args, scene="list", workload="steady"):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             apk = base / "test.apk"
@@ -122,15 +165,16 @@ class GeometryComparisonTest(unittest.TestCase):
             apk.write_bytes(b"fixture")
             args = ["runner", "--serial", "test", "--label", "fixture", "--apk", str(apk),
                     "--output", str(output), "--repetitions", "1", "--warmups", "0",
-                    "--scene", "list", "--workload", "steady"]
+                    "--scene", scene, "--workload", workload, *extra_args]
             with (patch("sys.argv", args), patch("scroll_benchmark.Device") as device,
-                  contextlib.redirect_stdout(io.StringIO())):
+                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
                 device.return_value.run.return_value = "Success"
                 device.return_value.trial.side_effect = [
                     result if isinstance(result, Exception) else dict(self.sample, **result)
                     for result in results
                 ]
                 status = main()
+                self.trial_arguments = [call.args for call in device.return_value.trial.call_args_list]
             rows = [json.loads(row) for row in output.read_text().splitlines()]
             return status, rows
 

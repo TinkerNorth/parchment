@@ -17,7 +17,10 @@ import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -25,6 +28,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public class ListLayoutManagerUpdatesTest {
@@ -74,10 +78,87 @@ public class ListLayoutManagerUpdatesTest {
 
     @Test
     public void offscreenAndEmptyChanges_skipVisibleRows() {
+        final CountingPositions positions = CountingPositions.install(mList);
         mRows.notifyItemRangeChanged(5, 2, "badge");
         mRows.notifyItemRangeChanged(0, 0, null);
+        assertThat(positions.mScans).isZero();
         assertThat(mRows.mBinds).isEmpty();
         assertThat(mList.isLayoutRequested()).isFalse();
+    }
+
+    @Test
+    public void aChangeInAnOffscreenSectionSkipsTheAttachedWindow() {
+        final Rows first = new Rows();
+        final Rows second = new Rows();
+        final SectionAdapter sections = new SectionAdapter(4, false);
+        sections.insertSection(0, first);
+        sections.insertSection(1, second);
+        final ListView<SectionAdapter> list =
+                View.inflate(mList.getContext(), R.layout.surface_vertical_list_view, null)
+                        .findViewById(R.id.surface_vertical_list_view);
+        list.setAdapter(sections);
+        mContent.addView(list, new FrameLayout.LayoutParams(SIZE, SIZE));
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
+        list.measure(spec, spec);
+        list.layout(0, 0, SIZE, SIZE);
+        final CountingPositions positions = CountingPositions.install(list);
+        first.mBinds.clear();
+
+        second.notifyItemRangeChanged(0, 1, "other section");
+        first.notifyItemRangeChanged(6, 1, "past window");
+        assertThat(positions.mScans).isZero();
+        first.notifyItemRangeChanged(1, 1, "visible");
+        assertThat(first.mBinds).containsExactly(1);
+        assertThat(second.mBinds).isEmpty();
+    }
+
+    @Test
+    public void aRangeInTheGapAcrossTheCircularSeamSkipsTheWindowButBothEndsStillRebind() {
+        final AnimationFrameSchedulingTest.CountingListView list =
+                (AnimationFrameSchedulingTest.CountingListView)
+                        View.inflate(
+                                mList.getContext(), R.layout.counting_circular_list_view, null);
+        mList.setAdapter(null);
+        list.setAdapter(mRows);
+        mContent.addView(list, new FrameLayout.LayoutParams(SIZE, SIZE));
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
+        list.measure(spec, spec);
+        list.layout(0, 0, SIZE, SIZE);
+        final AbstractAdapterView<?, ?> host = list;
+        host.scrollForInput(16);
+        final int first = list.getPositionForView(list.getChildAt(0));
+        final int last = list.getPositionForView(list.getChildAt(list.getChildCount() - 1));
+        assertThat(first).isGreaterThan(last + 1);
+        final CountingPositions positions = CountingPositions.install(list);
+        mRows.mBinds.clear();
+
+        mRows.notifyItemRangeChanged(last + 1, first - last - 1, "offscreen");
+        assertThat(positions.mScans).isZero();
+        mRows.notifyItemRangeChanged(first, 1, "tail");
+        mRows.notifyItemRangeChanged(last, 1, "head");
+        assertThat(mRows.mBinds).containsExactly(first, last);
+    }
+
+    private static final class CountingPositions extends HashMap<View, Integer> {
+        private static final long serialVersionUID = 1L;
+        private int mScans;
+
+        private static CountingPositions install(final AbstractAdapterView<?, ?> host) {
+            final AdapterViewInitializer<?> initializer =
+                    ReflectionHelpers.getField(host, "mAdapterViewInitializer");
+            final LayoutManager<?> layout = initializer.getLayoutManager();
+            final Map<View, Integer> drawn = ReflectionHelpers.getField(layout, "mPositions");
+            final CountingPositions counting = new CountingPositions();
+            counting.putAll(drawn);
+            ReflectionHelpers.setField(layout, "mPositions", counting);
+            return counting;
+        }
+
+        @Override
+        public Set<Map.Entry<View, Integer>> entrySet() {
+            mScans++;
+            return super.entrySet();
+        }
     }
 
     @Test

@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import android.app.Activity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingGridPatternView;
+import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingListView;
+import mobi.parchment.widget.adapterview.SnapSettleTest.SettleGridPatternView;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManagerAttributes;
+import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+
+@RunWith(RobolectricTestRunner.class)
+public final class PatternViewportTest {
+    private static final int WIDTH = 192;
+    private static final int HEIGHT = 64;
+    private final CountingTiles mTiles = new CountingTiles();
+    private CountingGridPatternView mGrid;
+    private Activity mActivity;
+
+    @Before
+    public void setUp() {
+        mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        mGrid =
+                (CountingGridPatternView)
+                        View.inflate(mActivity, R.layout.counting_grid_pattern_view, null);
+    }
+
+    @Test
+    public void onlyIntersectingPanoramaTilesAreBoundOnFirstLayoutAndReversal() {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 64; index++) {
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        }
+        mGrid.addGridPatternGroupDefinition(tiles);
+        start();
+        assertWindow(0, 3, 0);
+        assertThat(mGrid.getFirstVisiblePosition()).isZero();
+        assertThat(mGrid.getLastVisiblePosition()).isEqualTo(63);
+        assertThat(mTiles.mBinds).isEqualTo(3);
+        scroll(-1);
+        assertWindow(0, 4, -1);
+        scroll(-639);
+        assertWindow(10, 3, 0);
+        scroll(576);
+        assertWindow(1, 3, 0);
+    }
+
+    @Test
+    public void transformedPixelsKeepAnAttachedTileUntilItsMatrixLeavesTheViewport() {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 8; index++) {
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        }
+        mGrid.addGridPatternGroupDefinition(tiles);
+        start();
+        final View translated = mGrid.getChildAt(0);
+        translated.setTranslationX(128);
+        scroll(-80);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isSameAs(translated);
+        assertThat(translated.getLeft() + translated.getTranslationX()).isEqualTo(48);
+        scroll(-510);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isNull();
+    }
+
+    @Test
+    public void aMatrixThatCrossesAGroupBoundaryRemainsDrawnWithoutBindingAnOffscreenRow() {
+        start();
+        final View translated = mGrid.getChildAt(0);
+        translated.setTranslationX(700);
+        scroll(-700);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isSameAs(translated);
+        assertThat(translated.getLeft() + translated.getTranslationX()).isZero();
+        assertThat(mGrid.getChildAt(0)).isSameAs(translated);
+        translated.setTranslationX(0);
+        mGrid.getViewTreeObserver().dispatchOnPreDraw();
+        assertThat(mGrid.isLayoutRequested()).isTrue();
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isNull();
+    }
+
+    @Test
+    public void aLegacyTileAnimationCanFinishAfterTheViewportMovesWithinItsGroup() {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 8; index++)
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        mGrid.addGridPatternGroupDefinition(tiles);
+        start();
+        final View moving = mGrid.getChildAt(0);
+        final android.view.animation.TranslateAnimation slide =
+                new android.view.animation.TranslateAnimation(128, 128, 0, 0);
+        slide.setDuration(200);
+        moving.startAnimation(slide);
+        scroll(-80);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isSameAs(moving);
+        assertThat(moving.getAnimation()).isSameAs(slide);
+        moving.clearAnimation();
+        mGrid.getViewTreeObserver().dispatchOnPreDraw();
+        assertThat(mGrid.isLayoutRequested()).isTrue();
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isNull();
+    }
+
+    @Test
+    public void aViewAndroidIsStillDrawingAsDisappearingCannotBeReboundToAnEnteringRow() {
+        start();
+        final android.view.animation.TranslateAnimation slide =
+                new android.view.animation.TranslateAnimation(20, 0, 0, 0);
+        slide.setDuration(200);
+        final View outgoing = mGrid.getChildAt(0);
+        outgoing.startAnimation(slide);
+        scroll(-700);
+        assertThat(mGrid.getPositionForView(outgoing)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(outgoing.getAnimation()).isSameAs(slide);
+    }
+
+    @Test
+    public void aPixelJumpAcrossDifferentSizedGroupsBindsOnlyTheDestinationInEitherDirection() {
+        mGrid.addGridPatternGroupDefinition(
+                Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        mGrid.addGridPatternGroupDefinition(
+                Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 2)));
+        start();
+        mTiles.mBinds = 0;
+        mTiles.mCountReads = 0;
+        scroll(-64000);
+        assertThat(mTiles.mBinds).isEqualTo(2);
+        assertThat(mTiles.mCountReads).isLessThan(100);
+        assertThat(mGrid.getPositionForView(mGrid.getChildAt(0))).isEqualTo(667);
+        assertThat(mGrid.getChildAt(0).getLeft()).isZero();
+        mTiles.mBinds = 0;
+        mTiles.mCountReads = 0;
+        scroll(63808);
+        assertThat(mGrid.getPositionForView(mGrid.getChildAt(0))).isEqualTo(2);
+        assertThat(mGrid.getChildAt(0).getLeft()).isZero();
+        assertThat(mTiles.mBinds).isEqualTo(2);
+        assertThat(mTiles.mCountReads).isLessThan(100);
+    }
+
+    @Test
+    public void navigationRevealsAnUnattachedTileInTheCurrentGroup() {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 64; index++) {
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        }
+        mGrid.addGridPatternGroupDefinition(tiles);
+        start();
+        final AbstractAdapterView<?, ?> view = mGrid;
+        view.focusItem(17, View.FOCUS_RIGHT);
+        assertThat(mGrid.getSelectedItemPosition()).isEqualTo(17);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(17).getRight()).isEqualTo(WIDTH);
+        assertThat(mGrid.getChildCount()).isLessThanOrEqualTo(4);
+    }
+
+    @Test
+    public void focusSurvivesAWindowMovingAcrossGroupsAndReturning() {
+        mGrid.addGridPatternGroupDefinition(
+                Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        final FrameLayout root = new FrameLayout(mActivity);
+        mActivity.setContentView(root);
+        root.addView(mGrid, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        start();
+        final View focused = mGrid.mLayoutManager.getViewForPosition(1);
+        focused.setFocusableInTouchMode(true);
+        assertThat(focused.requestFocus()).isTrue();
+        scroll(-64000);
+        assertThat(mGrid.findFocus()).isSameAs(focused);
+        assertThat(mGrid.getPositionForView(focused)).isOne();
+        assertThat(focused.getRight()).isLessThanOrEqualTo(0);
+        assertThat(mGrid.getChildCount()).isEqualTo(4);
+        final int binds = mTiles.mBinds;
+        mTiles.notifyItemRangeChanged(1, 1, null);
+        assertThat(mTiles.mBinds).isEqualTo(binds + 1);
+        scroll(64000);
+        assertThat(mGrid.findFocus()).isSameAs(focused);
+        assertThat(mGrid.getChildAt(1)).isSameAs(focused);
+        assertWindow(0, 3, 0);
+    }
+
+    @Test
+    public void fixedExtentListsSeekBothWaysWithoutBindingIntermediateRows() {
+        final FixedRows rows = new FixedRows();
+        final CountingListView list =
+                (CountingListView)
+                        View.inflate(mActivity, R.layout.counting_circular_list_view, null);
+        list.setAdapter(rows);
+        list.measure(
+                View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, WIDTH, HEIGHT);
+        final AbstractAdapterView<?, ?> view = list;
+        rows.mBinds = 0;
+        view.scrollForInput(-64003);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(1000);
+        assertThat(list.mLayoutManager.getViewForPosition(1000).getLeft()).isEqualTo(-3);
+        assertThat(rows.mBinds).isLessThanOrEqualTo(4);
+        rows.mBinds = 0;
+        view.scrollForInput(64128);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(rows.getCount() - 2);
+        assertThat(list.mLayoutManager.getViewForPosition(rows.getCount() - 2).getLeft())
+                .isEqualTo(-3);
+        assertThat(rows.mBinds).isLessThanOrEqualTo(4);
+    }
+
+    @Test
+    public void aSpacedPartialFinalGroupDefinesThePixelPeriodAtTheCircularSeam() {
+        final SettleGridPatternView grid =
+                (SettleGridPatternView)
+                        View.inflate(mActivity, R.layout.settle_grid_pattern_circular, null);
+        final List<GridPatternItemDefinition> pair = new ArrayList<>();
+        pair.add(new GridPatternItemDefinition(0, 0, 1, 1));
+        pair.add(new GridPatternItemDefinition(1, 0, 1, 1));
+        grid.addGridPatternGroupDefinition(pair);
+        mTiles.mCount = 7;
+        grid.setAdapter(mTiles);
+        layout(grid, WIDTH, HEIGHT);
+        final AbstractAdapterView<?, ?> host = grid;
+        // The vertical tiles are 96 px high, with 10 px of spacing. The last group has one tile.
+        final int period = 7 * 106;
+        mTiles.mBinds = 0;
+        host.scrollForInput(-(100 * period + 6 * 106 + 3));
+        final View last = grid.getLayoutManager().getViewForPosition(6);
+        assertThat(last.getTop()).isEqualTo(-3);
+        assertThat(grid.getChildCount()).isOne();
+        assertThat(mTiles.mBinds).isOne();
+        host.scrollForInput(100 * period + 6 * 106);
+        assertThat(grid.getLayoutManager().getViewForPosition(0).getTop()).isEqualTo(-3);
+        assertThat(grid.getChildCount()).isOne();
+    }
+
+    @Test
+    public void theNextLargeMoveUsesTheResizedPatternAndKeepsTheSubgroupOffset() {
+        mGrid.addGridPatternGroupDefinition(
+                Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        mGrid.addGridPatternGroupDefinition(
+                Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 2)));
+        start();
+        scroll(-64000);
+        final View survivor = mGrid.mLayoutManager.getViewForPosition(667);
+        layout(mGrid, WIDTH, 96);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(667)).isSameAs(survivor);
+        assertThat(survivor.getWidth()).isEqualTo(192);
+        scroll(-96000);
+        assertThat(mGrid.getPositionForView(mGrid.getChildAt(0))).isEqualTo(1333);
+        assertThat(mGrid.getChildAt(0).getLeft()).isEqualTo(-64);
+    }
+
+    @Test
+    public void aPinnedStableRowIsRemappedAndReboundWhenItsPositionChanges() {
+        final StableTiles stable = new StableTiles();
+        final FrameLayout root = new FrameLayout(mActivity);
+        mActivity.setContentView(root);
+        root.addView(mGrid, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        mGrid.setAdapter(stable);
+        mGrid.setItemViewCacheSize(4);
+        layout(mGrid, WIDTH, HEIGHT);
+        final View original = mGrid.mLayoutManager.getViewForPosition(1);
+        original.setFocusableInTouchMode(true);
+        assertThat(original.requestFocus()).isTrue();
+        scroll(-64000);
+        stable.mInserted = true;
+        stable.notifyItemRangeInserted(0, 1);
+        layout(mGrid, WIDTH, HEIGHT);
+        final View restored = mGrid.findFocus();
+        assertThat(mGrid.getPositionForView(restored)).isEqualTo(2);
+        assertThat(restored.getTag()).isEqualTo(1L);
+        assertThat(restored.getRight()).isLessThanOrEqualTo(0);
+    }
+
+    @Test
+    public void overlappingSignedSpacingAndCustomManagersKeepTheirFullCellLayout() {
+        assertFullCellFallback(-4, false);
+        assertFullCellFallback(0, true);
+    }
+
+    private void assertFullCellFallback(final int spacing, final boolean custom) {
+        final GridPatternLayoutManagerTest.MyViewGroup host =
+                new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
+        layout(host, WIDTH, HEIGHT);
+        final AdapterViewManager views = new AdapterViewManager();
+        views.setAdapter(mTiles);
+        final GridPatternLayoutManagerAttributes attributes =
+                new GridPatternLayoutManagerAttributes(
+                        false,
+                        true,
+                        false,
+                        0,
+                        SnapPosition.start,
+                        false,
+                        spacing,
+                        true,
+                        false,
+                        false,
+                        1f);
+        final GridPatternLayoutManager manager =
+                custom
+                        ? new CustomPatternLayout(host, views, attributes)
+                        : new GridPatternLayoutManager(host, null, views, attributes);
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 64; index++)
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        manager.addGridPatternGroupDefinition(new GridPatternGroupDefinition(false, tiles));
+        manager.layout(host, new Animation(), 0, 0, WIDTH, HEIGHT);
+        assertThat(manager.getViewForPosition(63).getLeft()).isGreaterThan(WIDTH);
+        if (custom) {
+            manager.snapTo(host);
+            assertThat(((CustomPatternLayout) manager).mSnapSelection)
+                    .isSameAs(manager.getViewForPosition(0));
+        }
+    }
+
+    private static final class CustomPatternLayout extends GridPatternLayoutManager {
+        private View mSnapSelection;
+
+        @Override
+        public boolean setSelected(final View view) {
+            mSnapSelection = view;
+            return super.setSelected(view);
+        }
+
+        CustomPatternLayout(
+                final ViewGroup host,
+                final AdapterViewManager views,
+                final GridPatternLayoutManagerAttributes attributes) {
+            super(host, null, views, attributes);
+        }
+    }
+
+    private static final class StableTiles extends CountingTiles {
+        private boolean mInserted;
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public int getCount() {
+            return super.getCount() + (mInserted ? 1 : 0);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return mInserted ? position - 1L : position;
+        }
+
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            final View view = super.getView(position, reusable, parent);
+            view.setFocusableInTouchMode(true);
+            view.setTag(getItemId(position));
+            return view;
+        }
+    }
+
+    @Test
+    public void aReverseJumpKeepsTheTrailingCopyWhenACircularGroupIsShorterThanTheViewport() {
+        final SettleGridPatternView grid =
+                (SettleGridPatternView)
+                        View.inflate(mActivity, R.layout.settle_grid_pattern_circular, null);
+        mTiles.mCount = 1;
+        grid.setAdapter(mTiles);
+        layout(grid, WIDTH, 300);
+        final AbstractAdapterView<?, ?> host = grid;
+        host.scrollForInput(1200);
+        assertThat(grid.getLayoutManager().getViewForPosition(0).getTop()).isEqualTo(246);
+    }
+
+    private static final class FixedRows extends CountingTiles implements FixedItemExtentProvider {
+        @Override
+        public int getFixedItemExtent(final ViewGroup viewport, final boolean vertical) {
+            return HEIGHT;
+        }
+    }
+
+    private void start() {
+        mGrid.setAdapter(mTiles);
+        layout(mGrid, WIDTH, HEIGHT);
+    }
+
+    private static void layout(final View view, final int width, final int height) {
+        view.forceLayout();
+        view.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, width, height);
+    }
+
+    private void scroll(final int displacement) {
+        final AbstractAdapterView<?, ?> view = mGrid;
+        view.scrollForInput(displacement);
+    }
+
+    private void assertWindow(final int first, final int count, final int left) {
+        assertThat(mGrid.getChildCount()).isEqualTo(count);
+        for (int index = 0; index < count; index++) {
+            final View child = mGrid.getChildAt(index);
+            assertThat(mGrid.getPositionForView(child)).isEqualTo(first + index);
+            assertThat(child.getLeft()).isEqualTo(left + HEIGHT * index);
+        }
+    }
+
+    private static class CountingTiles extends IncrementalAdapter {
+        int mBinds;
+        int mCountReads;
+        int mCount = 20000;
+
+        @Override
+        public int getCount() {
+            mCountReads++;
+            return mCount;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            mBinds++;
+            if (reusable != null) return reusable;
+            final View tile = new View(parent.getContext());
+            tile.setLayoutParams(new ViewGroup.LayoutParams(HEIGHT, HEIGHT));
+            tile.setFocusable(true);
+            return tile;
+        }
+    }
+}

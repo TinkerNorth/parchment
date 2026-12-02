@@ -25,6 +25,8 @@ Adapter (any android.widget.Adapter)
   ChildTouchGestureListener → AdapterAnimator → ScrollAnimator (android.widget.Scroller)
 ```
 
+On the built-in patterned layout, a logical group can touch the viewport while none of its tiles do. The group supplies the bounds for snap, clamp, focus navigation and divider geometry. Only intersecting tiles and Views needed for focus or selection need a live binding. A large displacement can locate a group by pixel offset across the repeating definitions. Variable-size list rows follow their measured layout unless the adapter supplies a fixed extent. Regular Android measure, layout and draw passes continue during settling.
+
 ## The measure pass
 
 `AbstractAdapterView.onMeasure` first sets the measured size to the two spec
@@ -472,7 +474,7 @@ exactly when part of that gap is still visible
 
 The recycler records the bound position, type, measurement specifications and optional stable ID for each checked-out view. Each type retains up to five unbound scrap views. A new bind receives compatible scrap and the child is remeasured on changed constraints or a layout request. The platform's ignored view type bypasses both pools. A snap measurement can supply its target directly to the following layout.
 
-An optional position cache keeps detached bindings across direction reversals. Adapter edits invalidate these entries. Optional prefetch uses a Choreographer timestamp and the display refresh interval to schedule one predicted row after traversal. It needs an observed cost for the type and available time before the deadline. Adapter binding and measurement stay on the UI thread.
+An optional position cache keeps detached bindings across direction reversals. When an outgoing window fits in its configured capacity, a selection jump can retain those bindings for a return visit. Smaller budgets continue to recycle by view type. Transient-state and nonrecyclable Views are excluded. Adapter edits invalidate these entries. Optional prefetch uses a Choreographer timestamp and the display refresh interval to schedule one predicted row after traversal. It needs an observed cost for the type and available time before the deadline. Adapter binding and measurement stay on the UI thread.
 
 `GridPatternLayoutManager` indexes the cumulative item counts within one repetition. Its admitted pattern definitions share tile rectangles and partial-group extents across drawn repetitions. A change in available breadth, spacing or ratio replaces that geometry.
 

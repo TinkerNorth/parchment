@@ -109,12 +109,19 @@ public final class AdapterViewSurfaceInstrumentedTest {
         final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness = attachPattern();
         harness.smoothScrollToPosition(PATTERN_ITEM_COUNT / 2);
         final LaidOutChildren before = harness.settle();
-        final int first = before.lowestAdapterPosition();
-        assertTrue(before.width(0) < PATTERN_VIEWPORT_WIDTH);
+        final int firstVisible = harness.surface().firstVisiblePosition();
+        final int firstVisibleIndex = before.indexOfAdapterPosition(firstVisible);
+        final int groupHeight = before.height(firstVisibleIndex);
+        assertEquals(before.toString(), 0, before.top(firstVisibleIndex));
+        assertTrue(before.width(firstVisibleIndex) < PATTERN_VIEWPORT_WIDTH);
+        final int groupTouchingTheTop = firstVisible - PATTERN_UNITS_ACROSS;
 
         harness.apply(new ClearPattern());
         final LaidOutChildren after = harness.settle();
-        assertTrue(after.indexOfAdapterPosition(first) >= 0);
+        assertEquals(
+                after.toString(), groupTouchingTheTop, harness.surface().firstVisiblePosition());
+        assertEquals(
+                after.toString(), -groupHeight, after.topOfAdapterPosition(groupTouchingTheTop));
         for (int index = 0; index < after.count(); index++) {
             assertEquals(PATTERN_VIEWPORT_WIDTH, after.width(index));
             assertEquals(1, after.occurrencesOfAdapterPosition(after.adapterPosition(index)));

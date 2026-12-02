@@ -5,6 +5,8 @@ package mobi.parchment.widget.adapterview.listview;
 
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Adapter;
+import android.widget.AdapterView;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
@@ -16,6 +18,7 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 public class ListLayoutManager extends LayoutManager<View> {
 
     private static final int ONE_VIEW = 1;
+    private long mItemStep;
 
     public ListLayoutManager(
             final ViewGroup viewGroup,
@@ -28,6 +31,35 @@ public class ListLayoutManager extends LayoutManager<View> {
     @Override
     protected boolean usesStandardCellLayout() {
         return getClass() == ListLayoutManager.class;
+    }
+
+    @Override
+    protected boolean preparePixelIndex() {
+        if (getClass() != ListLayoutManager.class
+                || getCellSpacing() < 0
+                || !(mViewGroup instanceof AdapterView)) return false;
+        final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
+        if (!(adapter instanceof FixedItemExtentProvider)) return false;
+        final int extent =
+                ((FixedItemExtentProvider) adapter)
+                        .getFixedItemExtent(mViewGroup, isVerticalScroll());
+        if (extent <= 0) return false;
+        for (int index = 0; index < mCells.size(); index++) {
+            if (getCellSize(mCells.get(index)) != extent) return false;
+        }
+        mItemStep = (long) extent + getCellSpacing();
+        return mItemStep > 0;
+    }
+
+    @Override
+    protected long getIndexedCellStart(final int cell) {
+        return cell * mItemStep;
+    }
+
+    @Override
+    protected int findIndexedCell(final long minimumNextStart, final int count) {
+        final long index = Math.floorDiv(minimumNextStart - 1, mItemStep);
+        return (int) Math.max(0, Math.min(count - 1L, index));
     }
 
     @Override

@@ -7,11 +7,14 @@ import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.SnapPosition;
+import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
@@ -26,6 +29,12 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private final GridPatternGroupDefinition mFallbackGridPatternGroupDefinition;
     private final List<Integer> mGroupEnds = new ArrayList<>();
     private int mNumberOfGridItemsPerRepetition;
+    private final TransformedTiles mTransformedTiles;
+    private final List<View> mDrawingOrder = new ArrayList<>();
+    private final List<View> mPinned = new ArrayList<>();
+    private final BitSet mVisibleTiles = new BitSet();
+    private long[] mPixelStarts;
+    private int mIndexedBreadth;
     private final GridPatternLayoutManagerAttributes mGridPatternLayoutManagerAttributes;
 
     public GridPatternLayoutManager(
@@ -34,6 +43,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final AdapterViewManager adapterViewManager,
             final LayoutManagerAttributes layoutManagerAttributes) {
         super(viewGroup, onSelectedListener, adapterViewManager, layoutManagerAttributes);
+        mTransformedTiles = new TransformedTiles(viewGroup);
         mGridPatternLayoutManagerAttributes =
                 (GridPatternLayoutManagerAttributes) layoutManagerAttributes;
         final boolean isVerticalScroll = layoutManagerAttributes.isVertical();
@@ -86,6 +96,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (hasNoItems) {
             return;
         }
+        mPixelStarts = null;
         mGridPatternGroupDefinitions.add(admittedGridPatternGroupDefinition);
         mNumberOfGridItemsPerRepetition += numberOfItems;
         mGroupEnds.add(mNumberOfGridItemsPerRepetition);
@@ -170,43 +181,356 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected GridPatternGroup getCell(final int adapterPosition) {
+        final GridPatternGroup gridPatternGroup = newGroup(adapterPosition);
         final GridPatternGroupDefinition gridPatternGroupDefinition =
-                getGridPatternGroupDefinitionForCellPosition(getCellPosition(adapterPosition));
-        final ViewGroup viewGroup = getViewGroup();
-        final int cellSpacing = getCellSpacing();
-        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
-        final boolean isVerticalScroll = isVerticalScroll();
-        final GridPatternGroup gridPatternGroup =
-                new GridPatternGroup(
-                        gridPatternGroupDefinition,
-                        viewGroup,
-                        isVerticalScroll,
-                        ratio,
-                        cellSpacing);
-
+                gridPatternGroup.getGridPatternGroupDefinition();
         final AdapterViewManager adapterViewManager = getAdapterViewManager();
         final int adapterCount = adapterViewManager.getAdapterCount();
         final int numberOfItems = gridPatternGroupDefinition.getNumberOfItems();
         final int remaining = adapterCount - adapterPosition;
         final int positionLimit = adapterPosition + Math.min(numberOfItems, remaining);
-        final PatternGeometry geometry =
-                gridPatternGroupDefinition.geometry(viewGroup, cellSpacing, ratio);
+        final PatternGeometry geometry = gridPatternGroup.geometry();
         for (int position = adapterPosition; position < positionLimit; position++) {
             final int gridPatternItemDefinitionPosition = position - adapterPosition;
             final PatternGeometry.Tile tile = geometry.tile(gridPatternItemDefinitionPosition);
-            final int maxMeasureWidth = tile.mWidth;
-            final int maxMeasureHeight = tile.mHeight;
-            final int horizontalMeasureSpec =
-                    View.MeasureSpec.makeMeasureSpec(maxMeasureWidth, View.MeasureSpec.EXACTLY);
-            final int verticalMeasureSpec =
-                    View.MeasureSpec.makeMeasureSpec(maxMeasureHeight, View.MeasureSpec.EXACTLY);
-            final View view =
-                    adapterViewManager.getView(
-                            mViewGroup, position, horizontalMeasureSpec, verticalMeasureSpec);
+            final View view = obtainTile(position, tile);
             gridPatternGroup.addView(view);
         }
 
         return gridPatternGroup;
+    }
+
+    private GridPatternGroup newGroup(final int firstPosition) {
+        final GridPatternGroupDefinition definition =
+                getGridPatternGroupDefinitionForCellPosition(getCellPosition(firstPosition));
+        return new GridPatternGroup(
+                definition,
+                mViewGroup,
+                isVerticalScroll(),
+                mGridPatternLayoutManagerAttributes.getRatio(),
+                getCellSpacing());
+    }
+
+    @Override
+    protected GridPatternGroup getLayoutCell(final int position) {
+        if (!usesViewportTiles()) return super.getLayoutCell(position);
+        final GridPatternGroup group = newGroup(position);
+        final int limit =
+                Math.min(
+                        group.getGridPatternGroupDefinition().getNumberOfItems(),
+                        getAdapterCount() - position);
+        group.virtualize(position, limit);
+        group.mAnchorId = stableIdAt(position);
+        return group;
+    }
+
+    @Override
+    protected Long getAnchorId(final GridPatternGroup group) {
+        return group.firstPosition() < 0 ? super.getAnchorId(group) : group.mAnchorId;
+    }
+
+    @Override
+    public int getFirstPositionInDrawnCell(final GridPatternGroup group) {
+        return group.firstPosition() < 0
+                ? super.getFirstPositionInDrawnCell(group)
+                : group.firstPosition();
+    }
+
+    @Override
+    public int getLastPositionInDrawnCell(final GridPatternGroup group) {
+        return group.firstPosition() < 0
+                ? super.getLastPositionInDrawnCell(group)
+                : group.firstPosition() + group.getLogicalItemCount() - 1;
+    }
+
+    @Override
+    protected int getRepresentativePosition(final GridPatternGroup group) {
+        if (group.firstPosition() < 0) return super.getRepresentativePosition(group);
+        return group.firstPosition()
+                + group.getGridPatternGroupDefinition()
+                        .getFirstGridGroupPosition(group.getLogicalItemCount());
+    }
+
+    @Override
+    protected int getJumpCellOffset(final int position, final GridPatternGroup outgoing) {
+        if (outgoing.firstPosition() < 0) return super.getJumpCellOffset(position, outgoing);
+        final SnapPosition snap = mGridPatternLayoutManagerAttributes.getSnapPosition();
+        final int start = getCellStart(outgoing);
+        if (mGridPatternLayoutManagerAttributes.isCircularScroll()
+                || snap == SnapPosition.start
+                || snap == SnapPosition.onScreen) return start;
+        final int representative = getRepresentativePosition(outgoing) - outgoing.firstPosition();
+        final PatternGeometry.Tile from = outgoing.geometry().tile(representative);
+        final int outgoingSize = isVerticalScroll() ? from.mHeight : from.mWidth;
+        final int incomingSize =
+                isVerticalScroll()
+                        ? getChildHeightMeasureSpecSize(position)
+                        : getChildWidthMeasureSpecSize(position);
+        final int difference = outgoingSize - incomingSize;
+        return start + (snap == SnapPosition.center ? difference / 2 : difference);
+    }
+
+    @Override
+    protected boolean preparePixelIndex() {
+        return usesViewportTiles();
+    }
+
+    @Override
+    protected boolean usesViewportTiles() {
+        // Negative spacing allows overlapping cells whose starts need not increase.
+        return getClass() == GridPatternLayoutManager.class && getCellSpacing() >= 0;
+    }
+
+    @Override
+    protected long getIndexedCellStart(final int cell) {
+        final int breadth =
+                isVerticalScroll()
+                        ? ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup)
+                        : ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup);
+        final int groups = Math.max(1, mGridPatternGroupDefinitions.size());
+        final int spacing = getCellSpacing();
+        if (mPixelStarts == null || mIndexedBreadth != breadth) {
+            mPixelStarts = new long[groups + 1];
+            for (int index = 0; index < groups; index++) {
+                final GridPatternGroupDefinition definition =
+                        getGridPatternGroupDefinitionForCellPosition(index);
+                mPixelStarts[index + 1] =
+                        mPixelStarts[index]
+                                + groupExtent(definition, definition.getNumberOfItems())
+                                + spacing;
+            }
+            mIndexedBreadth = breadth;
+        }
+        final int count = getCellCount();
+        // The final group may contain only a prefix. Its true extent matters at the circular seam.
+        if (cell == count && count > 0) {
+            final int last = count - 1;
+            final GridPatternGroupDefinition definition =
+                    getGridPatternGroupDefinitionForCellPosition(last);
+            final int present = getAdapterCount() - getFirstAdapterPositionInCell(last);
+            return (last / groups) * mPixelStarts[groups]
+                    + mPixelStarts[last % groups]
+                    + groupExtent(definition, present)
+                    + spacing;
+        }
+        return (cell / groups) * mPixelStarts[groups] + mPixelStarts[cell % groups];
+    }
+
+    private int groupExtent(final GridPatternGroupDefinition definition, final int count) {
+        final PatternGeometry geometry =
+                definition.geometry(
+                        mViewGroup,
+                        getCellSpacing(),
+                        mGridPatternLayoutManagerAttributes.getRatio());
+        final PatternGeometry.Tile last = geometry.tile(count - 1);
+        return isVerticalScroll() ? last.mOccupiedHeight : last.mOccupiedWidth;
+    }
+
+    private View obtainTile(final int position, final PatternGeometry.Tile tile) {
+        final int width = View.MeasureSpec.makeMeasureSpec(tile.mWidth, View.MeasureSpec.EXACTLY);
+        final int height = View.MeasureSpec.makeMeasureSpec(tile.mHeight, View.MeasureSpec.EXACTLY);
+        return getAdapterViewManager().getView(mViewGroup, position, width, height);
+    }
+
+    @Override
+    protected void keepFocusedChildren(final GridPatternGroup leaving) {
+        if (leaving.firstPosition() < 0) return;
+        for (int child = leaving.getNumberOfItems() - 1; child >= 0; child--) {
+            final View view = leaving.getView(child);
+            if (!view.hasFocus() && !hasAccessibilityFocus(view) && view.getMatrix().isIdentity())
+                continue;
+            leaving.remove(child);
+            mPinned.add(view);
+        }
+    }
+
+    @Override
+    protected boolean hasPinnedChildren() {
+        return !mPinned.isEmpty();
+    }
+
+    @Override
+    protected void releasePinnedChildren() {
+        for (int index = 0; index < mPinned.size(); index++) {
+            releaseViewportView(mPinned.get(index));
+        }
+        mPinned.clear();
+        mTransformedTiles.clear();
+    }
+
+    private View takePinned(final int position) {
+        for (int index = 0; index < mPinned.size(); index++) {
+            if (getPosition(mPinned.get(index)) == position) return mPinned.remove(index);
+        }
+        return null;
+    }
+
+    @Override
+    protected void synchronizeViewportChildren(final int viewportEnd) {
+        if (!usesViewportTiles()) return;
+        mTransformedTiles.beginLayout();
+        int childStart = 0;
+        final boolean hadPins = !mPinned.isEmpty();
+        for (int cell = 0; cell < mCells.size(); cell++) {
+            final GridPatternGroup group = mCells.get(cell);
+            final int first = group.firstPosition();
+            final int count = group.getLogicalItemCount();
+            final int start = getCellStart(group);
+            final PatternGeometry geometry = group.geometry();
+            geometry.intersecting(-(long) start, (long) viewportEnd - start, count, mVisibleTiles);
+            includeRequiredPosition(getSelectedPosition(), first, count);
+            includeRequiredPosition(getFocusPositionToRestore(), first, count);
+            for (int pin = 0; pin < mPinned.size(); pin++) {
+                includeRequiredPosition(getPosition(mPinned.get(pin)), first, count);
+            }
+            for (int child = group.getNumberOfItems() - 1; child >= 0; child--) {
+                final int index = group.tileIndex(child);
+                if (mVisibleTiles.get(index)) continue;
+                final View view = group.getView(child);
+                if (view.hasFocus()
+                        || hasAccessibilityFocus(view)
+                        || mTransformedTiles.keep(view, true)) {
+                    mVisibleTiles.set(index);
+                } else {
+                    detachViewportView(view);
+                    group.remove(child);
+                }
+            }
+            int child = 0;
+            for (int index = mVisibleTiles.nextSetBit(0);
+                    index >= 0;
+                    index = mVisibleTiles.nextSetBit(index + 1)) {
+                if (child == group.getNumberOfItems() || group.tileIndex(child) != index) {
+                    final PatternGeometry.Tile tile = geometry.tile(index);
+                    final int position = first + index;
+                    View view = takePinned(position);
+                    if (view == null) {
+                        view = obtainTile(position, tile);
+                        attachViewportView(view, position, childStart + child);
+                    } else {
+                        getAdapterViewManager()
+                                .measureView(
+                                        view,
+                                        getChildWidthMeasureSpec(position),
+                                        getChildHeightMeasureSpec(position));
+                    }
+                    group.insert(child, index, view);
+                    layoutTile(view, tile, start, position);
+                }
+                child++;
+            }
+            childStart += child;
+        }
+        positionPinnedChildren(childStart);
+        if (hadPins || !mPinned.isEmpty()) restoreDrawingOrder();
+        mTransformedTiles.endLayout();
+    }
+
+    private void restoreDrawingOrder() {
+        // A translated tile from an earlier group can overlap a later tile. Preserve their
+        // native draw order without detaching a focus owner or interrupting an animation.
+        for (int index = 1; index < mPinned.size(); index++) {
+            final View child = mPinned.get(index);
+            int slot = index;
+            while (slot > 0 && precedes(child, mPinned.get(slot - 1))) {
+                mPinned.set(slot, mPinned.get(slot - 1));
+                slot--;
+            }
+            mPinned.set(slot, child);
+        }
+        int pin = 0;
+        while (pin < mPinned.size() && getViewStart(mPinned.get(pin)) < 0) {
+            mDrawingOrder.add(mPinned.get(pin++));
+        }
+        for (int cell = 0; cell < mCells.size(); cell++) {
+            final GridPatternGroup group = mCells.get(cell);
+            for (int child = 0; child < group.getNumberOfItems(); child++) {
+                mDrawingOrder.add(group.getView(child));
+            }
+        }
+        while (pin < mPinned.size()) mDrawingOrder.add(mPinned.get(pin++));
+        int index = 0;
+        while (index < mDrawingOrder.size()
+                && mViewGroup.getChildAt(index) == mDrawingOrder.get(index)) index++;
+        for (; index < mDrawingOrder.size(); index++)
+            mViewGroup.bringChildToFront(mDrawingOrder.get(index));
+        mDrawingOrder.clear();
+    }
+
+    private boolean precedes(final View first, final View second) {
+        final int firstPosition = getPosition(first);
+        final int secondPosition = getPosition(second);
+        if (getCellPosition(firstPosition) == getCellPosition(secondPosition)) {
+            return firstPosition < secondPosition;
+        }
+        return getViewStart(first) < getViewStart(second);
+    }
+
+    private void positionPinnedChildren(final int childCount) {
+        if (mCells.isEmpty()) return;
+        final int restore = getFocusPositionToRestore();
+        if (restore >= 0 && getViewForPosition(restore) == null) {
+            final View view =
+                    getAdapterViewManager()
+                            .getView(
+                                    mViewGroup,
+                                    restore,
+                                    getChildWidthMeasureSpec(restore),
+                                    getChildHeightMeasureSpec(restore));
+            attachViewportView(view, restore, childCount + mPinned.size());
+            mPinned.add(view);
+        }
+        if (mPinned.isEmpty()) return;
+        final GridPatternGroup first = mCells.get(0);
+        final long origin = getIndexedCellStart(getCellPosition(first.firstPosition()));
+        for (int index = mPinned.size() - 1; index >= 0; index--) {
+            final View view = mPinned.get(index);
+            final int position = getPosition(view);
+            final int cell = getCellPosition(position);
+            long relative = getIndexedCellStart(cell) - origin;
+            if (mGridPatternLayoutManagerAttributes.isCircularScroll()) {
+                final long cycle = getIndexedCellStart(getCellCount());
+                if (relative > cycle / 2) relative -= cycle;
+                else if (relative < -cycle / 2) relative += cycle;
+            }
+            final long offset = getCellStart(first) + relative;
+            final int drawable =
+                    (int) Math.max(-Integer.MAX_VALUE / 2, Math.min(Integer.MAX_VALUE / 2, offset));
+            final GridPatternGroupDefinition definition =
+                    getGridPatternGroupDefinitionForCellPosition(cell);
+            final PatternGeometry geometry =
+                    definition.geometry(
+                            mViewGroup,
+                            getCellSpacing(),
+                            mGridPatternLayoutManagerAttributes.getRatio());
+            layoutTile(
+                    view,
+                    geometry.tile(position - getFirstAdapterPositionInCell(cell)),
+                    drawable,
+                    position);
+            if (position != restore
+                    && !view.hasFocus()
+                    && !hasAccessibilityFocus(view)
+                    && !mTransformedTiles.keep(view, false)) {
+                detachViewportView(view);
+                mPinned.remove(index);
+            }
+        }
+    }
+
+    private static boolean hasAccessibilityFocus(final View view) {
+        if (view.isAccessibilityFocused()) return true;
+        if (!(view instanceof ViewGroup)) return false;
+        final ViewGroup group = (ViewGroup) view;
+        for (int index = 0; index < group.getChildCount(); index++) {
+            if (hasAccessibilityFocus(group.getChildAt(index))) return true;
+        }
+        return false;
+    }
+
+    private void includeRequiredPosition(final int position, final int first, final int count) {
+        final int index = position - first;
+        if (index >= 0 && index < count) mVisibleTiles.set(index);
     }
 
     @Override
@@ -225,30 +549,27 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int breadth,
             final int cellSpacing) {
         gridPatternGroup.setStartOffset(cellStart);
-        final GridPatternGroupDefinition gridPatternGroupDefinition =
-                gridPatternGroup.getGridPatternGroupDefinition();
-        final ViewGroup viewGroup = getViewGroup();
-        final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
-        final boolean vertical = isVerticalScroll();
-        final int breadthStart = getStartBreadthPadding();
-        final int groupLeft = vertical ? breadthStart : cellStart;
-        final int groupTop = vertical ? cellStart : breadthStart;
-        final List<View> views = gridPatternGroup.getViews();
-        final PatternGeometry geometry =
-                gridPatternGroupDefinition.geometry(viewGroup, cellSpacing, ratio);
-        final int limit = views.size();
-        for (int index = 0; index < limit; index++) {
-            final View view = views.get(index);
-            final PatternGeometry.Tile tile = geometry.tile(index);
-            final int left = groupLeft + tile.mLeft;
-            final int top = groupTop + tile.mTop;
-            final int right = left + tile.mWidth;
-            final int bottom = top + tile.mHeight;
-            final int adapterPosition = firstAdapterPositionInCell + index;
-            final boolean selected = isViewSelected(adapterPosition);
-            view.setSelected(selected);
-            view.layout(left, top, right, bottom);
+        final PatternGeometry geometry = gridPatternGroup.geometry();
+        for (int child = 0; child < gridPatternGroup.getNumberOfItems(); child++) {
+            final int index = gridPatternGroup.tileIndex(child);
+            layoutTile(
+                    gridPatternGroup.getView(child),
+                    geometry.tile(index),
+                    cellStart,
+                    firstAdapterPositionInCell + index);
         }
+    }
+
+    private void layoutTile(
+            final View view,
+            final PatternGeometry.Tile tile,
+            final int cellStart,
+            final int position) {
+        final int breadthStart = getStartBreadthPadding();
+        final int left = (isVerticalScroll() ? breadthStart : cellStart) + tile.mLeft;
+        final int top = (isVerticalScroll() ? cellStart : breadthStart) + tile.mTop;
+        view.setSelected(isViewSelected(position));
+        view.layout(left, top, left + tile.mWidth, top + tile.mHeight);
     }
 
     @Override
@@ -357,7 +678,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 gridPatternGroupDefinition.geometry(viewGroup, cellSpacing, ratio);
         for (int index = 0; index < views.size(); index++) {
             final View view = views.get(index);
-            final PatternGeometry.Tile tile = geometry.tile(index);
+            final PatternGeometry.Tile tile = geometry.tile(gridPatternGroup.tileIndex(index));
             final int maxMeasureWidth = tile.mWidth;
             final int maxMeasureHeight = tile.mHeight;
             final int widthMeasureSpec =
@@ -373,15 +694,12 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     public View getLastAdapterPositionView(final GridPatternGroup gridPatternGroup) {
-        final List<View> views = gridPatternGroup.getViews();
-        final int index = views.size() - 1;
-        return views.get(index);
+        return gridPatternGroup.viewForTile(gridPatternGroup.getLogicalItemCount() - 1);
     }
 
     @Override
     public View getFirstAdapterPositionView(final GridPatternGroup gridPatternGroup) {
-        final List<View> views = gridPatternGroup.getViews();
-        return views.get(0);
+        return gridPatternGroup.viewForTile(0);
     }
 
     @Override
@@ -485,6 +803,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     private void removeAllGridPatternGroupDefinitions() {
+        mPixelStarts = null;
         mGroupEnds.clear();
         mGridPatternGroupDefinitions.clear();
         mNumberOfGridItemsPerRepetition = NO_ITEMS;

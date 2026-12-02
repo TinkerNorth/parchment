@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Compares immutable items on the supplied worker executor and publishes the newest list on main.
@@ -21,7 +22,8 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
     private final Executor mWorker;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private List<T> mItems = Collections.emptyList();
-    private long mGeneration;
+    private final PendingComparison<T> mPending = new PendingComparison<>();
+    private volatile long mGeneration;
 
     protected AsyncListAdapter(final Executor worker) {
         mWorker = worker;
@@ -43,7 +45,8 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
     public final void submitList(final List<? extends T> items) {
         final List<T> snapshot = new ArrayList<>(items);
         final long generation = ++mGeneration;
-        mWorker.execute(new Compare<>(this, mItems, snapshot, generation));
+        final Compare<T> comparison = new Compare<>(this, mItems, snapshot, generation);
+        mPending.submit(mWorker, comparison);
     }
 
     @Override
@@ -64,6 +67,27 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
     @Override
     public final long getItemId(final int position) {
         return getStableId(getItem(position));
+    }
+
+    private static final class PendingComparison<T> implements Runnable {
+        private final AtomicReference<Compare<T>> mLatest = new AtomicReference<>();
+
+        private void submit(final Executor worker, final Compare<T> comparison) {
+            final Compare<T> replaced = mLatest.getAndSet(comparison);
+            if (replaced != null) return;
+            try {
+                worker.execute(this);
+            } catch (final RuntimeException failure) {
+                mLatest.compareAndSet(comparison, null);
+                throw failure;
+            }
+        }
+
+        @Override
+        public void run() {
+            final Compare<T> latest = mLatest.getAndSet(null);
+            latest.run();
+        }
     }
 
     private static final class Compare<T> implements Runnable {
@@ -87,12 +111,16 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
         public void run() {
             final Map<Long, Integer> oldPositions = new HashMap<>();
             for (int index = 0; index < mPrevious.size(); index++) {
-                final long id = mAdapter.getStableId(mPrevious.get(index));
+                if (isSuperseded()) return;
+                final T old = mPrevious.get(index);
+                final long id = mAdapter.getStableId(old);
                 oldPositions.put(id, index);
             }
 
+            if (isSuperseded()) return;
             final Difference difference = new Difference(mPrevious.size(), mNext.size());
             for (int index = 0; index < mNext.size(); index++) {
+                if (isSuperseded()) return;
                 final T next = mNext.get(index);
                 final long id = mAdapter.getStableId(next);
                 final Integer previous = oldPositions.get(id);
@@ -104,11 +132,18 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
                 if (previous != index) difference.mStructureChanged = true;
                 final T old = mPrevious.get(previous);
                 if (mAdapter.areContentsTheSame(old, next)) continue;
+                if (isSuperseded()) return;
                 difference.mPayloads[index] = mAdapter.getChangePayload(old, next);
                 difference.mContentChanged = true;
             }
 
-            mAdapter.mMain.post(new Publish<>(mAdapter, mNext, difference, mGeneration));
+            if (isSuperseded()) return;
+            final Publish<T> publish = new Publish<>(mAdapter, mNext, difference, mGeneration);
+            mAdapter.mMain.post(publish);
+        }
+
+        private boolean isSuperseded() {
+            return mAdapter.mGeneration != mGeneration;
         }
     }
 

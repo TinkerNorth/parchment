@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import android.app.Activity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Random;
+import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SnapSettleTest.SettleGridPatternView;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.util.ReflectionHelpers;
+
+@RunWith(RobolectricTestRunner.class)
+public final class JumpCacheLayoutManagerTest {
+    private static final int WIDTH = 192;
+    private static final int HEIGHT = 128;
+    private static final int COUNT = 1200;
+    private static final int PAGE = 3;
+    private static final int FAR = 900;
+    private static final int NEAR = 60;
+    private final Tiles mTiles = new Tiles();
+    private SettleGridPatternView mGrid;
+    private int mWindow;
+
+    @Before
+    public void setUp() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        mGrid = (SettleGridPatternView) View.inflate(activity, R.layout.jump_cache_carousel, null);
+        mGrid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 2, 2),
+                        new GridPatternItemDefinition(0, 2, 1, 1),
+                        new GridPatternItemDefinition(1, 2, 1, 1)));
+        mGrid.setItemPrefetchEnabled(true);
+        mGrid.setAdapter(mTiles);
+        activity.setContentView(mGrid, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        layout();
+        jump(COUNT - PAGE);
+        mWindow = mGrid.getChildCount();
+        mGrid.setItemViewCacheSize(mWindow);
+    }
+
+    @Test
+    public void twoAlternatingDestinationsReuseTheirBindingsWithinOneDetachedWindow() {
+        final int initialBinds = mTiles.mBinds;
+        for (int index = 0; index < 16; index++) {
+            final int target = index % 2 == 0 ? FAR : NEAR;
+            jump(target);
+            assertRetainedBudget(mWindow);
+        }
+        assertThat(mTiles.mBinds - initialBinds).isEqualTo(2 * mWindow);
+    }
+
+    @Test
+    public void aBudgetForTwoDetachedWindowsKeepsBothOlderDestinations() {
+        mGrid.setItemViewCacheSize(2 * mWindow);
+        final int third = FAR - COUNT / 4;
+        jump(NEAR);
+        jump(FAR);
+        jump(third);
+        final int binds = mTiles.mBinds;
+        jump(NEAR);
+        jump(FAR);
+        jump(third);
+        assertThat(mTiles.mBinds).isEqualTo(binds);
+        assertRetainedBudget(2 * mWindow);
+    }
+
+    @Test
+    public void randomJumpsRebindMissesAndStopCreatingTilesOnceTheBudgetIsFull() {
+        final Random positions = new Random(46);
+        jump(NEAR);
+        jump(FAR);
+        final int creates = mTiles.mCreates;
+        for (int index = 0; index < 32; index++) {
+            final int page = positions.nextInt(COUNT / PAGE);
+            jump(page * PAGE);
+            assertRetainedBudget(mWindow);
+        }
+        assertThat(mTiles.mCreates).isEqualTo(creates);
+    }
+
+    @Test
+    public void aFractionOfAWindowContinuesToRecycleTheOutgoingTilesByType() {
+        mGrid.setItemViewCacheSize(2);
+        jump(NEAR);
+        jump(FAR);
+        final int binds = mTiles.mBinds;
+        final int creates = mTiles.mCreates;
+        jump(NEAR);
+        assertThat(mTiles.mBinds - binds).isEqualTo(mWindow);
+        assertThat(mTiles.mCreates).isEqualTo(creates);
+    }
+
+    @Test
+    public void aTransientOutgoingTileIsDroppedWhileItsSiblingsKeepTheirBindings() {
+        jump(NEAR);
+        final View tile = mGrid.getLayoutManager().getViewForPosition(NEAR);
+        tile.setHasTransientState(true);
+        jump(FAR);
+        final int binds = mTiles.mBinds;
+        jump(NEAR);
+        assertThat(mTiles.mBinds - binds).isOne();
+        assertThat(mGrid.getLayoutManager().getViewForPosition(NEAR)).isNotSameAs(tile);
+    }
+
+    @Test
+    public void aCachedTileThatAcquiresTransientStateIsDiscardedOnReturn() {
+        jump(NEAR);
+        final View tile = mGrid.getLayoutManager().getViewForPosition(NEAR);
+        jump(FAR);
+        tile.setHasTransientState(true);
+        jump(NEAR);
+        assertThat(mGrid.getLayoutManager().getViewForPosition(NEAR)).isNotSameAs(tile);
+    }
+
+    @Test
+    public void aChangedAndRetypedDetachedTileIsReboundByTheCorrectAdapterType() {
+        jump(NEAR);
+        jump(FAR);
+        mTiles.mChanged = NEAR;
+        mTiles.notifyItemRangeChanged(NEAR, 1, null);
+        jump(NEAR);
+        final View view = mGrid.getLayoutManager().getViewForPosition(NEAR);
+        assertThat(view.getTag()).isEqualTo(mTiles.getItemViewType(NEAR));
+    }
+
+    @Test
+    public void aLegacyFullRefreshRebindsTheDrawnWindowEvenWithCacheSpace() {
+        mTiles.mStable = false;
+        jump(NEAR);
+        mTiles.mRevision++;
+        mTiles.notifyDataSetChanged();
+        layout();
+        assertTiles(NEAR);
+    }
+
+    private void assertRetainedBudget(final int budget) {
+        final AdapterViewManager recycler = mGrid.getLayoutManager().getAdapterViewManager();
+        final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
+        final List<?> pools = ReflectionHelpers.getField(recycler, "mScrap");
+        int detached = bound.size();
+        for (final Object pool : pools) {
+            final Collection<?> scrap = ReflectionHelpers.getField(pool, "mViews");
+            detached += scrap.size();
+        }
+        assertThat(detached).isLessThanOrEqualTo(budget);
+    }
+
+    private void jump(final int target) {
+        mGrid.setSelection(target);
+        layout();
+        assertTiles(target);
+    }
+
+    private void assertTiles(final int target) {
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        assertThat(manager.getViewForPosition(target).getLeft()).isZero();
+        for (int index = 0; index < mGrid.getChildCount(); index++) {
+            final View tile = mGrid.getChildAt(index);
+            final int position = mGrid.getPositionForView(tile);
+            assertThat(tile.getContentDescription().toString()).isEqualTo(mTiles.label(position));
+        }
+    }
+
+    private void layout() {
+        final int width = View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY);
+        final int height = View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY);
+        mGrid.forceLayout();
+        mGrid.measure(width, height);
+        mGrid.layout(0, 0, WIDTH, HEIGHT);
+    }
+
+    private static final class Tiles extends IncrementalAdapter {
+        private int mBinds;
+        private int mCreates;
+        private int mRevision;
+        private int mChanged = -1;
+        private boolean mStable = true;
+
+        @Override
+        public boolean hasStableIds() {
+            return mStable;
+        }
+
+        @Override
+        public int getCount() {
+            return COUNT;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return PAGE;
+        }
+
+        @Override
+        public int getItemViewType(final int position) {
+            if (position == mChanged) return 2;
+            return position % PAGE == 0 ? 0 : 1;
+        }
+
+        private String label(final int position) {
+            return position + "/" + mRevision + "/" + getItemViewType(position);
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            mBinds++;
+            final int type = getItemViewType(position);
+            final View tile;
+            if (convertView == null) {
+                mCreates++;
+                tile = new View(parent.getContext());
+                tile.setTag(type);
+            } else {
+                assertThat(convertView.getTag()).isEqualTo(type);
+                assertThat(convertView.hasTransientState()).isFalse();
+                tile = convertView;
+            }
+            tile.setContentDescription(label(position));
+            return tile;
+        }
+    }
+}

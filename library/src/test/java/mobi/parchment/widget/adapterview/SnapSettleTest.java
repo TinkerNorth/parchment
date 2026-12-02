@@ -333,7 +333,11 @@ public class SnapSettleTest {
     @Test
     public void gridPatternCenterSnap_afterTappingAViewThatIsNotItsCellsFirst_centresThatCell() {
         final SettleGridPatternView view = centerGridPatternView(ADAPTER_SIZE);
-        final View lastViewOfTheSecondCell = view.getChildAt(LAST_VIEW_OF_SECOND_CELL);
+        // Move the second row of the second group into reach before tapping its trailing tile.
+        final AbstractAdapterView<?, ?> viewport = view;
+        viewport.scrollForInput(-PATTERN_ROW_SIZE);
+        final View lastViewOfTheSecondCell = childOfPosition(view, LAST_VIEW_OF_SECOND_CELL);
+        assertThat(lastViewOfTheSecondCell.getTop()).isLessThan(view.getHeight());
         final int startInsideItsCell = lastViewOfTheSecondCell.getTop() - cellStarts(view).get(1);
 
         tap(view, lastViewOfTheSecondCell);
@@ -1143,6 +1147,8 @@ public class SnapSettleTest {
         assertThat(cellStarts(view))
                 .containsExactly(
                         FIRST_PATTERN_GROUP_PUSHED_START, SECOND_PATTERN_GROUP_SNAPPED_START);
+        assertThat(firstViewOfTheSecondGroup.getTop())
+                .isEqualTo(SECOND_PATTERN_GROUP_SNAPPED_START);
         assertThat(selections.mPositions).containsExactly(FIRST_VIEW_OF_SECOND_CELL);
     }
 
@@ -1205,24 +1211,11 @@ public class SnapSettleTest {
 
     private List<Integer> cellStarts(final SettleGridPatternView view) {
         final List<Integer> starts = new ArrayList<Integer>();
-        final int widestBreadth = widestChildBreadth(view);
-        for (int index = 0; index < view.getChildCount(); index++) {
-            final View child = view.getChildAt(index);
-            final int childBreadth = child.getRight() - child.getLeft();
-            final boolean isTheCellsFirstView = childBreadth == widestBreadth;
-            if (isTheCellsFirstView) starts.add(child.getTop());
+        final LayoutManager<?> layout = view.getLayoutManager();
+        for (int index = 0; index < layout.getDrawnCellCount(); index++) {
+            starts.add(layout.getDrawnCellStart(index));
         }
         return starts;
-    }
-
-    private int widestChildBreadth(final SettleGridPatternView view) {
-        int widest = 0;
-        for (int index = 0; index < view.getChildCount(); index++) {
-            final View child = view.getChildAt(index);
-            final int childBreadth = child.getRight() - child.getLeft();
-            if (childBreadth > widest) widest = childBreadth;
-        }
-        return widest;
     }
 
     private List<Integer> horizontalCellStarts(final SettleGridPatternView view) {

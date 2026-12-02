@@ -482,8 +482,8 @@ public class AdapterViewSurfaceTest {
     public void aGridPatternView_reportsThePositionsInsideTheVisibleCells() {
         final SurfaceGridPatternView patternView = gridPatternView(12);
 
-        assertThat(patternView.getChildCount()).isEqualTo(6);
-        assertThat(childStart(patternView, 4)).isEqualTo(VIEW_SIZE);
+        assertThat(patternView.getChildCount()).isEqualTo(4);
+        assertThat(childEnd(patternView, 3)).isEqualTo(VIEW_SIZE);
         assertThat(patternView.getCount()).isEqualTo(12);
         assertThat(patternView.getFirstVisiblePosition()).isEqualTo(0);
         assertThat(patternView.getLastVisiblePosition()).isEqualTo(3);

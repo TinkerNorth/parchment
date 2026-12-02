@@ -21,7 +21,7 @@ Stable-ID adapters also save the scroll anchor’s pixel offset, the selected it
 
 Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list.
 
-Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. The application controls the worker executor's lifetime.
+Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. The application controls the worker executor's lifetime.
 
 ## Combining adapters
 
@@ -43,3 +43,5 @@ Pass `true` as the second constructor argument when every section has stable IDs
 Each adapter instance may appear once in a composition tree. A nested `SectionAdapter` belongs to one parent until removed. Separate top-level compositions may use the same leaf adapter. The composite checks the whole tree before installing a section, including additions made inside an attached child.
 
 The combined row count must fit in a signed Java `int`. A section insertion that exceeds the limit leaves the tree unchanged. If a child’s own data update makes the composite oversized, its notification fails. Reduce the count or remove a section to return to a representable size. Observers receive a full refresh after recovery.
+
+Observed composites index child section offsets. Unobserved composites read live child counts, including changes made while detached.

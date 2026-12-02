@@ -40,21 +40,21 @@ public abstract class IncrementalAdapter extends BaseAdapter {
     @MainThread
     public final void notifyItemRangeChanged(
             final int start, final int count, final Object payload) {
-        checkRange(start, count, getCount());
+        checkRange(start, count, countForUpdate());
         if (count == 0) return;
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.CHANGE, start, count, 0, payload));
     }
 
     @MainThread
     public final void notifyItemRangeInserted(final int start, final int count) {
-        checkRange(start, count, getCount());
+        checkRange(start, count, countForUpdate());
         if (count == 0) return;
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.INSERT, start, count, 0, null));
     }
 
     @MainThread
     public final void notifyItemRangeRemoved(final int start, final int count) {
-        final long previousCount = (long) getCount() + count;
+        final long previousCount = (long) countForUpdate() + count;
         checkRange(start, count, previousCount);
         if (count == 0) return;
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.REMOVE, start, count, 0, null));
@@ -63,11 +63,15 @@ public abstract class IncrementalAdapter extends BaseAdapter {
     /** Moves the contiguous range at from to the final starting index to. */
     @MainThread
     public final void notifyItemRangeMoved(final int from, final int to, final int count) {
-        final int size = getCount();
+        final int size = countForUpdate();
         checkRange(from, count, size);
         checkRange(to, count, size);
         if (from == to || count == 0) return;
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.MOVE, from, count, to, null));
+    }
+
+    int countForUpdate() {
+        return getCount();
     }
 
     private static void checkRange(final int start, final int count, final long limit) {

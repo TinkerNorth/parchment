@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.database.DataSetObserver;
@@ -14,7 +15,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -41,15 +45,100 @@ public class AsyncListAdapterTest {
     }
 
     @Test
-    public void olderWorkFinishingLast_cannotReplaceNewerSubmission() {
+    public void olderComparisonWaitingOnMainCannotReplaceNewerSubmission() {
         mLabels.registerDataSetObserver(mChanges);
         mLabels.submitList(Collections.singletonList("apple"));
+        mTasks.run(0);
         mLabels.submitList(Collections.singletonList("banana"));
-        mTasks.run(1);
+        idle();
+        assertThat(mLabels.getCount()).isZero();
         mTasks.run(0);
         idle();
         assertThat(mLabels.getItem(0)).isEqualTo("banana");
         assertThat(mChanges.mCount).isEqualTo(1);
+    }
+
+    @Test
+    public void burstQueuesOneComparisonOfLatestCopyAgainstCommittedRows() {
+        submit("apple", "banana");
+        mLabels.registerDataSetObserver(mChanges);
+        mLabels.mIds.clear();
+        for (int index = 0; index < 9; index++) {
+            mLabels.submitList(Collections.singletonList("discarded"));
+        }
+        final List<String> latest = new ArrayList<>(Arrays.asList("apricot", "banana"));
+        mLabels.submitList(latest);
+        latest.clear();
+        assertThat(mTasks.mPending).hasSize(1);
+        mTasks.run(0);
+        assertThat(mLabels.mIds).containsExactly("apple", "banana", "apricot", "banana");
+        assertThat(mLabels.mPayloads).containsExactly("apricot");
+        idle();
+        assertThat(mLabels.getItem(0)).isEqualTo("apricot");
+        assertThat(mLabels.getItem(1)).isEqualTo("banana");
+        assertThat(mChanges.mCount).isEqualTo(1);
+    }
+
+    @Test
+    public void newSubmissionDuringOldIdIndexStopsTheComparison() throws InterruptedException {
+        submit("apple", "banana", "cherry");
+        mLabels.mIds.clear();
+        mLabels.mPauseAtId = "apple";
+        supersedeRunningComparison();
+        assertThat(mLabels.mIds).containsExactly("apple");
+        assertThat(mLabels.mPayloads).isEmpty();
+        commitLatest();
+    }
+
+    @Test
+    public void newSubmissionDuringContentComparisonStopsRemainingRows()
+            throws InterruptedException {
+        submit("apple", "banana", "cherry");
+        mLabels.mIds.clear();
+        mLabels.mPauseAtContent = "apricot";
+        supersedeRunningComparison();
+        assertThat(mLabels.mIds).containsExactly("apple", "banana", "cherry", "apricot");
+        assertThat(mLabels.mPayloads).isEmpty();
+        commitLatest();
+    }
+
+    private void supersedeRunningComparison() throws InterruptedException {
+        mLabels.registerDataSetObserver(mChanges);
+        mLabels.submitList(Arrays.asList("apricot", "blueberry", "cranberry"));
+        final Thread worker = new Thread(mTasks.mPending.remove(0));
+        worker.start();
+        try {
+            assertThat(mLabels.mComparing.await(10, TimeUnit.SECONDS)).isTrue();
+            mLabels.submitList(Collections.singletonList("latest"));
+        } finally {
+            mLabels.mContinue.countDown();
+            worker.join(TimeUnit.SECONDS.toMillis(10));
+        }
+        assertThat(worker.isAlive()).isFalse();
+    }
+
+    private void commitLatest() {
+        idle();
+        assertThat(mChanges.mCount).isZero();
+        mTasks.run(0);
+        idle();
+        assertThat(mLabels.getCount()).isOne();
+        assertThat(mLabels.getItem(0)).isEqualTo("latest");
+        assertThat(mChanges.mCount).isOne();
+    }
+
+    @Test
+    public void rejectedWorkerSubmissionCanBeRetried() {
+        mTasks.mReject = true;
+        assertThatExceptionOfType(RejectedExecutionException.class)
+                .isThrownBy(this::submitRejected);
+        mTasks.mReject = false;
+        submit("apple");
+        assertThat(mLabels.getItem(0)).isEqualTo("apple");
+    }
+
+    private void submitRejected() {
+        mLabels.submitList(Collections.singletonList("rejected"));
     }
 
     @Test
@@ -97,9 +186,11 @@ public class AsyncListAdapterTest {
 
     private static final class Tasks implements Executor {
         private final List<Runnable> mPending = new ArrayList<>();
+        private boolean mReject;
 
         @Override
         public void execute(final Runnable command) {
+            if (mReject) throw new RejectedExecutionException();
             mPending.add(command);
         }
 
@@ -111,18 +202,37 @@ public class AsyncListAdapterTest {
     private static final class Labels extends AsyncListAdapter<String> {
         private final List<String> mPayloads = new ArrayList<>();
 
+        private final List<String> mIds = new ArrayList<>();
+        private final CountDownLatch mComparing = new CountDownLatch(1);
+        private final CountDownLatch mContinue = new CountDownLatch(1);
+        private String mPauseAtId;
+        private String mPauseAtContent;
+
         private Labels(final Executor executor) {
             super(executor);
         }
 
         @Override
         protected long getStableId(final String item) {
+            mIds.add(item);
+            if (item.equals(mPauseAtId)) awaitSubmission();
             return item.charAt(0);
         }
 
         @Override
         protected boolean areContentsTheSame(final String previous, final String next) {
+            if (next.equals(mPauseAtContent)) awaitSubmission();
             return previous.equals(next);
+        }
+
+        private void awaitSubmission() {
+            mComparing.countDown();
+            try {
+                assertThat(mContinue.await(10, TimeUnit.SECONDS)).isTrue();
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
         }
 
         @Override

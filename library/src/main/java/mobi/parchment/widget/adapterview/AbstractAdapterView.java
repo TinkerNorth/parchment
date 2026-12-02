@@ -22,6 +22,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
 import androidx.annotation.RequiresApi;
@@ -55,6 +56,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mKeyboardFocusable;
     private boolean mAutomaticFocus;
     private boolean mTouchFocusable;
+    private static final long NO_ANIMATION_FRAME = -1L;
+    private static final float MILLIS_PER_SECOND = 1000f;
+    private long mPreviousSettlingFrame = NO_ANIMATION_FRAME;
     private boolean mDispatchingTouch;
     private boolean mGestureObserved;
     private boolean mGestureConsumed;
@@ -253,6 +257,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelItemInteractions();
         super.onDetachedFromWindow();
         cancelPrefetch();
+        mPreviousSettlingFrame = NO_ANIMATION_FRAME;
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -264,6 +269,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void requestAnimationFrame() {
+        if (Build.VERSION.SDK_INT >= 35 && mPreviousSettlingFrame == NO_ANIMATION_FRAME) {
+            final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
+            if (ScrollState.from(animator.getState()) == ScrollState.settling) {
+                mPreviousSettlingFrame = AnimationUtils.currentAnimationTimeMillis();
+            }
+        }
         if (mAnimationFrameRequested) return;
         mAnimationFrameRequested = true;
         postOnAnimation(mAnimationFrameRunnable);
@@ -490,8 +501,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPrefetch != null && movementFrame) mPrefetch.schedule(frameDisplacement);
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
+        reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
         mScrollListenerDispatcher.dispatch(
                 this, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
+    }
+
+    private void reportFrameVelocity(final ScrollState state, final int displacement) {
+        if (Build.VERSION.SDK_INT < 35) return;
+        if (state != ScrollState.settling) {
+            if (mPreviousSettlingFrame != NO_ANIMATION_FRAME) setFrameContentVelocity(0f);
+            mPreviousSettlingFrame = NO_ANIMATION_FRAME;
+            return;
+        }
+        final long now = AnimationUtils.currentAnimationTimeMillis();
+        final long previous = mPreviousSettlingFrame;
+        mPreviousSettlingFrame = now;
+        if (previous == NO_ANIMATION_FRAME || now <= previous) return;
+        final float pixels = Math.abs((float) displacement);
+        setFrameContentVelocity(pixels * MILLIS_PER_SECOND / (now - previous));
     }
 
     private void reportTheSelectionAtRest(final LayoutManager<Cell> layoutManager) {
@@ -705,7 +732,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void removeViewInAdapterView(final View view) {
         if (mItemGestures != null) mItemGestures.removed(view);
         removeViewInLayout(view);
-        if (mItemTransitions != null && mItemTransitions.removed(view)) {
+        final boolean inOverlay = mItemTransitions != null && mItemTransitions.removed(view);
+        // ViewGroup continues to draw a removed child until its legacy Animation finishes.
+        if (inOverlay || view.getAnimation() != null) {
             mAdapterViewInitializer.getAdapterViewManager().discard(view);
         }
         invalidate();

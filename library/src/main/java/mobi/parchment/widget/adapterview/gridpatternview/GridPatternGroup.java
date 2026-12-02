@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview;
 
+import android.graphics.Rect;
+import android.util.SparseBooleanArray;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
@@ -18,6 +20,11 @@ public class GridPatternGroup {
     private final int mCellSpacing;
     private int mStartOffset;
 
+    private int mFirstPosition = -1;
+    private int mLogicalCount;
+    Long mAnchorId;
+    private final SparseBooleanArray mTileIndices = new SparseBooleanArray(0);
+
     private final List<View> mViews = new ArrayList<View>();
 
     public GridPatternGroup(
@@ -31,6 +38,46 @@ public class GridPatternGroup {
         mIsVerticalScroll = isVerticalScroll;
         mStretchRatio = stretchRatio;
         mCellSpacing = cellSpacing;
+    }
+
+    void virtualize(final int firstPosition, final int itemCount) {
+        mFirstPosition = firstPosition;
+        mLogicalCount = itemCount;
+    }
+
+    int firstPosition() {
+        return mFirstPosition;
+    }
+
+    int tileIndex(final int childIndex) {
+        return mFirstPosition < 0 ? childIndex : mTileIndices.keyAt(childIndex);
+    }
+
+    void insert(final int childIndex, final int tile, final View view) {
+        mTileIndices.put(tile, true);
+        mViews.add(childIndex, view);
+    }
+
+    void remove(final int childIndex) {
+        mTileIndices.delete(mTileIndices.keyAt(childIndex));
+        mViews.remove(childIndex);
+    }
+
+    public int getLogicalItemCount() {
+        return mFirstPosition < 0 ? mViews.size() : mLogicalCount;
+    }
+
+    public Object getGeometryKey() {
+        return geometry();
+    }
+
+    public void getTileBounds(final int tileIndex, final Rect bounds) {
+        final PatternGeometry.Tile tile = geometry().tile(tileIndex);
+        bounds.set(tile.mLeft, tile.mTop, tile.mLeft + tile.mWidth, tile.mTop + tile.mHeight);
+    }
+
+    PatternGeometry geometry() {
+        return mGridPatternGroupDefinition.geometry(mViewGroup, mCellSpacing, mStretchRatio);
     }
 
     public void setStartOffset(final int startOffset) {
@@ -65,6 +112,10 @@ public class GridPatternGroup {
         if (!mIsVerticalScroll) {
             return mStartOffset;
         }
+        if (mFirstPosition >= 0) {
+            final int tile = mGridPatternGroupDefinition.getFirstGridGroupPosition(mLogicalCount);
+            return mViewGroup.getPaddingLeft() + geometry().tile(tile).mLeft;
+        }
         final View firstView = getFirstView();
         final int left = firstView.getLeft();
         return left;
@@ -78,19 +129,20 @@ public class GridPatternGroup {
     }
 
     public View getLastView() {
-        final int numberOfItems = getNumberOfItems();
         final int lastGridGroupPosition =
-                mGridPatternGroupDefinition.getLastGridGroupPosition(numberOfItems);
-        final View lastView = mViews.get(lastGridGroupPosition);
-        return lastView;
+                mGridPatternGroupDefinition.getLastGridGroupPosition(getLogicalItemCount());
+        return viewForTile(lastGridGroupPosition);
     }
 
     public View getFirstView() {
-        final int numberOfItems = getNumberOfItems();
         final int firstGridGroupPosition =
-                mGridPatternGroupDefinition.getFirstGridGroupPosition(numberOfItems);
-        final View firstView = mViews.get(firstGridGroupPosition);
-        return firstView;
+                mGridPatternGroupDefinition.getFirstGridGroupPosition(getLogicalItemCount());
+        return viewForTile(firstGridGroupPosition);
+    }
+
+    View viewForTile(final int tile) {
+        final int index = mFirstPosition < 0 ? tile : mTileIndices.indexOfKey(tile);
+        return index < 0 || index >= mViews.size() ? null : mViews.get(index);
     }
 
     public void clear() {
@@ -127,16 +179,14 @@ public class GridPatternGroup {
     }
 
     public int getWidth() {
-        if (mViews.isEmpty()) return 0;
-        final PatternGeometry geometry =
-                mGridPatternGroupDefinition.geometry(mViewGroup, mCellSpacing, mStretchRatio);
-        return geometry.tile(mViews.size() - 1).mOccupiedWidth;
+        final int count = getLogicalItemCount();
+        if (count == 0) return 0;
+        return geometry().tile(count - 1).mOccupiedWidth;
     }
 
     public int getHeight() {
-        if (mViews.isEmpty()) return 0;
-        final PatternGeometry geometry =
-                mGridPatternGroupDefinition.geometry(mViewGroup, mCellSpacing, mStretchRatio);
-        return geometry.tile(mViews.size() - 1).mOccupiedHeight;
+        final int count = getLogicalItemCount();
+        if (count == 0) return 0;
+        return geometry().tile(count - 1).mOccupiedHeight;
     }
 }

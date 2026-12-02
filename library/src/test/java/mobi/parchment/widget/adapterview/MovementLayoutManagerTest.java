@@ -159,6 +159,16 @@ public final class MovementLayoutManagerTest {
     }
 
     @Test
+    public void anOffscreenSizingProbeWithTransientStateIsNeverReattached() {
+        final CountingListView list = list(R.layout.counting_list_view, LENGTH, BREADTH);
+        mAdapter.mTransientProbePosition = 200;
+        jump(list, mAdapter.mTransientProbePosition);
+        assertThat(mAdapter.mTransientProbe).isNotNull();
+        assertThat(list.mLayoutManager.getViewForPosition(mAdapter.mTransientProbePosition))
+                .isNotSameAs(mAdapter.mTransientProbe);
+    }
+
+    @Test
     public void repeatedDeepJumpsReuseAllEightCardsInTheOutgoingViewport() {
         final SettleListView list = eightCardList();
         int createdAfterWarmup = 0;
@@ -332,6 +342,8 @@ public final class MovementLayoutManagerTest {
         private int mCount = 1000;
         private int mCreates;
         private int mDeepType;
+        private int mTransientProbePosition = -1;
+        private View mTransientProbe;
         private int mBinds;
         private int mLayouts;
         private int mMeasures;
@@ -371,15 +383,21 @@ public final class MovementLayoutManagerTest {
         public View getView(final int position, final View recycled, final ViewGroup parent) {
             mBinds++;
             final int type = getItemViewType(position);
+            final View view;
             if (recycled != null) {
                 assertThat(type).isNotEqualTo(Adapter.IGNORE_ITEM_VIEW_TYPE);
                 assertThat(recycled.getTag()).isEqualTo(type);
-                return recycled;
+                view = recycled;
+            } else {
+                mCreates++;
+                view = new Row(parent.getContext(), this);
+                view.setTag(type);
             }
-            mCreates++;
-            final Row row = new Row(parent.getContext(), this);
-            row.setTag(type);
-            return row;
+            if (position == mTransientProbePosition && mTransientProbe == null) {
+                mTransientProbe = view;
+                view.setHasTransientState(true);
+            }
+            return view;
         }
     }
 

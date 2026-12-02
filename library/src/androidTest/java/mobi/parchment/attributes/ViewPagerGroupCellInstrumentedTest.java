@@ -205,10 +205,12 @@ public final class ViewPagerGroupCellInstrumentedTest {
                 "one fling should bring the second group to the top: " + after,
                 SNAP_POSITION_TOP,
                 after.topOfAdapterPosition(FIRST_ITEM_OF_THE_SECOND_GROUP));
+        final int thirdGroupBefore = before.topOfAdapterPosition(FIRST_ITEM_OF_THE_THIRD_GROUP);
+        final int thirdGroupAfter = after.topOfAdapterPosition(FIRST_ITEM_OF_THE_THIRD_GROUP);
         assertEquals(
-                "the content should have moved by exactly one group: " + after,
-                -UNIT_SIZE,
-                after.topOfAdapterPosition(FIRST_ITEM));
+                "the third group should move up by the same page distance: " + after,
+                UNIT_SIZE,
+                thirdGroupBefore - thirdGroupAfter);
     }
 
     private void flingForward(final ParchmentViewHarness<GridView<BaseAdapter>> harness) {

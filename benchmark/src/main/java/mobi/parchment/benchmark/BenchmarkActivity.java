@@ -34,6 +34,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
     private Surface mSurface;
     private int mFlingVelocity;
+    private int mCacheSize;
     private String mCase;
     private String mEngine;
     private String mToken;
@@ -59,10 +60,8 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         mToken = getIntent().getStringExtra("token");
         mFlingVelocity = getMatchedFlingVelocity();
         final Cards cards = new Cards(pattern);
-        mSurface =
-                "recycler".equals(mEngine)
-                        ? new Surface.AndroidX(this, cards)
-                        : new Surface.Parchment(this, cards);
+        mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
+        mSurface = createSurface(cards);
         final FrameLayout container = new FrameLayout(this);
         final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
         final int width = pattern ? Cards.PAGE : operationProbe ? 300 : 480;
@@ -75,6 +74,17 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 .addOnFrameMetricsAvailableListener(
                         mFrames, new Handler(mMetricsThread.getLooper()));
         Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    private Surface createSurface(final Cards cards) {
+        switch (mEngine) {
+            case "page":
+                return new PageSurface(this, cards);
+            case "recycler":
+                return new Surface.AndroidX(this, cards);
+            default:
+                return new Surface.Parchment(this, cards, mCacheSize);
+        }
     }
 
     private int getMatchedFlingVelocity() {
@@ -230,7 +240,13 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             result.put("fling_velocity_px_s", mFlingVelocity);
             result.put("scene", mSurface.mCards.mPattern ? "carousel" : "list");
             result.put("start_px", mInitial);
-            result.put("attached", mSurface.view().getChildCount());
+            result.put("attached", mSurface.cardCount());
+            if (mSurface instanceof Surface.Parchment) {
+                result.put("cache_size", BenchmarkAdapter.effectiveCacheSize(mCacheSize));
+            }
+            if (getIntent().getBooleanExtra("page_control", false)) {
+                PageControlSnapshot.record(mSurface, result);
+            }
             result.put("end_px", mSurface.offset());
             result.put("travel_px", mTravel);
             if ("reverse".equals(mCase)) result.put("turn_px", mOffsetAtTurn);
@@ -286,6 +302,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     }
 
     public static final class BenchPattern extends GridPatternView<Cards.PlatformAdapter> {
+        AdapterViewManager mRecycler;
         ChildTouchGestureListener mController;
 
         public BenchPattern(final Context context, final AttributeSet attrs) {
@@ -301,6 +318,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 final boolean vertical,
                 final Drawable divider,
                 final int size) {
+            mRecycler = views;
             final AdapterViewInitializer<GridPatternGroup> initializer =
                     super.createAdapterViewInitializer(
                             context, pager, views, manager, vertical, divider, size);

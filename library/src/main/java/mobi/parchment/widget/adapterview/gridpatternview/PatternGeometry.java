@@ -4,6 +4,9 @@
 package mobi.parchment.widget.adapterview.gridpatternview;
 
 import android.view.ViewGroup;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Comparator;
 
 /** Tile bounds and occupied extents for each possible final, partially populated group. */
 final class PatternGeometry {
@@ -11,6 +14,8 @@ final class PatternGeometry {
     private final int mSpacing;
     private final float mRatio;
     private final Tile[] mTiles;
+    private final Tile[] mByStart;
+    private final int[] mMaxEnds;
 
     PatternGeometry(
             final GridPatternGroupDefinition definition,
@@ -40,7 +45,41 @@ final class PatternGeometry {
             maximumBottom = Math.max(maximumBottom, topOffset + height);
             final int occupiedWidth = maximumRight - minimumLeft;
             final int occupiedHeight = maximumBottom - minimumTop;
-            mTiles[index] = new Tile(left, top, width, height, occupiedWidth, occupiedHeight);
+            mTiles[index] =
+                    new Tile(
+                            index,
+                            vertical ? top : left,
+                            vertical ? top + height : left + width,
+                            left,
+                            top,
+                            width,
+                            height,
+                            occupiedWidth,
+                            occupiedHeight);
+        }
+        mByStart = mTiles.clone();
+        Arrays.sort(mByStart, TileOrder.INSTANCE);
+        mMaxEnds = new int[mTiles.length];
+        int max = 0;
+        for (int index = 0; index < mByStart.length; index++) {
+            max = Math.max(max, mByStart[index].mEnd);
+            mMaxEnds[index] = max;
+        }
+    }
+
+    void intersecting(final long start, final long end, final int limit, final BitSet visible) {
+        visible.clear();
+        int low = 0;
+        int high = mByStart.length;
+        while (low < high) {
+            final int mid = (low + high) >>> 1;
+            if (mMaxEnds[mid] <= start) low = mid + 1;
+            else high = mid;
+        }
+        for (int index = low; index < mByStart.length; index++) {
+            final Tile tile = mByStart[index];
+            if (tile.mStart >= end) break;
+            if (tile.mEnd > start && tile.mIndex < limit) visible.set(tile.mIndex);
         }
     }
 
@@ -52,7 +91,19 @@ final class PatternGeometry {
         return mTiles[index];
     }
 
+    private enum TileOrder implements Comparator<Tile> {
+        INSTANCE;
+
+        @Override
+        public int compare(final Tile first, final Tile second) {
+            return Integer.compare(first.mStart, second.mStart);
+        }
+    }
+
     static final class Tile {
+        final int mIndex;
+        final int mStart;
+        final int mEnd;
         final int mLeft;
         final int mTop;
         final int mWidth;
@@ -61,12 +112,18 @@ final class PatternGeometry {
         final int mOccupiedHeight;
 
         private Tile(
+                final int index,
+                final int start,
+                final int end,
                 final int left,
                 final int top,
                 final int width,
                 final int height,
                 final int occupiedWidth,
                 final int occupiedHeight) {
+            mIndex = index;
+            mStart = start;
+            mEnd = end;
             mLeft = left;
             mTop = top;
             mWidth = width;

@@ -7,23 +7,23 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.View;
-import mobi.parchment.widget.adapterview.divideraxis.BreadthDividerAxis;
-import mobi.parchment.widget.adapterview.divideraxis.DividerAxisInterface;
-import mobi.parchment.widget.adapterview.divideraxis.SizeDividerAxis;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 
 public final class CellDivider {
 
     protected static final int INTRINSIC_SIZE = -1;
 
     private static final int NO_DIVIDER_SIZE = 0;
-    private static final int FIRST_CELL = 0;
     private static final int ONE_CELL = 1;
-    private static final int FIRST_VIEW = 0;
     private static final int HALVES = 2;
 
     private final Rect mBounds = new Rect();
-    private final DividerAxisInterface mSizeAxis;
-    private final DividerAxisInterface mBreadthAxis;
+    private final Rect mClip = new Rect();
+    private final ScrollDirectionManager mDirection;
+    private final DividerGeometry mGeometry;
+    private final DividerGeometry.Rectangles mLiveSegments;
+    private PatternDividers mPatterns;
     private final Drawable mDivider;
     private final int mDividerSize;
 
@@ -32,9 +32,10 @@ public final class CellDivider {
             final int dividerSize,
             final ScrollDirectionManager scrollDirectionManager) {
         mDivider = divider;
-        mSizeAxis = new SizeDividerAxis(scrollDirectionManager);
-        mBreadthAxis = new BreadthDividerAxis(scrollDirectionManager);
+        mDirection = scrollDirectionManager;
         mDividerSize = getResolvedDividerSize(divider, dividerSize, scrollDirectionManager);
+        mGeometry = mDividerSize > 0 ? new DividerGeometry() : null;
+        mLiveSegments = mDividerSize > 0 ? new DividerGeometry.Rectangles() : null;
     }
 
     private static int getResolvedDividerSize(
@@ -79,135 +80,73 @@ public final class CellDivider {
     public void draw(final Canvas canvas, final LayoutManager<?> layoutManager) {
         if (mDividerSize == NO_DIVIDER_SIZE) return;
 
-        final int cellCount = layoutManager.getDrawnCellCount();
-        for (int cellIndex = FIRST_CELL; cellIndex < cellCount; cellIndex++) {
-            drawCellEdges(canvas, layoutManager, cellIndex, cellCount);
+        final boolean clip = canvas.getWidth() > 0 && canvas.getHeight() > 0;
+        if (clip && !canvas.getClipBounds(mClip)) return;
+        final int count = layoutManager.getDrawnCellCount();
+        if (layoutManager.getClass() == GridPatternLayoutManager.class
+                && layoutManager.getCellSpacing() >= 0) {
+            drawPattern(canvas, (GridPatternLayoutManager) layoutManager, count, clip);
+            return;
+        }
+        for (int index = 0; index < count; index++) {
+            mGeometry.clear();
+            appendViews(layoutManager, index);
+            final int owners = mGeometry.size();
+            final int next = getLastCandidateCellIndex(index, count);
+            if (next != index) appendViews(layoutManager, next);
+            mGeometry.edges(owners, mDividerSize, mLiveSegments);
+            drawSegments(canvas, mLiveSegments, 0, 0, clip);
         }
     }
 
-    private void drawCellEdges(
+    private void appendViews(final LayoutManager<?> layout, final int cell) {
+        final int count = layout.getDrawnCellViewCount(cell);
+        for (int index = 0; index < count; index++) {
+            final View item = layout.getDrawnCellView(cell, index);
+            mGeometry.add(
+                    mDirection.getViewStart(item),
+                    mDirection.getViewBreadthStart(item),
+                    mDirection.getViewEnd(item),
+                    mDirection.getViewBreadthEnd(item));
+        }
+    }
+
+    private void drawPattern(
             final Canvas canvas,
-            final LayoutManager<?> layoutManager,
-            final int cellIndex,
-            final int cellCount) {
-        final int viewCount = layoutManager.getDrawnCellViewCount(cellIndex);
-        for (int viewIndex = FIRST_VIEW; viewIndex < viewCount; viewIndex++) {
-            final View item = layoutManager.getDrawnCellView(cellIndex, viewIndex);
-            drawEdges(canvas, layoutManager, item, cellIndex, cellCount, mSizeAxis);
-            drawEdges(canvas, layoutManager, item, cellIndex, cellCount, mBreadthAxis);
+            final LayoutManager<GridPatternGroup> layout,
+            final int count,
+            final boolean clip) {
+        if (mPatterns == null) {
+            mPatterns = new PatternDividers(mGeometry, mDividerSize, mDirection.isVerticalScroll());
+        }
+        final int breadthStart = layout.getStartBreadthPadding();
+        for (int index = 0; index < count; index++) {
+            final GridPatternGroup group = layout.mCells.get(index);
+            final int start = layout.getCellStart(group);
+            final GridPatternGroup next = index + 1 < count ? layout.mCells.get(index + 1) : null;
+            final int offset = next == null ? 0 : layout.getCellStart(next) - start;
+            final DividerGeometry.Rectangles segments = mPatterns.segments(group, next, offset);
+            drawSegments(canvas, segments, start, breadthStart, clip);
         }
     }
 
-    private void drawEdges(
+    private void drawSegments(
             final Canvas canvas,
-            final LayoutManager<?> layoutManager,
-            final View item,
-            final int cellIndex,
-            final int cellCount,
-            final DividerAxisInterface axis) {
-        final int lastCellIndex = getLastCandidateCellIndex(cellIndex, cellCount);
-        for (int candidateCellIndex = cellIndex;
-                candidateCellIndex <= lastCellIndex;
-                candidateCellIndex++) {
-            final int candidateCount = layoutManager.getDrawnCellViewCount(candidateCellIndex);
-            for (int candidateIndex = FIRST_VIEW;
-                    candidateIndex < candidateCount;
-                    candidateIndex++) {
-                final View neighbour =
-                        layoutManager.getDrawnCellView(candidateCellIndex, candidateIndex);
-                drawEdge(canvas, layoutManager, item, neighbour, cellIndex, lastCellIndex, axis);
-            }
+            final DividerGeometry.Rectangles segments,
+            final int start,
+            final int breadth,
+            final boolean clip) {
+        for (int index = 0; index < segments.size(); index++) {
+            final Rect segment = segments.get(index);
+            mDirection.setDrawBounds(
+                    mBounds,
+                    start + segment.left,
+                    start + segment.right,
+                    breadth + segment.top,
+                    breadth + segment.bottom);
+            if (clip && !Rect.intersects(mClip, mBounds)) continue;
+            mDivider.setBounds(mBounds);
+            mDivider.draw(canvas);
         }
-    }
-
-    private void drawEdge(
-            final Canvas canvas,
-            final LayoutManager<?> layoutManager,
-            final View item,
-            final View neighbour,
-            final int cellIndex,
-            final int lastCellIndex,
-            final DividerAxisInterface axis) {
-        final int itemStart = axis.getStart(item);
-        final int itemEnd = axis.getEnd(item);
-        final int neighbourStart = axis.getStart(neighbour);
-        final int neighbourEnd = axis.getEnd(neighbour);
-        final boolean isAcrossTheEndEdge =
-                CellEdges.isAcrossTheEndEdge(itemStart, itemEnd, neighbourStart, neighbourEnd);
-        if (!isAcrossTheEndEdge) return;
-
-        final boolean isAGap = CellEdges.isAGap(itemEnd, neighbourStart);
-        if (!isAGap) return;
-
-        final int itemBandStart = axis.getBandStart(item);
-        final int itemBandEnd = axis.getBandEnd(item);
-        final int neighbourBandStart = axis.getBandStart(neighbour);
-        final int neighbourBandEnd = axis.getBandEnd(neighbour);
-        final int bandStart = CellEdges.getOverlapStart(itemBandStart, neighbourBandStart);
-        final int bandEnd = CellEdges.getOverlapEnd(itemBandEnd, neighbourBandEnd);
-        if (!CellEdges.isAnOverlap(bandStart, bandEnd)) return;
-
-        final boolean isOccupied =
-                isGapOccupied(
-                        layoutManager,
-                        cellIndex,
-                        lastCellIndex,
-                        itemStart,
-                        itemEnd,
-                        neighbourStart,
-                        neighbourEnd,
-                        bandStart,
-                        bandEnd,
-                        axis);
-        if (isOccupied) return;
-
-        final int dividerStart = getDividerStart(itemEnd, neighbourStart, mDividerSize);
-        final int dividerEnd = dividerStart + mDividerSize;
-        axis.setDividerBounds(mBounds, dividerStart, dividerEnd, bandStart, bandEnd);
-        mDivider.setBounds(mBounds);
-        mDivider.draw(canvas);
-    }
-
-    private boolean isGapOccupied(
-            final LayoutManager<?> layoutManager,
-            final int cellIndex,
-            final int lastCellIndex,
-            final int itemStart,
-            final int itemEnd,
-            final int neighbourStart,
-            final int neighbourEnd,
-            final int bandStart,
-            final int bandEnd,
-            final DividerAxisInterface axis) {
-        for (int candidateCellIndex = cellIndex;
-                candidateCellIndex <= lastCellIndex;
-                candidateCellIndex++) {
-            final int candidateCount = layoutManager.getDrawnCellViewCount(candidateCellIndex);
-            for (int candidateIndex = FIRST_VIEW;
-                    candidateIndex < candidateCount;
-                    candidateIndex++) {
-                final View candidate =
-                        layoutManager.getDrawnCellView(candidateCellIndex, candidateIndex);
-                final int candidateStart = axis.getStart(candidate);
-                final int candidateEnd = axis.getEnd(candidate);
-                final boolean isInTheGap =
-                        CellEdges.isInTheGap(
-                                itemStart,
-                                itemEnd,
-                                neighbourStart,
-                                neighbourEnd,
-                                candidateStart,
-                                candidateEnd);
-                if (!isInTheGap) continue;
-
-                final int candidateBandStart = axis.getBandStart(candidate);
-                final int candidateBandEnd = axis.getBandEnd(candidate);
-                final boolean reachesTheBand =
-                        CellEdges.reachesTheBand(
-                                bandStart, bandEnd, candidateBandStart, candidateBandEnd);
-                if (reachesTheBand) return true;
-            }
-        }
-        return false;
     }
 }

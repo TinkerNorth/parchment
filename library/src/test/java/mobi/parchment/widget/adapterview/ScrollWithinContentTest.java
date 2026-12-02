@@ -89,8 +89,57 @@ public class ScrollWithinContentTest {
             new CountingAnimationStoppedListener();
     private final TestAdapter mTestAdapter = new TestAdapter();
     private final Animation mAnimation = new Animation();
-    private ListLayoutManager mListLayoutManager;
+    private CountingListLayoutManager mListLayoutManager;
     private boolean mIsVertical;
+
+    @Test
+    public void fittedCenterSnap_readsTheExtentOnceAcrossAllCandidates() {
+        setup(
+                SnapPosition.center,
+                SCROLL_WITHIN_CONTENT,
+                60,
+                NO_PADDING,
+                NO_PADDING,
+                5,
+                SELECT_ON_SNAP,
+                HORIZONTAL);
+        mListLayoutManager.mExtentReads = 0;
+        assertThat(mListLayoutManager.snapTo(mViewGroup)).isZero();
+        assertThat(mListLayoutManager.mExtentReads).isEqualTo(1);
+    }
+
+    @Test
+    public void fittedFlingSearch_readsTheExtentOnceIncludingItsEndpoints() {
+        setup(
+                SnapPosition.center,
+                SCROLL_WITHIN_CONTENT,
+                60,
+                NO_PADDING,
+                NO_PADDING,
+                5,
+                SELECT_ON_SNAP,
+                HORIZONTAL);
+        mListLayoutManager.mExtentReads = 0;
+        assertThat(mListLayoutManager.getFlingSnapAdjustment(mViewGroup, 0)).isZero();
+        assertThat(mListLayoutManager.mExtentReads).isOne();
+    }
+
+    private static final class CountingListLayoutManager extends ListLayoutManager {
+        private int mExtentReads;
+
+        private CountingListLayoutManager(
+                final ViewGroup group,
+                final AdapterViewManager views,
+                final LayoutManagerAttributes attributes) {
+            super(group, null, views, attributes);
+        }
+
+        @Override
+        public int getCellSizeTotal() {
+            mExtentReads++;
+            return super.getCellSizeTotal();
+        }
+    }
 
     @Test
     public void startSnap_scrollWithinContent_lastCellPulledPastTheEnd_isHeldAtTheEnd() {
@@ -925,7 +974,7 @@ public class ScrollWithinContentTest {
             mViewGroup.setPadding(startPadding, 0, endPadding, 0);
         }
         mListLayoutManager =
-                new ListLayoutManager(mViewGroup, null, mAdapterViewManager, attributes);
+                new CountingListLayoutManager(mViewGroup, mAdapterViewManager, attributes);
         mListLayoutManager.setAnimationStoppedListener(mStoppedListener);
         mAdapterViewManager.setAdapter(mTestAdapter);
         mTestAdapter.setAdapterSize(adapterSize);
