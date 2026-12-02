@@ -23,6 +23,16 @@ Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an app
 
 Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. The application controls the worker executor's lifetime.
 
+## Preparing expensive row content
+
+Enable adjacent prefetch on the view and implement `ItemContentAdapter<K, V>` on the adapter to move eligible work such as text shaping to an application-owned background executor. Keep the full `getView` binder. The UI thread uses it immediately when a row is needed before its result is ready.
+
+1. In `getItemPreparationKey`, capture an immutable input for the position and measure specs. Include every input that changes the result, such as the row ID, revision, font and locale. Return null for a row that should use ordinary binding.
+2. From `prepareItemContent`, compute only from the captured input. Check the cancellation signal when work can be interrupted. Return an immutable result, such as Android's `PrecomputedText` with matching text metrics.
+3. In `bindPreparedItem`, use the supplied result to fully bind the recycled or new view on the UI thread. Set the same visual content, listeners, state and accessibility properties as in `getView`.
+
+Each host retains up to two outstanding inputs or completed results and schedules a single worker at a time. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
+
 ## Combining adapters
 
 `SectionAdapter` presents header, body and footer adapters through one platform adapter. Reserve enough view types for all simultaneously installed sections. The type count stays fixed for the lifetime of the composite, including when the header is removed.

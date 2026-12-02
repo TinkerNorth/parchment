@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import android.os.CancellationSignal;
+import android.text.PrecomputedText;
+import android.text.TextPaint;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import androidx.test.core.app.ApplicationProvider;
+import java.util.ArrayDeque;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+
+@RunWith(RobolectricTestRunner.class)
+public final class ItemContentPreparationTest {
+    private final AdapterViewManager mRecycler = new AdapterViewManager();
+    private final FrameLayout mHost = new FrameLayout(ApplicationProvider.getApplicationContext());
+    private final Rows mRows = new Rows();
+    private static final int WIDTH =
+            View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY);
+    private static final int HEIGHT =
+            View.MeasureSpec.makeMeasureSpec(40, View.MeasureSpec.EXACTLY);
+
+    @Before
+    public void attach() {
+        mRecycler.setItemViewCacheSize(2);
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.setAdapter(mRows);
+        mRecycler.recycle(mRecycler.getView(mHost, 0, WIDTH, HEIGHT));
+        mRows.mBinds = 0;
+    }
+
+    private void predict(final int position) {
+        mRecycler.prefetch(mHost, position, WIDTH, HEIGHT, Long.MAX_VALUE);
+    }
+
+    private View demand(final int position) {
+        return mRecycler.getView(mHost, position, WIDTH, HEIGHT);
+    }
+
+    @Test
+    public void predictionCapturesImmutableInputAndDemandBindsTheCompletedContentOnMain()
+            throws Exception {
+        predict(1);
+        predict(1);
+        assertThat(mRows.mBinds).isZero();
+        assertThat(mRows.mJobs.size()).isOne();
+        mRows.runWorker();
+        assertThat(mRows.mPrepared).isOne();
+        assertThat(mRows.mWorker).isNotSameAs(Thread.currentThread());
+        assertThat(demand(1).getTag()).isInstanceOf(PrecomputedText.class);
+        assertThat(mRows.mBinder).isSameAs(Thread.currentThread());
+        assertThat(mRows.mBinds).isZero();
+        assertThat(demand(1).getTag()).isEqualTo("full");
+    }
+
+    @Test
+    public void demandBeforeCompletionBindsImmediatelyAndCancelsQueuedWork() throws Exception {
+        predict(1);
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        mRows.runWorker();
+        assertThat(mRows.mPrepared).isZero();
+    }
+
+    @Test
+    public void anAcceptedBackgroundPredictionLeavesTheFrameEligibleForAnotherCandidate() {
+        assertThat(mRecycler.prefetch(mHost, 1, WIDTH, HEIGHT, Long.MAX_VALUE)).isTrue();
+        assertThat(mRows.mJobs).hasSize(1);
+        assertThat(mRows.mBinds).isZero();
+    }
+
+    @Test
+    public void notificationDuringSnapshotCannotPublishOrBindTheOldPosition() throws Exception {
+        mRows.mInvalidateOnSnapshot = mRecycler;
+        assertThat(mRecycler.prefetch(mHost, 1, WIDTH, HEIGHT, Long.MAX_VALUE)).isFalse();
+        if (!mRows.mJobs.isEmpty()) mRows.runWorker();
+        assertThat(mRows.mPrepared).isZero();
+        assertThat(mRows.mBinds).isZero();
+        assertThat(demand(1).getTag()).isEqualTo("full");
+    }
+
+    @Test
+    public void invalidationDuringWorkDiscardsEvenAResultReturnedAfterCancellation()
+            throws Exception {
+        mRows.mStarted = new CountDownLatch(1);
+        mRows.mResume = new CountDownLatch(1);
+        predict(1);
+        final Thread worker = mRows.startWorker();
+        try {
+            assertThat(mRows.mStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            mRecycler.invalidateBoundViews();
+            assertThat(mRows.mSignal.isCanceled()).isTrue();
+            assertThat(demand(1).getTag()).isEqualTo("full");
+            predict(2);
+        } finally {
+            mRows.mResume.countDown();
+            worker.join(5000);
+        }
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        assertThat(demand(2).getTag()).isInstanceOf(PrecomputedText.class);
+    }
+
+    @Test
+    public void changedRevisionOrConstraintsUseOrdinaryBinding() throws Exception {
+        predict(1);
+        predict(2);
+        mRows.runWorker();
+        mRows.mRevision++;
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        mRows.mRevision--;
+        final View resized = mRecycler.getView(mHost, 2, WIDTH + 1, HEIGHT);
+        assertThat(resized.getTag()).isEqualTo("full");
+    }
+
+    @Test
+    public void onlyLatestTwoPredictionsReachTheWorkerAndReplacementAdapterDiscardsResults()
+            throws Exception {
+        predict(1);
+        predict(2);
+        predict(3);
+        assertThat(mRows.mJobs.size()).isOne();
+        mRows.runWorker();
+        assertThat(mRows.mPrepared).isEqualTo(2);
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        assertThat(demand(2).getTag()).isInstanceOf(PrecomputedText.class);
+        mRecycler.setAdapter(new Rows());
+        assertThat(demand(3).getTag()).isEqualTo("full");
+    }
+
+    @Test
+    public void clearingTheRecyclerAndDisablingPrefetchCancelPendingInputs() throws Exception {
+        predict(1);
+        mRecycler.clearRecycledViews();
+        mRows.runWorker();
+        assertThat(mRows.mPrepared).isZero();
+        predict(2);
+        mRecycler.setItemPrefetchEnabled(false);
+        mRows.runWorker();
+        assertThat(mRows.mPrepared).isZero();
+    }
+
+    @Test
+    public void rejectedOrInlineExecutorKeepsTheMainThreadOnTheStandardBinder() {
+        mRows.mReject = true;
+        predict(1);
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        mRows.mReject = false;
+        mRows.mInline = true;
+        predict(2);
+        assertThat(demand(2).getTag()).isEqualTo("full");
+        assertThat(mRows.mPrepared).isZero();
+    }
+
+    @Test
+    public void unavailableOrFailedPreparationFallsBackAndTheNextKeyCanSucceed() throws Exception {
+        mRows.mFail = true;
+        predict(1);
+        mRows.runWorker();
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        mRows.mFail = false;
+        mRows.mNoResult = true;
+        predict(2);
+        mRows.runWorker();
+        assertThat(demand(2).getTag()).isEqualTo("full");
+        mRows.mNoResult = false;
+        predict(3);
+        mRows.runWorker();
+        assertThat(demand(3).getTag()).isInstanceOf(PrecomputedText.class);
+    }
+
+    @Test
+    public void declinedContentUsesNormalViewPrefetch() {
+        mRows.mDecline = true;
+        predict(1);
+        assertThat(mRows.mBinds).isOne();
+        assertThat(mRows.mJobs).isEmpty();
+        demand(1);
+        assertThat(mRows.mBinds).isOne();
+    }
+
+    private static final class Rows extends BaseAdapter
+            implements ItemContentAdapter<String, PrecomputedText>, Executor {
+        private final ArrayDeque<Runnable> mJobs = new ArrayDeque<>();
+        private final PrecomputedText.Params mParams =
+                new PrecomputedText.Params.Builder(new TextPaint()).build();
+        private int mRevision;
+        private int mBinds;
+        private int mPrepared;
+        private boolean mReject;
+        private boolean mInline;
+        private boolean mFail;
+        private boolean mNoResult;
+        private boolean mDecline;
+        private Thread mWorker;
+        private Thread mBinder;
+        private AdapterViewManager mInvalidateOnSnapshot;
+        private CountDownLatch mStarted;
+        private CountDownLatch mResume;
+        private CancellationSignal mSignal;
+
+        @Override
+        public int getCount() {
+            return 10;
+        }
+
+        @Override
+        public String getItem(final int position) {
+            return "listing " + position + "/" + mRevision;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public Executor getItemPreparationExecutor() {
+            return this;
+        }
+
+        @Override
+        public String getItemPreparationKey(final int position, final int width, final int height) {
+            if (mInvalidateOnSnapshot != null) {
+                mInvalidateOnSnapshot.invalidateBoundViews();
+                mInvalidateOnSnapshot = null;
+            }
+            return mDecline ? null : getItem(position);
+        }
+
+        @Override
+        public PrecomputedText prepareItemContent(
+                final String key, final CancellationSignal signal) {
+            mWorker = Thread.currentThread();
+            mPrepared++;
+            signal.throwIfCanceled();
+            if (mStarted != null) {
+                mSignal = signal;
+                mStarted.countDown();
+                try {
+                    if (!mResume.await(5, TimeUnit.SECONDS))
+                        throw new AssertionError("worker timed out");
+                } catch (final InterruptedException interrupted) {
+                    throw new AssertionError(interrupted);
+                }
+            }
+            if (mFail) throw new IllegalStateException("unavailable");
+            return mNoResult ? null : PrecomputedText.create(key, mParams);
+        }
+
+        @Override
+        public View bindPreparedItem(
+                final int position,
+                final View convert,
+                final ViewGroup parent,
+                final PrecomputedText content) {
+            mBinder = Thread.currentThread();
+            return bind(convert, parent, content);
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            mBinds++;
+            return bind(convert, parent, "full");
+        }
+
+        private static View bind(final View convert, final ViewGroup parent, final Object value) {
+            final View view = convert == null ? new View(parent.getContext()) : convert;
+            view.setTag(value);
+            return view;
+        }
+
+        @Override
+        public void execute(final Runnable task) {
+            if (mReject) throw new RejectedExecutionException();
+            if (mInline) task.run();
+            else mJobs.add(task);
+        }
+
+        private Thread startWorker() {
+            assertThat(mJobs).hasSize(1);
+            final Thread thread = new Thread(mJobs.remove());
+            thread.start();
+            return thread;
+        }
+
+        private void runWorker() throws InterruptedException {
+            final Thread thread = startWorker();
+            thread.join(5000);
+            assertThat(thread.isAlive()).isFalse();
+        }
+    }
+}

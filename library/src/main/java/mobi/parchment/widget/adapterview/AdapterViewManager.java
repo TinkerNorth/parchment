@@ -58,6 +58,7 @@ public class AdapterViewManager {
     }
 
     private Adapter mAdapter;
+    private ItemPreparations<?, ?> mPreparations;
 
     private static final class Entry {
         private final View mView;
@@ -146,6 +147,7 @@ public class AdapterViewManager {
         if (count < 0 || count > 2) {
             throw new IllegalArgumentException("Item prefetch count must be between 0 and 2");
         }
+        if (count == 0) cancelPreparedContent();
         mPrefetchCount = count;
         trimBoundViews(capacity());
     }
@@ -292,6 +294,7 @@ public class AdapterViewManager {
 
     void updateBoundViews(final AdapterUpdate update) {
         mBindingGeneration++;
+        cancelPreparedContent();
         if (mJumpTarget != null && !remapUnchanged(mJumpTarget, update)) {
             addToScrap(mJumpTarget);
             mJumpTarget = null;
@@ -314,6 +317,7 @@ public class AdapterViewManager {
 
     void invalidateBoundViews() {
         mBindingGeneration++;
+        cancelPreparedContent();
         finishJump();
         trimBoundViews(0);
     }
@@ -387,8 +391,14 @@ public class AdapterViewManager {
         if (mPrefetchCount == 0 || position < 0 || position >= getAdapterCount()) return false;
         final int generation = mBindingGeneration;
         final int type = mAdapter.getItemViewType(position);
-        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
+        if (generation != mBindingGeneration || type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
         if (cachedIndex(position, type) >= 0) return true;
+        if (mPreparations != null) {
+            if (nanoTime() >= deadline) return false;
+            final boolean ready = mPreparations.readyForView(position, width, height);
+            if (generation != mBindingGeneration || mPrefetchCount == 0) return false;
+            if (!ready) return true;
+        }
         final long estimate = mScrap.get(type).estimatedCost();
         if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
         final View view = getView(parent, position, width, height);
@@ -433,7 +443,7 @@ public class AdapterViewManager {
         final long start = mPrefetchCount != 0 ? nanoTime() : 0;
         final View view;
         try {
-            view = mAdapter.getView(position, convert, viewGroup);
+            view = bindView(position, convert, viewGroup, widthMeasureSpec, heightMeasureSpec);
         } catch (final RuntimeException | Error failure) {
             release(convert);
             throw failure;
@@ -446,6 +456,24 @@ public class AdapterViewManager {
         takeView(entry, widthMeasureSpec, heightMeasureSpec, !reused);
         if (mPrefetchCount != 0 && pool != null) pool.record(reused, nanoTime() - start);
         return view;
+    }
+
+    private View bindView(
+            final int position,
+            final View convert,
+            final ViewGroup parent,
+            final int width,
+            final int height) {
+        if (mPreparations != null) {
+            final View prepared =
+                    mPreparations.bindIfReady(position, width, height, convert, parent);
+            if (prepared != null) return prepared;
+        }
+        return mAdapter.getView(position, convert, parent);
+    }
+
+    void cancelPreparedContent() {
+        if (mPreparations != null) mPreparations.clear();
     }
 
     private View takeView(
@@ -496,8 +524,13 @@ public class AdapterViewManager {
 
     public void setAdapter(final Adapter adapter) {
         mBindingGeneration++;
+        cancelPreparedContent();
         mDataSetObserverManager.setAdapter(adapter);
         mAdapter = adapter;
+        mPreparations =
+                adapter instanceof ItemContentAdapter
+                        ? new ItemPreparations<>((ItemContentAdapter<?, ?>) adapter)
+                        : null;
 
         final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
 
@@ -509,6 +542,7 @@ public class AdapterViewManager {
     }
 
     public void clearRecycledViews() {
+        cancelPreparedContent();
         if (mJumpTarget != null) releaseBound(mJumpTarget.mView);
         mJumpTarget = null;
         mScrapLimit = MAX_SCRAP_PER_TYPE;

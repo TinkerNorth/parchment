@@ -108,7 +108,11 @@ abstract class Surface {
         private final MotionEvent mMove;
         private boolean mDragging;
 
-        Parchment(final Context context, final Cards cards, final int cacheSize, final int prefetchCount) {
+        Parchment(
+                final Context context,
+                final Cards cards,
+                final int cacheSize,
+                final int prefetchCount) {
             super(cards);
             if (cards.mPattern) {
                 final BenchmarkActivity.BenchPattern grid =

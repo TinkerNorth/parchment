@@ -79,6 +79,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback, Runnable {
     }
 
     void cancel() {
+        mLayout.getAdapterViewManager().cancelPreparedContent();
         if (!mScheduled) return;
         removeFrame(Choreographer.getInstance());
         mView.removeCallbacks(this);
