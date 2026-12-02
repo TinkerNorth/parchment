@@ -12,6 +12,12 @@ final class NestedDrag {
     private final boolean mVertical;
     private final int[] mConsumed = new int[2];
     private final int[] mOffset = new int[2];
+    private NestedFlingConnection mFlingConnection;
+    private NestedFlingConnection mActiveFling;
+    private int mOfferedDistance;
+    private int mRemainingDistance;
+    private boolean mFlingFrame;
+    private boolean mChildStopped;
     private int mWindowX;
     private int mWindowY;
 
@@ -72,6 +78,67 @@ final class NestedDrag {
     private void accumulateOffset() {
         mWindowX += mOffset[0];
         mWindowY += mOffset[1];
+    }
+
+    void setFlingConnection(final NestedFlingConnection connection) {
+        stopFling();
+        mFlingConnection = connection;
+    }
+
+    boolean startFling() {
+        stopFling();
+        if (mFlingConnection == null
+                || !mView.isNestedScrollingEnabled()
+                || !mView.isAttachedToWindow()) return false;
+        final int axis = mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
+        if (mFlingConnection.start(axis)) mActiveFling = mFlingConnection;
+        return mActiveFling != null;
+    }
+
+    void stopFling() {
+        final NestedFlingConnection active = mActiveFling;
+        mActiveFling = null;
+        mFlingFrame = false;
+        if (active != null) active.stop();
+    }
+
+    void beforeFlingLayout(final Animation animation, final AdapterAnimator.State state) {
+        if (mActiveFling == null) return;
+        if (state != AdapterAnimator.State.flinging) {
+            stopFling();
+            return;
+        }
+        final int distance = -animation.getDisplacement();
+        if (distance == 0) return;
+        final int taken = mActiveFling.preScroll(distance);
+        if (mActiveFling == null) return;
+        mOfferedDistance = distance;
+        mRemainingDistance = distance - clampConsumption(distance, taken);
+        mFlingFrame = true;
+        mChildStopped = false;
+        animation.setDisplacement(-mRemainingDistance);
+    }
+
+    boolean deferFlingStop() {
+        if (!mFlingFrame) return false;
+        mChildStopped = true;
+        return true;
+    }
+
+    boolean afterFlingLayout(final int applied) {
+        if (!mFlingFrame) return false;
+        mFlingFrame = false;
+        final int consumed = clampConsumption(mRemainingDistance, -applied);
+        final int remainder = mRemainingDistance - consumed;
+        final int taken = mActiveFling.scroll(consumed, remainder);
+        if (remainder != clampConsumption(remainder, taken)) return true;
+        return mChildStopped && mOfferedDistance == consumed;
+    }
+
+    private static int clampConsumption(final int offered, final int taken) {
+        return offered > 0
+                ? Math.max(0, Math.min(offered, taken))
+                : Math.min(0, Math.max(offered, taken));
     }
 
     boolean offerFling(final float velocityX, final float velocityY) {

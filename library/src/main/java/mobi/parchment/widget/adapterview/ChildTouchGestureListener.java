@@ -58,7 +58,14 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         if (getViewGroup().hasNestedScrollingParent()
                 && mNestedDrag != null
                 && mNestedDrag.offerFling(velocityX, velocityY)) return true;
-        return super.onFling(first, last, velocityX, velocityY);
+        final boolean sharedDistance = mNestedDrag != null && mNestedDrag.startFling();
+        return fling(velocityX, velocityY, sharedDistance);
+    }
+
+    @Override
+    public void onAnimationStopped() {
+        if (mNestedDrag != null && mNestedDrag.deferFlingStop()) return;
+        super.onAnimationStopped();
     }
 
     @Override
@@ -126,6 +133,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     @Override
     public boolean onDown(final MotionEvent event) {
+        if (mNestedDrag != null) mNestedDrag.stopFling();
         mInitialTouchView = null;
         mCrossAxisDrag = false;
         mIsSingleTapUp = false;
@@ -174,6 +182,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     }
 
     public void onCancel() {
+        if (mNestedDrag != null) mNestedDrag.stopFling();
         stopTouch();
         super.onUp();
     }
