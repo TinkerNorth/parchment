@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu -o pipefail
 if (( $# < 3 )); then
-    echo 'Usage: reproduce.sh SOURCE_CHECKOUT NEW_OUTPUT_DIRECTORY {paired|prepared|integrated-paired|integrated-prepared} [GRADLE_OPTIONS...]' >&2
+    echo 'Usage: reproduce.sh SOURCE_CHECKOUT NEW_OUTPUT_DIRECTORY {paired|prepared|integrated-paired|integrated-prepared|final-paired|final-prepared} [GRADLE_OPTIONS...]' >&2
     exit 2
 fi
 src=$(cd "$1" && pwd)
@@ -12,7 +12,12 @@ fixture=$(cd "$(dirname "$0")" && pwd)
 mode=$3
 shift 3
 base=df9ed23f7ead02e5f54c7e603e241d648f006364
-case "$mode" in paired|prepared|integrated-paired|integrated-prepared) ;; *) exit 2 ;; esac
+case "$mode" in
+    paired|prepared) core='' ;;
+    integrated-paired|integrated-prepared) core=30ce63f1dc46c55dacc4332ee27a20ce2aae63d1 ;;
+    final-paired|final-prepared) core=ca862199a65f4f001b4eac552a17d0f149b15660 ;;
+    *) exit 2 ;;
+esac
 mkdir "$out/work"
 git -C "$src" archive "$base" | tar -x -C "$out/work"
 cd "$out/work"
@@ -23,8 +28,7 @@ if [[ "$mode" == *prepared ]]; then
     git apply --check "$fixture/preparation.patch"
     git apply "$fixture/preparation.patch"
 fi
-if [[ "$mode" == integrated-* ]]; then
-    core=30ce63f1dc46c55dacc4332ee27a20ce2aae63d1
+if [[ -n "$core" ]]; then
     # Preserve the exact application fixture in both comparisons and replace its entire production library.
     mv library/src/main "$out/original-fixture-library"
     git -C "$src" archive "$core" library/src/main | tar -x

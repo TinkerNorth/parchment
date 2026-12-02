@@ -2,9 +2,7 @@ diff --git a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterView
 index 5106cae..7ef2be1 100644
 --- a/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
 +++ b/library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java
-@@ -29,6 +29,8 @@ public class AdapterViewManager {
-     private int mPriorBindingBudget = NO_BOUND_JUMP;
-     private int mPartialJumpRemaining = NO_BOUND_JUMP;
+@@ -31,4 +31,6 @@ public class AdapterViewManager {
      private int mCacheSize;
 +    public int mBenchmarkPrefetchBinds;
 +    public int mBenchmarkSecondBinds;

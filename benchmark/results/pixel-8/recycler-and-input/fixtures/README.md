@@ -1,6 +1,6 @@
 # Reproducing the styled-card experiments
 
-The fixture compares a one-item and two-item Parchment prefetch budget, and compares worker-prepared and UI-built listings in Parchment and RecyclerView. Each comparison uses a single release APK. All four builds render the circular 192 × 128 px carousel from the existing Pixel 8 styled-listing benchmark.
+The fixture compares a one-item and two-item Parchment prefetch budget, and compares worker-prepared and UI-built listings in Parchment and RecyclerView. Each comparison uses a single release APK. All builds render the circular 192 × 128 px carousel from the existing Pixel 8 styled-listing benchmark.
 
 | Build | Library sources | APK SHA-256 |
 | --- | --- | --- |
@@ -8,8 +8,12 @@ The fixture compares a one-item and two-item Parchment prefetch budget, and comp
 | `prepared` | Same base with a development snapshot of the preparation queue, recycler and row lifecycle interface | `2025091554c843de884ee2517d75b18ec9fa4cc603c4c45c0ae10bf0f8e1eb4a` |
 | `integrated-paired` | Entire production library at `30ce63f1dc46c55dacc4332ee27a20ce2aae63d1` | `daaf1006d797c687f34a6894f3e5c09abeaab4f98dc192313310846bc9b8388c` |
 | `integrated-prepared` | Entire production library at `30ce63f1dc46c55dacc4332ee27a20ce2aae63d1` | `b39778786ae73ec986b81166ed2244f29c6a1f5a401d4d62f37bd496373af20a` |
+| `final-paired` | Entire production library at `ca862199a65f4f001b4eac552a17d0f149b15660` | `c6d9b4bf4b38de57cff7cc94a6e63319f0689d34b00910fcbba905233df942e2` |
+| `final-prepared` | Entire production library at `ca862199a65f4f001b4eac552a17d0f149b15660` | `60f8d160af83172de693268ae48671929cba6dfa53170a8f7d29348d7b8f2135` |
 
 The integrated builds include sparse update and partial jump retention, teardown invalidation of in-flight work, the immutable preparation queue, nested fling dispatch, and protection of an already-cached sibling entering with a missing tile. Each adds the same two bind counters. The ordinary-arm adapter implements the classic UI binding contract in the paired APK. In the preparation APK its preparation hook returns an empty key on the unprepared arm. Neither experiment installs a nested-fling bridge.
+
+The final builds keep the same application, runner, CPU measurements and bind counters as their integrated counterparts. Their production core additionally preserves typed scrap across incompatible jumps, accounts for donor transience when budgeting binds and revalidates adapter ownership during binding.
 
 The earlier `prepared` build replaced five files in the paired core. The patch contains the exact `AdapterViewManager.java`, `AdjacentPrefetch.java`, `ItemContentAdapter.java`, `ItemPreparations.java`, and `RowLifecycle.java` changes. Its manager contains partial jump retention and sparse invalidation support. It does not use the integrated layout manager, the teardown generation increment added in `867489b`, or the sibling-victim guard in `30ce63f`. Results from those original builds describe isolated feature snapshots.
 
@@ -18,11 +22,11 @@ The earlier `prepared` build replaced five files in the paired core. The patch c
 Start from a clone containing the commits above, an Android SDK, a Gradle-compatible JDK, and the cached dependencies for offline builds. Each output directory must be new.
 
 ```sh
-./reproduce.sh /path/to/parchment /tmp/styled-paired integrated-paired --offline
-./reproduce.sh /path/to/parchment /tmp/styled-prepared integrated-prepared --offline
+./reproduce.sh /path/to/parchment /tmp/styled-paired final-paired --offline
+./reproduce.sh /path/to/parchment /tmp/styled-prepared final-prepared --offline
 ```
 
-The script reconstructs the benchmark application from `df9ed23f7ead02e5f54c7e603e241d648f006364`. For integrated modes it replaces the entire production library source tree with the tracked integrated revision, then applies the counter patch. The prepared build runs four Robolectric API 35 native-graphics tests. They compare worker-computed and synchronous pixels and accessible labels, check both jump endpoints, detect hidden text or stale labels, and verify that a retained card releases its superseded text layouts.
+The script reconstructs the benchmark application from `df9ed23f7ead02e5f54c7e603e241d648f006364`. For integrated and final modes it replaces the entire production library source tree with the revision listed above, then applies the counter patch. Each prepared build runs four Robolectric API 35 native-graphics tests. They compare worker-computed and synchronous pixels and accessible labels, check both jump endpoints, detect hidden text or stale labels, and verify that a retained card releases its superseded text layouts.
 
 A squash merge preserves the branch commits in the pull-request ref. If the integrated revision is missing locally, fetch it with `git fetch origin pull/126/head`.
 
@@ -34,10 +38,10 @@ The device runner installs the selected release APK and requests ART speed compi
 
 ```sh
 python3 scripts/run_styled_fixture.py /tmp/styled-paired/work/scripts/paired_styled_prefetch.py \
-  --serial "$SERIAL" --apk /tmp/styled-paired/integrated-paired.apk \
+  --serial "$SERIAL" --apk /tmp/styled-paired/final-paired.apk \
   --output /tmp/paired.samples.jsonl --warmups 1 --repetitions 8
 python3 scripts/run_styled_fixture.py /tmp/styled-prepared/work/scripts/prepared_styled.py \
-  --serial "$SERIAL" --apk /tmp/styled-prepared/integrated-prepared.apk \
+  --serial "$SERIAL" --apk /tmp/styled-prepared/final-prepared.apk \
   --output /tmp/prepared.samples.jsonl --warmups 1 --repetitions 8
 ```
 
