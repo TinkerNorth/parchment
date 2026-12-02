@@ -54,3 +54,18 @@ Each arm builds the same styled text with its own text paint, immutable span sna
 Before sharing samples, omit the local device serial recorded by the fixture runner.
 
 Run `python3 summarize.py /tmp/paired.samples.jsonl` or `python3 summarize.py /tmp/prepared.samples.jsonl` to summarize comparable measured blocks. It reports medians of within-block P95 ratios, per-arm median CPU work, event counts and aggregate frame misses.
+
+## Fresh-process styled jumps across builds
+
+The crossover uses the same two ordinary styled releases as the primary jump comparison. The baseline is the earlier motion fixture’s `heavy-after.apk`, built against the `cd4b7a7` core. Its library sources match `df9ed23`. The final release uses `ca86219`. The two APKs contain identical compiled benchmark classes. Rebuild the baseline with the motion fixture instructions, then run from the repository root. [Baseline build instructions](../../reversal-and-fling/README.md#reproduce)
+
+```sh
+fixtures=benchmark/results/pixel-8/recycler-and-input/fixtures
+"$fixtures/reproduce-heavy.sh" "$PWD" "$FINAL_FIXTURE" --offline
+python3 "$fixtures/counterbalanced_jump.py" --fixture "$FINAL_FIXTURE" \
+  --old-apk "$MOTION_FIXTURE/heavy-after.apk" --new-apk "$FINAL_FIXTURE/final.apk" \
+  --serial "$SERIAL" --output "$SAMPLES"
+python3 "$fixtures/../analyze.py" "$SAMPLES"
+```
+
+Set `FINAL_FIXTURE` to a new build directory, `MOTION_FIXTURE` to the baseline build output, and `SAMPLES` to a new JSONL path. The runner verifies the names and contents of all 106 ZIP entries in each supplied APK and records its actual archive SHA-256. APK signing can change the archive hash on a rebuild. Each arm reinstalls its APK, speed-compiles it and force-stops the app before starting the activity. The original styled comparator checks pixels, accessibility, geometry, bind accounting and frame coverage. Each block compares both engines across builds and both builds across engines. A failed arm excludes the entire block. The runner preserves every attempt.

@@ -1,6 +1,6 @@
 # Parchment and RecyclerView on Pixel 8
 
-With the same two-tile cache budget, Parchment’s jump-retention change cut its styled-carousel binds from **48 to 20** across sixteen alternating jumps, matching RecyclerView. Median Parchment text construction fell from **31.24 to 16.83 ms**, while RecyclerView went from 15.84 to 15.13 ms. RecyclerView still had the lower frame P95 in all seven final jump pairs. Median trial P95 was 11.65 ms for Parchment and 7.20 ms for RecyclerView.
+With the same two-tile cache budget, Parchment’s jump-retention change cut its styled-carousel binds from **48 to 20** across sixteen alternating jumps, matching RecyclerView. Median Parchment text construction fell from **31.24 to 16.83 ms**, while RecyclerView went from 15.84 to 15.13 ms. RecyclerView had the lower frame P95 in all seven final pairs of the primary jump batch (11.65 vs. 7.20 ms for Parchment / RecyclerView). A separate fresh-process crossover reproduced the bind reduction and favored RecyclerView in five of eight final pairs.
 
 Use exact row extents when an adapter can supply them cheaply and long pixel-distance jumps matter. On the warm 48,013 px jump, indexed Parchment bound six rows in 0.151 ms. The measured Parchment and RecyclerView paths each bound 980 rows, taking 5.036 and 22.003 ms respectively. For an existing RecyclerView adapter that needs finite repeating tiles, Parchment’s RecyclerView layout manager also reached the same visible grid with six binds. For ordinary list interaction, these results give no timing reason to migrate from RecyclerView.
 
@@ -40,6 +40,19 @@ Sixteen jumps alternated between two three-card pages. The reversal and fling us
 
 Across all three final styled workloads, Parchment and RecyclerView recorded 0/760 and 0/761 missed deadlines / valid frame reports, respectively. The jump window includes scripted delays and settling. The per-trial text-construction timer isolates the cost of binding across the jumps. [Final jumps](pixel-heavy-jump-final.jsonl) · [Final reversal and fling](pixel-heavy-final.jsonl) · [Baseline jumps](heavy-before-jump.jsonl) · [Baseline reversal and fling](heavy-before.jsonl)
 
+### Counterbalanced jumps in fresh processes
+
+The primary trials installed each APK once and alternated engines. This follow-up interleaved baseline Parchment, baseline RecyclerView, final Parchment and final RecyclerView in the same block. It reinstalled and speed-compiled the APK, then force-stopped the app before **every arm**. The activity performed its usual warmup before the sixteen timed jumps. The four orders ran twice, placing each arm in each position twice and balancing the immediately preceding arm within each block. One separate four-arm warmup block preceded the eight measured blocks. [Crossover samples](pixel-jump-counterbalanced.jsonl) · [Reproduction](fixtures/README.md#fresh-process-styled-jumps-across-builds)
+
+| Build | Engine | Accepted trials | P95 (ms) | Binds | Creates | Text build (ms) | Misses/frames |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | Parchment | 8 | 8.41 | 48 | 0 | 23.82 | 0/128 |
+| baseline | RecyclerView | 8 | 6.75 | 20 | 3 | 13.21 | 0/128 |
+| final | Parchment | 8 | 8.16 | 20 | 0 | 16.72 | 0/128 |
+| final | RecyclerView | 8 | 6.74 | 20 | 3 | 13.23 | 0/128 |
+
+Within each block, the final / baseline frame-P95 ratio was **0.920 (5/8)** for Parchment and **1.045 (3/8)** for RecyclerView. Parchment / RecyclerView was 1.142 (3/8) on the baseline and 1.172 (3/8) on the final build. Dividing the final engine ratio by the baseline engine ratio within each block gave a median of 1.105 (3/8). Parentheses count blocks in which the ratio was below one. The crossover reproduced the reduction in Parchment binds and text-construction time. Its within-block frame results varied across engines and builds. The two protocols give different frame-time estimates, so their samples are reported separately. Android reported thermal status 0 before and after the crossover. The ordinary styled APKs measure elapsed text-construction time and do not record per-trial CPU.
+
 ## One or two prefetch candidates
 
 Each pair used one APK with Parchment’s cache fixed at two tiles. Values are medians for one / two candidates. Prefetch binds are included in total binds. UI CPU covers the main thread during the measured interval.
@@ -49,7 +62,7 @@ Each pair used one APK with Parchment’s cache fixed at two tiles. Values are m
 | reverse | 1.022 (3/8) | 4.66 / 5.02 | 40.98 / 41.74 | 3 / 3 | 2 / 3 | 0 / 1 |
 | fling | 0.962 (5/8) | 5.87 / 5.46 | 32.44 / 32.76 | 5 / 5 | 1 / 2 | 0 / 1 |
 
-A second candidate moved one additional bind into prefetch at the median while total binds stayed the same. Both settings met every measured frame deadline (648 valid frame reports apiece). The paired P95 favored two candidates on flings and one on reversals, with slightly higher median main-thread CPU for two in both workloads. Keep one candidate as the general setting. Two is worth testing for a fling-heavy carousel. [Final prefetch samples](pixel-paired-final.jsonl)
+A second candidate moved one additional bind into prefetch at the median while total binds stayed the same. Both settings met every measured frame deadline (648 valid frame reports apiece). The paired P95 favored two candidates on flings and one on reversals, with slightly higher median main-thread CPU for two in both workloads. Core prefetch defaults to off. When enabling prefetch, start with one candidate. Two is worth testing for a fling-heavy carousel. [Final prefetch samples](pixel-paired-final.jsonl)
 
 ## Background text preparation
 
@@ -66,7 +79,9 @@ Each engine ran its ordinary binder and its worker-enabled binder in a counterba
 | fling | RecyclerView | ordinary | 8 | 0 / 48 | 0 | 5.47 | 35.46 | 0.00 | 35.46 |
 | fling | RecyclerView | prepared | 8 | 1 / 48 | 30 | 5.63 | 35.81 | 3.28 | 39.60 |
 
-Counts are totals across measured trials. Times are per-trial medians. The last column takes the median after adding the two CPU counters within each trial. The raw samples also separate initialization and warmup jobs. All ready binds reported in the table occurred during measurement. Preparation reduced Parchment’s median main-thread CPU in both workloads. It also changed Parchment’s reversal bind count, so the CPU difference includes both worker use and fewer binds. Its prepared arm had lower frame P95 in three of eight blocks for each workload. Enable preparation selectively when binding costs UI-thread time and a target workload confirms a benefit.
+Counts are totals across measured trials. Times are per-trial medians. The last column takes the median after adding the two CPU counters within each trial. Parchment’s prepared arm started and finished 16 additional warmup jobs per workload (two per trial), with zero warmup ready binds. A result prepared during warmup could reach its binder during measurement. The CPU columns exclude warmup worker time, which had a per-trial median of 1.22 ms on reversal and 1.59 ms on fling.
+
+In this four-arm fixture, all arms met all 384 measured reversal deadlines apiece. On flings, each Parchment arm missed one of 264 deadlines and each RecyclerView arm met all 264. Preparation reduced Parchment’s median main-thread CPU in both workloads. It also changed Parchment’s reversal bind count, so the CPU difference includes both worker use and fewer binds. Its prepared arm had lower frame P95 in three of eight blocks for each workload. Enable preparation selectively when binding costs UI-thread time and a target workload confirms a benefit.
 
 | Workload | Parchment prepared / ordinary | RecyclerView prepared / ordinary | Parchment / RecyclerView ordinary | Parchment / RecyclerView prepared |
 | --- | ---: | ---: | ---: | ---: |
@@ -124,6 +139,7 @@ The pattern manager then flung to adapter position 1202 and snapped its top edge
 | --- | ---: | ---: | ---: | ---: | --- |
 | [pixel-light-final](pixel-light-final.jsonl) | 50 | 10 | 0 | 0 | — |
 | [pixel-touch-final](pixel-touch-final.jsonl) | 20 | 4 | 0 | 0 | — |
+| [pixel-jump-counterbalanced](pixel-jump-counterbalanced.jsonl) | 8 | 1 | 0 | 0 | — |
 | [pixel-heavy-jump-final](pixel-heavy-jump-final.jsonl) | 7 | 1 | 0 | 0 | — |
 | [pixel-heavy-final](pixel-heavy-final.jsonl) | 16 | 2 | 0 | 0 | — |
 | [pixel-paired-final](pixel-paired-final.jsonl) | 16 | 2 | 0 | 0 | — |

@@ -21,11 +21,20 @@ METRICS = (
 
 def arm_name(row):
     engine = row.get("arm_engine", row["engine"])
+    if "arm" in row and "build" in row:
+        if row["arm"] != f'{row["build"]}/{engine}':
+            raise ValueError("Crossover arm disagrees with its build or engine")
+        return f'{row["build"]}-{engine}'
     if "preparation" in row:
         return engine + ("-prepared" if row["preparation"] else "-ordinary")
     if "arm_count" in row:
         return engine + "-" + str(row["arm_count"])
     return engine
+
+
+def ratio_summary(ratios):
+    return {"median_p95_ratio": median(ratios), "lower_p95": sum(x < 1 for x in ratios),
+            "pairs": len(ratios)}
 
 
 def summarize(path):
@@ -48,7 +57,7 @@ def summarize(path):
             names = {arm_name(row) for row in rows}
             if expected_arms is None:
                 expected_arms = names
-            expected_count = 4 if "preparation" in rows[0] else 2
+            expected_count = 4 if "preparation" in rows[0] or "build" in rows[0] else 2
             if (len(rows) != expected_count or len(names) != len(rows) or names != expected_arms
                     or {row["order"] for row in rows} != set(range(expected_count))):
                 raise ValueError(f"{path.name}: duplicate or incomplete comparison at {iteration}")
@@ -90,11 +99,12 @@ def summarize(path):
         # ratios can differ from the inverse of the median.
         for left, right in permutations(sorted(arms), 2):
             ratios = [a["p95_ms"] / b["p95_ms"] for a, b in zip(arms[left], arms[right])]
-            comparisons[left + "/" + right] = {
-                "median_p95_ratio": median(ratios),
-                "lower_p95": sum(x < 1 for x in ratios),
-                "pairs": len(ratios),
-            }
+            comparisons[left + "/" + right] = ratio_summary(ratios)
+        crossover = ("new-parchment", "new-recycler", "old-parchment", "old-recycler")
+        if set(arms) == set(crossover):
+            ratios = [(new_p["p95_ms"] / new_r["p95_ms"]) / (old_p["p95_ms"] / old_r["p95_ms"])
+                      for new_p, new_r, old_p, old_r in zip(*(arms[name] for name in crossover))]
+            comparisons["(new-parchment/new-recycler)/(old-parchment/old-recycler)"] = ratio_summary(ratios)
         yield dict(file=path.name, scene=scene, workload=workload, measured=len(accepted_iterations) - warmups,
                    warmups=warmups, rejected_measured=rejected, rejected_warmups=rejected_warmups,
                    failures=dict(sorted(reasons.items())), medians=medians, comparisons=comparisons)
