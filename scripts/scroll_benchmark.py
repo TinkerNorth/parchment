@@ -167,9 +167,9 @@ class Device:
                                 timeout=timeout)
         return result.stdout.strip()
 
-    def trial(self, scene, engine, workload, cache_size=None, page_control=False, *, timeout=30):
+    def trial(self, scene, engine, workload, cache_size=None, page_control=False, *, timeout=30, extras=()):
         token = uuid.uuid4().hex
-        options = []
+        options = list(extras)
         if cache_size is not None:
             options.extend(("--ei", "cache_size", str(cache_size)))
         if page_control:

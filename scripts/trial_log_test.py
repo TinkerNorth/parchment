@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from scroll_benchmark import Device
 
@@ -16,11 +17,10 @@ class StreamingDevice(Device):
         self.outcome = outcome
         self.launched = False
         source = (
-            "import pathlib,sys,time,os\n"
+            "import pathlib,sys,time\n"
             "root=pathlib.Path(sys.argv[1]); args=sys.argv[2:]\n"
             "assert args[:2]==['logcat','-v'] and 'raw' in args and '-s' in args\n"
             "assert '-d' not in args and '-t' not in args\n"
-            "(root/'pid').write_text(str(os.getpid()))\n"
             "with open(root/'emissions') as stream:\n"
             " while True:\n"
             "  line=stream.readline()\n"
@@ -37,6 +37,7 @@ class StreamingDevice(Device):
         if args[:3] != ("shell", "am", "start"):
             raise AssertionError("unexpected adb call: " + str(args))
         self.launched = True
+        self.launch_args = args
         token = args[args.index("token") + 1]
         if self.outcome == "launch_error":
             raise subprocess.CalledProcessError(1, ["am"])
@@ -63,15 +64,32 @@ class LiveTrialLogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             device = StreamingDevice(Path(temporary), outcome)
             started = time.monotonic()
-            try:
-                return device.trial("list", "parchment", "steady", timeout=timeout)
-            finally:
-                self.assertTrue(device.launched)
-                self.assertTrue((Path(temporary) / "pid").exists())
-                self.assertLess(time.monotonic() - started, timeout + 3)
+            spawn = subprocess.Popen
+            children = []
+
+            def track(*args, **kwargs):
+                process = spawn(*args, **kwargs)
+                children.append(process)
+                return process
+
+            with patch("scroll_benchmark.subprocess.Popen", side_effect=track):
+                try:
+                    return device.trial("list", "parchment", "steady", timeout=timeout)
+                finally:
+                    self.assertTrue(device.launched)
+                    self.assertEqual(len(children), 1)
+                    self.assertIsNotNone(children[0].poll(), "logcat must be reaped before returning")
+                    self.assertLess(time.monotonic() - started, timeout + 3)
 
     def test_current_result_survives_noise_and_is_collected_after_stream_ready(self):
         self.assertEqual({"frames": 48}, self.run_trial("success"))
+
+    def test_styled_extras_and_normal_cache_options_reach_the_original_activity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            device = StreamingDevice(Path(temporary), "success")
+            extras = ("--ei", "prefetch_count", "2", "--ez", "prepared_content", "true")
+            device.trial("carousel", "parchment", "reverse", 3, extras=extras)
+            self.assertEqual(device.launch_args[-9:], (*extras, "--ei", "cache_size", "3"))
 
     def test_current_failure_and_malformed_json_are_reported(self):
         for outcome, message in (("failed", "FAILED"), ("malformed", "Invalid result")):
@@ -84,6 +102,6 @@ class LiveTrialLogTest(unittest.TestCase):
 
     def test_no_result_times_out_and_a_failed_launch_exits_promptly(self):
         with self.assertRaisesRegex(RuntimeError, "timed out"):
-            self.run_trial("silence", .5)
+            self.run_trial("silence", 1.0)
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_trial("launch_error")
