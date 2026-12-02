@@ -260,6 +260,11 @@ public class AdapterViewManager {
         return null;
     }
 
+    int getPrefetchEvictionPosition() {
+        if (mBound.isEmpty() || mBound.size() < capacity()) return LayoutManager.INVALID_POSITION;
+        return mBound.get(0).mPosition;
+    }
+
     void prefetch(
             final ViewGroup parent,
             final int position,

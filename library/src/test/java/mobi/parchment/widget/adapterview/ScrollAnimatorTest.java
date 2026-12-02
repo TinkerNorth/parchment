@@ -129,6 +129,83 @@ public class ScrollAnimatorTest {
     }
 
     @Test
+    public void settlingAVerticalFlingAlreadyProjectedOntoItsTargetUsesTheShorterSnap() {
+        final ScrollAnimator animator = new ScrollAnimator(mContext, VERTICAL);
+        animator.flingBy(0f, 1000f);
+        final int target = animator.getFinalOffset();
+        final ScrollAnimator reference = new ScrollAnimator(mContext, VERTICAL);
+        reference.snapTo(target);
+        assertThat(reference.getDuration()).isLessThan(animator.getDuration());
+
+        animator.settleFlingAt(target);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(reference.getDuration() / 2));
+        reference.computeScrollOffset();
+        animator.computeScrollOffset();
+
+        assertThat(animator.getDuration()).isEqualTo(reference.getDuration());
+        assertThat(animator.getCurrrentOffset()).isEqualTo(reference.getCurrrentOffset());
+        assertThat(animator.getFinalOffset()).isEqualTo(target);
+    }
+
+    @Test
+    public void settlingAFastFlingKeepsItsSplineWhenTheTargetedSnapWouldTakeLonger() {
+        final ScrollAnimator animator = new ScrollAnimator(mContext, HORIZONTAL);
+        final ScrollAnimator reference = new ScrollAnimator(mContext, HORIZONTAL);
+        animator.flingBy(-8000f, 0f);
+        reference.flingBy(-8000f, 0f);
+        final int target = reference.getFinalOffset() + 10;
+        reference.setFinalOffset(target);
+        assertThat(reference.getDuration()).isGreaterThan(500);
+
+        animator.settleFlingAt(target);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(reference.getDuration() / 2));
+        reference.computeScrollOffset();
+        animator.computeScrollOffset();
+
+        assertThat(animator.getDuration()).isEqualTo(reference.getDuration());
+        assertThat(animator.getCurrrentOffset()).isEqualTo(reference.getCurrrentOffset());
+        assertThat(animator.getFinalOffset()).isEqualTo(target);
+    }
+
+    @Test
+    public void anUncappedTargetedSnapCanTakeMoreThanHalfASecondWhenTheFlingIsLonger() {
+        final ScrollAnimator animator = new ScrollAnimator(mContext, HORIZONTAL);
+        animator.flingBy(-1000f, 0f);
+
+        animator.settleFlingAt(-280);
+
+        assertThat(animator.getDuration()).isEqualTo(522);
+        assertThat(animator.getFinalOffset()).isEqualTo(-280);
+    }
+
+    @Test
+    public void aFlingClampedToItsStartingPositionFinishesOnTheFirstFrame() {
+        final ScrollAnimator animator = new ScrollAnimator(mContext, VERTICAL);
+        animator.flingBy(0f, 1000f);
+
+        animator.settleFlingAt(0);
+        animator.computeScrollOffset();
+
+        assertThat(animator.getCurrrentOffset()).isZero();
+        assertThat(animator.getDuration()).isZero();
+        assertThat(animator.isFinished()).isTrue();
+    }
+
+    @Test
+    public void extremeBackwardTargetsHaveTheSameTimingAsExtremeForwardTargets() {
+        final ScrollAnimator animator = new ScrollAnimator(mContext, HORIZONTAL);
+        animator.snapTo(Integer.MIN_VALUE);
+        assertThat(animator.getDuration()).isEqualTo(500);
+        animator.flingBy(-8000f, 0f);
+        final int naturalDuration = animator.getDuration();
+
+        animator.settleFlingAt(Integer.MIN_VALUE);
+
+        assertThat(animator.getDuration()).isEqualTo(naturalDuration);
+        assertThat(animator.getFinalOffset()).isEqualTo(Integer.MIN_VALUE);
+    }
+
+    @Test
     public void setFinalOffset_vertical_retargetsTheVerticalFling() {
         final ScrollAnimator animator = new ScrollAnimator(mContext, VERTICAL);
         animator.flingBy(0f, -1000f);

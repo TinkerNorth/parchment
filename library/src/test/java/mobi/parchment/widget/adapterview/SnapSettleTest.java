@@ -35,6 +35,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowSystemClock;
 
 @RunWith(RobolectricTestRunner.class)
@@ -158,6 +159,95 @@ public class SnapSettleTest {
         mActivity = Robolectric.buildActivity(Activity.class).setup().get();
         mContent = new FrameLayout(mActivity);
         mActivity.setContentView(mContent);
+    }
+
+    @Test
+    @Config(qualifiers = "420dpi")
+    public void circularPatternFling_landsAcrossTheSeamOnTheDistanceBasedSnapCurve() {
+        final int width = 192;
+        final int height = 128;
+        final int count = 1200;
+        final int lastPage = count - 3;
+        final SettleGridPatternView view =
+                (SettleGridPatternView)
+                        View.inflate(mActivity, R.layout.settle_grid_pattern_carousel, null);
+        view.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 2, 2),
+                        new GridPatternItemDefinition(0, 2, 1, 1),
+                        new GridPatternItemDefinition(1, 2, 1, 1)));
+        view.setAdapter(new StretchAdapter(mActivity, count));
+        mContent.addView(view, new FrameLayout.LayoutParams(width, height));
+        layoutAtSize(view, width, height);
+        view.setSelection(lastPage);
+        layoutAtSize(view, width, height);
+        assertThat(leftOfPosition(view, lastPage)).isZero();
+
+        final int velocity = -2402;
+        final ScrollAnimator flight = new ScrollAnimator(mActivity, false);
+        flight.flingBy(velocity, 0);
+        final int naturalEnd = flight.getFinalOffset();
+        final int adjustment = view.getLayoutManager().getFlingSnapAdjustment(view, naturalEnd);
+        final int target = naturalEnd + adjustment;
+        assertThat(target).isEqualTo(-2 * width);
+        final ScrollAnimator landing = new ScrollAnimator(mActivity, false);
+        landing.snapTo(target);
+        assertThat(landing.getDuration()).isLessThan(flight.getDuration());
+
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), velocity, 0);
+        gesture.onUp();
+        final int half = landing.getDuration() / 2;
+        ShadowSystemClock.advanceBy(Duration.ofMillis(half));
+        landing.computeScrollOffset();
+        layoutAtSize(view, width, height);
+        assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(view.getLayoutManager().getFrameDisplacement())
+                .isEqualTo(landing.getCurrrentOffset());
+
+        ShadowSystemClock.advanceBy(Duration.ofMillis(landing.getDuration() - half));
+        layoutAtSize(view, width, height);
+        assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(leftOfPosition(view, 3)).isZero();
+    }
+
+    @Test
+    public void onScreenPatternFlingContinuesToFollowTheNaturalSpline() {
+        final SettleGridPatternView view =
+                gridPatternView(
+                        R.layout.settle_grid_pattern_on_screen, MANY_GROUPS_ADAPTER_SIZE, true);
+        final ScrollAnimator flight = new ScrollAnimator(mActivity, true);
+        flight.flingBy(0, FLING_VELOCITY);
+        final ScrollAnimator snap = new ScrollAnimator(mActivity, true);
+        snap.snapTo(flight.getFinalOffset());
+        assertThat(snap.getDuration()).isLessThan(flight.getDuration());
+
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), 0, FLING_VELOCITY);
+        gesture.onUp();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(snap.getDuration()));
+        flight.computeScrollOffset();
+        layOutAtRest(view);
+        assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(view.getLayoutManager().getFrameDisplacement())
+                .isEqualTo(flight.getCurrrentOffset());
+
+        ShadowSystemClock.advanceBy(Duration.ofMillis(flight.getDuration() - snap.getDuration()));
+        layOutAtRest(view);
+        assertSettled(view);
+    }
+
+    @Test
+    public void flingingAcrossAlternatingGroupExtentsSettlesOnTheMeasuredGroup() {
+        final SettleGridPatternView view = nonUniformGridPatternView();
+
+        fling(view, -1400f);
+
+        assertSettled(view);
+        assertThat(view.getLayoutManager().snapTo(view)).isZero();
+        assertThat(topOfPosition(view, 5)).isEqualTo(CENTRED_CELL_START);
     }
 
     @Test
@@ -1414,12 +1504,15 @@ public class SnapSettleTest {
     }
 
     private void layOutAtRest(final View view) {
-        final int breadthSpec =
-                View.MeasureSpec.makeMeasureSpec(VIEW_BREADTH, View.MeasureSpec.EXACTLY);
-        final int sizeSpec = View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY);
+        layoutAtSize(view, VIEW_BREADTH, VIEW_SIZE);
+    }
+
+    private void layoutAtSize(final View view, final int width, final int height) {
+        final int widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY);
+        final int heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY);
         view.forceLayout();
-        view.measure(breadthSpec, sizeSpec);
-        view.layout(0, 0, VIEW_BREADTH, VIEW_SIZE);
+        view.measure(widthSpec, heightSpec);
+        view.layout(0, 0, width, height);
     }
 
     private void drag(final SettleView view) {

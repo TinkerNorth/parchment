@@ -1263,9 +1263,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final int adjacentPosition(final int displacement) {
+        if (displacement == 0 || mCells.isEmpty()) return INVALID_POSITION;
+        if (!usesViewportTiles()) return adjacentCellPosition(displacement);
+        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+        return findAdjacentPosition(displacement, viewportEnd, eviction);
+    }
+
+    protected int findAdjacentPosition(
+            final int displacement, final int viewportEnd, final int eviction) {
+        return adjacentCellPosition(displacement);
+    }
+
+    private int adjacentCellPosition(final int displacement) {
         final int count = getCellCount();
-        if (displacement == 0 || mCells.isEmpty() || mCells.size() >= count)
-            return INVALID_POSITION;
+        if (mCells.size() >= count) return INVALID_POSITION;
         final int cell =
                 displacement < 0
                         ? getNextCellPosition()
@@ -1275,6 +1287,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void prefetchAdjacent(final int displacement, final long deadline) {
+        if (mAdapterViewManager.nanoTime() >= deadline) return;
         final int position = adjacentPosition(displacement);
         if (position == INVALID_POSITION) return;
         mAdapterViewManager.prefetch(
@@ -1405,10 +1418,14 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mViewPageDistanceBack;
     }
 
+    final boolean hasFlingSnapPosition() {
+        return mLayoutManagerAttributes.isSnapToPosition()
+                && !mLayoutManagerAttributes.isSnapPositionOnScreen()
+                && !mCells.isEmpty();
+    }
+
     public int getFlingSnapAdjustment(final ViewGroup viewGroup, final int displacement) {
-        final boolean isSnapToPosition = mLayoutManagerAttributes.isSnapToPosition();
-        final boolean isOnScreen = mLayoutManagerAttributes.isSnapPositionOnScreen();
-        if (!isSnapToPosition || isOnScreen || mCells.isEmpty()) return 0;
+        if (!hasFlingSnapPosition()) return 0;
 
         final int size = getSizeInsidePadding(viewGroup);
         final int cellSpacing = getCellSpacing();

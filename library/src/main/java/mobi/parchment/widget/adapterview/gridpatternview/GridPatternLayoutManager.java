@@ -322,6 +322,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                         mViewGroup,
                         getCellSpacing(),
                         mGridPatternLayoutManagerAttributes.getRatio());
+        return groupExtent(geometry, count);
+    }
+
+    private int groupExtent(final PatternGeometry geometry, final int count) {
         final PatternGeometry.Tile last = geometry.tile(count - 1);
         return isVerticalScroll() ? last.mOccupiedHeight : last.mOccupiedWidth;
     }
@@ -363,6 +367,89 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             if (getPosition(mPinned.get(index)) == position) return mPinned.remove(index);
         }
         return null;
+    }
+
+    @Override
+    protected int findAdjacentPosition(
+            final int displacement, final int viewportEnd, final int eviction) {
+        if (Math.abs((long) displacement) > viewportEnd) return INVALID_POSITION;
+        if (eviction != INVALID_POSITION
+                && tileEnteringViewport(-displacement, viewportEnd, eviction) == eviction) {
+            return INVALID_POSITION;
+        }
+        return tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION);
+    }
+
+    private int tileEnteringViewport(
+            final int displacement, final int viewportEnd, final int wanted) {
+        final boolean forward = displacement < 0;
+        final GridPatternGroup group = mCells.get(forward ? mCells.size() - 1 : 0);
+        final int edge = forward ? viewportEnd : 0;
+        final long nextEdge = (long) edge - displacement;
+        final long low = Math.min(edge, nextEdge);
+        final long high = Math.max(edge, nextEdge);
+        final int start = getCellStart(group);
+        final int tile =
+                tileIntersecting(
+                        group.geometry(),
+                        group.firstPosition(),
+                        group.getLogicalItemCount(),
+                        low - start,
+                        high - start,
+                        wanted,
+                        group);
+        if (tile != INVALID_POSITION) return tile;
+
+        final long boundary =
+                forward
+                        ? (long) getCellEnd(group) + getCellSpacing()
+                        : (long) start - getCellSpacing();
+        if (forward ? high <= boundary : low >= boundary) return INVALID_POSITION;
+        final int first = super.findAdjacentPosition(displacement, viewportEnd, INVALID_POSITION);
+        if (first == INVALID_POSITION) return INVALID_POSITION;
+        final GridPatternGroupDefinition definition =
+                getGridPatternGroupDefinitionForCellPosition(getCellPosition(first));
+        final int count = Math.min(definition.getNumberOfItems(), getAdapterCount() - first);
+        final PatternGeometry geometry =
+                definition.geometry(
+                        mViewGroup,
+                        getCellSpacing(),
+                        mGridPatternLayoutManagerAttributes.getRatio());
+        final long neighborStart = forward ? boundary : boundary - groupExtent(geometry, count);
+        return tileIntersecting(
+                geometry, first, count, low - neighborStart, high - neighborStart, wanted, null);
+    }
+
+    private int tileIntersecting(
+            final PatternGeometry geometry,
+            final int first,
+            final int count,
+            final long low,
+            final long high,
+            final int wanted,
+            final GridPatternGroup drawn) {
+        if (wanted != INVALID_POSITION) {
+            final int index = wanted - first;
+            if (index < 0 || index >= count) return INVALID_POSITION;
+            final PatternGeometry.Tile tile = geometry.tile(index);
+            return tile.mEnd > low && tile.mStart < high ? wanted : INVALID_POSITION;
+        }
+        geometry.intersecting(low, high, count, mVisibleTiles);
+        for (int tile = mVisibleTiles.nextSetBit(0);
+                tile >= 0;
+                tile = mVisibleTiles.nextSetBit(tile + 1)) {
+            final int position = first + tile;
+            if (drawn != null ? drawn.viewForTile(tile) == null : !isPinned(position))
+                return position;
+        }
+        return INVALID_POSITION;
+    }
+
+    private boolean isPinned(final int position) {
+        for (int index = 0; index < mPinned.size(); index++) {
+            if (getPosition(mPinned.get(index)) == position) return true;
+        }
+        return false;
     }
 
     @Override
