@@ -534,3 +534,21 @@ the snap position, measured from each cell's own start, so cells of different
 sizes still land on a cell boundary. Both modes wrap when
 `parchment_isCircularScroll` is on and stop at the adapter's ends when it is
 not.
+
+### Lists with known variable row sizes
+
+An adapter can implement `mobi.parchment.widget.adapterview.listview.ItemExtentProvider`
+when it can determine each row's exact scroll-axis measurement from its data and
+the current viewport. Return pixels excluding cell spacing. Return zero for an
+unknown extent. An adapter with one uniform extent can use `FixedItemExtentProvider`
+to avoid building an index.
+
+The first disjoint pixel scroll builds a prefix table, with at most one metadata
+call per row. A warm lookup uses binary search and binds only the destination
+window. The table uses eight bytes per row plus one sentinel, with a 65,536-row
+limit (about 512 KiB). Larger datasets, negative spacing, unavailable metadata
+and measured size disagreements use ordinary measured scrolling. The index is
+discarded on adapter replacement, data notifications, or a child layout request.
+Size, padding, measure specs, layout direction and configuration are checked on
+reuse. If offscreen size metadata changes independently, update the provider's
+`getItemExtentGeneration()` token before the next scroll.

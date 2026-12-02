@@ -128,6 +128,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     public void destroy() {
+        invalidatePixelIndex();
         mDetached = true;
         if (mAdapterViewManager.hasStableIds()) rememberUpdateTargets();
         else clearUpdateTargets();
@@ -148,6 +149,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public void replaceAdapter(final Adapter adapter) {
+        invalidatePixelIndex();
         clearUpdateTargets();
         releaseDrawnCells();
         mAdapterViewManager.setAdapter(adapter);
@@ -347,6 +349,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPositions.remove(view);
         mAdapterViewManager.recycleOutgoing(view);
     }
+
+    /** Drops exact size metadata when the lifetime or contents of the adapter change. */
+    protected void invalidatePixelIndex() {}
 
     /** Prepares an exact pixel index when all cell sizes are known for this frame. */
     protected boolean preparePixelIndex() {
@@ -1713,6 +1718,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
+        invalidatePixelIndex();
         if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
         mAdapterViewManager.invalidateBoundViews();
         if (update.changesStructure()) {
@@ -1901,6 +1907,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     protected void onDataSetChanged() {
+        invalidatePixelIndex();
         mAdapterViewManager.invalidateBoundViews();
         if (mAdapterViewManager.hasStableIds()) {
             rebuildAfterUpdate(null);

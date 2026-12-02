@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import android.app.Activity;
+import android.view.View;
+import android.view.ViewGroup;
+import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingListView;
+import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+
+@RunWith(RobolectricTestRunner.class)
+public final class IndexedListLayoutManagerTest {
+    private final Activity mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+
+    @Test
+    public void finiteVariableRowsMatchMeasuredWalkInBothDirectionsAndAtBothEndpoints() {
+        assertFiniteJumps(R.layout.counting_list_view, false);
+        assertFiniteJumps(R.layout.counting_vertical_list_view, true);
+    }
+
+    private void assertFiniteJumps(final int resource, final boolean vertical) {
+        final Rows measured = new Rows(vertical);
+        final ExactRows indexed = new ExactRows(vertical);
+        final CountingListView oracle = list(resource, measured);
+        final CountingListView list = list(resource, indexed);
+        assertThat(indexed.mReads).isZero();
+        for (final int delta : new int[] {-17933, 12498, -40000, 40000}) {
+            indexed.mBinds = 0;
+            scroll(oracle, delta);
+            scroll(list, delta);
+            assertSameWindow(oracle, list);
+            assertThat(indexed.mBinds).isLessThanOrEqualTo(12);
+        }
+        assertThat(indexed.mReads).isEqualTo(indexed.getCount());
+    }
+
+    @Test
+    public void circularJumpsUseTheWholeVariablePeriodAndWarmIndex() {
+        final ExactRows rows = new ExactRows(false);
+        rows.mCount = 500;
+        final CountingListView list = list(R.layout.counting_circular_list_view, rows);
+        final Rows oracleRows = new Rows(false);
+        oracleRows.mCount = rows.mCount;
+        final CountingListView oracle = list(R.layout.counting_circular_list_view, oracleRows);
+        final int cycle = rows.mCount / 2 * (32 + 48);
+        scroll(oracle, -149);
+        scroll(list, -100 * cycle - 149);
+        assertSameWindow(oracle, list);
+        rows.mBinds = 0;
+        scroll(oracle, 232);
+        scroll(list, 25 * cycle + 232);
+        assertSameWindow(oracle, list);
+        assertThat(rows.mBinds).isLessThanOrEqualTo(8);
+        assertThat(rows.mReads).isEqualTo(rows.mCount);
+    }
+
+    @Test
+    public void unknownOrContradictoryMetadataUsesMeasuredRowsAndRetriesAfterNotification() {
+        final Rows measured = new Rows(false);
+        final ExactRows indexed = new ExactRows(false);
+        indexed.mUnknown = 300;
+        final CountingListView oracle = list(R.layout.counting_list_view, measured);
+        final CountingListView list = list(R.layout.counting_list_view, indexed);
+        scroll(oracle, -1234);
+        scroll(list, -1234);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mBinds).isGreaterThan(25);
+        final int reads = indexed.mReads;
+        scroll(oracle, -1234);
+        scroll(list, -1234);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mReads).isEqualTo(reads);
+        indexed.mUnknown = -1;
+        indexed.mWrong = list.getPositionForView(list.getChildAt(0));
+        indexed.mGeneration++;
+        scroll(oracle, -1234);
+        scroll(list, -1234);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mReads).isGreaterThan(reads);
+        indexed.mWrong = -1;
+        indexed.notifyItemRangeChanged(800, 1, null);
+        indexed.mBinds = 0;
+        scroll(oracle, -1234);
+        scroll(list, -1234);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mBinds).isLessThanOrEqualTo(8);
+    }
+
+    @Test
+    public void childLayoutRequestAndViewportResizeInvalidateAnIndexDespiteStableGeneration() {
+        final ExactRows rows = new ExactRows(false);
+        final CountingListView list = list(R.layout.counting_list_view, rows);
+        scroll(list, -3000);
+        final int reads = rows.mReads;
+        list.getChildAt(0).requestLayout();
+        layout(list, 192);
+        scroll(list, -3000);
+        assertThat(rows.mReads).isGreaterThanOrEqualTo(reads + rows.mCount);
+        final int rebuilt = rows.mReads;
+        layout(list, 256);
+        scroll(list, -3000);
+        assertThat(rows.mReads).isGreaterThanOrEqualTo(rebuilt + rows.mCount);
+    }
+
+    @Test
+    public void aHugeVirtualAdapterUsesMeasuredWalkWithoutAllocatingPerItemMetadata() {
+        final ExactRows rows = new ExactRows(false);
+        rows.mCount = Integer.MAX_VALUE;
+        final CountingListView list = list(R.layout.counting_list_view, rows);
+        rows.mBinds = 0;
+        scroll(list, -4000);
+        assertThat(rows.mBinds).isGreaterThan(90);
+        assertThat(rows.mReads).isZero();
+    }
+
+    private CountingListView list(final int resource, final Rows rows) {
+        final CountingListView list = (CountingListView) View.inflate(mActivity, resource, null);
+        list.setAdapter(rows);
+        layout(list, 192);
+        return list;
+    }
+
+    private static void layout(final View list, final int width) {
+        list.forceLayout();
+        list.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(128, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, width, 128);
+    }
+
+    private static void scroll(final AbstractAdapterView<?, ?> list, final int delta) {
+        list.scrollForInput(delta);
+    }
+
+    private static void assertSameWindow(
+            final CountingListView oracle, final CountingListView list) {
+        assertThat(list.getChildCount()).isEqualTo(oracle.getChildCount());
+        for (int index = 0; index < list.getChildCount(); index++) {
+            final View row = list.getChildAt(index);
+            final View expected = oracle.getChildAt(index);
+            assertThat(list.getPositionForView(row)).isEqualTo(oracle.getPositionForView(expected));
+            assertThat(row.getLeft()).isEqualTo(expected.getLeft());
+            assertThat(row.getTop()).isEqualTo(expected.getTop());
+            assertThat(row.getRight()).isEqualTo(expected.getRight());
+            assertThat(row.getBottom()).isEqualTo(expected.getBottom());
+        }
+    }
+
+    private static class Rows extends IncrementalAdapter {
+        final boolean mVertical;
+        int mCount = 1000;
+        int mBinds;
+
+        Rows(final boolean vertical) {
+            mVertical = vertical;
+        }
+
+        static int extent(final int position) {
+            return position % 2 == 0 ? 32 : 48;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            mBinds++;
+            final View row = reusable == null ? new View(parent.getContext()) : reusable;
+            final int size = extent(position);
+            row.setLayoutParams(
+                    new ViewGroup.LayoutParams(mVertical ? 48 : size, mVertical ? size : 48));
+            return row;
+        }
+    }
+
+    private static final class ExactRows extends Rows implements ItemExtentProvider {
+        private int mReads;
+        private int mUnknown = -1;
+        private int mWrong = -1;
+        private long mGeneration;
+
+        ExactRows(final boolean vertical) {
+            super(vertical);
+        }
+
+        @Override
+        public int getItemExtent(
+                final int position, final ViewGroup viewport, final boolean vertical) {
+            assertThat(vertical).isEqualTo(mVertical);
+            mReads++;
+            if (position == mUnknown) return 0;
+            return extent(position) + (position == mWrong ? 1 : 0);
+        }
+
+        @Override
+        public long getItemExtentGeneration() {
+            return mGeneration;
+        }
+    }
+}

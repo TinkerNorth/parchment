@@ -19,6 +19,7 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     private static final int ONE_VIEW = 1;
     private long mItemStep;
+    private ItemExtentIndex mExtents;
 
     public ListLayoutManager(
             final ViewGroup viewGroup,
@@ -39,7 +40,12 @@ public class ListLayoutManager extends LayoutManager<View> {
                 || getCellSpacing() < 0
                 || !(mViewGroup instanceof AdapterView)) return false;
         final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
-        if (!(adapter instanceof FixedItemExtentProvider)) return false;
+        if (adapter instanceof FixedItemExtentProvider && prepareFixedIndex(adapter)) return true;
+        if (!(adapter instanceof ItemExtentProvider)) return false;
+        return prepareVariableIndex((ItemExtentProvider) adapter);
+    }
+
+    private boolean prepareFixedIndex(final Adapter adapter) {
         final int extent =
                 ((FixedItemExtentProvider) adapter)
                         .getFixedItemExtent(mViewGroup, isVerticalScroll());
@@ -51,19 +57,46 @@ public class ListLayoutManager extends LayoutManager<View> {
         return mItemStep > 0;
     }
 
+    private boolean prepareVariableIndex(final ItemExtentProvider provider) {
+        mItemStep = 0;
+        final int count = getCellCount();
+        if (count > ItemExtentIndex.MAX_ROWS) return false;
+        for (int index = 0; index < mCells.size(); index++) {
+            if (mCells.get(index).isLayoutRequested()) {
+                invalidatePixelIndex();
+                return false;
+            }
+        }
+        if (mExtents == null || !mExtents.matches(provider, count, this)) {
+            mExtents = new ItemExtentIndex(provider, count, this, mViewGroup);
+        }
+        for (int index = 0; index < mCells.size(); index++) {
+            final View row = mCells.get(index);
+            mExtents.observe(getPosition(row), getCellSize(row));
+        }
+        return mExtents.isKnown();
+    }
+
+    @Override
+    protected void invalidatePixelIndex() {
+        mExtents = null;
+    }
+
     @Override
     protected long getIndexedCellStart(final int cell) {
-        return cell * mItemStep;
+        return mItemStep == 0 ? mExtents.start(cell) : cell * mItemStep;
     }
 
     @Override
     protected int findIndexedCell(final long minimumNextStart, final int count) {
+        if (mItemStep == 0) return super.findIndexedCell(minimumNextStart, count);
         final long index = Math.floorDiv(minimumNextStart - 1, mItemStep);
         return (int) Math.max(0, Math.min(count - 1L, index));
     }
 
     @Override
     public void measure(final View view, final ViewGroup viewGroup) {
+        if (mExtents != null && view.isLayoutRequested()) invalidatePixelIndex();
         final int heightMeasureSpec = getChildHeightMeasureSpec(0);
         final int widthMeasureSpec = getChildWidthMeasureSpec(0);
 
@@ -217,6 +250,7 @@ public class ListLayoutManager extends LayoutManager<View> {
         final View view =
                 adapterViewManager.getView(
                         mViewGroup, adapterPosition, widthMeasureSpec, heightMeasureSpec);
+        if (mExtents != null) mExtents.observe(adapterPosition, getCellSize(view));
         return view;
     }
 
