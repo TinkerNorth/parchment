@@ -16,6 +16,7 @@ import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import java.util.concurrent.CountDownLatch;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
@@ -181,9 +182,14 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 mStart = frameTime;
                 if (mProbe != null) mProbe.start();
                 if (mSystemDrag) {
-                    mSurface.view().getLocationOnScreen(mInputOrigin);
-                    mInputOrigin[0] += mSurface.view().getWidth() - 10;
-                    mInputOrigin[1] += Cards.BREADTH / 2;
+                    final View target = mSurface.view();
+                    target.getLocationOnScreen(mInputOrigin);
+                    TouchInjector.positionStart(
+                            mInputOrigin,
+                            target.getWidth(),
+                            target.getHeight(),
+                            getWindowManager().getCurrentWindowMetrics(),
+                            ViewConfiguration.get(this).getScaledTouchSlop());
                     mInputReady.countDown();
                 }
             }

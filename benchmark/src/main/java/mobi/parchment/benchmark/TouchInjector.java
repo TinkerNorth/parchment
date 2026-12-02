@@ -6,11 +6,15 @@ package mobi.parchment.benchmark;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.WindowMetrics;
 import java.util.concurrent.TimeUnit;
 
 // Runs on the instrumentation thread with uptime-based spacing independent of Choreographer.
@@ -55,7 +59,7 @@ public final class TouchInjector extends Instrumentation {
             for (int i = 0; i <= TouchTrial.LEG_STEPS; i++) {
                 final long delay = down + (i + 1L) * gap - SystemClock.uptimeMillis();
                 if (delay > 0) SystemClock.sleep(delay);
-                x -= i == 0 ? slop + 6 : 6;
+                x -= i == 0 ? slop + TouchTrial.STEP_PX : TouchTrial.STEP_PX;
                 inject(down, MotionEvent.ACTION_MOVE, x, y);
             }
             for (int i = 0; i < 6; i++) {
@@ -72,6 +76,28 @@ public final class TouchInjector extends Instrumentation {
             result.putString("error", failure.toString());
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    static void positionStart(
+            final int[] origin,
+            final int width,
+            final int height,
+            final WindowMetrics window,
+            final int slop) {
+        final Rect bounds = window.getBounds();
+        final Insets gestures =
+                window.getWindowInsets().getInsets(WindowInsets.Type.systemGestures());
+        final int travel = slop + (1 + TouchTrial.LEG_STEPS) * TouchTrial.STEP_PX;
+        final int left = Math.max(origin[0], bounds.left);
+        final int firstX = Math.max(left + travel, bounds.left + gestures.left);
+        final int right = Math.min(origin[0] + width, bounds.right - gestures.right);
+        final int top = Math.max(origin[1], bounds.top + gestures.top);
+        final int bottom = Math.min(origin[1] + height, bounds.bottom - gestures.bottom);
+        if (firstX >= right || top >= bottom) {
+            throw new IllegalStateException("Window has no gesture-safe start for the full drag");
+        }
+        origin[0] = Math.max(firstX, right - 10);
+        origin[1] = Math.max(top, Math.min(origin[1] + height / 2, bottom - 1));
     }
 
     private void inject(final long down, final int action, final int x, final int y) {
