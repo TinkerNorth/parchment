@@ -500,10 +500,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int breadth = mScrollDirectionManager.getDrawBreadth(left, top, right, bottom);
         final int viewportEnd = size;
         final long movedStart = (long) previousOffset + mFrameDisplacement;
-        seekDisjointWindow(movedStart, viewportEnd);
+        final int sourceCell = mStartCellPosition;
+        final boolean indexed = seekDisjointWindow(movedStart, viewportEnd);
         if (movementFrame && !mCells.isEmpty()) {
             moveCells(mFrameDisplacement, viewportEnd, breadth);
         } else {
+            layoutCells(viewportEnd, breadth);
+        }
+
+        if (indexed && !measuredIndexIsValid()) {
+            // A newly bound destination can disprove the metadata used to reach it. Replay the
+            // same displacement from the original cell using the ordinary measured walk.
+            while (!mCells.isEmpty()) removeEdgeCell(mCells.size() - 1);
+            mStartCellPosition = sourceCell;
+            mOffset = (int) movedStart;
             layoutCells(viewportEnd, breadth);
         }
 
@@ -1143,11 +1153,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private void seekDisjointWindow(final long movedStart, final int viewportEnd) {
-        if (mCells.isEmpty()) return;
+    private boolean seekDisjointWindow(final long movedStart, final int viewportEnd) {
+        if (mCells.isEmpty()) return false;
         final long span = (long) mNextCellOffset - getCellStart(mCells.get(0)) - getCellSpacing();
-        if (movedStart <= viewportEnd && movedStart + span >= 0) return;
-        if (!preparePixelIndex()) return;
+        if (movedStart <= viewportEnd && movedStart + span >= 0) return false;
+        if (!preparePixelIndex()) return false;
         final long origin = getIndexedCellStart(mStartCellPosition);
         final int count = getCellCount();
         // Prepending walks from the trailing edge. A short circular adapter can occupy only one
@@ -1157,7 +1167,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         long pixel = origin - movedStart + edge;
         if (isCircular()) {
             final long cycle = getIndexedCellStart(count);
-            if (cycle <= 0) return;
+            if (cycle <= 0) return false;
             pixel = Math.floorMod(pixel, cycle);
             if (!prepend && pixel == 0 && getCellSpacing() == 0) pixel = cycle;
         }
@@ -1170,6 +1180,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mOffset = (int) Math.max(-Integer.MAX_VALUE / 2, Math.min(Integer.MAX_VALUE / 2, offset));
         mNextCellOffset = mOffset;
         mLayoutSize = 0;
+        return true;
+    }
+
+    protected boolean measuredIndexIsValid() {
+        return true;
     }
 
     protected int findIndexedCell(final long minimumNextStart, final int count) {

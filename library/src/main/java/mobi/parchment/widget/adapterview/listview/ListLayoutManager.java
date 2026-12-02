@@ -78,6 +78,11 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean measuredIndexIsValid() {
+        return mItemStep != 0 || (mExtents != null && mExtents.isKnown());
+    }
+
+    @Override
     protected void invalidatePixelIndex() {
         mExtents = null;
     }

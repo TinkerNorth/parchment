@@ -41,8 +41,12 @@ public class AdapterViewManager {
         private long mReuseCost;
 
         private long estimatedCost() {
-            if (mViews.isEmpty() || mReuseCost == 0) return mCreateCost;
-            return mReuseCost;
+            if (mReuseCost == 0 || mViews.isEmpty()) return mCreateCost;
+            if (!mViews.getFirst().mView.hasTransientState()) return mReuseCost;
+            for (final Entry donor : mViews) {
+                if (!donor.mView.hasTransientState()) return mReuseCost;
+            }
+            return mCreateCost;
         }
 
         private void record(final boolean reused, final long cost) {

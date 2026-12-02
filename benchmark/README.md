@@ -96,3 +96,17 @@ Each JSON log entry records binds, creates, measures, size-metadata reads, UI
 thread CPU nanoseconds and elapsed nanoseconds for the synchronous scroll call.
 Initialization, geometry assertions and logging are outside the timed interval.
 Times describe that run. The test gates geometry and operation counts.
+
+### Finite RecyclerView pattern parity
+
+`PatternRecyclerParityInstrumentedTest` runs the same finite two-column square
+pattern through GridPatternView, the optional PatternLayoutManager, and AndroidX
+GridLayoutManager. It checks every visible label and rectangle after scrolling,
+reversing, and jumping 48,000 px. It also flings the optional host through
+PatternSnapHelper and waits for its target group to settle at the padded start.
+
+```sh
+./gradlew :library:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=mobi.parchment.widget.adapterview.PatternRecyclerParityInstrumentedTest
+adb logcat -d -s ParchmentPatternBench:I
+```

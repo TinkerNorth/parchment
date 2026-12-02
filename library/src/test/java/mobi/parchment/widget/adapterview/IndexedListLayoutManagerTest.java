@@ -156,6 +156,28 @@ public final class IndexedListLayoutManagerTest {
         assertThat(indexed.mBinds).isLessThanOrEqualTo(8);
     }
 
+    @Test
+    public void
+            reverseJumpThatFirstObservesTheWrongDestinationExtentUsesMeasuredGeometryImmediately() {
+        final Rows measured = new Rows(false);
+        final ExactRows indexed = new ExactRows(false);
+        final CountingListView oracle = list(R.layout.counting_list_view, measured);
+        final CountingListView list = list(R.layout.counting_list_view, indexed);
+        scroll(oracle, -10_000);
+        scroll(list, -10_000);
+        scroll(oracle, 6_003);
+        final int lastIndex = oracle.getChildCount() - 1;
+        indexed.mWrong = oracle.getPositionForView(oracle.getChildAt(lastIndex));
+        indexed.mGeneration++;
+        scroll(list, 6_003);
+        assertSameWindow(oracle, list);
+        indexed.mBinds = 0;
+        scroll(oracle, -1000);
+        scroll(list, -1000);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mBinds).isGreaterThan(20);
+    }
+
     private CountingListView list(final int resource, final Rows rows) {
         final CountingListView list = (CountingListView) View.inflate(mActivity, resource, null);
         list.setAdapter(rows);
