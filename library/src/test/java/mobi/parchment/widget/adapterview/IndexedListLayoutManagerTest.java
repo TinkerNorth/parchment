@@ -121,6 +121,41 @@ public final class IndexedListLayoutManagerTest {
         assertThat(rows.mReads).isZero();
     }
 
+    @Test
+    public void circularPrefixesRemainExactBeyondTheIntegerPixelRange() {
+        final ExactRows rows = new ExactRows(false);
+        rows.mCount = 60_000;
+        rows.mScale = 1500;
+        final CountingListView list = list(R.layout.counting_circular_list_view, rows);
+        final int start = list.mLayoutManager.getViewForPosition(0).getLeft();
+        rows.mBinds = 0;
+        for (int jump = 0; jump < 3; jump++) scroll(list, -1_200_000_000);
+        assertThat(list.getFirstVisiblePosition()).isZero();
+        assertThat(list.mLayoutManager.getViewForPosition(0).getLeft()).isEqualTo(start);
+        assertThat(rows.mReads).isEqualTo(rows.mCount);
+        assertThat(rows.mBinds).isLessThanOrEqualTo(6);
+    }
+
+    @Test
+    public void changedOffscreenSizeUpdatesTheNextPixelDestinationAfterAPayload() {
+        final Rows measured = new Rows(false);
+        final ExactRows indexed = new ExactRows(false);
+        final CountingListView oracle = list(R.layout.counting_list_view, measured);
+        final CountingListView list = list(R.layout.counting_list_view, indexed);
+        scroll(oracle, -700);
+        scroll(list, -700);
+        measured.mLarge = 83;
+        indexed.mLarge = 83;
+        measured.notifyItemRangeChanged(83, 1, "size");
+        indexed.notifyItemRangeChanged(83, 1, "size");
+        indexed.mBinds = 0;
+        scroll(oracle, -7000);
+        scroll(list, -7000);
+        assertSameWindow(oracle, list);
+        assertThat(indexed.mReads).isEqualTo(2 * indexed.mCount);
+        assertThat(indexed.mBinds).isLessThanOrEqualTo(8);
+    }
+
     private CountingListView list(final int resource, final Rows rows) {
         final CountingListView list = (CountingListView) View.inflate(mActivity, resource, null);
         list.setAdapter(rows);
@@ -158,13 +193,15 @@ public final class IndexedListLayoutManagerTest {
         final boolean mVertical;
         int mCount = 1000;
         int mBinds;
+        int mScale = 1;
+        int mLarge = -1;
 
         Rows(final boolean vertical) {
             mVertical = vertical;
         }
 
-        static int extent(final int position) {
-            return position % 2 == 0 ? 32 : 48;
+        final int extent(final int position) {
+            return (position % 2 == 0 ? 32 : 48) * mScale + (position == mLarge ? 577 : 0);
         }
 
         @Override
