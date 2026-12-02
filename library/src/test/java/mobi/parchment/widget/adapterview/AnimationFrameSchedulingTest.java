@@ -96,6 +96,18 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void prefetchUsesTheEarlierOfThePreferredDeadlineAndTheReservedNextCallback() {
+        final long start = 1_000_000_000L;
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 3_000_000))
+                .isEqualTo(start + 3_000_000);
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 20_000_000))
+                .isEqualTo(start + 9_000_000);
+        assertThat(AdjacentPrefetch.deadline(start, 100f, Long.MAX_VALUE))
+                .isEqualTo(start + 9_000_000);
+        assertThat(AdjacentPrefetch.deadline(start, 0f, Long.MAX_VALUE)).isZero();
+    }
+
+    @Test
     public void firstLayout_centersTheFirstCell() {
         assertThat(mListView.getChildCount()).isGreaterThan(0);
         assertThat(firstChild().getLeft()).isEqualTo(100);

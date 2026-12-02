@@ -95,6 +95,73 @@ public final class JumpCacheLayoutManagerTest {
     }
 
     @Test
+    public void pairedPrefetchBindsBothMissingTilesOnceAndReusesThemOnEntry() {
+        mGrid.setItemPrefetchCount(2);
+        mGrid.setItemViewCacheSize(8);
+        enterPairOnNextStep();
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        final int before = mTiles.mBinds;
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds - before).isEqualTo(2);
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds - before).isEqualTo(2);
+        assertThat(manager.getViewForPosition(1)).isNull();
+        assertThat(manager.getViewForPosition(2)).isNull();
+        ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
+        assertThat(mTiles.mBinds - before).isEqualTo(2);
+        assertThat(manager.getViewForPosition(2)).isNotNull();
+    }
+
+    @Test
+    public void aSecondCandidateCannotEvictTheFirstEvenAcrossCallbacks() {
+        mGrid.setItemPrefetchCount(2);
+        mGrid.setItemViewCacheSize(1);
+        enterPairOnNextStep();
+        final int before = mTiles.mBinds;
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds - before).isOne();
+    }
+
+    @Test
+    public void pairedPrefetchKeepsBothReturningBindings() {
+        mGrid.setItemPrefetchCount(2);
+        aPrefetchedPageReversalBindsOnlyEnteringTilesWithinTheTwoTileCache();
+    }
+
+    @Test
+    public void disablingPrefetchAndReenablingWithTheBooleanRestoresASingleCandidate() {
+        mGrid.setItemPrefetchCount(2);
+        mGrid.setItemViewCacheSize(8);
+        enterPairOnNextStep();
+        final int before = mTiles.mBinds;
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        mGrid.setItemPrefetchCount(0);
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds).isEqualTo(before);
+        mGrid.setItemPrefetchEnabled(true);
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds - before).isOne();
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void aThirdCandidateIsRejected() {
+        mGrid.setItemPrefetchCount(3);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void aNegativeCandidateCountIsRejected() {
+        mGrid.setItemPrefetchCount(-1);
+    }
+
+    private void enterPairOnNextStep() {
+        moveFrames(-8, 15);
+        ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
+        assertThat(mGrid.getLayoutManager().adjacentPosition(-8)).isOne();
+    }
+
+    @Test
     public void aRetypedTileAtTheReversalEdgeGetsItsNewBinding() {
         mGrid.setItemViewCacheSize(2);
         moveFrames(-8, 24);

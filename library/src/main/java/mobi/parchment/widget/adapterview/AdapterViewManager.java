@@ -28,7 +28,8 @@ public class AdapterViewManager {
     private int mPriorBindings;
     private int mPriorBindingBudget = NO_BOUND_JUMP;
     private int mCacheSize;
-    private boolean mPrefetchEnabled;
+    private int mPrefetchCount;
+    private int mBindingGeneration;
 
     private static final class Pool {
         private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
@@ -93,7 +94,18 @@ public class AdapterViewManager {
     }
 
     public void setItemPrefetchEnabled(final boolean enabled) {
-        mPrefetchEnabled = enabled;
+        setPrefetchCount(enabled ? 1 : 0);
+    }
+
+    int getPrefetchCount() {
+        return mPrefetchCount;
+    }
+
+    void setPrefetchCount(final int count) {
+        if (count < 0 || count > 2) {
+            throw new IllegalArgumentException("Item prefetch count must be between 0 and 2");
+        }
+        mPrefetchCount = count;
         trimBoundViews(capacity());
     }
 
@@ -148,7 +160,7 @@ public class AdapterViewManager {
     }
 
     private int capacity() {
-        return mPrefetchEnabled ? Math.max(1, mCacheSize) : mCacheSize;
+        return mPrefetchCount != 0 ? Math.max(1, mCacheSize) : mCacheSize;
     }
 
     void beginJump(final int outgoingViewCount, final boolean bindingsAreCurrent) {
@@ -207,6 +219,7 @@ public class AdapterViewManager {
     }
 
     void invalidateBoundViews() {
+        mBindingGeneration++;
         finishJump();
         trimBoundViews(0);
     }
@@ -265,19 +278,30 @@ public class AdapterViewManager {
         return mBound.get(0).mPosition;
     }
 
-    void prefetch(
+    boolean prefetch(
             final ViewGroup parent,
             final int position,
             final int width,
             final int height,
             final long deadline) {
-        if (!mPrefetchEnabled || position < 0 || position >= getAdapterCount()) return;
+        if (mPrefetchCount == 0 || position < 0 || position >= getAdapterCount()) return false;
+        final int generation = mBindingGeneration;
         final int type = mAdapter.getItemViewType(position);
-        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || cachedIndex(position, type) >= 0) return;
+        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
+        if (cachedIndex(position, type) >= 0) return true;
         final long estimate = mScrap.get(type).estimatedCost();
-        if (estimate == 0 || deadline - nanoTime() <= estimate) return;
+        if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
         final View view = getView(parent, position, width, height);
+        if (generation != mBindingGeneration || mPrefetchCount == 0) {
+            discard(view);
+            return false;
+        }
+        if (view.hasTransientState()) {
+            discard(view);
+            return false;
+        }
         recycleDetached(view);
+        return true;
     }
 
     long nanoTime() {
@@ -306,14 +330,14 @@ public class AdapterViewManager {
         final Pool pool = type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.get(type);
         final Entry scrap = pool == null ? null : takeScrap(pool, type);
         final View convert = scrap == null ? null : scrap.mView;
-        final long start = mPrefetchEnabled ? nanoTime() : 0;
+        final long start = mPrefetchCount != 0 ? nanoTime() : 0;
         final View view = mAdapter.getView(position, convert, viewGroup);
         final boolean reused = view == convert && scrap != null;
         final Entry entry = reused ? scrap : new Entry(view, type);
         entry.mPosition = position;
         entry.mId = stableIdAt(position);
         takeView(entry, widthMeasureSpec, heightMeasureSpec, !reused);
-        if (mPrefetchEnabled && pool != null) pool.record(reused, nanoTime() - start);
+        if (mPrefetchCount != 0 && pool != null) pool.record(reused, nanoTime() - start);
         return view;
     }
 
@@ -364,6 +388,7 @@ public class AdapterViewManager {
     }
 
     public void setAdapter(final Adapter adapter) {
+        mBindingGeneration++;
         mDataSetObserverManager.setAdapter(adapter);
         mAdapter = adapter;
 

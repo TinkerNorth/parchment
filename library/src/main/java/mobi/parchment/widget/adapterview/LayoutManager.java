@@ -1275,6 +1275,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return adjacentCellPosition(displacement);
     }
 
+    protected int findSecondAdjacentPosition(
+            final int displacement, final int viewportEnd, final int eviction, final int first) {
+        return INVALID_POSITION;
+    }
+
     private int adjacentCellPosition(final int displacement) {
         final int count = getCellCount();
         if (mCells.size() >= count) return INVALID_POSITION;
@@ -1290,7 +1295,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mAdapterViewManager.nanoTime() >= deadline) return;
         final int position = adjacentPosition(displacement);
         if (position == INVALID_POSITION) return;
-        mAdapterViewManager.prefetch(
+        if (!prefetchPosition(position, deadline)) return;
+        if (mAdapterViewManager.getPrefetchCount() < 2 || !usesViewportTiles()) return;
+        if (mAdapterViewManager.nanoTime() >= deadline || mCells.isEmpty()) return;
+        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+        if (eviction == position) return;
+        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+        final int second =
+                findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
+        if (second != INVALID_POSITION) prefetchPosition(second, deadline);
+    }
+
+    private boolean prefetchPosition(final int position, final long deadline) {
+        return mAdapterViewManager.prefetch(
                 mViewGroup,
                 position,
                 getChildWidthMeasureSpec(position),

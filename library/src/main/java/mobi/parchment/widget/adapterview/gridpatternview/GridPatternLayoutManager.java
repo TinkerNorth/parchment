@@ -372,16 +372,28 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     @Override
     protected int findAdjacentPosition(
             final int displacement, final int viewportEnd, final int eviction) {
+        return findEnteringTile(displacement, viewportEnd, eviction, INVALID_POSITION);
+    }
+
+    @Override
+    protected int findSecondAdjacentPosition(
+            final int displacement, final int viewportEnd, final int eviction, final int first) {
+        return findEnteringTile(displacement, viewportEnd, eviction, first);
+    }
+
+    private int findEnteringTile(
+            final int displacement, final int viewportEnd, final int eviction, final int skip) {
         if (Math.abs((long) displacement) > viewportEnd) return INVALID_POSITION;
         if (eviction != INVALID_POSITION
-                && tileEnteringViewport(-displacement, viewportEnd, eviction) == eviction) {
+                && tileEnteringViewport(-displacement, viewportEnd, eviction, INVALID_POSITION)
+                        == eviction) {
             return INVALID_POSITION;
         }
-        return tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION);
+        return tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION, skip);
     }
 
     private int tileEnteringViewport(
-            final int displacement, final int viewportEnd, final int wanted) {
+            final int displacement, final int viewportEnd, final int wanted, final int skip) {
         final boolean forward = displacement < 0;
         final GridPatternGroup group = mCells.get(forward ? mCells.size() - 1 : 0);
         final int edge = forward ? viewportEnd : 0;
@@ -397,6 +409,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                         low - start,
                         high - start,
                         wanted,
+                        skip,
                         group);
         if (tile != INVALID_POSITION) return tile;
 
@@ -417,7 +430,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                         mGridPatternLayoutManagerAttributes.getRatio());
         final long neighborStart = forward ? boundary : boundary - groupExtent(geometry, count);
         return tileIntersecting(
-                geometry, first, count, low - neighborStart, high - neighborStart, wanted, null);
+                geometry,
+                first,
+                count,
+                low - neighborStart,
+                high - neighborStart,
+                wanted,
+                skip,
+                null);
     }
 
     private int tileIntersecting(
@@ -427,6 +447,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final long low,
             final long high,
             final int wanted,
+            final int skip,
             final GridPatternGroup drawn) {
         if (wanted != INVALID_POSITION) {
             final int index = wanted - first;
@@ -439,6 +460,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 tile >= 0;
                 tile = mVisibleTiles.nextSetBit(tile + 1)) {
             final int position = first + tile;
+            if (position == skip) continue;
             if (drawn != null ? drawn.viewForTile(tile) == null : !isPinned(position))
                 return position;
         }

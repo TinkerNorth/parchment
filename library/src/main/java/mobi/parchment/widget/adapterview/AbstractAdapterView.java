@@ -235,6 +235,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setSelection(final int position) {
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        cancelPrefetch();
         layoutManager.setSelected(position, this);
         requestLayout();
         invalidate();
@@ -294,12 +295,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     /** Allows the UI thread to prepare the next row when a frame has sufficient time remaining. */
     public void setItemPrefetchEnabled(final boolean enabled) {
+        setItemPrefetchCount(enabled ? 1 : 0);
+    }
+
+    /**
+     * Sets the maximum number of adjacent items to prepare after a frame (0, 1 or 2). A second item
+     * is considered only by the built-in patterned viewport and uses the same cache budget.
+     */
+    public void setItemPrefetchCount(final int count) {
+        mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(count);
         cancelPrefetch();
-        mAdapterViewInitializer.getAdapterViewManager().setItemPrefetchEnabled(enabled);
         mPrefetch =
-                enabled
-                        ? new AdjacentPrefetch(this, mAdapterViewInitializer.getLayoutManager())
-                        : null;
+                count == 0
+                        ? null
+                        : AdjacentPrefetch.create(this, mAdapterViewInitializer.getLayoutManager());
     }
 
     private void cancelPrefetch() {
@@ -498,7 +507,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 reportTheSelectionAtRest(layoutManager);
                 break;
         }
-        if (mPrefetch != null && movementFrame) mPrefetch.schedule(frameDisplacement);
+        if (mPrefetch != null) mPrefetch.schedule(movementFrame ? frameDisplacement : 0);
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
@@ -619,6 +628,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final int scrollForInput(final int displacement) {
+        cancelPrefetch();
         final Animation animation =
                 mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
@@ -876,8 +886,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
-            if (!update.changesStructure()) return;
             mView.cancelPrefetch();
+            if (!update.changesStructure()) return;
             mView.refreshAdapterFocus();
             mView.updateTheEmptyViewVisibility();
         }
