@@ -35,6 +35,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private Surface mSurface;
     private int mFlingVelocity;
     private int mCacheSize;
+    private int mPrefetchCount;
     private String mCase;
     private String mEngine;
     private String mToken;
@@ -61,6 +62,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         mFlingVelocity = getMatchedFlingVelocity();
         final Cards cards = new Cards(pattern);
         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
+        mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
         mSurface = createSurface(cards);
         final FrameLayout container = new FrameLayout(this);
         final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
@@ -83,7 +85,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             case "recycler":
                 return new Surface.AndroidX(this, cards);
             default:
-                return new Surface.Parchment(this, cards, mCacheSize);
+                return new Surface.Parchment(this, cards, mCacheSize, mPrefetchCount);
         }
     }
 
@@ -242,6 +244,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             result.put("start_px", mInitial);
             result.put("attached", mSurface.cardCount());
             if (mSurface instanceof Surface.Parchment) {
+                result.put("requested_prefetch_count", mPrefetchCount);
                 result.put("cache_size", BenchmarkAdapter.effectiveCacheSize(mCacheSize));
             }
             if (getIntent().getBooleanExtra("page_control", false)) {

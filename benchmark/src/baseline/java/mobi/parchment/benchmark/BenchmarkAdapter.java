@@ -16,7 +16,7 @@ abstract class BenchmarkAdapter extends BaseAdapter {
         return DEFAULT_CACHE_SIZE;
     }
 
-    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize) {}
+    static void configure(final AbstractAdapterView<?, ?> view, final int cacheSize, final int prefetchCount) {}
 
     static void recordCache(final AdapterViewManager manager, final JSONObject result)
             throws ReflectiveOperationException, JSONException {
