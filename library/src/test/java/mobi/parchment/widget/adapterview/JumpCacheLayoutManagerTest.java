@@ -126,6 +126,25 @@ public final class JumpCacheLayoutManagerTest {
     }
 
     @Test
+    public void preparingAMissingTileCannotEvictItsAlreadyCachedEnteringSibling() {
+        mGrid.setItemPrefetchCount(2);
+        mGrid.setItemViewCacheSize(2);
+        enterPairOnNextStep();
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        final AdapterViewManager recycler = manager.getAdapterViewManager();
+        final int spec = View.MeasureSpec.makeMeasureSpec(HEIGHT / 2, View.MeasureSpec.EXACTLY);
+        final View sibling = recycler.getView(mGrid, 2, spec, spec);
+        recycler.recycleDetached(sibling);
+        recycler.recycleDetached(recycler.getView(mGrid, NEAR, spec, spec));
+        final int before = mTiles.mBinds;
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        assertThat(mTiles.mBinds).isEqualTo(before);
+        ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
+        assertThat(mTiles.mBinds - before).isOne();
+        assertThat(manager.getViewForPosition(2)).isSameAs(sibling);
+    }
+
+    @Test
     public void pairedPrefetchKeepsBothReturningBindings() {
         mGrid.setItemPrefetchCount(2);
         aPrefetchedPageReversalBindsOnlyEnteringTilesWithinTheTwoTileCache();

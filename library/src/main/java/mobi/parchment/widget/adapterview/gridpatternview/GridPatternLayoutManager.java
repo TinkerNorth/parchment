@@ -384,12 +384,17 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private int findEnteringTile(
             final int displacement, final int viewportEnd, final int eviction, final int skip) {
         if (Math.abs((long) displacement) > viewportEnd) return INVALID_POSITION;
-        if (eviction != INVALID_POSITION
-                && tileEnteringViewport(-displacement, viewportEnd, eviction, INVALID_POSITION)
+        final int entering =
+                tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION, skip);
+        if (entering == INVALID_POSITION || eviction == INVALID_POSITION || eviction == entering) {
+            return entering;
+        }
+        if (tileEnteringViewport(-displacement, viewportEnd, eviction, INVALID_POSITION) == eviction
+                || tileEnteringViewport(displacement, viewportEnd, eviction, INVALID_POSITION)
                         == eviction) {
             return INVALID_POSITION;
         }
-        return tileEnteringViewport(displacement, viewportEnd, INVALID_POSITION, skip);
+        return entering;
     }
 
     private int tileEnteringViewport(
