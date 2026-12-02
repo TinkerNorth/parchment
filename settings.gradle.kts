@@ -26,3 +26,4 @@ rootProject.name = "parchment"
 include(":library")
 include(":sample")
 include(":benchmark")
+include(":recyclerview")

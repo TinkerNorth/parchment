@@ -6,7 +6,7 @@ plugins {
 
 spotless {
     java {
-        target("library/src/**/*.java", "sample/src/**/*.java", "benchmark/src/**/*.java")
+        target("library/src/**/*.java", "sample/src/**/*.java", "benchmark/src/**/*.java", "recyclerview/src/**/*.java")
         targetExclude("**/build/**")
         googleJavaFormat(libs.versions.googleJavaFormat.get()).aosp().reflowLongStrings()
         licenseHeaderFile(rootProject.file("config/spotless/license-header.java"))
