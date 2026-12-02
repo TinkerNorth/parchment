@@ -222,7 +222,7 @@ public class GridPatternGroupDefinition {
         return offsetWithSpacing(left, cellSpacing);
     }
 
-    private static int offsetWithSpacing(final int offset, final int cellSpacing) {
+    static int offsetWithSpacing(final int offset, final int cellSpacing) {
         final long spacedOffset = (long) offset + cellSpacing;
         return (int) Math.min(spacedOffset, Integer.MAX_VALUE);
     }
@@ -264,9 +264,19 @@ public class GridPatternGroupDefinition {
             final boolean across,
             final int start,
             final int count) {
+        return pixelSpan(availableBreadth(viewGroup), cellSpacing, ratio, across, start, count);
+    }
+
+    final int pixelSpan(
+            final int breadth,
+            final int cellSpacing,
+            final float ratio,
+            final boolean across,
+            final int start,
+            final int count) {
         final long end = (long) start + count;
-        final int startPixel = pixelEdge(viewGroup, cellSpacing, ratio, across, start, Edge.START);
-        final int endPixel = pixelEdge(viewGroup, cellSpacing, ratio, across, end, Edge.END);
+        final int startPixel = pixelEdge(breadth, cellSpacing, ratio, across, start, Edge.START);
+        final int endPixel = pixelEdge(breadth, cellSpacing, ratio, across, end, Edge.END);
         return Math.max(0, endPixel - startPixel);
     }
 
@@ -277,6 +287,19 @@ public class GridPatternGroupDefinition {
                 new PatternGeometry(this, viewport, mIsVerticalScroll, breadth, spacing, ratio);
         if (mPrivateSnapshot) mGeometry = geometry;
         return geometry;
+    }
+
+    final PatternGeometry geometry(final int breadth, final int spacing, final float ratio) {
+        return new PatternGeometry(this, null, mIsVerticalScroll, breadth, spacing, ratio);
+    }
+
+    final int pixelStart(
+            final int breadth,
+            final int spacing,
+            final float ratio,
+            final boolean across,
+            final int line) {
+        return pixelEdge(breadth, spacing, ratio, across, line, Edge.START);
     }
 
     private int availableBreadth(final ViewGroup viewGroup) {
@@ -292,7 +315,16 @@ public class GridPatternGroupDefinition {
             final boolean across,
             final long line,
             final Edge edge) {
-        final int breadth = availableBreadth(viewGroup);
+        return pixelEdge(availableBreadth(viewGroup), cellSpacing, ratio, across, line, edge);
+    }
+
+    private int pixelEdge(
+            final int breadth,
+            final int cellSpacing,
+            final float ratio,
+            final boolean across,
+            final long line,
+            final Edge edge) {
         final int units = mIsVerticalScroll ? mWidth : mHeight;
         if (units <= 0 || line == 0) return 0;
         final long gapCount = units - 1L;

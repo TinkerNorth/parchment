@@ -33,12 +33,39 @@ final class PatternGeometry {
         int maximumRight = 0;
         int maximumBottom = 0;
         for (int index = 0; index < mTiles.length; index++) {
-            final int left = definition.getItemLeft(viewport, spacing, ratio, index);
-            final int top = definition.getItemTop(viewport, spacing, ratio, index);
-            final int width = definition.getItemWidth(viewport, spacing, ratio, index);
-            final int height = definition.getItemHeight(viewport, spacing, ratio, index);
-            final int leftOffset = definition.getLeftOffset(viewport, spacing, ratio, index);
-            final int topOffset = definition.getTopOffset(viewport, spacing, ratio, index);
+            final GridPatternItemDefinition item = definition.itemAt(index);
+            final int left =
+                    definition.pixelStart(breadth, spacing, ratio, vertical, item.getLeft());
+            final int top =
+                    definition.pixelStart(breadth, spacing, ratio, !vertical, item.getTop());
+            final int width;
+            final int height;
+            final int leftOffset;
+            final int topOffset;
+            if (viewport == null) {
+                width =
+                        definition.pixelSpan(
+                                breadth, spacing, ratio, vertical, item.getLeft(), item.getWidth());
+                height =
+                        definition.pixelSpan(
+                                breadth,
+                                spacing,
+                                ratio,
+                                !vertical,
+                                item.getTop(),
+                                item.getHeight());
+                leftOffset =
+                        vertical
+                                ? GridPatternGroupDefinition.offsetWithSpacing(left, spacing)
+                                : left;
+                topOffset =
+                        vertical ? top : GridPatternGroupDefinition.offsetWithSpacing(top, spacing);
+            } else {
+                width = definition.getItemWidth(viewport, spacing, ratio, index);
+                height = definition.getItemHeight(viewport, spacing, ratio, index);
+                leftOffset = definition.getLeftOffset(viewport, spacing, ratio, index);
+                topOffset = definition.getTopOffset(viewport, spacing, ratio, index);
+            }
             minimumLeft = Math.min(minimumLeft, leftOffset);
             minimumTop = Math.min(minimumTop, topOffset);
             maximumRight = Math.max(maximumRight, leftOffset + width);
