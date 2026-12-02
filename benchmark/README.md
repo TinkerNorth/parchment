@@ -110,3 +110,19 @@ PatternSnapHelper and waits for its target group to settle at the padded start.
   -Pandroid.testInstrumentationRunnerArguments.class=mobi.parchment.widget.adapterview.PatternRecyclerParityInstrumentedTest
 adb logcat -d -s ParchmentPatternBench:I
 ```
+
+For the reconstructed styled-listing count and preparation experiments, run
+the original fixture entry points through the current host capture:
+
+```sh
+python3 scripts/run_styled_fixture.py /tmp/styled-paired/work/scripts/paired_styled_prefetch.py \
+  --serial "$SERIAL" --apk /tmp/styled-paired/integrated-paired.apk \
+  --output /tmp/count.samples.jsonl --warmups 1 --repetitions 8
+python3 scripts/run_styled_fixture.py /tmp/styled-prepared/work/scripts/prepared_styled.py \
+  --serial "$SERIAL" --apk /tmp/styled-prepared/integrated-prepared.apk \
+  --output /tmp/prepared.samples.jsonl --warmups 1 --repetitions 8
+```
+
+The wrapper uses the original APK, comparison, arm ordering, extras and output
+schema. The current host waits for a unique marker on its live log stream before
+launching each trial. Use a new output path on each run.
