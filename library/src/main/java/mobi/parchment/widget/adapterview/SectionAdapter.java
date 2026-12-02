@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import android.database.DataSetObserver;
+import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
@@ -20,7 +21,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /** Presents a sequence of platform adapters as one adapter. */
-public final class SectionAdapter extends IncrementalAdapter {
+public final class SectionAdapter extends IncrementalAdapter implements StableIdLookup {
     /** Determines how child item IDs identify rows in the composite. */
     public enum StableIdMode {
         /** The composite reports that its IDs are unstable. */
@@ -42,6 +43,7 @@ public final class SectionAdapter extends IncrementalAdapter {
     private static final int NO_NAMESPACE = -1;
     private final boolean[] mUsedTypes;
     private final StableIdMode mStableIdMode;
+    private final SparseArray<Section> mKeyedSections;
     private final ViewTypeMode mViewTypeMode;
     private final List<Section> mSections = new ArrayList<>();
     private final Map<View, Type> mBindings = new WeakHashMap<>();
@@ -73,6 +75,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         if (viewTypeCapacity < 1) throw new IllegalArgumentException("Empty view type capacity");
         mUsedTypes = new boolean[viewTypeCapacity];
         mStableIdMode = Objects.requireNonNull(stableIdMode);
+        mKeyedSections = stableIdMode == StableIdMode.ISOLATED ? new SparseArray<>() : null;
         mViewTypeMode = Objects.requireNonNull(viewTypeMode);
     }
 
@@ -92,10 +95,8 @@ public final class SectionAdapter extends IncrementalAdapter {
     public void insertSection(final int index, final Adapter adapter, final int sectionKey) {
         if (mStableIdMode != StableIdMode.ISOLATED || sectionKey < 0)
             throw new IllegalArgumentException("A nonnegative section key requires isolated IDs");
-        for (final Section section : mSections) {
-            if (section.mKey == sectionKey)
-                throw new IllegalArgumentException("Duplicate section key");
-        }
+        if (mKeyedSections.get(sectionKey) != null)
+            throw new IllegalArgumentException("Duplicate section key");
         installSection(index, adapter, sectionKey);
     }
 
@@ -117,6 +118,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         final Section section =
                 new Section(this, adapter, allocateTypes(adapter.getViewTypeCount()), sectionKey);
         mSections.add(index, section);
+        if (mKeyedSections != null) mKeyedSections.put(sectionKey, section);
         if (adapter instanceof SectionAdapter) {
             ((SectionAdapter) adapter).mOwner = new WeakReference<>(this);
         }
@@ -133,6 +135,7 @@ public final class SectionAdapter extends IncrementalAdapter {
         final long count = rowCount(section.mAdapter);
         if (mObservers > 0) section.mAdapter.unregisterDataSetObserver(section);
         mSections.remove(index);
+        if (mKeyedSections != null) mKeyedSections.remove(section.mKey);
         invalidateIndex();
         if (section.mAdapter instanceof SectionAdapter) {
             ((SectionAdapter) section.mAdapter).mOwner.clear();
@@ -375,6 +378,42 @@ public final class SectionAdapter extends IncrementalAdapter {
     @Override
     public boolean hasStableIds() {
         return mStableIdMode != StableIdMode.NONE;
+    }
+
+    @Override
+    public int positionForStableId(final long id) {
+        if (mStableIdMode == StableIdMode.NONE) return LayoutManager.INVALID_POSITION;
+        if (mStableIdMode == StableIdMode.ISOLATED) return isolatedPosition(id);
+        return sharedPosition(id);
+    }
+
+    private int isolatedPosition(final long id) {
+        final int key = (int) (id >>> Integer.SIZE);
+        final Section section = mKeyedSections.get(key);
+        if (section == null) return LayoutManager.INVALID_POSITION;
+        return positionInSection(section, (int) id);
+    }
+
+    private int sharedPosition(final long id) {
+        final int indexed = searchSections(id, true);
+        if (indexed != LayoutManager.INVALID_POSITION) return indexed;
+        return searchSections(id, false);
+    }
+
+    private int searchSections(final long id, final boolean indexed) {
+        for (final Section section : mSections) {
+            if ((section.mAdapter instanceof StableIdLookup) != indexed) continue;
+            final int position = positionInSection(section, id);
+            if (position != LayoutManager.INVALID_POSITION) return position;
+        }
+        return LayoutManager.INVALID_POSITION;
+    }
+
+    private int positionInSection(final Section section, final long childId) {
+        final Adapter adapter = section.mAdapter;
+        final int local = AdapterViewManager.findStableId(adapter, childId, adapter.getCount());
+        if (local == LayoutManager.INVALID_POSITION) return local;
+        return checkedOffset(rowCountBefore(section) + local);
     }
 
     @Override

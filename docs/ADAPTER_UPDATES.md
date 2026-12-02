@@ -61,6 +61,8 @@ feed.insertSection(1, body, 2);
 
 In `StableIdMode.ISOLATED`, each installed section needs a unique nonnegative `int` key and each child must provide stable IDs in the signed 32-bit range. The composite places the section key in the upper 32 bits and the child ID's bits in the lower 32. Lookup rejects a child ID outside that range. Give a recreated logical section its original key, regardless of index. Use a fresh key for a different logical section. For applications with full-width, globally unique IDs, `StableIdMode.SHARED` preserves all 64 bits. Use the two-argument `insertSection` in `SHARED` and `NONE` modes.
 
+Stable-ID lookup in an isolated composite decodes the key and searches the owning section. A shared-ID composite checks children that implement `StableIdLookup` first. If none contains the ID, it searches the ordinary child adapters in section order. Both modes validate the row ID at an index returned by a child.
+
 With `ViewTypeMode.SHARED`, reserve capacity for the largest child type count. Equal local type numbers across sections must describe interchangeable row views. A row passed to another section gets a full bind before that section can receive payloads. Parchment unbinds rows as they enter typed scrap and releases discarded rows through their own `RowLifecycle` callbacks. A child may decline a recycled view. Ignored and unknown types receive a fresh bind. Nested composites enforce their own recycling policies.
 
 Each adapter instance may appear once in a composition tree. A nested `SectionAdapter` belongs to one parent until removed. Separate top-level compositions may use the same leaf adapter. The composite checks the whole tree before installing a section, including additions made inside an attached child.

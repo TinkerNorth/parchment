@@ -187,14 +187,17 @@ public class AdapterViewManager {
         final int count = getAdapterCount();
         if (previous >= 0 && previous < count && mAdapter.getItemId(previous) == id.longValue())
             return previous;
-        if (mAdapter instanceof StableIdLookup) {
-            final int indexed = ((StableIdLookup) mAdapter).positionForStableId(id);
+        return findStableId(mAdapter, id, count);
+    }
+
+    static int findStableId(final Adapter adapter, final long id, final int count) {
+        if (adapter instanceof StableIdLookup) {
+            final int indexed = ((StableIdLookup) adapter).positionForStableId(id);
             if (indexed == LayoutManager.INVALID_POSITION) return indexed;
-            if (indexed >= 0 && indexed < count && mAdapter.getItemId(indexed) == id.longValue())
-                return indexed;
+            if (indexed >= 0 && indexed < count && adapter.getItemId(indexed) == id) return indexed;
         }
         for (int position = 0; position < count; position++) {
-            if (mAdapter.getItemId(position) == id.longValue()) return position;
+            if (adapter.getItemId(position) == id) return position;
         }
         return LayoutManager.INVALID_POSITION;
     }
