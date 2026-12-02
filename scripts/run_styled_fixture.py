@@ -11,8 +11,8 @@ def main():
     if len(sys.argv) < 2:
         raise SystemExit("Usage: run_styled_fixture.py RECONSTRUCTED_RUNNER [RUNNER_ARGS...]")
     runner = Path(sys.argv[1]).resolve()
-    if runner.name not in ("paired_styled_prefetch.py", "prepared_styled.py"):
-        raise SystemExit("Expected the reconstructed paired or prepared styled fixture runner")
+    if runner.name not in ("paired_styled_prefetch.py", "prepared_styled.py", "scroll_benchmark.py"):
+        raise SystemExit("Expected the reconstructed paired, prepared or heavy styled fixture runner")
     shared = Path(__file__).with_name("scroll_benchmark.py")
     spec = importlib.util.spec_from_file_location("parchment_live_capture", shared)
     live = importlib.util.module_from_spec(spec)
@@ -25,8 +25,10 @@ def main():
     # Preserve the fixture's check_motion, compare, validation, arm order and retries.
     original.Device = live.Device
     sys.argv = [str(runner), *sys.argv[2:]]
+    if runner == Path(original.__file__).resolve():
+        return original.main()
     runpy.run_path(str(runner), run_name="__main__")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
