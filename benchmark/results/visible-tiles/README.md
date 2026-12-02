@@ -4,7 +4,7 @@ The baseline is Parchment at `92cfb7a`, the previous main. Both Parchment builds
 
 ## Measurement conditions
 
-All trials used one Android 15/API 35 ARM64 emulator, a 60 Hz display and software rendering. The benchmark ran as a non-debuggable, shell-profileable release application with ART speed compilation. The library, card contents, geometry and logical operations are identified in the linked measurements and fixture. Each workload alternates the two engines and discards the first pair for warmup. The scroll runner checks identity, viewport coverage, final offset, traveled distance and delivered frame reports before accepting a pair. Frame results are specific to this emulator. Physical-device frame timing, power use and variable-refresh behavior remain unmeasured.
+All trials used one Android 15/API 35 ARM64 emulator, a 60 Hz display and software rendering. The benchmark ran as a non-debuggable, shell-profileable release application with ART speed compilation. The library, card contents, geometry and logical operations are identified in the linked measurements and fixture. Each workload alternates the two engines and discards the first pair for warmup. The scroll runner checks identity, viewport coverage, final offset, traveled distance and delivered frame reports before accepting a pair. Frame results are specific to this emulator. A subsequent [Pixel 8 study](../pixel-8/README.md) measured physical-device frame timing and steady-list presentation at 120 Hz.
 
 | Artifact | Preceding main | This change |
 | --- | --- | --- |

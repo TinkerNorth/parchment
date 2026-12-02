@@ -1,0 +1,324 @@
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/Cards.java
+@@ -4,12 +4,22 @@
+ package mobi.parchment.benchmark;
+
+ import android.content.Context;
++import android.graphics.Canvas;
+ import android.graphics.Color;
+-import android.view.Gravity;
++import android.graphics.Paint;
++import android.graphics.Typeface;
++import android.graphics.text.LineBreaker;
++import android.text.Layout;
++import android.text.SpannableString;
++import android.text.Spanned;
++import android.text.StaticLayout;
++import android.text.TextPaint;
++import android.text.style.ForegroundColorSpan;
++import android.text.style.RelativeSizeSpan;
++import android.text.style.StyleSpan;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.FrameLayout;
+-import android.widget.TextView;
+ import androidx.recyclerview.widget.GridLayoutManager;
+ import androidx.recyclerview.widget.RecyclerView;
+
+@@ -23,6 +33,8 @@
+     final boolean mPattern;
+     private final String[] mTitles = new String[COUNT];
+     private final int[] mRevisions = new int[COUNT];
++    long mRichTextNs;
++    long mMaxRichTextNs;
+     int mCreates;
+     int mBinds;
+     int mLayouts;
+@@ -59,6 +71,8 @@
+     }
+
+     void resetOperations() {
++        mRichTextNs = 0;
++        mMaxRichTextNs = 0;
+         mCreates = 0;
+         mBinds = 0;
+         mLayouts = 0;
+@@ -82,8 +96,12 @@
+         final int position = Math.floorMod(virtualPosition, COUNT);
+         view.mPosition = position;
+         view.mRevision = mRevisions[position];
+-        view.mLabel.setText(mTitles[position]);
+-        view.setContentDescription(mTitles[position]);
++        final long started = System.nanoTime();
++        final CharSequence label = view.mLabel.bind(position, view.mRevision, width(position));
++        final long elapsed = System.nanoTime() - started;
++        mRichTextNs += elapsed;
++        mMaxRichTextNs = Math.max(mMaxRichTextNs, elapsed);
++        view.setContentDescription(label);
+         view.setBackgroundColor(
+                 Color.rgb(58 + position % 90, 76 + view.mRevision % 48, 112 + position % 100));
+         mBinds++;
+@@ -91,19 +109,17 @@
+
+     static final class Card extends FrameLayout {
+         private final Cards mCards;
+-        private final TextView mLabel;
++        private final Listing mLabel;
+         int mPosition;
+         int mRevision;
+
+         Card(final Context context, final Cards cards) {
+             super(context);
+             mCards = cards;
+-            mLabel = new TextView(context);
++            mLabel = new Listing(context);
+             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+             setScreenReaderFocusable(true);
+             mLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+-            mLabel.setGravity(Gravity.CENTER);
+-            mLabel.setTextSize(12);
+             addView(mLabel, new LayoutParams(-1, -1));
+         }
+
+@@ -125,6 +141,76 @@
+         }
+     }
+
++    private static final String[] VENUES = {
++        "Harbour market", "Museum courtyard", "North gallery", "Riverside pavilion"
++    };
++
++    private static final String[] DESCRIPTIONS = {
++        "Printmakers demonstrate colour and registration at the community workshop.",
++        "Join a guided walk through the exhibition with the resident photographer.",
++        "Browse a selection of local ceramics and hand-bound editions at the craft fair.",
++        "Meet the illustrators working on the newest collection of neighbourhood maps."
++    };
++
++    static String listingText(final int position, final int revision) {
++        final int venue = position % VENUES.length;
++        final int description = (position / VENUES.length) % DESCRIPTIONS.length;
++        return VENUES[venue]
++                + " "
++                + position
++                + "\n"
++                + DESCRIPTIONS[description]
++                + "\n"
++                + "المعرض مفتوح للجميع"
++                + " · Edition "
++                + revision;
++    }
++
++    private static final class Listing extends View {
++        private static final int INSET = 3;
++        private final TextPaint mPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
++        private StaticLayout mLayout;
++
++        Listing(final Context context) {
++            super(context);
++            mPaint.setColor(Color.WHITE);
++            mPaint.setTextSize(10);
++            mPaint.setTextLocale(java.util.Locale.ENGLISH);
++        }
++
++        String bind(final int position, final int revision, final int width) {
++            final String text = listingText(position, revision);
++            final int titleEnd = text.indexOf('\n');
++            final int footerStart = text.lastIndexOf('\n') + 1;
++            final int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
++            final SpannableString styled = new SpannableString(text);
++            styled.setSpan(new StyleSpan(Typeface.BOLD), 0, titleEnd, flags);
++            styled.setSpan(new RelativeSizeSpan(1.12f), 0, titleEnd, flags);
++            styled.setSpan(new ForegroundColorSpan(0xffe8dfad), footerStart, text.length(), flags);
++            styled.setSpan(new StyleSpan(Typeface.ITALIC), footerStart, text.length(), flags);
++            mLayout =
++                    StaticLayout.Builder.obtain(
++                                    styled, 0, styled.length(), mPaint, width - 2 * INSET)
++                            .setIncludePad(false)
++                            .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
++                            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
++                            .build();
++            invalidate();
++            return text;
++        }
++
++        @Override
++        protected void onDraw(final Canvas canvas) {
++            super.onDraw(canvas);
++            if (mLayout == null) return;
++            final int save = canvas.save();
++            canvas.clipRect(INSET, INSET, getWidth() - INSET, getHeight() - INSET);
++            canvas.translate(INSET, INSET);
++            mLayout.draw(canvas);
++            canvas.restoreToCount(save);
++        }
++    }
++
+     static final class PlatformAdapter extends BenchmarkAdapter {
+         private final Cards mCards;
+
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java
+@@ -9,6 +9,7 @@
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.HandlerThread;
++import android.os.SystemClock;
+ import android.util.AttributeSet;
+ import android.util.Log;
+ import android.view.Choreographer;
+@@ -41,6 +42,9 @@
+     private int mStep;
+     private long mStart;
+     private long mEnd;
++    private long mEndRichTextNs;
++    private long mMaxRichTextNs;
++    private int mMeasuredBinds;
+     private int mInitial;
+     private int mPrevious;
+     private int mTravel;
+@@ -209,6 +213,9 @@
+
+     private void finishTrial(final long frameTime) {
+         mEnd = frameTime;
++        mMeasuredBinds = mSurface.mCards.mBinds;
++        mEndRichTextNs = mSurface.mCards.mRichTextNs;
++        mMaxRichTextNs = mSurface.mCards.mMaxRichTextNs;
+
+         mSurface.checkGeometry();
+         if (mChanges != 0 && mSurface.firstVisible().mRevision != mRevision + mChanges) {
+@@ -235,6 +242,24 @@
+         final JSONObject result = new JSONObject();
+         try {
+             mFrames.report(result, mStart, mEnd);
++            result.put("fixture", "styled-listing-v1");
++            result.put("measured_start_intended_vsync_ns", mStart);
++            result.put("measured_end_intended_vsync_ns", mEnd);
++            final long monotonicBefore = System.nanoTime();
++            final long boottime = SystemClock.elapsedRealtimeNanos();
++            final long monotonicAfter = System.nanoTime();
++            result.put("clock_sample_boottime_ns", boottime);
++            result.put(
++                    "clock_sample_monotonic_ns",
++                    monotonicBefore + (monotonicAfter - monotonicBefore) / 2);
++            result.put("clock_sample_uncertainty_ns", monotonicAfter - monotonicBefore);
++            result.put("rich_text_binds", mMeasuredBinds);
++            result.put("rich_text_build_ns", mEndRichTextNs);
++            result.put("rich_text_build_max_ns", mMaxRichTextNs);
++            result.put(
++                    "visible_accessible_cards",
++                    PageControlSnapshot.visibleAccessibleCards(mSurface));
++            result.put("visible_card_pixels_sha256", VisiblePixels.digest(mSurface));
+             result.put("engine", mEngine);
+             result.put("workload", mCase);
+             result.put("fling_velocity_px_s", mFlingVelocity);
+--- /dev/null
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/VisiblePixels.java
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: Apache-2.0
++// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
++
++package mobi.parchment.benchmark;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.drawable.ColorDrawable;
++import java.nio.ByteBuffer;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++
++final class VisiblePixels {
++    private VisiblePixels() {}
++
++    static String digest(final Surface surface) {
++        final int width = surface.view().getWidth();
++        final int height = surface.view().getHeight();
++        final Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
++        try {
++            final Canvas canvas = new Canvas(bitmap);
++            for (int index = 0; index < surface.cardCount(); index++) {
++                final Cards.Card card = surface.cardAt(index);
++                final int left = surface.cardLeft(card);
++                final int top = surface.cardTop(card);
++                if (left >= width || left + card.getWidth() <= 0) continue;
++                final int save = canvas.save();
++                canvas.translate(left, top);
++                card.draw(canvas);
++                canvas.restoreToCount(save);
++                requireRenderedText(bitmap, card, left, top);
++            }
++            final int[] pixels = new int[width * height];
++            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
++            final ByteBuffer bytes = ByteBuffer.allocate(pixels.length * Integer.BYTES);
++            bytes.asIntBuffer().put(pixels);
++            return hexadecimal(MessageDigest.getInstance("SHA-256").digest(bytes.array()));
++        } catch (final NoSuchAlgorithmException failure) {
++            throw new IllegalStateException(failure);
++        } finally {
++            bitmap.recycle();
++        }
++    }
++
++    private static void requireRenderedText(
++            final Bitmap bitmap, final Cards.Card card, final int left, final int top) {
++        final int background = ((ColorDrawable) card.getBackground()).getColor();
++        final int start = Math.max(0, left);
++        final int end = Math.min(bitmap.getWidth(), left + card.getWidth());
++        final int bottom = Math.min(bitmap.getHeight(), top + card.getHeight());
++        for (int y = Math.max(0, top); y < bottom; y++) {
++            for (int x = start; x < end; x++) {
++                if (bitmap.getPixel(x, y) != background) return;
++            }
++        }
++        throw new IllegalStateException("Visible tile has no rendered text at " + card.mPosition);
++    }
++
++    private static String hexadecimal(final byte[] bytes) {
++        final StringBuilder result = new StringBuilder(bytes.length * 2);
++        for (final byte value : bytes) {
++            result.append(Character.forDigit((value & 0xff) >>> 4, 16));
++            result.append(Character.forDigit(value & 0x0f, 16));
++        }
++        return result.toString();
++    }
++}
+--- a/benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java
++++ b/benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java
+@@ -28,7 +28,7 @@
+         }
+     }
+
+-    private static int visibleAccessibleCards(final Surface surface) {
++    static int visibleAccessibleCards(final Surface surface) {
+         final int width = surface.view().getWidth();
+         int count = 0;
+         for (int index = 0; index < surface.cardCount(); index++) {
+@@ -36,7 +36,7 @@
+             final int left = surface.cardLeft(tile);
+             if (left >= width || left + tile.getWidth() <= 0) continue;
+             final AccessibilityNodeInfo node = tile.createAccessibilityNodeInfo();
+-            final String label = Integer.toString(tile.mPosition);
++            final String label = Cards.listingText(tile.mPosition, tile.mRevision);
+             if (tile.isImportantForAccessibility()
+                     && node.isScreenReaderFocusable()
+                     && label.contentEquals(node.getContentDescription())) count++;
+--- a/scripts/scroll_benchmark.py
++++ b/scripts/scroll_benchmark.py
+@@ -65,7 +65,16 @@
+         return ["trial_error"]
+     reasons = [key for key in ("scene", "workload", "start_px", "end_px", "travel_px", "updates")
+                if left[key] != right[key]]
+-    if "page" in (left.get("engine"), right.get("engine")):
++    if any(row.get("fixture") != "styled-listing-v1" for row in (left, right)):
++        reasons.append("fixture")
++    if (not left.get("visible_card_pixels_sha256") or
++            left.get("visible_card_pixels_sha256") != right.get("visible_card_pixels_sha256")):
++        reasons.append("visible_card_pixels_sha256")
++    for row in (left, right):
++        if (row.get("rich_text_binds", -1) != row["binds"] or
++                bool(row["binds"]) != (row.get("rich_text_build_ns", 0) > 0)):
++            reasons.append("rich_text_binds")
++    if left["scene"] == "carousel":
+         if any(row.get("visible_accessible_cards") != 3 for row in (left, right)):
+             reasons.append("visible_accessible_cards")
+     for row in (left, right):
