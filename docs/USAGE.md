@@ -2,6 +2,51 @@
 
 The examples use Parchment views and a standard Android adapter. This guide follows the source on `main`. See the [release notes](../CHANGELOG.md) for the changes available in each published version.
 
+## Paired parallax
+
+`mobi.parchment.widget.adapterview.ParallaxView` hosts two Parchment collections. Add the background first and the foreground second. Both scroll on the same axis and each owns its adapter. Keep a portion of the foreground transparent so the background can show through. The following vertical gallery uses a list of chapter cards to move a patterned background.
+
+```xml
+<mobi.parchment.widget.adapterview.ParallaxView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/gallery"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+        android:id="@+id/artwork"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        p:parchment_orientation="vertical" />
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/chapters"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        p:parchment_orientation="vertical"
+        p:parchment_snapToPosition="true"
+        p:parchment_snapPosition="center" />
+</mobi.parchment.widget.adapterview.ParallaxView>
+```
+
+Configure the pattern and set each adapter just as for a standalone collection. The foreground owns gestures, nested scrolling, paging, focus, selection and accessibility actions. The background is decorative. Put essential descriptions and actions in the foreground. All nine ordered combinations of `ListView`, `GridView` and `GridPatternView` use the same pairing rule. A scene is a list item, one grid row or column, or one occurrence of a pattern group. Two chapter cards can pair with six artwork tiles when the artwork forms two groups of three.
+
+The default pairs equal numbers of logical scenes in order. Neighboring background scenes appear wherever they fit. An oversized foreground scene pans through the available interior of its paired background. A background that fits stays aligned during that interior travel. With a finite background the viewport stops at its content edges. With circular foreground scrolling, background scenes wrap across the seam. Identical scene geometry moves at the same rate in both planes. Different extents set the local speed required to reach the next pair.
+
+To show a single background scene, configure the host in Java. At the midpoint between two scenes, it switches to the later scene in sequence order. A short scene reveals the host background around it. System-disabled animations or `gallery.setMotionEnabled(false)` select a static pose within each scene and a discrete handoff. Re-enabling motion resolves the current foreground position.
+
+```java
+final ParallaxView gallery = findViewById(R.id.gallery);
+gallery.setOptions(new ParallaxOptions.Builder()
+        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+        .build());
+```
+
+For independently changing datasets, supply a `ParallaxSceneMap`. Its two arrays pair foreground scene keys with background scene keys. Each adapter must expose stable IDs. A band's or group's key is the stable ID of its first adapter item. Consecutive foreground scenes paired with the same background form one chapter. For adapters with positional identity, `ParallaxSceneMap.byPosition(new int[] {0, 0, 1})` explicitly pairs three foreground scenes to two backgrounds. Replace the positional map when an edit changes that correspondence. An unresolved pair shows the host's stage color.
+
+`ParallaxOptions.Builder` also sets the reading line, finite edge behavior, short-strip gravity, circular seam behavior, oversized-scene traversal, interpolation curve and handoff fraction. A forward continuous strip requires ordered landmarks. For sparsely mapped variable-size rows, provide exact extents or choose `Fallback.MEASURE` to allow measuring the intervening cells. That traversal can bind many rows on the UI thread. The default uses local geometry and available indexes. [List extent providers](#lists-with-known-variable-row-sizes)
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).

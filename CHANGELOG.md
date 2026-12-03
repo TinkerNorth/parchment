@@ -23,6 +23,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- `ParallaxView` pairs two independently recycled Parchment collections on the same axis. A list, grid band or pattern group in the foreground can drive any of the three background layouts. The sample gallery demonstrates continuous strips and single-scene presentation.
 - Adapters with indexed identities can implement `StableIdLookup`. Section compositions can configure persistent namespaced IDs and share compatible row types.
 - The optional RecyclerView pattern layout supplies initial and adjacent positions to AndroidX prefetch.
 

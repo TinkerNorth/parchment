@@ -1,8 +1,6 @@
 # Architecture
 
-A map of the library aimed at people working in it. The public surface is
-the three views and their XML attributes (see the README); everything
-below is how they are built.
+A map of the collection views, the paired parallax host and their layout engines.
 
 ## Pipeline
 
@@ -26,6 +24,16 @@ Adapter (any android.widget.Adapter)
 ```
 
 On the built-in patterned layout, a logical group can touch the viewport while none of its tiles do. The group supplies the bounds for snap, clamp, focus navigation and divider geometry. The layout binds intersecting tiles and retains the Views that own focus, selection or visible transformed pixels. Disappearing Views finish their Android animation before recycling can reuse them. A large displacement can locate a group by pixel offset across the repeating definitions. Variable-size list rows follow their measured layout unless the adapter supplies a fixed extent. Regular Android measure, layout and draw passes continue during settling.
+
+## Paired parallax layouts
+
+`ParallaxView` is a frame with two collection children. It measures its foreground first so a decorative adapter cannot enlarge a wrapping host. The foreground keeps ownership of input, recycling, selection, saved scroll state and the existing animator. Once the foreground commits its actual position, the parent projects the background in that same traversal. After an ordinary parent layout it waits until both children have their final bounds. An idle adapter notification also requests a new projection.
+
+The geometry unit is the cell that each layout manager already uses for snap and paging. That means one list item, one regular grid band or one patterned group, including a group with an empty visible band. Each side supplies its own viewport, spacing, extent and optional exact start-to-start distances through `SceneGeometry`. Unequal sizes and different groupings can therefore share the same projection. The default lookup stays local. An application can explicitly allow traversal when it needs the distance across an unindexed chapter.
+
+`ParallaxProjection` takes the foreground anchor and its start relative to the padded viewport, finds the surrounding registered poses and computes where the matched background cell belongs. It reuses its working storage on each frame. Interior landmarks let a tall foreground scene pan a tall background or hold a short one in place. A stable-key scene map resolves once per plane generation. The host detects generation changes during binding and retries with fresh geometry. Reversing, jumping and restoring resolve from the committed position using the same rules.
+
+`PassiveWindow` determines which background cells intersect the paint clip. The background manager retains, offsets, admits and recycles those cells through its own adapter. One-scene presentation limits admission to the active cell, including its visible member tiles. Stage fill shows through gaps. A background has no separate gesture, focus or accessibility targets. Reduced motion keeps the chosen scene aligned and switches at the same handoff. The executable pixel fixtures cover all nine ordered pairings and the five-scene unequal-size example. [Consumer guide](USAGE.md#paired-parallax) · [Instrumented tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PairedLayoutInstrumentedTest.java)
 
 ## The measure pass
 

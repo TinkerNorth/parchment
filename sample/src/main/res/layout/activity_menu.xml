@@ -14,10 +14,13 @@
         android:orientation="vertical"
         android:padding="@dimen/page_padding">
 
+        <include layout="@layout/atlas_intro" />
+
         <TextView
             style="@style/Hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/section_spacing"
             android:text="@string/menu_hint" />
     </LinearLayout>
 </ScrollView>

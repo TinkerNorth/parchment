@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="atlas_title_size">34sp</dimen>
+    <color name="atlas_ink">#112F38</color>
+    <color name="atlas_paper">#F7EFD9</color>
+    <color name="atlas_stone">#E8DCC1</color>
+    <color name="atlas_red">#8E391F</color>
+    <color name="atlas_legend">#DB112F38</color>
+    <string name="atlas_gallery">Parallax gallery</string>
+    <string name="atlas_name">Tidal atlas</string>
+    <string name="atlas_open">Explore Tidal atlas, the parallax gallery</string>
+    <string name="atlas_walks">Walks</string>
+    <string name="atlas_choose_walk">Choose a walk</string>
+    <string name="atlas_strip">Continuous strip</string>
+    <string name="atlas_isolated">One scene</string>
+    <string name="atlas_passage">Headland passage</string>
+    <string name="atlas_field_cards">Collector’s notes</string>
+    <string name="atlas_contact">Contact sheets</string>
+    <string name="atlas_soundings">Tide pool descent</string>
+    <string name="atlas_passage_hint">Swipe sideways · List over list</string>
+    <string name="atlas_field_hint">Swipe up · Pattern over list</string>
+    <string name="atlas_contact_hint">Swipe up · List over pattern</string>
+    <string name="atlas_soundings_hint">Swipe up · One oversized pair</string>
+    <string name="atlas_station">FIELD NOTE  /  %1$02d</string>
+    <string name="atlas_card_label">%1$s. %2$s</string>
+    <string-array name="atlas_places">
+        <item>Signal Point</item><item>Fog Arch</item><item>Spruce Reach</item><item>Red Wharf</item><item>Needle Sound</item>
+    </string-array>
+    <string-array name="atlas_notes">
+        <item>A light above the breakers.</item><item>Mist slips beneath a bridge of stone.</item>
+        <item>Spruce roots hold the headland.</item><item>A skiff waits for the turn of the tide.</item>
+        <item>Gulls wheel above a row of sea stacks.</item>
+    </string-array>
+    <string-array name="atlas_details">
+        <item>Lantern glass</item><item>Breaking surf</item><item>Stone vault</item><item>Blue channel</item>
+        <item>Needle canopy</item><item>Rock shelf</item><item>Gable roof</item><item>Jetty pilings</item>
+        <item>Gull flight</item><item>Sea spires</item>
+    </string-array>
+    <string-array name="atlas_bearings">
+        <item>W</item><item>MID</item><item>E</item>
+    </string-array>
+    <string-array name="atlas_depths">
+        <item>Surface light</item><item>Kelp canopy</item><item>Pool floor</item>
+    </string-array>
+    <string-array name="atlas_depth_notes">
+        <item>Look past the sunlit lip of the pool.</item><item>Follow the kelp as it bends in the current.</item>
+        <item>Sea stars cluster in the rock fissures.</item>
+    </string-array>
+    <string name="atlas_descent_label">Tide pool descent. Follow the sunlit surface through the kelp canopy to sea stars on the pool floor.</string>
+    <string name="atlas_depth_mark">%1$02d  /  %2$s</string>
+
+    <style name="AtlasTheme" parent="android:Theme.Material.Light">
+        <item name="android:actionBarStyle">@style/AtlasActionBar</item>
+        <item name="android:colorAccent">@color/atlas_red</item>
+        <item name="android:windowBackground">@color/atlas_paper</item>
+        <item name="android:statusBarColor">@color/atlas_ink</item>
+    </style>
+    <style name="AtlasActionBar" parent="android:Widget.Material.Light.ActionBar.Solid">
+        <item name="android:background">@color/atlas_paper</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+    <style name="AtlasPlane">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="parchment_snapPosition">onScreen</item>
+        <item name="parchment_snapToPosition">false</item>
+    </style>
+    <style name="AtlasPlane.Horizontal">
+        <item name="parchment_orientation">horizontal</item>
+        <item name="parchment_cellSpacing">20dp</item>
+    </style>
+    <style name="AtlasPlane.Vertical">
+        <item name="parchment_orientation">vertical</item>
+        <item name="parchment_cellSpacing">8dp</item>
+    </style>
+    <style name="AtlasChoice" parent="android:Widget.Material.CompoundButton.RadioButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:button">@null</item>
+        <item name="android:background">@drawable/atlas_choice</item>
+        <item name="android:textColor">@color/atlas_choice_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+</resources>

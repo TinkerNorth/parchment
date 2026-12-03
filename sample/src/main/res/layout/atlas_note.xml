@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:layout_gravity="bottom|start" android:layout_margin="10dp"
+    android:background="@color/atlas_paper" android:orientation="vertical"
+    android:importantForAccessibility="noHideDescendants"
+    android:paddingStart="12dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="9dp">
+    <TextView android:id="@+id/atlas_station" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="@color/atlas_red" android:textSize="11sp" android:letterSpacing="0.12" android:fontFamily="sans-serif-medium" />
+    <TextView android:id="@+id/atlas_place" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textSize="24sp" android:fontFamily="serif" android:textColor="@color/atlas_ink" />
+    <TextView android:id="@+id/atlas_observation" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:maxWidth="225dp" android:textColor="@color/atlas_ink" android:textSize="14sp" />
+</LinearLayout>

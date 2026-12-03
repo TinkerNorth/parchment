@@ -4,7 +4,7 @@
 
     <string name="menu_views">Views</string>
     <string name="menu_features">Features</string>
-    <string name="menu_hint">Every button opens the playground with that item switched on. Change anything there, then show the result.</string>
+    <string name="menu_hint">Choose a view or feature below to open it in the playground. Change anything there, then show the result.</string>
     <string name="preset_list_view">ListView</string>
     <string name="preset_grid_view">GridView</string>
     <string name="preset_grid_pattern_view">GridPatternView</string>

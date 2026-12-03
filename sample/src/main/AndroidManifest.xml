@@ -30,6 +30,11 @@
             android:exported="false" />
 
         <activity
+            android:name="mobi.parchment.ParallaxGalleryActivity"
+            android:exported="false"
+            android:theme="@style/AtlasTheme" />
+
+        <activity
             android:name="mobi.parchment.DemoActivity"
             android:exported="false" />
     </application>

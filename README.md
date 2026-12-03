@@ -67,7 +67,14 @@ listView.setAdapter(adapter);
 Import `mobi.parchment.widget.adapterview.listview.ListView` and
 `android.widget.BaseAdapter`. For a grid, paging, dividers, snap positions,
 or scroll callbacks, see the [usage and XML attribute guide](docs/USAGE.md).
-The [sample app](sample/) lets you try each setting on a device.
+
+## Paired parallax
+
+In the 2.4.0 development version, `ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. [Usage and configuration](docs/USAGE.md#paired-parallax)
+
+Open **Parallax gallery → Tidal atlas** in the sample app to try the four walks. Switch between **Continuous strip** and **One scene** at the same scroll position to see which neighboring prints remain visible.
+
+![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
 
 ## Building from source
 

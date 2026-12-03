@@ -10,4 +10,9 @@
     <!-- Queries the network as it runs, so an Android Gradle plugin release fails a build that
          changed nothing, the same way NewerVersionAvailable used to. Dependabot owns upgrades. -->
     <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <!-- These adapter-only pages receive their collection and atlas when the recycler creates them. -->
+    <issue id="ViewConstructor">
+        <ignore path="src/main/java/mobi/parchment/AtlasCaption.java" />
+        <ignore path="src/main/java/mobi/parchment/AtlasPrint.java" />
+    </issue>
 </lint>

@@ -20,6 +20,7 @@ public final class MenuActivity extends Activity {
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_menu);
+        findViewById(R.id.open_atlas).setOnClickListener(new OpenAtlas());
         final ViewGroup items = findViewById(R.id.menu_items);
         final LayoutInflater inflater = getLayoutInflater();
         for (final Preset.Group group : Preset.Group.values()) {
@@ -48,6 +49,14 @@ public final class MenuActivity extends Activity {
         button.setText(preset.getTitleResourceId());
         button.setOnClickListener(new OpenPlayground(preset));
         items.addView(button);
+    }
+
+    private static final class OpenAtlas implements View.OnClickListener {
+        @Override
+        public void onClick(final View view) {
+            final Context context = view.getContext();
+            context.startActivity(ParallaxGalleryActivity.intentFor(context, AtlasWalk.PASSAGE));
+        }
     }
 
     private static final class OpenPlayground implements View.OnClickListener {

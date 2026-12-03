@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RadioGroup xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/atlas_presentation" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:orientation="vertical">
+        <RadioButton android:id="@+id/atlas_strip" style="@style/AtlasChoice" android:layout_width="match_parent" android:layout_weight="0" android:text="@string/atlas_strip" />
+        <RadioButton android:id="@+id/atlas_one_scene" style="@style/AtlasChoice" android:layout_width="match_parent" android:layout_weight="0" android:text="@string/atlas_isolated" />
+    </RadioGroup>
