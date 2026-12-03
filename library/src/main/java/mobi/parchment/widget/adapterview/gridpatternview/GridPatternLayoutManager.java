@@ -272,13 +272,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected boolean preparePixelIndex() {
-        return usesViewportTiles();
+        return usesViewportTiles() && getCellSpacing() >= 0;
     }
 
     @Override
     protected boolean usesViewportTiles() {
         // Negative spacing allows overlapping cells whose starts need not increase.
-        return getClass() == GridPatternLayoutManager.class && getCellSpacing() >= 0;
+        return getClass() == GridPatternLayoutManager.class
+                && (isPassive() || getCellSpacing() >= 0);
     }
 
     @Override
@@ -482,7 +483,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     @Override
     protected void synchronizeViewportChildren(final int viewportEnd) {
         if (!usesViewportTiles()) return;
-        mTransformedTiles.beginLayout();
+        final boolean passive = isPassive();
+        final int clipStart = passive ? sceneClipStart() : 0;
+        final int clipLength = viewportEnd - clipStart;
+        final int generation = bindingGeneration();
+        if (!passive) mTransformedTiles.beginLayout();
         int childStart = 0;
         final boolean hadPins = !mPinned.isEmpty();
         for (int cell = 0; cell < mCells.size(); cell++) {
@@ -491,15 +496,16 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int count = group.getLogicalItemCount();
             final int start = getCellStart(group);
             final PatternGeometry geometry = group.geometry();
-            final int selected = getSelectedPosition();
-            final int restore = getFocusPositionToRestore();
+            final int selected = passive ? INVALID_POSITION : getSelectedPosition();
+            final int restore = passive ? INVALID_POSITION : getFocusPositionToRestore();
+            final int localStart = start - clipStart;
             final boolean ordinaryWindow = !hadPins && restore == INVALID_POSITION;
             if (ordinaryWindow
-                    && group.retainsVisibleTiles(geometry, start, viewportEnd, selected)) {
+                    && group.retainsVisibleTiles(geometry, localStart, clipLength, selected)) {
                 childStart += group.getNumberOfItems();
                 continue;
             }
-            geometry.visibleTiles(group, start, viewportEnd, selected, mVisibleTiles);
+            geometry.visibleTiles(group, localStart, clipLength, selected, mVisibleTiles);
             if (!ordinaryWindow) group.invalidateViewport();
             includeRequiredPosition(selected, first, count);
             includeRequiredPosition(restore, first, count);
@@ -510,14 +516,16 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 final int index = group.tileIndex(child);
                 if (mVisibleTiles.get(index)) continue;
                 final View view = group.getView(child);
-                if (view.hasFocus()
-                        || hasAccessibilityFocus(view)
-                        || mTransformedTiles.keep(view, true)) {
+                if (!passive
+                        && (view.hasFocus()
+                                || hasAccessibilityFocus(view)
+                                || mTransformedTiles.keep(view, true))) {
                     mVisibleTiles.set(index);
                     group.invalidateViewport();
                 } else {
-                    detachViewportView(view);
                     group.remove(child);
+                    detachViewportView(view);
+                    if (generation != bindingGeneration()) return;
                 }
             }
             int child = 0;
@@ -530,6 +538,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     View view = takePinned(position);
                     if (view == null) {
                         view = obtainTile(position, tile);
+                        if (generation != bindingGeneration()) {
+                            mAdapterViewManager.recycle(view);
+                            return;
+                        }
                         attachViewportView(view, position, childStart + child);
                     } else {
                         getAdapterViewManager()
@@ -545,6 +557,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             }
             childStart += child;
         }
+        if (passive) return;
         positionPinnedChildren(childStart);
         if (hadPins || !mPinned.isEmpty()) restoreDrawingOrder();
         mTransformedTiles.endLayout();

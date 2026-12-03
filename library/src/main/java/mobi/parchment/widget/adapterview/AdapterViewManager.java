@@ -36,6 +36,19 @@ public class AdapterViewManager {
     private int mCacheSize;
     private int mPrefetchCount;
     private int mBindingGeneration;
+    private int mSceneBindingDepth;
+
+    void beginSceneBindings() {
+        mSceneBindingDepth++;
+    }
+
+    void endSceneBindings() {
+        mSceneBindingDepth--;
+    }
+
+    static final class StaleSceneBinding extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+    }
 
     private static final class Pool {
         private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
@@ -174,6 +187,11 @@ public class AdapterViewManager {
     Long stableIdAt(final int position) {
         if (!hasStableIds() || position < 0 || position >= getAdapterCount()) return null;
         return mAdapter.getItemId(position);
+    }
+
+    int boundPosition(final View view) {
+        final Entry entry = mAttached.get(view);
+        return entry == null ? LayoutManager.INVALID_POSITION : entry.mPosition;
     }
 
     Long getBoundId(final View view) {
@@ -555,6 +573,7 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
+        final int generation = mBindingGeneration;
         View view =
                 obtainView(
                         viewGroup,
@@ -564,6 +583,8 @@ public class AdapterViewManager {
                         mBindingGeneration,
                         mAdapter.getItemViewType(position));
         while (view == null) {
+            if (mSceneBindingDepth != 0 && generation != mBindingGeneration)
+                throw new StaleSceneBinding();
             if (position < 0 || position >= getAdapterCount())
                 throw new IllegalStateException(
                         "Adapter removed position " + position + " during binding");
@@ -575,6 +596,10 @@ public class AdapterViewManager {
                             heightMeasureSpec,
                             mBindingGeneration,
                             mAdapter.getItemViewType(position));
+        }
+        if (mSceneBindingDepth != 0 && generation != mBindingGeneration) {
+            recycle(view);
+            throw new StaleSceneBinding();
         }
         return view;
     }
@@ -639,6 +664,10 @@ public class AdapterViewManager {
         }
         if (view != convert) release(convert);
         if (view == null) return null;
+        if (generation != mBindingGeneration) {
+            releaseBound(view);
+            return null;
+        }
         final boolean reused = view == convert && scrap != null;
         final Entry entry = reused ? scrap : new Entry(view, type);
         entry.mPosition = position;

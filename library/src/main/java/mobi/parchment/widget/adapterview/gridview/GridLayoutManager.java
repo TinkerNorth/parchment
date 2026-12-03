@@ -215,7 +215,8 @@ public class GridLayoutManager extends LayoutManager<Group> {
         final int adapterCount = getAdapterCount();
         final int numberOfCells = getNumberOfViewsPerCell();
         final Group group = new Group(isVerticalScroll());
-        final int positionLimit = Math.min(adapterPosition + numberOfCells, adapterCount);
+        final int positionLimit =
+                adapterPosition + Math.min(numberOfCells, adapterCount - adapterPosition);
         for (int index = adapterPosition; index < positionLimit; index++) {
             final View view =
                     mAdapterViewManager.getView(
@@ -234,12 +235,12 @@ public class GridLayoutManager extends LayoutManager<Group> {
             final int firstAdapterPositionInCell,
             final int breadth,
             final int cellSpacing) {
-        final List<View> views = group.getViews();
+        final int count = group.getNumberOfItems();
         final int groupBreadth = group.getBreadth(cellSpacing);
         int viewBreadthOffset = getBreadthOffset(breadth, groupBreadth);
         int adapterPosition = firstAdapterPositionInCell;
-        for (final View view : views) {
-
+        for (int index = 0; index < count; index++) {
+            final View view = group.getView(index);
             final boolean isSelected = isViewSelected(adapterPosition++);
             view.setSelected(isSelected);
 
@@ -301,6 +302,15 @@ public class GridLayoutManager extends LayoutManager<Group> {
                 return (breadth - groupBreadth) / 2;
             }
         }
+    }
+
+    @Override
+    protected int getPlacedSceneStart(final Group group) {
+        final boolean endGravity =
+                isVerticalScroll()
+                        ? mGridLayoutManagerAttributes.isBottom()
+                        : mGridLayoutManagerAttributes.isRight();
+        return getCellStart(group) + (endGravity ? getCellSpacing() : 0);
     }
 
     @Override

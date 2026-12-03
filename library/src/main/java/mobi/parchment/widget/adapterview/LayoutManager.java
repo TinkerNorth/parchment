@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.Parcelable;
 import android.view.View;
@@ -26,6 +27,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private final Map<View, Integer> mPositions = new HashMap<View, Integer>();
 
+    private SceneGeometry<Cell> mSceneGeometry;
+    private PassiveWindow<Cell> mPassiveWindow;
+    private boolean mSceneNeedsLayout;
+    private boolean mSceneOrderChanged;
+    private boolean mSceneIsolated;
+    private int mSceneClipStart;
+    private int mSceneClipEnd;
     private ItemTransitions mItemTransitions;
     private boolean mIsFirstLayout = true;
     private boolean mDetached;
@@ -130,7 +138,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     public void destroy() {
         invalidatePixelIndex();
         mDetached = true;
-        if (mAdapterViewManager.hasStableIds()) rememberUpdateTargets();
+        if (!isPassive() && mAdapterViewManager.hasStableIds()) rememberUpdateTargets();
         else clearUpdateTargets();
         releaseDrawnCells();
         mAdapterViewManager.detach();
@@ -170,6 +178,275 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    final SceneGeometry<Cell> sceneGeometry() {
+        if (mSceneGeometry == null) mSceneGeometry = new SceneGeometry<>(this);
+        mSceneGeometry.beginFrame();
+        return mSceneGeometry;
+    }
+
+    final int sceneAnchor() {
+        return mCells.isEmpty() ? INVALID_POSITION : mStartCellPosition;
+    }
+
+    final long sceneAnchorStart() {
+        return (long) mOffset - getStartSizePadding();
+    }
+
+    final SnapPosition sceneAlignment() {
+        final SnapPosition snap = getEffectiveSnapPosition();
+        return isSnapToPosition() && snap != SnapPosition.onScreen ? snap : SnapPosition.center;
+    }
+
+    final boolean sceneBoundsToContent() {
+        return mLayoutManagerAttributes.scrollWithinContent()
+                || getEffectiveSnapPosition() == SnapPosition.onScreen;
+    }
+
+    protected long sceneHintGeneration() {
+        return 0;
+    }
+
+    protected final int bindingGeneration() {
+        return mAdapterViewManager.bindingGeneration();
+    }
+
+    final Cell drawnScene(final int ordinal) {
+        if (mCells.isEmpty() || getCellCount() <= 0) return null;
+        final long index =
+                Math.floorMod((long) ordinal - mStartCellPosition, (long) getCellCount());
+        return index < mCells.size() ? mCells.get((int) index) : null;
+    }
+
+    final int measureScene(final int ordinal) {
+        final int generation = mAdapterViewManager.bindingGeneration();
+        final int first = getFirstAdapterPositionInCell(ordinal);
+        final Cell probe = getLayoutCell(first);
+        final int extent = getCellSize(probe);
+        final int count = getCellViewCount(probe);
+        for (int index = 0; index < count; index++) {
+            mAdapterViewManager.recycleMeasured(getCellView(probe, index), generation);
+        }
+        return extent;
+    }
+
+    protected final boolean isPassive() {
+        return mPassiveWindow != null;
+    }
+
+    final void setPassive(final boolean passive) {
+        if (mSceneGeometry != null) mSceneGeometry.reconfigured();
+        releaseDrawnCells();
+        mIsFirstLayout = true;
+        mStartCellPosition = 0;
+        mOffset = 0;
+        mPassiveWindow = passive ? new PassiveWindow<>(this, sceneGeometry()) : null;
+    }
+
+    final void clearScene() {
+        releaseDrawnCells();
+        mLayoutCellCount = 0;
+        mLayoutSize = 0;
+    }
+
+    final void placeScene(
+            final AdapterViewHandler host,
+            final long occurrence,
+            final long start,
+            final boolean single,
+            final boolean wrap,
+            final int line) {
+        final long generation = mSceneGeometry.generation();
+        final int padding = getStartSizePadding();
+        final int clipStart = sceneClipStart();
+        final int clipEnd = sceneClipEnd();
+        mSceneIsolated = single;
+        final PassiveWindow<Cell> window = mPassiveWindow;
+        window.locate(
+                occurrence, start + padding, single, wrap, clipStart, clipEnd, line + padding);
+        if (window != mPassiveWindow) return;
+        if (mPassiveWindow.size() == 0 || generation != mSceneGeometry.generation()) {
+            clearScene();
+            return;
+        }
+        final boolean sameClip = clipStart == mSceneClipStart && clipEnd == mSceneClipEnd;
+        if (!mSceneNeedsLayout
+                && sameClip
+                && mCells.size() == mPassiveWindow.size()
+                && mStartCellPosition == mPassiveWindow.first()
+                && mOffset == mPassiveWindow.start()) return;
+        mSceneClipStart = clipStart;
+        mSceneClipEnd = clipEnd;
+        mCellHost = host;
+        mSceneOrderChanged = false;
+        mAdapterViewManager.beginSceneBindings();
+        try {
+            reconcilePassiveWindow(generation);
+            if (generation == mSceneGeometry.generation()) synchronizeViewportChildren(clipEnd);
+        } catch (final IllegalStateException | IndexOutOfBoundsException changed) {
+            if (generation == mSceneGeometry.generation()) throw changed;
+        } finally {
+            mAdapterViewManager.endSceneBindings();
+        }
+        if (generation == mSceneGeometry.generation()) {
+            if (mSceneOrderChanged) restoreSceneOrder();
+            mAdapterViewManager.finishUpdateLayout();
+            mSceneNeedsLayout = false;
+        }
+        if (window == mPassiveWindow && generation != mSceneGeometry.generation()) clearScene();
+    }
+
+    protected final int sceneClipStart() {
+        return mViewGroup.getClipToPadding() ? getStartSizePadding() : 0;
+    }
+
+    final void clipPassiveScene(final Canvas canvas) {
+        if (mViewGroup.getClipToPadding()) {
+            canvas.clipRect(
+                    mViewGroup.getPaddingLeft(),
+                    mViewGroup.getPaddingTop(),
+                    mViewGroup.getWidth() - mViewGroup.getPaddingRight(),
+                    mViewGroup.getHeight() - mViewGroup.getPaddingBottom());
+        }
+        if (!mSceneIsolated || mCells.isEmpty()) return;
+        final int end = mOffset + getCellSize(mCells.get(0));
+        if (isVerticalScroll()) canvas.clipRect(0, mOffset, mViewGroup.getWidth(), end);
+        else canvas.clipRect(mOffset, 0, end, mViewGroup.getHeight());
+    }
+
+    private int sceneClipEnd() {
+        final int end = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+        return mViewGroup.getClipToPadding() ? end - getEndSizePadding() : end;
+    }
+
+    private void reconcilePassiveWindow(final long generation) {
+        final int count = getCellCount();
+        final int first = mPassiveWindow.first();
+        final int size = mPassiveWindow.size();
+        for (int index = mCells.size() - 1; index >= 0; index--) {
+            final long distance =
+                    Math.floorMod((long) mStartCellPosition + index - first, (long) count);
+            if (distance >= size) removePassiveCell(index);
+            if (generation != mSceneGeometry.generation()) return;
+        }
+        // All retained cells are still in sequence except when a wrapping window starts on the
+        // opposite side of the seam. Move those existing children into physical paint order.
+        mStartCellPosition = first;
+        mOffset = mPassiveWindow.start();
+        int start = mOffset;
+        int childIndex = 0;
+        int ordinal = first;
+        final int breadth = mScrollDirectionManager.getViewBreadth(mViewGroup);
+        for (int index = 0; index < size; index++) {
+            final int position = getFirstAdapterPositionInCell(ordinal);
+            final int retained = findPassiveCell(index, position);
+            final Cell cell = passiveCellAt(index, retained, position, generation);
+            if (cell == null || generation != mSceneGeometry.generation()) return;
+            final int extent = mSceneGeometry.observe(ordinal, getCellSize(cell));
+            final int end = start + extent;
+            if (retained >= 0 && !mSceneNeedsLayout) {
+                final int displacement = start - getPlacedSceneStart(cell);
+                if (displacement != 0) offsetCell(cell, displacement);
+            } else {
+                layoutCell(cell, start, end, position, breadth, getCellSpacing());
+            }
+            if (!usesViewportTiles()) {
+                childIndex = admitPassiveMembers(cell, position, childIndex);
+            }
+            if (generation != mSceneGeometry.generation()) return;
+            start = end + getCellSpacing();
+            ordinal++;
+            if (ordinal == count) ordinal = 0;
+        }
+        mNextCellOffset = start;
+        mLayoutCellCount = size;
+    }
+
+    protected int getPlacedSceneStart(final Cell cell) {
+        return getCellStart(cell);
+    }
+
+    private void restoreSceneOrder() {
+        int drawIndex = 0;
+        boolean reordered = false;
+        for (int index = 0; index < mCells.size(); index++) {
+            final Cell cell = mCells.get(index);
+            for (int member = 0; member < getCellViewCount(cell); member++) {
+                final View child = getCellView(cell, member);
+                if (child.getParent() != mViewGroup) continue;
+                if (mViewGroup.getChildAt(drawIndex++) != child) reordered = true;
+                if (reordered) mViewGroup.bringChildToFront(child);
+            }
+        }
+    }
+
+    private int findPassiveCell(final int index, final int position) {
+        for (int retained = index; retained < mCells.size(); retained++) {
+            if (firstPassivePosition(mCells.get(retained)) == position) return retained;
+        }
+        return INVALID_POSITION;
+    }
+
+    private Cell passiveCellAt(
+            final int index, final int retained, final int position, final long generation) {
+        if (retained >= 0) {
+            final Cell cell = mCells.get(retained);
+            if (retained != index) {
+                mCells.remove(retained);
+                mCells.add(index, cell);
+                mSceneOrderChanged = true;
+            }
+            return cell;
+        }
+        final Cell cell = getLayoutCell(position);
+        if (generation != mSceneGeometry.generation()) {
+            recycleViews(cell);
+            return null;
+        }
+        mCells.add(index, cell);
+        return cell;
+    }
+
+    private int firstPassivePosition(final Cell cell) {
+        if (usesViewportTiles()) return getFirstPositionInDrawnCell(cell);
+        return mAdapterViewManager.boundPosition(getCellView(cell, 0));
+    }
+
+    private int admitPassiveMembers(final Cell cell, final int first, int childIndex) {
+        final int count = getCellViewCount(cell);
+        final int clipStart = sceneClipStart();
+        final int clipEnd = sceneClipEnd();
+        for (int member = 0; member < count; member++) {
+            final View view = getCellView(cell, member);
+            final int start = getViewStart(view);
+            final int end = getViewEnd(view);
+            final boolean visible = start < clipEnd && end > clipStart && end > start;
+            if (visible) {
+                if (!mPositions.containsKey(view))
+                    attachViewportView(view, first + member, childIndex);
+                childIndex++;
+            } else if (mPositions.remove(view) != null) {
+                mCellHost.removeViewInAdapterView(view);
+            }
+        }
+        return childIndex;
+    }
+
+    private void removePassiveCell(final int index) {
+        final AdapterViewHandler host = mCellHost;
+        final Cell cell = mCells.remove(index);
+        for (int member = 0; member < getCellViewCount(cell); member++) {
+            final View view = getCellView(cell, member);
+            if (mPositions.remove(view) != null) host.removeViewInAdapterView(view);
+            mAdapterViewManager.recycleDetached(view);
+        }
+    }
+
+    private void notifySceneHost() {
+        if (mViewGroup instanceof AbstractAdapterView) {
+            ((AbstractAdapterView<?, ?>) mViewGroup).sceneDataChanged();
+        }
+    }
+
     protected final int getFirstDrawnAdapterPosition() {
         return getFirstAdapterPositionInCell(mStartCellPosition);
     }
@@ -183,7 +460,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     public void measure(
             final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
-        restoreWhenDataArrives();
+        if (mSceneGeometry != null) {
+            mSceneNeedsLayout = true;
+            mSceneGeometry.measured();
+        }
+        if (!isPassive()) restoreWhenDataArrives();
         mWidthMeasureSpec = widthMeasureSpec;
         mHeightMeasureSpec = heightMeasureSpec;
         for (final Cell cell : mCells) {
@@ -868,7 +1149,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return overDrawAdjust;
     }
 
-    private SnapPosition getEffectiveSnapPosition() {
+    final SnapPosition getEffectiveSnapPosition() {
         if (mLayoutManagerAttributes.isCircularScroll()) return SnapPosition.onScreen;
         return mLayoutManagerAttributes.getSnapPosition();
     }
@@ -1445,7 +1726,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     protected boolean isViewSelected(final int position) {
-        final boolean isSelected = position == mSelectedPositionManager.getSelectedPosition();
+        final boolean isSelected =
+                !isPassive() && position == mSelectedPositionManager.getSelectedPosition();
         return isSelected;
     }
 
@@ -1751,6 +2033,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
         invalidatePixelIndex();
+        if (isPassive()) {
+            clearScene();
+            mAdapterViewManager.updateBoundViews(update);
+            notifySceneHost();
+            return;
+        }
         if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
         final int generation = mAdapterViewManager.updateBoundViews(update);
         if (generation != mAdapterViewManager.bindingGeneration()) return;
@@ -1762,6 +2050,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mItemTransitions != null && !mViewGroup.isLayoutRequested()) {
             mItemTransitions.finishWhenLaidOut();
         }
+        notifySceneHost();
     }
 
     private void updateStructure(final AdapterUpdate update) {
@@ -1997,7 +2286,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     @Override
     protected void onDataSetChanged() {
         invalidatePixelIndex();
+        if (isPassive()) clearScene();
         mAdapterViewManager.invalidateBoundViews();
+        notifySceneHost();
+        if (isPassive()) return;
         if (mAdapterViewManager.hasStableIds()) {
             rebuildAfterUpdate(null);
             return;
@@ -2146,7 +2438,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private void releaseDrawnCells() {
         if (mCellHost == null) return;
         mAdapterViewManager.finishJump();
-        recycleCells(mCellHost);
+        if (isPassive()) {
+            while (!mCells.isEmpty()) removePassiveCell(mCells.size() - 1);
+        } else {
+            recycleCells(mCellHost);
+        }
         mCellHost = null;
     }
 
@@ -2202,6 +2498,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public Parcelable onSaveInstanceState(final Parcelable parcelable) {
+        if (isPassive()) return new LayoutManagerState<>(parcelable, 0, 0);
         if (mPendingRestore != null) return mPendingRestore.withSuperState(parcelable);
         if (!mAdapterViewManager.hasStableIds()) {
             return new LayoutManagerState<>(parcelable, mOffset, mStartCellPosition);
@@ -2220,7 +2517,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public void onRestoreInstanceState(final Parcelable parcelable) {
-        if (!(parcelable instanceof LayoutManagerState)) return;
+        if (isPassive() || !(parcelable instanceof LayoutManagerState)) return;
         final LayoutManagerState<?> state = (LayoutManagerState<?>) parcelable;
         final boolean replacingDrawnRows = !mCells.isEmpty();
         releaseDrawnCells();
