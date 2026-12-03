@@ -47,6 +47,25 @@ For independently changing datasets, supply a `ParallaxSceneMap`. Its two arrays
 
 `ParallaxOptions.Builder` also sets the reading line, finite edge behavior, short-strip gravity, circular seam behavior, oversized-scene traversal, interpolation curve and handoff fraction. A forward continuous strip requires ordered landmarks. For sparsely mapped variable-size rows, provide exact extents or choose `Fallback.MEASURE` to allow measuring the intervening cells. That traversal can bind many rows on the UI thread. The default uses local geometry and available indexes. [List extent providers](#lists-with-known-variable-row-sizes)
 
+| Situation | Default on screen | Configuration |
+| --- | --- | --- |
+| A background scene is narrower or shorter than its viewport | Its neighbors can appear across their normal gaps. A whole strip that fits is centered as a unit. | Use `ONE_SCENE` for stage fill around the active scene. Use `underfill` to place a short strip at the start or end. |
+| Both paired scenes are larger than their viewports | Scrolling from the foreground scene’s leading edge to its trailing edge pans through the available background interior. | `interior(LANDMARK)` uses a single aligned pose for each scene. |
+| The foreground snaps or free-scrolls | Corresponding scenes meet at the foreground snap line. Free scrolling and `onScreen` use the center reading line. | `alignment(START)`, `CENTER` or `END` sets the visual reading line. |
+| A finite edge prevents perfect alignment | Background motion stops at the content boundary. | `edges(GUTTERS)` allows outside space. `ENDS_TOGETHER` pairs the reachable endpoints. |
+| The foreground loops past its last scene | The background transitions across its own seam. Each background cell has one recycled occurrence. | `seam(CUT)` switches a finite background at handoff. `HOLD` retains the outgoing pose until the next entry. |
+| The adapters update independently | An ordinal count mismatch leaves the stage empty. With a stable-key map, missing correspondences leave the affected intervals empty. | Use unique stable IDs for editable chapters. Use a positional map for snapshots whose ordering you control. |
+
+For example, two product bands can share a cover print and the third band can introduce a new print. The mapper takes the stable ID of the first product in each band and the stable ID of the print it drives.
+
+```java
+final ParallaxSceneMap chapters = new ParallaxSceneMap(
+        new long[] {101L, 201L, 301L}, new long[] {14L, 14L, 27L});
+gallery.setOptions(new ParallaxOptions.Builder().sceneMap(chapters).build());
+```
+
+A keyed map requires stable IDs on both adapters. Duplicate keys, opposite scroll axes and conflicting landmarks raise configuration errors. A temporarily absent key or unavailable exact distance displays stage fill until a later layout can resolve it.
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).

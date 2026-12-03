@@ -17,7 +17,7 @@ import java.util.Objects;
  * A logical scene is a list item, a regular grid band, or a patterned group on its own plane.
  */
 public final class ParallaxView extends FrameLayout {
-    private final ParallaxProjection mProjection = new ParallaxProjection();
+    private ParallaxProjection mProjection = new ParallaxProjection();
     private final PlaneEvents mEvents = new PlaneEvents(this);
     private final ParallaxMotionPreference mMotion;
     private ParallaxOptions mOptions = ParallaxOptions.DEFAULT;
@@ -51,8 +51,7 @@ public final class ParallaxView extends FrameLayout {
     public void setOptions(final ParallaxOptions options) {
         if (mOptions == Objects.requireNonNull(options, "options")) return;
         mOptions = options;
-        mConfigurationGeneration++;
-        if (!mProjecting) mProjection.clear();
+        resetProjection();
         dataChanged();
     }
 
@@ -105,8 +104,7 @@ public final class ParallaxView extends FrameLayout {
         final AbstractAdapterView<?, ?> background = planeAt(0);
         final AbstractAdapterView<?, ?> foreground = planeAt(1);
         if (background == mBackground && foreground == mForeground) return;
-        mConfigurationGeneration++;
-        if (!mProjecting) mProjection.clear();
+        resetProjection();
         if (mForeground != null) mForeground.setSceneHost(null, false);
         if (mBackground != null && mBackground != background) {
             mBackground.setSceneHost(null, false);
@@ -216,8 +214,13 @@ public final class ParallaxView extends FrameLayout {
             }
         } finally {
             mProjecting = false;
-            if (configuration != mConfigurationGeneration) mProjection.clear();
         }
+    }
+
+    private void resetProjection() {
+        mConfigurationGeneration++;
+        if (mProjecting) mProjection = new ParallaxProjection();
+        else mProjection.clear();
     }
 
     private void placeBackground(
@@ -230,9 +233,10 @@ public final class ParallaxView extends FrameLayout {
         final long frontGeneration = front.generation();
         final long backGeneration = back.generation();
         final boolean reducedMotion = !mMotionEnabled || !mMotion.isEnabled();
+        final ParallaxProjection projection = mProjection;
         try {
             final boolean resolved =
-                    mProjection.resolve(
+                    projection.resolve(
                             front,
                             source.sceneAnchor(),
                             source.sceneAnchorStart(),
@@ -246,11 +250,11 @@ public final class ParallaxView extends FrameLayout {
                     return;
                 }
                 background.placeScene(
-                        mProjection.mScene,
-                        mProjection.mStart,
-                        mProjection.mIsolated,
-                        mProjection.mWrap,
-                        mProjection.mReadingLine);
+                        projection.mScene,
+                        projection.mStart,
+                        projection.mIsolated,
+                        projection.mWrap,
+                        projection.mReadingLine);
             }
         } catch (final IllegalStateException
                 | IllegalArgumentException

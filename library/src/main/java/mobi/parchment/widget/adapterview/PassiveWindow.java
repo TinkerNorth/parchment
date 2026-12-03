@@ -57,7 +57,8 @@ final class PassiveWindow<Cell> {
             seek(clipStart, wrap);
         }
         final long earliest = wrap ? mFirst - mCount : 0;
-        while (mFirst > earliest && mStart - mGeometry.spacing() > clipStart) {
+        final long startAfterPreviousClipEdge = (long) clipStart + mGeometry.spacing();
+        while (mFirst > earliest && mStart > startAfterPreviousClipEdge) {
             final long step = step(mFirst - 1);
             if (step < 0) return;
             mStart -= step;
@@ -102,7 +103,7 @@ final class PassiveWindow<Cell> {
     }
 
     private void chooseDistinctOccurrences(long last, final long cycle, final int line) {
-        while (last - mFirst >= mCount) {
+        while (last >= mFirst + mCount) {
             final long extent = extent(mFirst);
             if (extent < 0) return;
             final long distance = 2L * (mStart - line) + extent;
