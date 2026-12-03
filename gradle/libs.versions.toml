@@ -23,7 +23,7 @@ espresso = "3.7.0"
 
 # Sample image loader (later Glide releases require API 23)
 glide = "5.0.7"
-kotlinBom = "1.8.22"
+kotlinBom = "2.4.21"
 
 # Benchmark
 recyclerview = "1.4.0"
