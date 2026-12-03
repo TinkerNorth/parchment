@@ -16,7 +16,7 @@ import org.json.JSONObject;
 
 final class TouchTrial {
     static final int LEG_STEPS = 16;
-    private static final int STEP_PX = 6;
+    static final int STEP_PX = 6;
     private static final int HOLD_MS = 250;
     private final Surface mTarget;
     private final Surface mSibling;
@@ -105,6 +105,10 @@ final class TouchTrial {
         mParentTravel += Math.abs(parentOffset - mParentOffset);
         mSiblingOffset = siblingOffset;
         mParentOffset = parentOffset;
+    }
+
+    boolean released() {
+        return mReleaseStep >= 0;
     }
 
     void report(final JSONObject result) throws JSONException {

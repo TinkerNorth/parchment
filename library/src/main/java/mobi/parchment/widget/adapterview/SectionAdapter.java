@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import android.database.DataSetObserver;
+import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
@@ -15,13 +16,35 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/** Presents a sequence of platform adapters as one adapter with isolated row types. */
-public final class SectionAdapter extends IncrementalAdapter {
+/** Presents a sequence of platform adapters as one adapter. */
+public final class SectionAdapter extends IncrementalAdapter implements StableIdLookup {
+    /** Determines how child item IDs identify rows in the composite. */
+    public enum StableIdMode {
+        /** The composite reports that its IDs are unstable. */
+        NONE,
+        /** Children provide full-width stable IDs that are unique throughout the composite. */
+        SHARED,
+        /** Children provide signed 32-bit stable IDs within explicit persistent section keys. */
+        ISOLATED
+    }
+
+    /** Determines which child adapters can receive each other's recycled rows. */
+    public enum ViewTypeMode {
+        /** Each installed section owns a separate set of row types. */
+        ISOLATED,
+        /** Equal local type numbers across sections must describe interchangeable views. */
+        SHARED
+    }
+
+    private static final int NO_NAMESPACE = -1;
     private final boolean[] mUsedTypes;
-    private final boolean mSharedStableIds;
+    private final StableIdMode mStableIdMode;
+    private final SparseArray<Section> mKeyedSections;
+    private final ViewTypeMode mViewTypeMode;
     private final List<Section> mSections = new ArrayList<>();
     private final Map<View, Type> mBindings = new WeakHashMap<>();
     private int mObservers;
@@ -35,13 +58,49 @@ public final class SectionAdapter extends IncrementalAdapter {
      * stable IDs that are unique across the entire composite.
      */
     public SectionAdapter(final int viewTypeCapacity, final boolean sharedStableIds) {
-        if (viewTypeCapacity < 1) throw new IllegalArgumentException("Empty view type capacity");
-        mUsedTypes = new boolean[viewTypeCapacity];
-        mSharedStableIds = sharedStableIds;
+        this(
+                viewTypeCapacity,
+                sharedStableIds ? StableIdMode.SHARED : StableIdMode.NONE,
+                ViewTypeMode.ISOLATED);
     }
 
+    /**
+     * Reserves a fixed number of row types. Isolated types require the sum of the installed child
+     * type counts. Shared types require the largest child type count.
+     */
+    public SectionAdapter(
+            final int viewTypeCapacity,
+            final StableIdMode stableIdMode,
+            final ViewTypeMode viewTypeMode) {
+        if (viewTypeCapacity < 1) throw new IllegalArgumentException("Empty view type capacity");
+        mUsedTypes = new boolean[viewTypeCapacity];
+        mStableIdMode = Objects.requireNonNull(stableIdMode);
+        mKeyedSections = stableIdMode == StableIdMode.ISOLATED ? new SparseArray<>() : null;
+        mViewTypeMode = Objects.requireNonNull(viewTypeMode);
+    }
+
+    /** Installs a section in NONE or SHARED stable-ID mode. */
     @MainThread
     public void insertSection(final int index, final Adapter adapter) {
+        if (mStableIdMode == StableIdMode.ISOLATED)
+            throw new IllegalArgumentException("Isolated IDs require a section key");
+        installSection(index, adapter, NO_NAMESPACE);
+    }
+
+    /**
+     * Installs a section in ISOLATED stable-ID mode. Keep the nonnegative key unique across
+     * installed sections and stable for this logical section across removal and recreation.
+     */
+    @MainThread
+    public void insertSection(final int index, final Adapter adapter, final int sectionKey) {
+        if (mStableIdMode != StableIdMode.ISOLATED || sectionKey < 0)
+            throw new IllegalArgumentException("A nonnegative section key requires isolated IDs");
+        if (mKeyedSections.get(sectionKey) != null)
+            throw new IllegalArgumentException("Duplicate section key");
+        installSection(index, adapter, sectionKey);
+    }
+
+    private void installSection(final int index, final Adapter adapter, final int sectionKey) {
         if (index < 0 || index > mSections.size()) throw new IndexOutOfBoundsException();
         final SectionAdapter root = root();
         final Set<Adapter> installed = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -53,12 +112,13 @@ public final class SectionAdapter extends IncrementalAdapter {
         }
         final long total = root.rowCountBefore(null) + rowCount(adapter);
         if (total > Integer.MAX_VALUE) throw new IllegalArgumentException("Too many combined rows");
-        if (mSharedStableIds && !adapter.hasStableIds()) {
-            throw new IllegalArgumentException("Shared IDs require a stable adapter");
+        if (hasStableIds() && !adapter.hasStableIds()) {
+            throw new IllegalArgumentException("Stable IDs require a stable adapter");
         }
         final Section section =
-                new Section(this, adapter, allocateTypes(adapter.getViewTypeCount()));
+                new Section(this, adapter, allocateTypes(adapter.getViewTypeCount()), sectionKey);
         mSections.add(index, section);
+        if (mKeyedSections != null) mKeyedSections.put(sectionKey, section);
         if (adapter instanceof SectionAdapter) {
             ((SectionAdapter) adapter).mOwner = new WeakReference<>(this);
         }
@@ -75,11 +135,14 @@ public final class SectionAdapter extends IncrementalAdapter {
         final long count = rowCount(section.mAdapter);
         if (mObservers > 0) section.mAdapter.unregisterDataSetObserver(section);
         mSections.remove(index);
+        if (mKeyedSections != null) mKeyedSections.remove(section.mKey);
         invalidateIndex();
         if (section.mAdapter instanceof SectionAdapter) {
             ((SectionAdapter) section.mAdapter).mOwner.clear();
         }
-        for (final Type type : section.mTypes) mUsedTypes[type.mIndex] = false;
+        if (mViewTypeMode == ViewTypeMode.ISOLATED) {
+            for (final Type type : section.mTypes) mUsedTypes[type.mIndex] = false;
+        }
         if (previousTotal > Integer.MAX_VALUE || mNeedsFullRefresh) {
             mNeedsFullRefresh = previousTotal - count > Integer.MAX_VALUE;
             if (!mNeedsFullRefresh) notifyDataSetChanged();
@@ -112,6 +175,17 @@ public final class SectionAdapter extends IncrementalAdapter {
     private Type[] allocateTypes(final int count) {
         if (count < 1 || count > mUsedTypes.length)
             throw new IllegalArgumentException("Insufficient view type capacity");
+        if (mViewTypeMode == ViewTypeMode.SHARED) return sharedTypes(count);
+        return allocateIsolatedTypes(count);
+    }
+
+    private static Type[] sharedTypes(final int count) {
+        final Type[] types = new Type[count];
+        for (int index = 0; index < count; index++) types[index] = new Type(index);
+        return types;
+    }
+
+    private Type[] allocateIsolatedTypes(final int count) {
         final Type[] types = new Type[count];
         int found = 0;
         for (int index = 0; index < mUsedTypes.length && found < count; index++) {
@@ -294,12 +368,52 @@ public final class SectionAdapter extends IncrementalAdapter {
     @Override
     public long getItemId(final int position) {
         final Section section = sectionAt(position);
-        return section.mAdapter.getItemId(section.localPosition(position));
+        final long childId = section.mAdapter.getItemId(section.localPosition(position));
+        if (mStableIdMode != StableIdMode.ISOLATED) return childId;
+        if ((int) childId != childId)
+            throw new IllegalArgumentException("Isolated child IDs must fit in a signed int");
+        return ((long) section.mKey << Integer.SIZE) | (childId & 0xffffffffL);
     }
 
     @Override
     public boolean hasStableIds() {
-        return mSharedStableIds;
+        return mStableIdMode != StableIdMode.NONE;
+    }
+
+    @Override
+    public int positionForStableId(final long id) {
+        if (mStableIdMode == StableIdMode.NONE) return LayoutManager.INVALID_POSITION;
+        if (mStableIdMode == StableIdMode.ISOLATED) return isolatedPosition(id);
+        return sharedPosition(id);
+    }
+
+    private int isolatedPosition(final long id) {
+        final int key = (int) (id >>> Integer.SIZE);
+        final Section section = mKeyedSections.get(key);
+        if (section == null) return LayoutManager.INVALID_POSITION;
+        return positionInSection(section, (int) id);
+    }
+
+    private int sharedPosition(final long id) {
+        final int indexed = searchSections(id, true);
+        if (indexed != LayoutManager.INVALID_POSITION) return indexed;
+        return searchSections(id, false);
+    }
+
+    private int searchSections(final long id, final boolean indexed) {
+        for (final Section section : mSections) {
+            if ((section.mAdapter instanceof StableIdLookup) != indexed) continue;
+            final int position = positionInSection(section, id);
+            if (position != LayoutManager.INVALID_POSITION) return position;
+        }
+        return LayoutManager.INVALID_POSITION;
+    }
+
+    private int positionInSection(final Section section, final long childId) {
+        final Adapter adapter = section.mAdapter;
+        final int local = AdapterViewManager.findStableId(adapter, childId, adapter.getCount());
+        if (local == LayoutManager.INVALID_POSITION) return local;
+        return checkedOffset(rowCountBefore(section) + local);
     }
 
     @Override
@@ -346,9 +460,16 @@ public final class SectionAdapter extends IncrementalAdapter {
         final Adapter adapter = section.mAdapter;
         final int localType = adapter.getItemViewType(local);
         final Type type = localType < 0 ? null : section.mTypes[localType];
-        final View recycled = type != null && mBindings.get(view) == type ? view : null;
+        final Type previous = mBindings.get(view);
+        final boolean sameOwner = type != null && previous == type;
+        final boolean shared =
+                mViewTypeMode == ViewTypeMode.SHARED
+                        && type != null
+                        && previous != null
+                        && previous.mIndex == type.mIndex;
+        final View recycled = sameOwner || shared ? view : null;
         final View bound;
-        if (payload != null && recycled != null && adapter instanceof IncrementalAdapter) {
+        if (payload != null && sameOwner && adapter instanceof IncrementalAdapter) {
             bound = ((IncrementalAdapter) adapter).getView(local, recycled, parent, payload);
         } else {
             bound = adapter.getView(local, recycled, parent);
@@ -369,13 +490,19 @@ public final class SectionAdapter extends IncrementalAdapter {
         private final SectionAdapter mParent;
         private final Adapter mAdapter;
         private final Type[] mTypes;
+        private final int mKey;
         private int mPreviousCount;
         private long mStart;
 
-        private Section(final SectionAdapter parent, final Adapter adapter, final Type[] types) {
+        private Section(
+                final SectionAdapter parent,
+                final Adapter adapter,
+                final Type[] types,
+                final int key) {
             mParent = parent;
             mAdapter = adapter;
             mTypes = types;
+            mKey = key;
         }
 
         private int localPosition(final int position) {
@@ -454,10 +581,13 @@ public final class SectionAdapter extends IncrementalAdapter {
         }
 
         @Override
-        public boolean mayChangeRows(final int first, final int last) {
-            final int localFirst = Math.max(0, first - mStart);
-            final int localLast = Math.min(mNext - 1, last - mStart);
-            return localFirst <= localLast && mChild.mayChangeRows(localFirst, localLast);
+        public int changedStart() {
+            return mStart + Math.min(mNext, mChild.changedStart());
+        }
+
+        @Override
+        public int changedEnd() {
+            return mStart + Math.min(mNext, mChild.changedEnd());
         }
 
         @Override

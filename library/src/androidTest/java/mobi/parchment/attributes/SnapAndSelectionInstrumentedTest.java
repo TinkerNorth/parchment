@@ -45,11 +45,6 @@ public final class SnapAndSelectionInstrumentedTest {
     private static final int DRAG_FROM_Y = 500;
     private static final int DRAG_DISTANCE = 245;
     private static final int DRAG_TO_Y = DRAG_FROM_Y - DRAG_DISTANCE;
-    private static final int DRAGGED_FIRST_CELL_TOP = CENTRED_TOP - DRAG_DISTANCE;
-    // Each touch event's displacement is applied as a whole number of pixels, so a drag spread over
-    // several events lands a few pixels short of the finger. The snap it is being told apart from
-    // moves the content 45px, well outside this.
-    private static final int DRAG_ROUNDING_TOLERANCE = 20;
     private static final int DRAG_STEPS = 8;
     private static final int FIRST_CELL = 0;
     private static final int SECOND_CELL = 1;
@@ -87,19 +82,15 @@ public final class SnapAndSelectionInstrumentedTest {
         final LaidOutChildren before = harness.children();
         assertEquals(before.toString(), CENTRED_TOP, before.topOfAdapterPosition(FIRST_CELL));
 
-        drag(harness);
+        harness.dragAndRelease(GESTURE_X, DRAG_FROM_Y, GESTURE_X, DRAG_TO_Y, 1);
         final LaidOutChildren after = harness.settle();
 
-        final int firstCellTop = after.topOfAdapterPosition(FIRST_CELL);
-        final int shortfall = Math.abs(firstCellTop - DRAGGED_FIRST_CELL_TOP);
-        assertTrue(
-                "the content should stay where the drag left it, expected near "
-                        + DRAGGED_FIRST_CELL_TOP
-                        + " but was "
-                        + firstCellTop
-                        + " in "
-                        + after,
-                shortfall <= DRAG_ROUNDING_TOLERANCE);
+        final int applied = DRAG_DISTANCE - harness.touchSlop();
+        final int expected = CENTRED_TOP - applied;
+        assertEquals(
+                "the content should stay where the drag left it: " + after,
+                expected,
+                after.topOfAdapterPosition(FIRST_CELL));
         assertFalse(
                 "without snapping no cell should come to rest on the centre: " + after,
                 after.hasChildWithTop(CENTRED_TOP));

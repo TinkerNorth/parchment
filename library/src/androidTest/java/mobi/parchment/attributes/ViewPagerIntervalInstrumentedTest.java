@@ -59,11 +59,9 @@ public final class ViewPagerIntervalInstrumentedTest {
     private static final int GESTURE_X = VIEWPORT_WIDTH / 2;
     private static final int GESTURE_START_Y = 500;
     private static final int GESTURE_END_Y = 100;
-    private static final int GESTURE_TRAVEL = GESTURE_START_Y - GESTURE_END_Y;
     private static final int GESTURE_STEPS = 4;
     private static final int PART_WAY_TRAVEL = 60;
     private static final int PART_WAY_END_Y = GESTURE_START_Y - PART_WAY_TRAVEL;
-    private static final int PART_WAY_STEPS = 2;
 
     private static final int FIRST_ITEM = 0;
     private static final int SECOND_ITEM = 1;
@@ -135,25 +133,30 @@ public final class ViewPagerIntervalInstrumentedTest {
      * page. Both land on the second cell.
      *
      * <p>The drag half lands exactly on the cell because the clamp refuses a whole frame rather
-     * than the part of it that would overshoot, and this gesture's travel per frame divides the
-     * cell. A drag whose frames do not divide it stops at the last frame that fits and stays there,
-     * since these layouts do not ask for parchment_snapToPosition.
+     * than the part of it that would overshoot. The first move covers the touch slop and one
+     * complete cell. A drag whose frames do not divide it stops at the last frame that fits and
+     * stays there, since these layouts do not ask for parchment_snapToPosition.
      */
     @Test
     public void aSlowDragAndAFastFlingOfTheSameLength_bothAdvanceExactlyOneCell() {
         final ParchmentViewHarness<ListView<BaseAdapter>> dragged =
                 attachList(R.layout.instrumented_view_pager, ITEM_COUNT, CELL_HEIGHT);
-        dragged.dragAndReleaseInDrawnSteps(
-                GESTURE_X, GESTURE_START_Y, GESTURE_X, GESTURE_END_Y, GESTURE_STEPS);
+        final int firstStep = CELL_HEIGHT + dragged.touchSlop();
+        final int physicalDistance = 2 * firstStep;
+        final int end = GESTURE_START_Y - physicalDistance;
+        dragged.dragAndReleaseInDrawnSteps(GESTURE_X, GESTURE_START_Y, GESTURE_X, end, 2);
         final LaidOutChildren afterTheDrag = dragged.settle();
 
         final ParchmentViewHarness<ListView<BaseAdapter>> flung =
                 attachList(R.layout.instrumented_view_pager, ITEM_COUNT, CELL_HEIGHT);
-        flingForward(flung);
+        flung.fling(GESTURE_X, GESTURE_START_Y, GESTURE_X, end, 2);
         final LaidOutChildren afterTheFling = flung.settle();
 
         assertEquals(
-                "a slow drag of " + GESTURE_TRAVEL + "px should advance one cell: " + afterTheDrag,
+                "a slow drag of "
+                        + physicalDistance
+                        + "px should advance one cell: "
+                        + afterTheDrag,
                 SNAP_POSITION_TOP,
                 afterTheDrag.topOfAdapterPosition(SECOND_ITEM));
         assertEquals(
@@ -327,8 +330,8 @@ public final class ViewPagerIntervalInstrumentedTest {
                         + "px to move anything at all",
                 PART_WAY_TRAVEL > harness.touchSlop());
 
-        harness.dragAndRelease(
-                GESTURE_X, GESTURE_START_Y, GESTURE_X, PART_WAY_END_Y, PART_WAY_STEPS);
+        final int end = PART_WAY_END_Y - harness.touchSlop();
+        harness.dragAndRelease(GESTURE_X, GESTURE_START_Y, GESTURE_X, end, 1);
         final LaidOutChildren partWay = harness.settle();
         assertEquals(
                 "the nudge should leave the content part-way through the first cell: " + partWay,

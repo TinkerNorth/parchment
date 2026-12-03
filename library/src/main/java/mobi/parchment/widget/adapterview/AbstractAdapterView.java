@@ -12,7 +12,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.AttributeSet;
-import android.view.GestureDetector;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -488,7 +487,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutFrame(left, top, right, bottom, false);
     }
 
-    private void layoutFrame(
+    private int layoutFrame(
             final int left,
             final int top,
             final int right,
@@ -533,6 +532,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
         mScrollListenerDispatcher.dispatch(
                 this, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
+        return frameDisplacement;
     }
 
     private void reportFrameVelocity(final ScrollState state, final int displacement) {
@@ -667,10 +667,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return applied;
     }
 
-    final int layoutNestedDrag() {
-        layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !isLayoutRequested());
+    final int layoutTouchDrag() {
+        final boolean needsMeasure = isLayoutRequested();
+        if (needsMeasure) {
+            final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+            layout.measure(this, layout.getWidthMeasureSpec(), layout.getHeightMeasureSpec());
+        }
+        final int applied =
+                layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !needsMeasure);
         invalidate();
-        return -mAdapterViewInitializer.getLayoutManager().getFrameDisplacement();
+        return -applied;
     }
 
     @Override
@@ -713,8 +719,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private boolean observeGesture(final MotionEvent event) {
         if (!mDispatchingTouch || !mGestureObserved) {
-            final GestureDetector detector = mAdapterViewInitializer.getGestureDetector();
-            mGestureConsumed = mNestedDrag.observe(detector, event);
+            mGestureConsumed = mNestedDrag.observe(mAdapterViewInitializer, event);
             mGestureObserved = true;
         }
         return mGestureConsumed;

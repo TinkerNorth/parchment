@@ -12,7 +12,11 @@ interface AdapterUpdate {
 
     Object payloadAt(int position);
 
-    default boolean mayChangeRows(final int first, final int last) {
-        return true;
+    default int changedStart() {
+        return 0;
+    }
+
+    default int changedEnd() {
+        return Integer.MAX_VALUE;
     }
 }

@@ -175,7 +175,7 @@ abstract class Surface {
         @Override
         void changed(final int position) {
             mCards.update(position);
-            mAdapter.changed(position);
+            mAdapter.changed(position, mCards.mPayloadUpdates ? Boolean.TRUE : null);
         }
     }
 
@@ -234,7 +234,7 @@ abstract class Surface {
         void changed(final int position) {
             mCards.update(position);
             final int drawn = mView.getChildAdapterPosition(firstVisible());
-            mAdapter.notifyItemChanged(drawn);
+            mAdapter.notifyItemChanged(drawn, mCards.mPayloadUpdates ? Boolean.TRUE : null);
         }
     }
 

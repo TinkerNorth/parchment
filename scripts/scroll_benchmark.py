@@ -124,6 +124,7 @@ def live_log(command):
 
 def await_log(process, reader, token, deadline, *, ready=False):
     diagnostic = deque(maxlen=8)
+    phases = {}
     fragment = b""
     while time.monotonic() < deadline:
         chunk = reader.readline()
@@ -143,6 +144,10 @@ def await_log(process, reader, token, deadline, *, ready=False):
             return
         if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
             raise RuntimeError(line)
+        phase = "PHASE " + token + " "
+        if not ready and line.startswith(phase):
+            key, payload = line[len(phase):].split(" ", 1)
+            phases.setdefault(key, []).append(json.loads(payload))
         marker = "RESULT " + token + " "
         if not ready and line.startswith(marker):
             try:
@@ -151,6 +156,8 @@ def await_log(process, reader, token, deadline, *, ready=False):
                 raise RuntimeError("Invalid result for " + token + ": " + line[-500:]) from error
             if not isinstance(row, dict):
                 raise RuntimeError("Invalid result object for " + token)
+            if phases:
+                row["phase"] = phases
             return row
     stage = "starting logcat" if ready else "waiting for result"
     raise RuntimeError(f"Trial {token} timed out {stage}: " + "\n".join(diagnostic))
@@ -179,6 +186,10 @@ class Device:
             self.run("shell", "log", "-p", "i", "-t", "ParchmentBench", "READY-" + token,
                      timeout=max(.001, deadline - time.monotonic()))
             await_log(process, reader, token, deadline, ready=True)
+            if workload == "systemDrag":
+                self.run("shell", "am", "instrument", "-w", "-e", "engine", engine, "-e", "token", token,
+                         *options, PACKAGE + "/.TouchInjector", timeout=max(.001, deadline - time.monotonic()))
+                return await_log(process, reader, token, deadline)
             self.run("shell", "am", "start", "-n", PACKAGE + "/.BenchmarkActivity",
                      "--es", "engine", engine, "--es", "workload", workload,
                      "--es", "token", token, "--ez", "pattern", str(scene == "carousel").lower(),

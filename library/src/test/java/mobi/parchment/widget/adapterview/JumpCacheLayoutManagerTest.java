@@ -332,6 +332,53 @@ public final class JumpCacheLayoutManagerTest {
         assertTiles(NEAR);
     }
 
+    @Test
+    public void alternatingJumpsReuseOneBindingWhenOnlyFourTilesHaveBeenCreated() {
+        final int initialBinds = warmFourTilesWithoutPrefetch();
+        for (int step = 0; step < 16; step++) {
+            jump(step % 2 == 0 ? FAR : NEAR);
+            assertFourLiveViews();
+        }
+        assertThat(mTiles.mBinds - initialBinds).isEqualTo(34);
+    }
+
+    @Test
+    public void oneWayJumpsBindThreeNewPositionsWithoutCreatingAFifthTile() {
+        final int initialBinds = warmFourTilesWithoutPrefetch();
+        for (int page = 1; page <= 16; page++) {
+            jump(30 * page);
+            assertFourLiveViews();
+        }
+        assertThat(mTiles.mBinds - initialBinds).isEqualTo(48);
+    }
+
+    private int warmFourTilesWithoutPrefetch() {
+        mGrid.setItemViewCacheSize(2);
+        mGrid.setItemPrefetchEnabled(false);
+        moveFrames(-8, 12);
+        moveFrames(8, 12);
+        assertFourLiveViews();
+        return mTiles.mBinds;
+    }
+
+    private void assertFourLiveViews() {
+        assertThat(mTiles.mCreates).isEqualTo(4);
+        assertThat(mGrid.getChildCount()).isEqualTo(PAGE);
+        final int[] types = new int[PAGE];
+        for (int index = 0; index < PAGE; index++) {
+            final View tile = mGrid.getChildAt(index);
+            final int position = mGrid.getPositionForView(tile);
+            types[index] = mTiles.getItemViewType(position);
+        }
+        assertThat(types).containsExactlyInAnyOrder(0, 1, 1);
+        final AdapterViewManager recycler = mGrid.getLayoutManager().getAdapterViewManager();
+        final List<?> retained = ReflectionHelpers.getField(recycler, "mBound");
+        assertThat(retained).hasSize(1);
+        final int retainedType = ReflectionHelpers.getField(retained.get(0), "mType");
+        assertThat(retainedType).isZero();
+        assertRetainedBudget(1);
+    }
+
     private void assertRetainedBudget(final int budget) {
         final AdapterViewManager recycler = mGrid.getLayoutManager().getAdapterViewManager();
         final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");

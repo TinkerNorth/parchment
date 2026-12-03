@@ -1,0 +1,26 @@
+{
+  "project": "72612918d2a66bc08c79b87699035aa36c6d6342",
+  "benchmark_files": {
+    "benchmark/src/candidate/java/mobi/parchment/benchmark/BenchmarkAdapter.java": "ea60e92395ee39f2f2d113f032271a0b29b6570e",
+    "benchmark/src/main/AndroidManifest.xml": "8564891b78ac47171eea000b0e21713b99b32cc6",
+    "benchmark/src/main/java/mobi/parchment/benchmark/BenchmarkActivity.java": "017619d2853b438da99dd81ec378f713626db701",
+    "benchmark/src/main/java/mobi/parchment/benchmark/Cards.java": "454843fa4e131bd51715824b8304b1a0cbcddd47",
+    "benchmark/src/main/java/mobi/parchment/benchmark/FrameSamples.java": "41800b68ff548ea813bb0971182e9506a590225e",
+    "benchmark/src/main/java/mobi/parchment/benchmark/PageControlSnapshot.java": "75b8a275d607edc3caa652c8753f1cb7a660fb53",
+    "benchmark/src/main/java/mobi/parchment/benchmark/PhaseProbe.java": "ab0d5a7d16f281e3f7bd79e75a43bcfe346e5d6b",
+    "benchmark/src/main/java/mobi/parchment/benchmark/StyledListing.java": "11e6853a4e8c51371520339bd6d1523df513e803",
+    "benchmark/src/main/java/mobi/parchment/benchmark/Surface.java": "f6c6363929403f07d1af6eb232349e280b654eb3",
+    "benchmark/src/main/java/mobi/parchment/benchmark/TouchInjector.java": "ce273c5791ad2c11bed6ead4933270bedb3b2611",
+    "benchmark/src/main/java/mobi/parchment/benchmark/TouchTrial.java": "a64f415c84e29336d442c9b83a037bbc08825a03",
+    "benchmark/src/main/java/mobi/parchment/benchmark/VisiblePixels.java": "54a96878d56b7aabd109f367ee02e31a51239880"
+  },
+  "aar_sha256": {
+    "base": "c6a0c511fa0f651d0457c2592726e84af059f4b76139bafec5b33640c7d4e5e3",
+    "candidate": "03d05b1f02f7b75e3ffdd2636a08025166ef3d3dfbed7fb06290fa7613e1a69b"
+  },
+  "apk_zip_content_sha256": {
+    "paired-base": "dc6363bfff329b1e6e989d1051ad7ffe39cbaf98587e39560232bb074817d04a",
+    "paired-candidate": "1797fa5f3bd0a327e3ba9d9c0dfe9547ab85b896f8df0fdad068a050b8e3a59a",
+    "layout-cache": "04986e811ba43cebee4b7b57f0ef5efe863735e0495c8c9cdd5c45a51acea535"
+  }
+}

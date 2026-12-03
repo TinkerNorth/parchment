@@ -11,6 +11,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
 import androidx.recyclerview.widget.RecyclerView;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,6 +50,176 @@ public final class PatternLayoutManagerTest {
         assertThat(mRows.mBinds - binds).isLessThanOrEqualTo(5);
         mView.scrollBy(-50020, 0);
         assertBounds(0, 5, 3, 53, 51);
+    }
+
+    @Test
+    public void prefetchRegistersOnlyTheAdjacentPairAtItsPaddedPixelDistance() {
+        setup(false);
+        final Registry registry = new Registry();
+        final ItemState state = new ItemState(mRows.mCount);
+        final int binds = mRows.mBinds;
+        mLayout.collectAdjacentPrefetchPositions(3, 0, state, registry);
+        assertThat(registry.mPositions).containsExactly(3, 4);
+        assertThat(registry.mDistances).containsExactly(60, 60);
+        assertThat(mRows.mBinds).isEqualTo(binds);
+        assertThat(mView.getChildCount()).isEqualTo(3);
+        mView.scrollBy(130, 0);
+        registry.clear();
+        mLayout.collectAdjacentPrefetchPositions(-3, 0, state, registry);
+        assertThat(registry.mPositions).containsExactly(0, 1);
+        assertThat(registry.mDistances).containsExactly(82, 82);
+    }
+
+    @Test
+    public void verticalPrefetchStopsAtPartialGroupsAndSkipsStaleAndIdleRequests() {
+        mRows.mCount = 4;
+        setup(true);
+        final Registry registry = new Registry();
+        final ItemState state = new ItemState(mRows.mCount);
+        mLayout.collectAdjacentPrefetchPositions(3, 0, state, registry);
+        mLayout.collectAdjacentPrefetchPositions(0, -3, state, registry);
+        mLayout.collectAdjacentPrefetchPositions(0, 3, new ItemState(6), registry);
+        state.mPreLayout = true;
+        mLayout.collectAdjacentPrefetchPositions(0, 3, state, registry);
+        assertThat(registry.mPositions).isEmpty();
+        state.mPreLayout = false;
+        mLayout.collectAdjacentPrefetchPositions(0, 3, state, registry);
+        assertThat(registry.mPositions).containsExactly(3);
+        assertThat(registry.mDistances).containsExactly(60);
+        registry.clear();
+        mView.scrollToPosition(3);
+        mLayout.collectAdjacentPrefetchPositions(0, 3, state, registry);
+        layout(true);
+        mLayout.collectAdjacentPrefetchPositions(0, 3, state, registry);
+        assertThat(registry.mPositions).isEmpty();
+    }
+
+    @Test
+    public void nestedInitialPrefetchUsesTheFirstSpatialColumnAndClampsAPendingTarget() {
+        final List<GridPatternItemDefinition> tiles =
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 8, 2, 1),
+                        new GridPatternItemDefinition(0, 0, 1, 1),
+                        new GridPatternItemDefinition(1, 0, 1, 1));
+        mLayout =
+                new PatternLayoutManager(
+                        RecyclerView.HORIZONTAL,
+                        4,
+                        1f,
+                        Collections.singletonList(new GridPatternGroupDefinition(false, tiles)));
+        final Registry registry = new Registry();
+        mLayout.collectInitialPrefetchPositions(0, registry);
+        assertThat(registry.mPositions).isEmpty();
+        mLayout.collectInitialPrefetchPositions(9, registry);
+        assertThat(registry.mPositions).containsExactly(1, 2);
+        assertThat(registry.mDistances).containsExactly(0, 0);
+        registry.clear();
+        mLayout.scrollToPosition(100);
+        mLayout.collectInitialPrefetchPositions(8, registry);
+        assertThat(registry.mPositions).containsExactly(7);
+        assertThat(mRows.mBinds).isZero();
+    }
+
+    @Test
+    public void androidXNestedPrefetchReusesTwoSharedPoolHoldersAndRespectsDisable()
+            throws ReflectiveOperationException {
+        final RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
+        final RecyclerView sibling = new RecyclerView(mActivity);
+        sibling.setRecycledViewPool(pool);
+        sibling.setAdapter(mRows);
+        pool.putRecycledView(mRows.createViewHolder(sibling, 0));
+        pool.putRecycledView(mRows.createViewHolder(sibling, 0));
+        mLayout = manager(false);
+        mView.setRecycledViewPool(pool);
+        mView.setLayoutManager(mLayout);
+        mView.setAdapter(mRows);
+        assertThat(mRows.mBinds).isZero();
+        mLayout.setItemPrefetchEnabled(false);
+        nestedPrefetch(mView);
+        assertThat(pool.getRecycledViewCount(0)).isEqualTo(2);
+        assertThat(mRows.mBinds).isZero();
+        mLayout.setItemPrefetchEnabled(true);
+        nestedPrefetch(mView);
+        assertThat(mView.getChildCount()).isZero();
+        assertThat(pool.getRecycledViewCount(0)).isZero();
+        assertThat(mRows.mBinds).isEqualTo(2);
+        assertThat(mRows.mCreates).isEqualTo(2);
+        mView.setPadding(5, 3, 7, 9);
+        layout(false);
+        assertThat(mRows.mBinds).isEqualTo(3);
+        assertThat(mView.getChildCount()).isEqualTo(3);
+    }
+
+    private static void nestedPrefetch(final RecyclerView inner)
+            throws ReflectiveOperationException {
+        final Class<?> gapWorker = Class.forName("androidx.recyclerview.widget.GapWorker");
+        final Constructor<?> constructor = gapWorker.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        final Method prefetch =
+                gapWorker.getDeclaredMethod(
+                        "prefetchInnerRecyclerViewWithDeadline", RecyclerView.class, long.class);
+        prefetch.setAccessible(true);
+        prefetch.invoke(constructor.newInstance(), inner, Long.MAX_VALUE);
+    }
+
+    @Test
+    public void restoringADeepPanoramaPrefetchesTheTileAtTheSavedWindow() {
+        final List<GridPatternItemDefinition> tiles = new ArrayList<>();
+        for (int index = 0; index < 100; index++) {
+            tiles.add(new GridPatternItemDefinition(0, index, 1, 1));
+        }
+        final List<GridPatternGroupDefinition> groups =
+                Collections.singletonList(new GridPatternGroupDefinition(false, tiles));
+        mLayout = new PatternLayoutManager(RecyclerView.HORIZONTAL, 0, 1f, groups);
+        mount(false);
+        mView.scrollToPosition(950);
+        layout(false);
+        final Parcelable saved = mLayout.onSaveInstanceState();
+        final PatternLayoutManager restored =
+                new PatternLayoutManager(RecyclerView.HORIZONTAL, 0, 1f, groups);
+        restored.onRestoreInstanceState(saved);
+        final Registry registry = new Registry();
+        restored.collectInitialPrefetchPositions(mRows.mCount, registry);
+        assertThat(registry.mPositions).containsExactly(950);
+        registry.clear();
+        restored.collectInitialPrefetchPositions(600, registry);
+        assertThat(registry.mPositions).containsExactly(599);
+    }
+
+    private static final class Registry
+            implements RecyclerView.LayoutManager.LayoutPrefetchRegistry {
+        private final List<Integer> mPositions = new ArrayList<>();
+        private final List<Integer> mDistances = new ArrayList<>();
+
+        @Override
+        public void addPosition(final int position, final int distance) {
+            mPositions.add(position);
+            mDistances.add(distance);
+        }
+
+        private void clear() {
+            mPositions.clear();
+            mDistances.clear();
+        }
+    }
+
+    private static final class ItemState extends RecyclerView.State {
+        private final int mCount;
+        private boolean mPreLayout;
+
+        private ItemState(final int count) {
+            mCount = count;
+        }
+
+        @Override
+        public int getItemCount() {
+            return mCount;
+        }
+
+        @Override
+        public boolean isPreLayout() {
+            return mPreLayout;
+        }
     }
 
     @Test
@@ -265,6 +437,7 @@ public final class PatternLayoutManagerTest {
     private static final class Rows extends RecyclerView.Adapter<Holder> {
         private int mCount = 3000;
         private int mBinds;
+        private int mCreates;
         private int mMargin;
 
         @Override
@@ -274,6 +447,7 @@ public final class PatternLayoutManagerTest {
 
         @Override
         public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
+            mCreates++;
             final View row = new View(parent.getContext());
             row.setFocusable(true);
             final RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-2, -2);

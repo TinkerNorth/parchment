@@ -259,6 +259,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int cellSpacing = getCellSpacing();
         final int cellCount = getCellCount();
         final int adapterCount = getAdapterCount();
+        final int generation = mAdapterViewManager.bindingGeneration();
         int largestBreadth = NO_BREADTH;
         int nextCellStart = getStartSizePadding();
         int cellPosition = getStartCellPositionToDraw();
@@ -273,7 +274,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final Cell cell = getCell(adapterPosition);
             final int cellBreadth = getCellBreadth(cell);
             final int cellSize = getCellSize(cell);
-            recycleViews(cell);
+            final int viewCount = getCellViewCount(cell);
+            for (int index = 0; index < viewCount; index++) {
+                mAdapterViewManager.recycleMeasured(getCellView(cell, index), generation);
+            }
+            if (generation != mAdapterViewManager.bindingGeneration()) break;
             final int cellStep = cellSize + cellSpacing;
             largestBreadth = Math.max(largestBreadth, cellBreadth);
             nextCellStart += cellStep;
@@ -533,6 +538,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         checkSelectWhileScrollingAttribute(newSize);
         synchronizeViewportChildren(viewportEnd);
         mAdapterViewManager.finishJump();
+        mAdapterViewManager.finishUpdateLayout();
         restoreFocusAfterUpdate();
         updateDrawnSelection();
         mSelectedPositionManager.onViewsDrawn(mPositions);
@@ -1313,6 +1319,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final void prefetchAdjacent(final int displacement, final long deadline) {
         if (mAdapterViewManager.nanoTime() >= deadline) return;
+        if (hasContiguousWindow() && !approachingAdjacentCell(displacement)) return;
         final int position = adjacentPosition(displacement);
         if (position == INVALID_POSITION) return;
         if (!prefetchPosition(position, deadline)) return;
@@ -1324,6 +1331,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int second =
                 findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
         if (second != INVALID_POSITION) prefetchPosition(second, deadline);
+    }
+
+    private boolean hasContiguousWindow() {
+        return usesStandardCellLayout() && !usesViewportTiles() && !hasPinnedChildren();
+    }
+
+    private boolean approachingAdjacentCell(final int displacement) {
+        if (displacement > 0) return (long) mOffset + displacement > 0;
+        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+        return (long) mNextCellOffset + displacement <= viewportEnd;
     }
 
     private boolean prefetchPosition(final int position, final long deadline) {
@@ -1735,7 +1752,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     void onItemsUpdated(final AdapterUpdate update) {
         invalidatePixelIndex();
         if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
-        mAdapterViewManager.updateBoundViews(update);
+        final int generation = mAdapterViewManager.updateBoundViews(update);
+        if (generation != mAdapterViewManager.bindingGeneration()) return;
         if (update.changesStructure()) {
             updateStructure(update);
         } else {
@@ -1747,7 +1765,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void updateStructure(final AdapterUpdate update) {
+        final int generation = mAdapterViewManager.bindingGeneration();
         final int startCell = retainedStartCell(update);
+        if (generation != mAdapterViewManager.bindingGeneration()) return;
         if (startCell == INVALID_POSITION) {
             rebuildAfterUpdate(update);
         } else {
@@ -1812,29 +1832,55 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void bindChangedViews(final AdapterUpdate update) {
-        if (!mayChangeDrawnRows(update)) return;
+        if (hasContiguousWindow()) {
+            bindChangedWindow(update);
+            return;
+        }
         for (final Map.Entry<View, Integer> entry : mPositions.entrySet()) {
-            final int position = entry.getValue();
-            final Object payload = update.payloadAt(position);
-            if (payload == AdapterUpdate.UNCHANGED) continue;
-            final View view = entry.getKey();
-            final boolean retained =
-                    mAdapterViewManager.rebind(mViewGroup, view, position, payload);
-            if (!retained) {
-                rebuildAfterUpdate(update);
-                return;
-            }
-            view.invalidate();
+            if (!rebindChangedView(update, entry.getKey(), entry.getValue())) return;
         }
     }
 
-    private boolean mayChangeDrawnRows(final AdapterUpdate update) {
-        if (!usesStandardCellLayout() || hasPinnedChildren()) return true;
-        if (mCells.isEmpty()) return false;
+    private void bindChangedWindow(final AdapterUpdate update) {
+        if (mCells.isEmpty()) return;
         final int first = getFirstPositionInDrawnCell(mCells.get(0));
         final int last = getLastPositionInDrawnCell(mCells.get(mCells.size() - 1));
-        if (first <= last) return update.mayChangeRows(first, last);
-        return update.mayChangeRows(first, getAdapterCount() - 1) || update.mayChangeRows(0, last);
+        if (first <= last) {
+            bindChangedRange(update, first, last + 1);
+            return;
+        }
+        final int count = getAdapterCount();
+        if (bindChangedRange(update, first, count)) {
+            bindChangedRange(update, 0, last + 1);
+        }
+    }
+
+    private boolean bindChangedRange(final AdapterUpdate update, final int first, final int end) {
+        final int start = Math.max(first, update.changedStart());
+        final int limit = Math.min(end, update.changedEnd());
+        for (int position = start; position < limit; position++) {
+            final int cellPosition = getCellPosition(position);
+            final Cell cell = mCells.get((int) getCellIndexOf(cellPosition));
+            final int tile = position - getFirstAdapterPositionInCell(cellPosition);
+            final View view = getCellView(cell, tile);
+            if (!rebindChangedView(update, view, position)) return false;
+        }
+        return true;
+    }
+
+    private boolean rebindChangedView(
+            final AdapterUpdate update, final View view, final int position) {
+        final Object payload = update.payloadAt(position);
+        if (payload == AdapterUpdate.UNCHANGED) return true;
+        final int generation = mAdapterViewManager.bindingGeneration();
+        final boolean rebound = mAdapterViewManager.rebind(mViewGroup, view, position, payload);
+        if (generation != mAdapterViewManager.bindingGeneration()) return false;
+        if (!rebound) {
+            rebuildAfterUpdate(update);
+            return false;
+        }
+        view.invalidate();
+        return true;
     }
 
     private void clearUpdateTargets() {
@@ -1862,12 +1908,40 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void rebuildAfterUpdate(final AdapterUpdate update) {
         rememberUpdateTargets();
-        releaseDrawnCells();
+        if (update != null
+                && update.changesStructure()
+                && hasContiguousWindow()
+                && !mLayoutManagerAttributes.isCircularScroll()) {
+            if (!scrapDrawnRowsForUpdate(update)) return;
+        } else {
+            releaseDrawnCells();
+        }
         remapSelection(update);
 
         remapUpdateTargets(update);
         mAStopIsOwedToAJump = true;
         mViewGroup.requestLayout();
+    }
+
+    private boolean scrapDrawnRowsForUpdate(final AdapterUpdate update) {
+        if (mCellHost == null) return true;
+        final int generation = mAdapterViewManager.bindingGeneration();
+        mAdapterViewManager.finishJump();
+        if (generation != mAdapterViewManager.bindingGeneration()) return false;
+        for (final Cell cell : mCells) {
+            final int count = getCellViewCount(cell);
+            for (int index = 0; index < count; index++) {
+                final View view = getCellView(cell, index);
+                mCellHost.removeViewInAdapterView(view);
+                if (generation != mAdapterViewManager.bindingGeneration()) return false;
+                mAdapterViewManager.scrapForUpdate(view, update);
+                if (generation != mAdapterViewManager.bindingGeneration()) return false;
+            }
+        }
+        mCells.clear();
+        mPositions.clear();
+        mCellHost = null;
+        return true;
     }
 
     private void remapSelection(final AdapterUpdate update) {

@@ -32,6 +32,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mAnchor;
     private long mRemainder;
     private int mPendingPosition = RecyclerView.NO_POSITION;
+    private int mRestoredTile = RecyclerView.NO_POSITION;
 
     /** Copies the supplied groups and repeats them in order until the adapter ends. */
     public PatternLayoutManager(
@@ -96,6 +97,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         fill(recycler, mOffset, mOffset + viewport());
         rememberAnchor();
+        mRestoredTile = RecyclerView.NO_POSITION;
     }
 
     private long clamp(final long offset) {
@@ -141,6 +143,91 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         fill(recycler, mOffset, mOffset + viewport());
         rememberAnchor();
         return consumed;
+    }
+
+    @Override
+    public void collectInitialPrefetchPositions(
+            final int itemCount, final LayoutPrefetchRegistry registry) {
+        if (itemCount == 0) return;
+        final int target =
+                mPendingPosition == RecyclerView.NO_POSITION ? mRestoredTile : mPendingPosition;
+        if (target != RecyclerView.NO_POSITION) {
+            registry.addPosition(Math.min(itemCount - 1, target), 0);
+            return;
+        }
+        final int group = mPattern.groupForPosition(Math.min(itemCount - 1, mAnchor));
+        final int first = mPattern.first(group);
+        final int leading = mPattern.leadingTile(group, mPattern.count(group, itemCount));
+        final int previous = mPattern.leadingTile(group, leading);
+        if (previous >= 0
+                && mPattern.startLine(group, previous) == mPattern.startLine(group, leading)) {
+            registry.addPosition(first + previous, 0);
+        }
+        registry.addPosition(first + leading, 0);
+    }
+
+    @Override
+    public void collectAdjacentPrefetchPositions(
+            final int dx,
+            final int dy,
+            final RecyclerView.State state,
+            final LayoutPrefetchRegistry registry) {
+        final int distance = mVertical ? dy : dx;
+        if (distance == 0
+                || mCount == 0
+                || state.isPreLayout()
+                || state.getItemCount() != mCount
+                || mPendingPosition != RecyclerView.NO_POSITION) return;
+        final int size = viewport();
+        final boolean forward = distance > 0;
+        final long edge = forward ? mOffset + size : mOffset;
+        final long low = forward ? edge : Math.max(0, edge - size);
+        final long high = forward ? Math.min(mContent, edge + size) : edge;
+        if (low >= high) return;
+        final int last = mPattern.groupForPosition(mCount - 1);
+        final int front = mPattern.groupForPixel(low, last);
+        final int back = mPattern.groupForPixel(high - 1, last);
+        for (int group = forward ? front : back;
+                group >= front && group <= back;
+                group += forward ? 1 : -1) {
+            if (registerNearestEdge(group, low, high, forward, registry)) return;
+        }
+    }
+
+    private boolean registerNearestEdge(
+            final int group,
+            final long low,
+            final long high,
+            final boolean forward,
+            final LayoutPrefetchRegistry registry) {
+        final long start = mPattern.start(group);
+        final PatternGeometry geometry = mPattern.geometry(group);
+        geometry.intersecting(low - start, high - start, mPattern.count(group, mCount), mVisible);
+        final int first = mPattern.first(group);
+        long nearest = Long.MAX_VALUE;
+        int candidate = RecyclerView.NO_POSITION;
+        int neighbor = RecyclerView.NO_POSITION;
+        for (int index = mVisible.nextSetBit(0);
+                index >= 0;
+                index = mVisible.nextSetBit(index + 1)) {
+            final PatternGeometry.Tile tile = geometry.tile(index);
+            final long gap = forward ? start + tile.mStart - low : high - (start + tile.mEnd);
+            if (gap < 0 || gap > nearest) continue;
+            if (gap == nearest && neighbor != RecyclerView.NO_POSITION) continue;
+            final int position = first + index;
+            if (findViewByPosition(position) != null) continue;
+            if (gap < nearest) {
+                nearest = gap;
+                candidate = position;
+                neighbor = RecyclerView.NO_POSITION;
+            } else if (neighbor == RecyclerView.NO_POSITION) {
+                neighbor = position;
+            }
+        }
+        if (candidate == RecyclerView.NO_POSITION) return false;
+        registry.addPosition(candidate, (int) nearest);
+        if (neighbor != RecyclerView.NO_POSITION) registry.addPosition(neighbor, (int) nearest);
+        return true;
     }
 
     boolean isPositionVisible(final int position) {
@@ -245,6 +332,15 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         state.putInt(POSITION, mAnchor);
         state.putLong(REMAINDER, mRemainder);
         state.putInt("pending", mPendingPosition);
+        int tile = mRestoredTile;
+        for (int index = 0; index < getChildCount(); index++) {
+            final int position = getPosition(getChildAt(index));
+            if (isPositionVisible(position)) {
+                tile = position;
+                break;
+            }
+        }
+        state.putInt("tile", tile);
         return state;
     }
 
@@ -255,6 +351,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mAnchor = Math.max(0, state.getInt(POSITION));
         mRemainder = Math.max(0L, state.getLong(REMAINDER));
         mPendingPosition = state.getInt("pending", RecyclerView.NO_POSITION);
+        mRestoredTile = state.getInt("tile", RecyclerView.NO_POSITION);
         requestLayout();
     }
 

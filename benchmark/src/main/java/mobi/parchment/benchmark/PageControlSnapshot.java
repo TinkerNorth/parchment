@@ -28,7 +28,7 @@ final class PageControlSnapshot {
         }
     }
 
-    private static int visibleAccessibleCards(final Surface surface) {
+    static int visibleAccessibleCards(final Surface surface) {
         final int width = surface.view().getWidth();
         int count = 0;
         for (int index = 0; index < surface.cardCount(); index++) {
@@ -36,7 +36,10 @@ final class PageControlSnapshot {
             final int left = surface.cardLeft(tile);
             if (left >= width || left + tile.getWidth() <= 0) continue;
             final AccessibilityNodeInfo node = tile.createAccessibilityNodeInfo();
-            final String label = Integer.toString(tile.mPosition);
+            final String label =
+                    surface.mCards.mStyled
+                            ? StyledListing.listingText(tile.mPosition, tile.mRevision)
+                            : Integer.toString(tile.mPosition);
             if (tile.isImportantForAccessibility()
                     && node.isScreenReaderFocusable()
                     && label.contentEquals(node.getContentDescription())) count++;

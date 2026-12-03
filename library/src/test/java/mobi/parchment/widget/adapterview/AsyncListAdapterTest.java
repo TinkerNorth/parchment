@@ -60,7 +60,21 @@ public class AsyncListAdapterTest {
         mTasks.run(0);
         idle();
         assertThat(mLabels.getItem(0)).isEqualTo("banana");
+        assertThat(mLabels.positionForStableId('a')).isEqualTo(-1);
+        assertThat(mLabels.positionForStableId('b')).isZero();
         assertThat(mChanges.mCount).isEqualTo(1);
+    }
+
+    @Test
+    public void stableIdPositionsChangeWithThePublishedSnapshot() {
+        submit("apple", "banana", "cherry");
+        mLabels.submitList(Arrays.asList("cherry", "apple"));
+        mTasks.run(0);
+        assertThat(mLabels.positionForStableId('c')).isEqualTo(2);
+        idle();
+        assertThat(mLabels.positionForStableId('c')).isZero();
+        assertThat(mLabels.positionForStableId('b')).isEqualTo(-1);
+        assertThat(mLabels.positionForStableId('a')).isOne();
     }
 
     @Test
@@ -76,7 +90,7 @@ public class AsyncListAdapterTest {
         latest.clear();
         assertThat(mTasks.mPending).hasSize(1);
         mTasks.run(0);
-        assertThat(mLabels.mIds).containsExactly("apple", "banana", "apricot", "banana");
+        assertThat(mLabels.mIds).containsExactly("apricot", "banana");
         assertThat(mLabels.mPayloads).containsExactly("apricot");
         idle();
         assertThat(mLabels.getItem(0)).isEqualTo("apricot");
@@ -85,12 +99,12 @@ public class AsyncListAdapterTest {
     }
 
     @Test
-    public void newSubmissionDuringOldIdIndexStopsTheComparison() throws InterruptedException {
+    public void newSubmissionDuringNewIdIndexStopsTheComparison() throws InterruptedException {
         submit("apple", "banana", "cherry");
         mLabels.mIds.clear();
-        mLabels.mPauseAtId = "apple";
+        mLabels.mPauseAtId = "apricot";
         supersedeRunningComparison();
-        assertThat(mLabels.mIds).containsExactly("apple");
+        assertThat(mLabels.mIds).containsExactly("apricot");
         assertThat(mLabels.mPayloads).isEmpty();
         commitLatest();
     }
@@ -102,7 +116,7 @@ public class AsyncListAdapterTest {
         mLabels.mIds.clear();
         mLabels.mPauseAtContent = "apricot";
         supersedeRunningComparison();
-        assertThat(mLabels.mIds).containsExactly("apple", "banana", "cherry", "apricot");
+        assertThat(mLabels.mIds).containsExactly("apricot");
         assertThat(mLabels.mPayloads).isEmpty();
         commitLatest();
     }

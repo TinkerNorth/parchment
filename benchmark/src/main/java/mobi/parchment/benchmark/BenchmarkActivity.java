@@ -9,12 +9,16 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
+import java.util.concurrent.CountDownLatch;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.ChildTouchGestureListener;
@@ -33,6 +37,13 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private final FrameSamples mFrames = new FrameSamples();
     private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
     private Surface mSurface;
+    private PhaseProbe mProbe;
+    final CountDownLatch mInputReady = new CountDownLatch(1);
+    final CountDownLatch mInputDone = new CountDownLatch(1);
+    private boolean mSystemDrag;
+    private float mLastX;
+    private int mSystemRelease = -1;
+    final int[] mInputOrigin = new int[2];
     private TouchTrial mTouch;
     private int mFlingVelocity;
     private int mCacheSize;
@@ -64,7 +75,26 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         final Cards cards = new Cards(pattern);
         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
         mPrefetchCount = getIntent().getIntExtra("prefetch_count", 1);
+        cards.mStyled = getIntent().getBooleanExtra("styled", false);
+        if (getIntent().hasExtra("layout_cache")) {
+            if (!cards.mStyled)
+                throw new IllegalArgumentException("Layout cache requires styled cards");
+            cards.mLayoutCache =
+                    new StyledListing.Cache(getIntent().getIntExtra("layout_cache", 0));
+        }
+        cards.mPayloadUpdates = "payloadChange".equals(mCase);
         mSurface = createSurface(cards);
+        mSystemDrag = "systemDrag".equals(mCase);
+        if (getIntent().getBooleanExtra("phase_probe", false)) {
+            mProbe = new PhaseProbe(mSurface);
+            mFrames.enablePhases();
+            if (mSurface instanceof Surface.AndroidX) {
+                final androidx.recyclerview.widget.RecyclerView view =
+                        (androidx.recyclerview.widget.RecyclerView) mSurface.view();
+                view.setItemViewCacheSize(mCacheSize);
+                view.getLayoutManager().setItemPrefetchEnabled(mPrefetchCount > 0);
+            }
+        }
         if ("touchDrag".equals(mCase) || "touchReverse".equals(mCase)) {
             mTouch = new TouchTrial(mSurface, null, "touchReverse".equals(mCase));
         } else if ("nestedTouchReverse".equals(mCase)) {
@@ -121,6 +151,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     @Override
     public void doFrame(final long frameTime) {
         try {
+            if (mProbe != null) mProbe.frame(frameTime);
             if (mSurface.view().getChildCount() == 0) {
                 next();
                 return;
@@ -149,6 +180,18 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 mSurface.mCards.resetOperations();
 
                 mStart = frameTime;
+                if (mProbe != null) mProbe.start();
+                if (mSystemDrag) {
+                    final View target = mSurface.view();
+                    target.getLocationOnScreen(mInputOrigin);
+                    TouchInjector.positionStart(
+                            mInputOrigin,
+                            target.getWidth(),
+                            target.getHeight(),
+                            getWindowManager().getCurrentWindowMetrics(),
+                            ViewConfiguration.get(this).getScaledTouchSlop());
+                    mInputReady.countDown();
+                }
             }
             if (step >= 0) {
                 final int offset = mSurface.offset();
@@ -181,7 +224,27 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     }
 
     private int runWorkload(final int step) {
-        if (mTouch != null) return mTouch.step(step);
+        if (mSystemDrag) {
+            if (step > 1800) throw new IllegalStateException("Input producer timed out");
+            return mSystemRelease < 0 ? step : mSystemRelease;
+        }
+        if (mTouch != null) {
+            final int moves =
+                    "touchDrag".equals(mCase) ? TouchTrial.LEG_STEPS : 2 * TouchTrial.LEG_STEPS;
+            if (mProbe != null) {
+                if (step < moves) {
+                    final int leg = step < TouchTrial.LEG_STEPS ? step + 1 : moves - step - 1;
+                    final int target = (mInitial + leg * 6) % (Cards.COUNT * Cards.UNIT);
+                    mProbe.action(SystemClock.elapsedRealtimeNanos(), target, mSurface.offset());
+                } else if (step == moves) {
+                    mProbe.mHoldNs = SystemClock.elapsedRealtimeNanos();
+                }
+            }
+            final int release = mTouch.step(step);
+            if (mProbe != null && mTouch.released() && mProbe.mUpNs == 0)
+                mProbe.mUpNs = SystemClock.elapsedRealtimeNanos();
+            return release;
+        }
         switch (mCase) {
             case "short":
                 if (step == 0) mSurface.scroll(8);
@@ -204,6 +267,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             case "fling":
                 if (step == 0) mSurface.fling(mFlingVelocity);
                 return 1;
+            case "payloadChange":
             case "change":
                 if (step < MOVE_FRAMES && step % 2 == 0) {
                     mSurface.changed(mSurface.firstVisible().mPosition);
@@ -211,7 +275,11 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 }
                 return MOVE_FRAMES;
             case "jump":
-                if (step < MOVE_FRAMES && step % 3 == 0) mSurface.jump(step % 6 == 0 ? 900 : 60);
+                if (step < MOVE_FRAMES && step % 3 == 0) {
+                    final int position = step % 6 == 0 ? 900 : 60;
+                    if (mProbe != null) mProbe.jump(position);
+                    else mSurface.jump(position);
+                }
                 return MOVE_FRAMES;
             default:
                 throw new IllegalArgumentException("Unknown workload " + mCase);
@@ -226,6 +294,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
 
     private void finishTrial(final long frameTime) {
         mEnd = frameTime;
+        if (mProbe != null) mProbe.stop();
 
         mSurface.checkGeometry();
         if (mChanges != 0 && mSurface.firstVisible().mRevision != mRevision + mChanges) {
@@ -252,6 +321,35 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         final JSONObject result = new JSONObject();
         try {
             mFrames.report(result, mStart, mEnd);
+            if (mProbe != null) {
+                mProbe.log(mToken);
+                mFrames.logPhases(mToken, mStart, mEnd);
+                final long before = System.nanoTime();
+                final long boot = SystemClock.elapsedRealtimeNanos();
+                final long after = System.nanoTime();
+                result.put("boot_minus_monotonic_ns", boot - (before + (after - before) / 2));
+                result.put("clock_sample_span_ns", after - before);
+                result.put("hold_start_ns", mProbe.mHoldNs);
+                result.put("up_ns", mProbe.mUpNs);
+                result.put("payload_binds", mSurface.mCards.mPayloadBinds);
+                result.put("text_wall_ns", mSurface.mCards.mTextNanos);
+                result.put("text_cpu_ns", mSurface.mCards.mTextCpuNanos);
+                result.put("configured_cache", mCacheSize);
+                result.put("prefetch_enabled", mPrefetchCount > 0);
+                result.put("styled", mSurface.mCards.mStyled);
+                final StyledListing.Cache layouts = mSurface.mCards.mLayoutCache;
+                if (layouts != null) {
+                    result.put("layout_cache_capacity", getIntent().getIntExtra("layout_cache", 0));
+                    result.put("layout_cache_size", layouts.size());
+                    result.put("layout_cache_hits", layouts.mHits);
+                    result.put("layout_cache_builds", layouts.mBuilds);
+                }
+                result.put(
+                        "visible_accessible_cards",
+                        PageControlSnapshot.visibleAccessibleCards(mSurface));
+                if (mSurface.mCards.mStyled)
+                    result.put("visible_card_pixels_sha256", VisiblePixels.digest(mSurface));
+            }
             result.put("engine", mEngine);
             result.put("workload", mCase);
             result.put("fling_velocity_px_s", mFlingVelocity);
@@ -280,7 +378,32 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         } catch (final JSONException | RuntimeException failure) {
             Log.e(TAG, "FAILED " + mToken, failure);
         }
+        mInputDone.countDown();
         finish();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(final MotionEvent event) {
+        if (mSystemDrag && mProbe != null && mInputReady.getCount() == 0) {
+            final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (event.getX() != mLastX) {
+                    final long stamp =
+                            android.os.Build.VERSION.SDK_INT >= 34
+                                    ? event.getEventTimeNanos()
+                                    : event.getEventTime() * 1000000L;
+                    final long boot = SystemClock.elapsedRealtimeNanos();
+                    mProbe.action(boot - (System.nanoTime() - stamp), -1, mSurface.offset());
+                } else if (mProbe.mHoldNs == 0) {
+                    mProbe.mHoldNs = SystemClock.elapsedRealtimeNanos();
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                mProbe.mUpNs = SystemClock.elapsedRealtimeNanos();
+                mSystemRelease = mStep - WARM_FRAMES - 16;
+            }
+            mLastX = event.getX();
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     private static final class Reporter implements Runnable {

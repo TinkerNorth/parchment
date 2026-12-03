@@ -125,6 +125,53 @@ public final class AdapterViewReuseTest {
     }
 
     @Test
+    public void aFullPrefetchCacheRebindsItsOldestCompatibleTileAtTheObservedReuseCost() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.setItemViewCacheSize(2);
+        mRecycler.mStep = 10_000;
+        final View donor = obtain(0, SIZE);
+        final View recent = obtain(1, SIZE);
+        mRecycler.recycle(donor);
+        mRecycler.mStep = 10;
+        mRecycler.recycleDetached(obtain(2, SIZE));
+        mRecycler.recycleDetached(recent);
+        final int spec = View.MeasureSpec.makeMeasureSpec(SIZE / 2, View.MeasureSpec.EXACTLY);
+        assertThat(mRecycler.prefetch(mParent, 3, spec, spec, mRecycler.mNow + 300)).isTrue();
+        assertThat(obtain(3, SIZE / 2)).isSameAs(donor);
+        assertThat(donor.getMeasuredHeight()).isEqualTo(SIZE / 2);
+        assertThat(obtain(1, SIZE)).isSameAs(recent);
+        assertThat(mRows.mCreates).isEqualTo(2);
+        assertThat(mRows.mBinds).isEqualTo(4);
+    }
+
+    @Test
+    public void aPrefetchWithSpaceInTheCacheKeepsAnExistingBinding() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.setItemViewCacheSize(2);
+        final View original = obtain(0, SIZE);
+        mRecycler.recycleDetached(original);
+        assertThat(mRecycler.prefetch(mParent, 1, SIZE, SIZE, Long.MAX_VALUE)).isTrue();
+        assertThat(obtain(0, SIZE)).isSameAs(original);
+        assertThat(mRows.mBinds).isEqualTo(2);
+        assertThat(mRows.mCreates).isEqualTo(2);
+    }
+
+    @Test
+    public void anIncompatibleEvictionNeverSacrificesANewerSameTypeBinding() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.setItemViewCacheSize(2);
+        mRows.mType = 1;
+        mRecycler.recycleDetached(obtain(0, SIZE));
+        mRows.mType = 0;
+        final View recent = obtain(1, SIZE);
+        mRecycler.recycleDetached(recent);
+        assertThat(mRecycler.prefetch(mParent, 2, SIZE, SIZE, Long.MAX_VALUE)).isTrue();
+        assertThat(obtain(1, SIZE)).isSameAs(recent);
+        assertThat(mRows.mCreates).isEqualTo(3);
+        assertThat(mRows.mBinds).isEqualTo(3);
+    }
+
+    @Test
     public void aTransientScrapDonorCannotAdmitACreateAtTheCheaperReuseCost() {
         mRecycler.setItemPrefetchEnabled(true);
         mRecycler.mStep = 10_000;
@@ -229,6 +276,11 @@ public final class AdapterViewReuseTest {
         @Override
         public int getItemViewType(final int position) {
             return mType;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
         }
 
         @Override

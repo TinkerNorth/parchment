@@ -55,14 +55,19 @@ public final class PatternRecyclerParityInstrumentedTest {
 
     @Test
     public void compatibleFiniteGridsMatchEveryVisibleTileAcrossScrollReversalAndJump() {
-        for (final Mode mode : Mode.values()) {
-            final Compare compare = new Compare(mode);
-            mActivity.getScenario().onActivity(compare);
-            if (mode == Mode.PATTERN) {
-                assertTrue(
-                        "group fling failed to settle at the exact next group",
-                        compare.mSnapped.block(5000));
-                mActivity.getScenario().onActivity(new VerifySnap(compare));
+        final Mode[] modes = Mode.values();
+        for (int trial = 0; trial < 12; trial++) {
+            final int direction = trial / modes.length % 2 == 0 ? 1 : -1;
+            for (int order = 0; order < modes.length; order++) {
+                final int index = (trial + direction * order + modes.length) % modes.length;
+                final Compare compare = new Compare(modes[index], trial, order);
+                mActivity.getScenario().onActivity(compare);
+                if (modes[index] == Mode.PATTERN) {
+                    assertTrue(
+                            "group fling failed to settle at the exact next group",
+                            compare.mSnapped.block(5000));
+                    mActivity.getScenario().onActivity(new VerifySnap(compare));
+                }
             }
         }
     }
@@ -89,6 +94,8 @@ public final class PatternRecyclerParityInstrumentedTest {
     private static final class Compare extends RecyclerView.OnScrollListener
             implements ActivityScenario.ActivityAction<HarnessActivity> {
         private final Mode mMode;
+        private final int mTrial;
+        private final int mOrder;
         private final ConditionVariable mSnapped = new ConditionVariable();
         private final Counters mCounts = new Counters();
         private ViewGroup mHost;
@@ -97,8 +104,10 @@ public final class PatternRecyclerParityInstrumentedTest {
         private int mOffset;
         private int mSnapPosition = RecyclerView.NO_POSITION;
 
-        Compare(final Mode mode) {
+        Compare(final Mode mode, final int trial, final int order) {
             mMode = mode;
+            mTrial = trial;
+            mOrder = order;
         }
 
         @Override
@@ -145,6 +154,10 @@ public final class PatternRecyclerParityInstrumentedTest {
             if (mMode == Mode.PATTERN) snap.attachToRecyclerView(mRecycler);
             move("forward", 51);
             move("reverse", -28);
+            move("interior", 3);
+            move("interior_reverse", -3);
+            move("boundary", 26);
+            move("boundary_reverse", -26);
             move("jump", 48000);
             if (mMode != Mode.PATTERN) return;
             final RecyclerView.LayoutManager layout = mRecycler.getLayoutManager();
@@ -178,7 +191,11 @@ public final class PatternRecyclerParityInstrumentedTest {
                             + mMode
                             + "\",\"phase\":\""
                             + phase
-                            + "\",\"offset_px\":"
+                            + "\",\"trial\":"
+                            + mTrial
+                            + ",\"order\":"
+                            + mOrder
+                            + ",\"offset_px\":"
                             + mOffset
                             + ",\"visible\":"
                             + visible

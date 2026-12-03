@@ -136,12 +136,17 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             return false;
         }
 
-        setState(State.scrolling);
+        accumulateDrag(distanceX, distanceY);
+        requestFrameForUndispatchedScrollState();
+        mFrameScheduler.requestAnimationFrame();
+        return true;
+    }
+
+    final void accumulateDrag(final float distanceX, final float distanceY) {
+        moveToState(State.scrolling);
         final int displacement =
                 (int) mLayoutManagerBridge.getScrollDisplacement(distanceX, distanceY);
         mPendingScrollDisplacement += displacement;
-        mFrameScheduler.requestAnimationFrame();
-        return true;
     }
 
     @Override

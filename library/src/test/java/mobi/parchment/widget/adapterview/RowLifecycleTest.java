@@ -61,6 +61,64 @@ public final class RowLifecycleTest {
     }
 
     @Test
+    public void aPrefetchEvictionUnbindsTheOldItemAndReleasesARejectedDonor() {
+        mRecycler.setItemPrefetchEnabled(true);
+        final Row first = obtain(0);
+        mRecycler.recycleDetached(first);
+        mRows.mReject = true;
+        assertThat(mRecycler.prefetch(mParent, 1, 0, 0, Long.MAX_VALUE)).isTrue();
+        assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(obtain(1).mEvents).containsExactly("bind 1");
+    }
+
+    @Test
+    public void aDonorThatBecomesTransientOnUnbindCannotAdmitAPrefetchCreate() {
+        mRecycler.setItemPrefetchEnabled(true);
+        final Row first = obtain(0);
+        mRecycler.recycleDetached(first);
+        first.mBecomeTransientOnUnbind = true;
+        assertThat(mRecycler.prefetch(mParent, 1, 0, 0, Long.MAX_VALUE)).isFalse();
+        assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(mRows.mLast).isSameAs(first);
+    }
+
+    @Test
+    public void aPrefetchDonorCanInvalidateTheGenerationDuringItsUnbind() {
+        mRecycler.setItemPrefetchEnabled(true);
+        final Row first = obtain(0);
+        mRecycler.recycleDetached(first);
+        first.mClearOnUnbind = mRecycler;
+        assertThat(mRecycler.prefetch(mParent, 1, 0, 0, Long.MAX_VALUE)).isFalse();
+        assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(mRows.mLast).isSameAs(first);
+    }
+
+    @Test
+    public void replacingTheAdapterWhileDrainingUpdateScrapReleasesEveryOldRow() {
+        final Row first = obtain(0);
+        final Row second = obtain(1);
+        final RangeUpdate append = new RangeUpdate(RangeUpdate.Kind.INSERT, 7, 1, 0, null);
+        mRecycler.scrapForUpdate(first, append);
+        mRecycler.scrapForUpdate(second, append);
+        first.mRemoveAdapterOnUnbind = mRecycler;
+        mRecycler.finishUpdateLayout();
+        assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(second.mEvents).containsExactly("bind 1", "unbind", "release");
+        mRecycler.setAdapter(new Rows());
+        assertThat(obtain(0)).isNotSameAs(first).isNotSameAs(second);
+    }
+
+    @Test
+    public void replacingTheAdapterDuringAnUpdateTypeLookupCannotRetainTheOldBinding() {
+        final Row original = obtain(0);
+        mRows.mReplaceOnTypeRead = mRecycler;
+        final RangeUpdate append = new RangeUpdate(RangeUpdate.Kind.INSERT, 7, 1, 0, null);
+        mRecycler.scrapForUpdate(original, append);
+        assertThat(obtain(0)).isNotSameAs(original);
+        assertThat(original.mEvents).containsExactly("bind 0", "unbind", "release");
+    }
+
+    @Test
     public void throwingBindReleasesTheOfferedConvert() {
         final Row row = obtain(0);
         mRecycler.recycle(row);
@@ -199,6 +257,9 @@ public final class RowLifecycleTest {
     static final class Row extends View implements RowLifecycle {
         final List<String> mEvents = new ArrayList<>();
         private AdapterViewManager mClearOnRelease;
+        private AdapterViewManager mClearOnUnbind;
+        private AdapterViewManager mRemoveAdapterOnUnbind;
+        private boolean mBecomeTransientOnUnbind;
 
         Row(final Context context) {
             super(context);
@@ -207,6 +268,9 @@ public final class RowLifecycleTest {
         @Override
         public void onRowUnbound() {
             mEvents.add("unbind");
+            if (mBecomeTransientOnUnbind) setHasTransientState(true);
+            if (mClearOnUnbind != null) mClearOnUnbind.clearRecycledViews();
+            if (mRemoveAdapterOnUnbind != null) mRemoveAdapterOnUnbind.setAdapter(null);
         }
 
         @Override
@@ -220,6 +284,7 @@ public final class RowLifecycleTest {
         private boolean mIgnored;
         private boolean mReject;
         private boolean mFail;
+        private AdapterViewManager mReplaceOnTypeRead;
         private Row mLast;
 
         @Override
@@ -239,6 +304,11 @@ public final class RowLifecycleTest {
 
         @Override
         public int getItemViewType(final int position) {
+            if (mReplaceOnTypeRead != null) {
+                final AdapterViewManager manager = mReplaceOnTypeRead;
+                mReplaceOnTypeRead = null;
+                manager.setAdapter(new Rows());
+            }
             return mIgnored ? Adapter.IGNORE_ITEM_VIEW_TYPE : 0;
         }
 

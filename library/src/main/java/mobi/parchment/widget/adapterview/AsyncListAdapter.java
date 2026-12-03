@@ -18,9 +18,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Compares immutable items on the supplied worker executor and publishes the newest list on main.
  */
-public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
+public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements StableIdLookup {
     private final Executor mWorker;
     private final Handler mMain = new Handler(Looper.getMainLooper());
+    private Map<Long, Integer> mPositions = Collections.emptyMap();
     private List<T> mItems = Collections.emptyList();
     private final PendingComparison<T> mPending = new PendingComparison<>();
     private volatile long mGeneration;
@@ -69,6 +70,12 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
         return getStableId(getItem(position));
     }
 
+    @Override
+    public final int positionForStableId(final long id) {
+        final Integer position = mPositions.get(id);
+        return position == null ? LayoutManager.INVALID_POSITION : position;
+    }
+
     private static final class PendingComparison<T> implements Runnable {
         private final AtomicReference<Compare<T>> mLatest = new AtomicReference<>();
 
@@ -92,6 +99,7 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
 
     private static final class Compare<T> implements Runnable {
         private final AsyncListAdapter<T> mAdapter;
+        private final Map<Long, Integer> mPreviousPositions;
         private final List<T> mPrevious;
         private final List<T> mNext;
         private final long mGeneration;
@@ -103,27 +111,22 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
                 final long generation) {
             mAdapter = adapter;
             mPrevious = previous;
+            mPreviousPositions = adapter.mPositions;
             mNext = next;
             mGeneration = generation;
         }
 
         @Override
         public void run() {
-            final Map<Long, Integer> oldPositions = new HashMap<>();
-            for (int index = 0; index < mPrevious.size(); index++) {
-                if (isSuperseded()) return;
-                final T old = mPrevious.get(index);
-                final long id = mAdapter.getStableId(old);
-                oldPositions.put(id, index);
-            }
-
             if (isSuperseded()) return;
+            final Map<Long, Integer> nextPositions = new HashMap<>();
             final Difference difference = new Difference(mPrevious.size(), mNext.size());
             for (int index = 0; index < mNext.size(); index++) {
                 if (isSuperseded()) return;
                 final T next = mNext.get(index);
                 final long id = mAdapter.getStableId(next);
-                final Integer previous = oldPositions.get(id);
+                nextPositions.put(id, index);
+                final Integer previous = mPreviousPositions.get(id);
                 if (previous == null) {
                     difference.mStructureChanged = true;
                     continue;
@@ -138,7 +141,8 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
             }
 
             if (isSuperseded()) return;
-            final Publish<T> publish = new Publish<>(mAdapter, mNext, difference, mGeneration);
+            final Publish<T> publish =
+                    new Publish<>(mAdapter, mNext, nextPositions, difference, mGeneration);
             mAdapter.mMain.post(publish);
         }
 
@@ -180,17 +184,20 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
     private static final class Publish<T> implements Runnable {
         private final AsyncListAdapter<T> mAdapter;
         private final List<T> mNext;
+        private final Map<Long, Integer> mPositions;
         private final Difference mDifference;
         private final long mGeneration;
 
         private Publish(
                 final AsyncListAdapter<T> adapter,
                 final List<T> next,
+                final Map<Long, Integer> positions,
                 final Difference difference,
                 final long generation) {
             mAdapter = adapter;
             mNext = next;
             mDifference = difference;
+            mPositions = positions;
             mGeneration = generation;
         }
 
@@ -198,6 +205,7 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter {
         public void run() {
             if (mGeneration != mAdapter.mGeneration) return;
             mAdapter.mItems = mNext;
+            mAdapter.mPositions = mPositions;
             if (mDifference.mStructureChanged || mDifference.mContentChanged) {
                 mAdapter.dispatchUpdate(mDifference);
             }

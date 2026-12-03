@@ -59,8 +59,13 @@ final class RangeUpdate implements AdapterUpdate {
     }
 
     @Override
-    public boolean mayChangeRows(final int first, final int last) {
-        return first < mStart + mCount && mStart <= last;
+    public int changedStart() {
+        return mStart;
+    }
+
+    @Override
+    public int changedEnd() {
+        return mStart + mCount;
     }
 
     @Override

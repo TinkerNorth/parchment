@@ -14,6 +14,18 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
     private final long[] mDeadlines = new long[2048];
     private final long[] mVsync = new long[2048];
     private int mCount;
+    private long[][] mPhases;
+
+    synchronized void enablePhases() {
+        mPhases = new long[mVsync.length][];
+    }
+
+    synchronized void logPhases(final String token, final long start, final long end) {
+        for (int i = 0; i < mCount; i++) {
+            if (mVsync[i] >= start && mVsync[i] <= end) PhaseProbe.log(token, "frame", mPhases[i]);
+        }
+    }
+
     private final int[] mDropped = new int[2048];
 
     @Override
@@ -25,6 +37,28 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
         mVsync[mCount] = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP);
         mDurations[mCount] = metrics.getMetric(FrameMetrics.TOTAL_DURATION);
         mDeadlines[mCount] = metrics.getMetric(FrameMetrics.DEADLINE);
+        if (mPhases != null) {
+            // Android 36 added this public metric but omitted it from getMetric's @IntDef.
+            @android.annotation.SuppressLint("WrongConstant")
+            final long id =
+                    android.os.Build.VERSION.SDK_INT >= 36
+                            ? metrics.getMetric(FrameMetrics.FRAME_TIMELINE_VSYNC_ID)
+                            : -1;
+            mPhases[mCount] =
+                    new long[] {
+                        metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP),
+                        id,
+                        mVsync[mCount],
+                        mDurations[mCount],
+                        mDeadlines[mCount],
+                        metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
+                        metrics.getMetric(FrameMetrics.DRAW_DURATION),
+                        metrics.getMetric(FrameMetrics.SYNC_DURATION),
+                        metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
+                        metrics.getMetric(FrameMetrics.GPU_DURATION),
+                        metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION)
+                    };
+        }
         mCount++;
     }
 
