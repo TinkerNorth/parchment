@@ -391,6 +391,21 @@ public final class ParallaxProjectionTest {
         }
     }
 
+    @Test
+    public void knownLandmarkRemainsVisibleAcrossCoincidentZeroWidthMissingScenes() {
+        final Plane front = new Plane(100, 0, 0, 0, 0);
+        final Plane back = new Plane(100, 0, 100);
+        final ParallaxOptions options =
+                new ParallaxOptions.Builder()
+                        .sceneMap(ParallaxSceneMap.byPosition(new int[] {-1, -1, 0}))
+                        .build();
+        for (int anchor = 0; anchor < 3; anchor++) {
+            assertTrue(resolve(front, back, -50, anchor, options, false));
+            assertEquals(0, mProjection.mScene);
+            assertEquals(0, mProjection.mStart);
+        }
+    }
+
     private long scroll(
             final Plane front, final Plane back, final long q, final ParallaxOptions options) {
         int anchor = 0;

@@ -300,12 +300,23 @@ final class ParallaxProjection {
     }
 
     private void offer(final Chapter chapter, final long source, final Pose pose) {
-        if (source <= 0 && (mLower.mPose == null || source > mLower.mSource)) {
+        if (source <= 0
+                && (mLower.mPose == null
+                        || source > mLower.mSource
+                        || recoversMissing(mLower, source, chapter))) {
             mLower.set(source, chapter.mTarget, chapter.mFirst, chapter.mCycle, pose);
         }
-        if (source >= 0 && (mUpper.mPose == null || source < mUpper.mSource)) {
+        if (source >= 0
+                && (mUpper.mPose == null
+                        || source < mUpper.mSource
+                        || recoversMissing(mUpper, source, chapter))) {
             mUpper.set(source, chapter.mTarget, chapter.mFirst, chapter.mCycle, pose);
         }
+    }
+
+    private static boolean recoversMissing(
+            final Stop stop, final long source, final Chapter chapter) {
+        return stop.mSource == source && stop.mTarget < 0 && chapter.mTarget >= 0;
     }
 
     private boolean neighbors(final int step) {
@@ -336,7 +347,13 @@ final class ParallaxProjection {
                 validateAdjacent(next, previous);
             }
             offerChapter(next);
-            if (forward ? mUpper.mPose != null : mLower.mPose != null) return true;
+            final Stop bound = forward ? mUpper : mLower;
+            final long lastStop = forward ? next.mExit : next.mEntry;
+            final boolean coincidentMissing =
+                    bound.mTarget < 0
+                            && lastStop == 0
+                            && (mForeground.spacing() < 0 || next.mExtent == 0);
+            if (bound.mPose != null && !coincidentMissing) return true;
             visited += (long) next.mLast - first + 1;
             previous = next;
             next = previous == mNeighbor ? mNext : mNeighbor;
