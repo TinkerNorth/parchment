@@ -5,7 +5,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
-## [2.4.0] - In preparation
+## [2.4.0] - 2026-12-03
 
 ### Changed
 

@@ -27,7 +27,7 @@ coordinates as the 2014 releases.
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("mobi.parchment:parchment:2.3.0")
+    implementation("mobi.parchment:parchment:2.4.0")
 }
 ```
 
@@ -35,7 +35,7 @@ Or in a version catalog:
 
 ```toml
 [libraries]
-parchment = { group = "mobi.parchment", name = "parchment", version = "2.3.0" }
+parchment = { group = "mobi.parchment", name = "parchment", version = "2.4.0" }
 ```
 
 2.0 is a breaking upgrade from 1.6.x: every XML attribute gained a
@@ -70,7 +70,7 @@ or scroll callbacks, see the [usage and XML attribute guide](docs/USAGE.md).
 
 ## Paired parallax
 
-In the 2.4.0 development version, `ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. [Usage and configuration](docs/USAGE.md#paired-parallax)
+`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. [Usage and configuration](docs/USAGE.md#paired-parallax)
 
 Open **Tidal atlas** in the sample app and use **Choose a walk** to explore four fixed examples. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time.
 
