@@ -1,17 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/open_atlas" android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:background="@drawable/atlas_intro_ripple"
-    android:clickable="true" android:focusable="true" android:contentDescription="@string/atlas_open"
-    android:orientation="horizontal" android:gravity="center_vertical">
-    <ImageView android:layout_width="90dp" android:layout_height="82dp"
-        android:scaleType="centerCrop" android:src="@drawable/atlas_light" android:importantForAccessibility="no" />
-    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:orientation="vertical" android:paddingStart="18dp" android:paddingEnd="12dp" android:importantForAccessibility="noHideDescendants">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/atlas_gallery" android:textColor="@color/atlas_stone"
-            android:letterSpacing="0.12" android:textSize="12sp" android:textAllCaps="true" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/atlas_name" android:textColor="@color/atlas_paper" android:fontFamily="serif" android:textSize="28sp" />
+    android:baselineAligned="false"
+    android:id="@+id/open_atlas"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="156dp"
+    android:background="@drawable/suite_card"
+    android:clickable="true"
+    android:contentDescription="@string/atlas_open"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="3"
+        android:importantForAccessibility="noHideDescendants"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingTop="@dimen/suite_space_lg"
+        android:paddingEnd="@dimen/suite_space_sm"
+        android:paddingBottom="@dimen/suite_space_lg">
+
+        <TextView
+            style="@style/MenuEyebrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/suite_gold"
+            android:text="@string/atlas_gallery" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xs"
+            android:fontFamily="serif"
+            android:text="@string/atlas_name"
+            android:textColor="@color/suite_text"
+            android:textSize="32sp" />
+
+        <TextView
+            style="@style/SuiteBody"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_md"
+            android:drawableEnd="@drawable/menu_forward"
+            android:drawablePadding="@dimen/suite_space_sm"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center_vertical"
+            android:text="@string/menu_explore_walks"
+            android:textColor="@color/suite_accent" />
     </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="2"
+        android:importantForAccessibility="noHideDescendants">
+
+        <ImageView
+            android:id="@+id/menu_gallery_print"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="matrix"
+            android:src="@drawable/atlas_light" />
+
+        <View
+            android:layout_width="32dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/menu_hero_blend" />
+    </FrameLayout>
 </LinearLayout>

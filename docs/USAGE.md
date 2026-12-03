@@ -240,22 +240,17 @@ A unit along the scrolling direction takes at least one pixel. Rows and columns
 must fit in an `int`, including the item's span. Parchment skips an item whose
 bottom or right edge exceeds that grid limit.
 
-The [sample app](../sample/src/main/java/mobi/parchment) is a playground for
-all of this. Its first page lists the high-level items — the three views and
-the behaviours that cut across them: paging, snapping, circular scrolling,
-dividers, selection, the scroll listener. Each opens the playground with a
-preset that shows that item off, where every attribute above is a control;
-Show then inflates the configured view with a status line of what its
-listeners report, the action bar's Scroll to… asks for a position and calls
-`smoothScrollToPosition` with it, and the info button shows the layout that
-reproduces it, which Copy puts on the clipboard. Every control carries a hint
-saying what its attribute does, and a control whose attribute would have no
-effect under the other settings — the paging interval without
-`parchment_isViewPager`, say — disables itself and says what it needs. Parchment reads its attributes
-only when a view is inflated, so the playground drives them through theme
-attributes: the layouts under `sample/src/main/res/layout/playground_*.xml`
-reference `?attr/playground_*`, and `PlaygroundTheme` applies one overlay
-style per chosen option before inflating.
+### Exploring the sample app
+
+The catalog opens nine fixed examples covering the three layouts, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
+
+**Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. Headland passage and Collector’s notes keep neighboring artwork visible along a strip. Contact sheets and Tide pool descent show one background scene at a time.
+
+**Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
+
+When a finite regular-grid foreground uses **Align both ends**, the sample measures the intervening bands to locate the endpoints. The editor explains the cost and restores your preferred measurement policy when you switch away. The sample contains five scenes. For a much larger adapter, consult the distance and measurement contracts in [Paired parallax](#paired-parallax).
+
+The collection layouts reference theme attributes. `PlaygroundTheme` applies an overlay for each selected option before inflation, so presets and custom collections use the same attribute path. [Sample source](../sample/src/main/java/mobi/parchment)
 
 ## Scrolling programmatically
 

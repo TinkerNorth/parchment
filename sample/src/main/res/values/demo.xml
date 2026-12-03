@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_custom">Custom preview</string>
+    <string name="demo_swipe_up">%1$s · Swipe vertically</string>
+    <string name="demo_swipe_sideways">%1$s · Swipe horizontally</string>
+    <string name="demo_pool_note">Sea stars shelter beneath the kelp.</string>
+    <string name="demo_pool">The tide pool</string>
+    <string name="demo_index">%1$02d</string>
+    <string name="demo_plate_description">Print %1$d. %2$s</string>
+    <plurals name="demo_plates">
+        <item quantity="one">%1$d coastal print</item>
+        <item quantity="other">%1$d coastal prints</item>
+    </plurals>
+    <string name="demo_status">Selected %1$s  ·  Tapped %2$s</string>
+    <string name="demo_motion">%1$s  ·  Δ %2$d px  ·  Total %3$d px</string>
+    <string name="demo_nothing">—</string>
+    <string name="demo_show_xml">View XML</string>
+    <string name="demo_layout_xml">Layout XML</string>
+    <string name="demo_copy">Copy XML</string>
+    <string name="demo_close">Close</string>
+    <string name="demo_copied">XML copied</string>
+    <string name="demo_scroll_to">Go to print</string>
+    <string name="demo_position_range">Enter a position from 0 to %1$d</string>
+    <string name="demo_scroll">Go</string>
+
+    <style name="CoastPlateIndex" parent="SuiteMonoFace">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/suite_accent</item>
+    </style>
+    <style name="CoastCard">
+        <item name="android:background">@drawable/demo_card</item>
+        <item name="android:foreground">@drawable/view_selector</item>
+        <item name="android:importantForAccessibility">yes</item>
+    </style>
+    <style name="CoastCaption" parent="SuiteMediumFace">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+        <item name="android:paddingStart">@dimen/suite_space_md</item>
+        <item name="android:paddingEnd">@dimen/suite_space_md</item>
+        <item name="android:paddingTop">@dimen/suite_space_sm</item>
+        <item name="android:paddingBottom">@dimen/suite_space_sm</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="CoastOverlayCaption" parent="CoastCaption">
+        <item name="android:layout_gravity">bottom</item>
+        <item name="android:paddingTop">28dp</item>
+        <item name="android:background">@drawable/demo_caption_scrim</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+</resources>

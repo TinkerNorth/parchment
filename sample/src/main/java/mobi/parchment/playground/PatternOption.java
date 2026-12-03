@@ -45,6 +45,10 @@ public enum PatternOption implements RadioOption {
         return mRadioButtonId;
     }
 
+    public int itemCountInGroup(final int group) {
+        return mGroups.get(group % mGroups.size()).size();
+    }
+
     public void addTo(final GridPatternView<?> gridPatternView) {
         for (final List<GridPatternItemDefinition> group : mGroups) {
             gridPatternView.addGridPatternGroupDefinition(group);

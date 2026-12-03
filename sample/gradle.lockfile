@@ -2,16 +2,4 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :sample:dependencies --write-locks
-androidx.annotation:annotation-jvm:1.10.0=debugRuntimeClasspath,releaseRuntimeClasspath
-androidx.annotation:annotation:1.10.0=debugRuntimeClasspath,releaseRuntimeClasspath
-androidx.exifinterface:exifinterface:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
-androidx.startup:startup-runtime:1.2.0=debugRuntimeClasspath,releaseRuntimeClasspath
-androidx.tracing:tracing:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
-com.squareup.okhttp3:okhttp-android:5.5.1=debugRuntimeClasspath,releaseRuntimeClasspath
-com.squareup.okhttp3:okhttp:5.5.1=debugRuntimeClasspath,releaseRuntimeClasspath
-com.squareup.okio:okio-jvm:3.18.1=debugRuntimeClasspath,releaseRuntimeClasspath
-com.squareup.okio:okio:3.18.1=debugRuntimeClasspath,releaseRuntimeClasspath
-com.squareup.picasso:picasso:2.8=debugRuntimeClasspath,releaseRuntimeClasspath
-org.jetbrains.kotlin:kotlin-stdlib:2.2.21=debugRuntimeClasspath,releaseRuntimeClasspath
-org.jetbrains:annotations:13.0=debugRuntimeClasspath,releaseRuntimeClasspath
-empty=
+empty=debugRuntimeClasspath,releaseRuntimeClasspath

@@ -7,6 +7,10 @@ import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import java.util.Arrays;
+import mobi.parchment.playground.OrientationOption;
+import mobi.parchment.playground.PlaygroundOptions;
+import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 
@@ -21,6 +25,7 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
     }
 
     static final int TILES = 3;
+    static final int DETAILS_PER_SCENE = 4;
     static final int[] PRINTS = {
         R.drawable.atlas_light,
         R.drawable.atlas_arch,
@@ -42,13 +47,31 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
     final String[] mBearings;
     final String[] mDepths;
     final String[] mDepthNotes;
-    private final AtlasWalk mWalk;
+    private final int[] mStarts;
+    private final boolean mDepth;
 
     AtlasAdapter(final Context context, final AtlasWalk walk, final Page page) {
-        mWalk = walk;
+        this(
+                context,
+                page,
+                walk != AtlasWalk.PASSAGE,
+                page == Page.NOTES || page == Page.COLLAGE,
+                walk == AtlasWalk.SOUNDINGS
+                        ? new int[] {0, 1}
+                        : uniformScenes(page == Page.NOTES || page == Page.COLLAGE ? TILES : 1));
+    }
+
+    private AtlasAdapter(
+            final Context context,
+            final Page page,
+            final boolean vertical,
+            final boolean patterned,
+            final int[] starts) {
         mPage = page;
-        mVertical = walk != AtlasWalk.PASSAGE;
-        mPatterned = page == Page.NOTES || page == Page.COLLAGE;
+        mVertical = vertical;
+        mPatterned = patterned;
+        mStarts = starts;
+        mDepth = page == Page.DEPTH_NOTES || page == Page.DEPTH_PRINT;
         mPlaces = context.getResources().getStringArray(R.array.atlas_places);
         mNotes = context.getResources().getStringArray(R.array.atlas_notes);
         mDetails = context.getResources().getStringArray(R.array.atlas_details);
@@ -57,30 +80,60 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
         mDepthNotes = context.getResources().getStringArray(R.array.atlas_depth_notes);
     }
 
+    static AtlasAdapter forPlane(
+            final Context context, final PlaygroundOptions options, final boolean foreground) {
+        final ViewKind kind = options.getViewKind();
+        final boolean grouped = kind != ViewKind.listView;
+        final Page page =
+                foreground
+                        ? (grouped ? Page.NOTES : Page.CAPTION)
+                        : (grouped ? Page.COLLAGE : Page.PRINT);
+        final int[] starts;
+        if (kind == ViewKind.gridPatternView) {
+            starts = new int[PRINTS.length + 1];
+            for (int i = 0; i < PRINTS.length; i++)
+                starts[i + 1] = starts[i] + options.getPattern().itemCountInGroup(i);
+        } else {
+            starts = uniformScenes(grouped ? options.getViewsPerCell().getCount() : 1);
+        }
+        return new AtlasAdapter(
+                context,
+                page,
+                options.getOrientation() == OrientationOption.vertical,
+                kind == ViewKind.gridPatternView,
+                starts);
+    }
+
+    private static int[] uniformScenes(final int itemsPerScene) {
+        final int[] starts = new int[PRINTS.length + 1];
+        for (int i = 1; i < starts.length; i++) starts[i] = i * itemsPerScene;
+        return starts;
+    }
+
     @Override
     public int getCount() {
-        if (mWalk == AtlasWalk.SOUNDINGS) return 1;
-        return mPatterned ? PRINTS.length * TILES : PRINTS.length;
+        return mStarts[mStarts.length - 1];
     }
 
     @Override
     public String getItem(final int position) {
-        if (mWalk == AtlasWalk.SOUNDINGS) return mDepths[0];
+        if (mDepth) return mDepths[0];
         final int scene = sceneAt(position);
         final int member = memberAt(position);
         return member == 0 ? mPlaces[scene] : detailAt(scene, member);
     }
 
     int sceneAt(final int position) {
-        return mPatterned ? position / TILES : position;
+        final int index = Arrays.binarySearch(mStarts, position);
+        return index >= 0 ? index : -index - 2;
     }
 
     int memberAt(final int position) {
-        return mPatterned ? position % TILES : 0;
+        return position - mStarts[sceneAt(position)];
     }
 
     String detailAt(final int scene, final int member) {
-        return mDetails[scene * (TILES - 1) + member - 1];
+        return mDetails[scene * DETAILS_PER_SCENE + member - 1];
     }
 
     @Override
@@ -97,12 +150,13 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
     public int getItemExtent(final int position, final ViewGroup viewport, final boolean vertical) {
         final int available = vertical ? viewport.getMeasuredHeight() : viewport.getMeasuredWidth();
         if (mPatterned) return 0;
-        if (mWalk == AtlasWalk.SOUNDINGS) {
+        if (mDepth) {
             final int depth = mPage == Page.DEPTH_NOTES ? 1000 : 600;
             return Math.round((float) available * depth / REFERENCE_HEIGHT);
         }
-        final int[] widths = mPage == Page.CAPTION ? FRONT_WIDTHS : BACK_WIDTHS;
-        return Math.round((float) available * widths[position] / REFERENCE_WIDTH);
+        final int[] widths =
+                mPage == Page.CAPTION || mPage == Page.NOTES ? FRONT_WIDTHS : BACK_WIDTHS;
+        return Math.round((float) available * widths[sceneAt(position)] / REFERENCE_WIDTH);
     }
 
     @Override

@@ -1,23 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-permission android:name="android.permission.INTERNET" />
-
     <!-- Parchment lays cells out left to right in every locale, so the sample does not mirror
          the chrome around it. -->
     <application
-        android:name="mobi.parchment.SampleApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:hardwareAccelerated="true"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
         <activity
             android:name="mobi.parchment.MenuActivity"
+            android:theme="@style/AppTheme.Home"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -30,9 +29,13 @@
             android:exported="false" />
 
         <activity
-            android:name="mobi.parchment.ParallaxGalleryActivity"
+            android:name="mobi.parchment.AtlasSetupActivity"
             android:exported="false"
-            android:theme="@style/AtlasTheme" />
+            android:label="@string/atlas_pair_setup" />
+
+        <activity
+            android:name="mobi.parchment.ParallaxGalleryActivity"
+            android:exported="false" />
 
         <activity
             android:name="mobi.parchment.DemoActivity"

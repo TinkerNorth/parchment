@@ -5,18 +5,14 @@ package mobi.parchment.playground;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.app.Application;
 import android.content.Context;
 import android.content.res.Resources;
 import androidx.test.core.app.ApplicationProvider;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
-// SampleApplication installs a Picasso singleton, which a JVM accepts once.
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class)
 public class PlaygroundXmlTest {
 
     private static final String SELECT_ON_SNAP = "parchment:parchment_selectOnSnap=\"true\"";

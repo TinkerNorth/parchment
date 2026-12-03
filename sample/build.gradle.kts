@@ -47,12 +47,7 @@ android {
 
 dependencies {
     implementation(project(":library"))
-    implementation(libs.picasso)
-    constraints {
-        implementation(libs.okhttp) {
-            because("Picasso 2.8 requests OkHttp 3.10.0 and Okio 1.14.0, which have known security issues")
-        }
-    }
+    compileOnly(libs.androidx.annotation)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)

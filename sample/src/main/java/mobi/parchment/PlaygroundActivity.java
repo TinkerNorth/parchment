@@ -10,33 +10,30 @@ import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
 import mobi.parchment.playground.PlaygroundOptions;
-import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
 
 public final class PlaygroundActivity extends Activity {
 
-    private static final String EXTRA_PRESET = "preset";
-
     private PlaygroundForm mForm;
 
-    public static Intent intentFor(final Context context, final Preset preset) {
-        final Intent intent = new Intent(context, PlaygroundActivity.class);
-        intent.putExtra(EXTRA_PRESET, preset.name());
-        return intent;
+    static Intent intentFor(final Context context) {
+        return new Intent(context, PlaygroundActivity.class);
     }
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_playground);
+        findViewById(R.id.custom_hero).setClipToOutline(true);
         setTitle(R.string.playground_title);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         mForm = new PlaygroundForm(this);
         final boolean isFirstCreation = savedInstanceState == null;
         if (isFirstCreation) {
-            mForm.show(presetFromIntent().getOptions());
+            mForm.show(new PlaygroundOptions.Builder().build());
         }
         findViewById(R.id.playground_show).setOnClickListener(new ShowDemo(mForm));
+        findViewById(R.id.custom_parallax).setOnClickListener(new PairWithBackground(mForm));
     }
 
     @Override
@@ -53,9 +50,19 @@ public final class PlaygroundActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
-    private Preset presetFromIntent() {
-        final String name = getIntent().getStringExtra(EXTRA_PRESET);
-        return Preset.valueOf(name);
+    private static final class PairWithBackground implements View.OnClickListener {
+
+        private final PlaygroundForm mForm;
+
+        private PairWithBackground(final PlaygroundForm form) {
+            mForm = form;
+        }
+
+        @Override
+        public void onClick(final View view) {
+            final Context context = view.getContext();
+            context.startActivity(AtlasSetupActivity.intentFor(context, mForm.read()));
+        }
     }
 
     private static final class ShowDemo implements View.OnClickListener {

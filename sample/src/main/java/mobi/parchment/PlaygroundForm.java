@@ -51,7 +51,7 @@ final class PlaygroundForm {
     private final RadioGroup mPattern;
 
     PlaygroundForm(final Activity activity) {
-        mItemCount = ProductsAdapter.getPictures().size();
+        mItemCount = CoastAdapter.itemCount();
         mViewKind = activity.findViewById(R.id.playground_view_kind);
         mOrientation = activity.findViewById(R.id.playground_orientation);
         mCellSpacing = activity.findViewById(R.id.playground_cell_spacing);

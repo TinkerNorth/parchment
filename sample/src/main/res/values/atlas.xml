@@ -1,15 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="atlas_title_size">34sp</dimen>
+    <dimen name="atlas_title_size">26sp</dimen>
     <color name="atlas_ink">#112F38</color>
     <color name="atlas_paper">#F7EFD9</color>
-    <color name="atlas_stone">#E8DCC1</color>
     <color name="atlas_red">#8E391F</color>
     <color name="atlas_legend">#DB112F38</color>
     <string name="atlas_gallery">Parallax gallery</string>
     <string name="atlas_name">Tidal atlas</string>
     <string name="atlas_open">Explore Tidal atlas, the parallax gallery</string>
-    <string name="atlas_walks">Walks</string>
+    <string name="atlas_pair_setup">Paired layout</string>
+    <string name="atlas_custom_preview">Custom parallax</string>
+    <string name="atlas_edit_setup">Edit setup</string>
+    <string name="atlas_foreground_summary">%1$s · %2$s scrolling</string>
+    <string name="atlas_pair_summary">%1$s over %2$s · %3$s</string>
+    <string name="atlas_swipe_vertical">Swipe up</string>
+    <string name="atlas_swipe_horizontal">Swipe sideways</string>
+    <string name="atlas_foreground">Foreground</string>
+    <string name="atlas_background_layout">Background layout</string>
+    <string name="atlas_placement">Scene placement</string>
+    <string name="atlas_presentation_label">Presentation</string>
+    <string name="atlas_alignment_label">Alignment</string>
+    <string name="atlas_edges_label">At the ends</string>
+    <string name="atlas_interior_label">Oversized scenes</string>
+    <string name="atlas_curve_label">Travel between scenes</string>
+    <string name="atlas_preview_pair">Preview pair</string>
+    <string-array name="atlas_kinds"><item>List</item><item>Grid</item><item>Pattern grid</item></string-array>
+    <string-array name="atlas_presentations"><item>@string/atlas_strip</item><item>@string/atlas_isolated</item></string-array>
+    <string-array name="atlas_alignments"><item>Follow foreground</item><item>Start</item><item>Center</item><item>End</item></string-array>
+    <string-array name="atlas_edges"><item>Clamp to content</item><item>Allow gutters</item><item>Align both ends</item></string-array>
+    <string-array name="atlas_curves"><item>Linear</item><item>Ease in and out</item></string-array>
+    <string-array name="atlas_interiors"><item>Pan through the scene</item><item>Hold the landmark</item></string-array>
+    <string name="atlas_layers">Layers</string>
+    <string name="atlas_transitions">Transitions</string>
+    <string name="atlas_underfill_label">When the whole strip fits</string>
+    <string name="atlas_seam_label">At the end of a loop</string>
+    <string name="atlas_switch_point">Scene switch point</string>
+    <string name="atlas_handoff_label">Switch to the next scene at %1$d%%</string>
+    <string name="atlas_measurement_label">Unknown cell sizes</string>
+    <string name="atlas_measure_grid_ends">Aligning both ends of a grid measures the rows between them.</string>
+    <string-array name="atlas_members">
+        <item>@string/playground_views_per_cell_two</item>
+        <item>@string/playground_views_per_cell_three</item>
+        <item>@string/playground_views_per_cell_four</item>
+    </string-array>
+    <string-array name="atlas_patterns">
+        <item>@string/playground_pattern_hero</item>
+        <item>@string/playground_pattern_magazine</item>
+    </string-array>
+    <string-array name="atlas_ratios">
+        <item>@string/playground_ratio_square</item>
+        <item>@string/playground_ratio_golden</item>
+        <item>@string/playground_ratio_inverse_golden</item>
+    </string-array>
+    <string-array name="atlas_gravities">
+        <item>Align to start</item><item>Center the strip</item><item>Align to end</item>
+    </string-array>
+    <string-array name="atlas_seams">
+        <item>Wrap continuously</item><item>Cut to the first scene</item><item>Hold the last scene</item>
+    </string-array>
+    <string-array name="atlas_measurements">
+        <item>Use local sizes</item><item>Measure intervening cells</item>
+    </string-array>
     <string name="atlas_choose_walk">Choose a walk</string>
     <string name="atlas_strip">Continuous strip</string>
     <string name="atlas_isolated">One scene</string>
@@ -32,9 +83,11 @@
         <item>Gulls wheel above a row of sea stacks.</item>
     </string-array>
     <string-array name="atlas_details">
-        <item>Lantern glass</item><item>Breaking surf</item><item>Stone vault</item><item>Blue channel</item>
-        <item>Needle canopy</item><item>Rock shelf</item><item>Gable roof</item><item>Jetty pilings</item>
-        <item>Gull flight</item><item>Sea spires</item>
+        <item>Lantern glass</item><item>Breaking surf</item><item>Keeper’s cottage</item><item>Cliff face</item>
+        <item>Stone vault</item><item>Blue channel</item><item>Cliff mist</item><item>Cresting wave</item>
+        <item>Needle canopy</item><item>Rock shelf</item><item>Spruce trunks</item><item>Whitewater</item>
+        <item>Gable roof</item><item>Jetty pilings</item><item>Lobster pots</item><item>Moored skiff</item>
+        <item>Gull flight</item><item>Sea spires</item><item>Landing posts</item><item>Wave spray</item>
     </string-array>
     <string-array name="atlas_bearings">
         <item>W</item><item>MID</item><item>E</item>
@@ -49,16 +102,6 @@
     <string name="atlas_descent_label">Tide pool descent. Follow the sunlit surface through the kelp canopy to sea stars on the pool floor.</string>
     <string name="atlas_depth_mark">%1$02d  /  %2$s</string>
 
-    <style name="AtlasTheme" parent="android:Theme.Material.Light">
-        <item name="android:actionBarStyle">@style/AtlasActionBar</item>
-        <item name="android:colorAccent">@color/atlas_red</item>
-        <item name="android:windowBackground">@color/atlas_paper</item>
-        <item name="android:statusBarColor">@color/atlas_ink</item>
-    </style>
-    <style name="AtlasActionBar" parent="android:Widget.Material.Light.ActionBar.Solid">
-        <item name="android:background">@color/atlas_paper</item>
-        <item name="android:elevation">0dp</item>
-    </style>
     <style name="AtlasPlane">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">match_parent</item>
@@ -72,17 +115,5 @@
     <style name="AtlasPlane.Vertical">
         <item name="parchment_orientation">vertical</item>
         <item name="parchment_cellSpacing">8dp</item>
-    </style>
-    <style name="AtlasChoice" parent="android:Widget.Material.CompoundButton.RadioButton">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">48dp</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:gravity">center</item>
-        <item name="android:button">@null</item>
-        <item name="android:background">@drawable/atlas_choice</item>
-        <item name="android:textColor">@color/atlas_choice_text</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>

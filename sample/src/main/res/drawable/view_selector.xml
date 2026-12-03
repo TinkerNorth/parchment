@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/press_state_colour" android:state_pressed="true" android:state_selected="true" />
-    <item android:drawable="@color/selected_state_colour" android:state_pressed="false" android:state_selected="true" />
-    <item android:drawable="@color/press_state_colour" android:state_pressed="true" android:state_selected="false" />
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?android:attr/colorControlHighlight" />
+            <stroke android:width="3dp" android:color="@color/suite_accent" />
+            <corners android:radius="@dimen/suite_radius_card" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="3dp" android:color="@color/suite_accent" />
+            <corners android:radius="@dimen/suite_radius_card" />
+        </shape>
+    </item>
+    <item android:drawable="@android:color/transparent" />
 </selector>

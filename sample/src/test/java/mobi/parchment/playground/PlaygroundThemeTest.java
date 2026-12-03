@@ -5,12 +5,12 @@ package mobi.parchment.playground;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.app.Application;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
@@ -28,14 +28,11 @@ import mobi.parchment.widget.adapterview.gridview.GridAttributes;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
-// SampleApplication installs a Picasso singleton, which a JVM accepts once.
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PlaygroundThemeTest {
 
@@ -249,10 +246,9 @@ public class PlaygroundThemeTest {
                 cell(bare, FIRST).getRight() + pixels(R.dimen.playground_cell_spacing_large) / 2;
         final int midway = VIEWPORT_SIZE / 2;
 
-        assertThat(paint(bare).getPixel(gapCentre, midway))
-                .isEqualTo(color(R.color.activity_background));
+        assertThat(paint(bare).getPixel(gapCentre, midway)).isEqualTo(Color.TRANSPARENT);
         assertThat(paint(divided).getPixel(gapCentre, midway))
-                .isNotEqualTo(color(R.color.activity_background));
+                .isEqualTo(color(R.color.cell_divider));
     }
 
     private static PlaygroundOptions.Builder options() {

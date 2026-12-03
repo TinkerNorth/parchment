@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SuitePanel">
+
+    <TextView
+        style="@style/SuiteHeading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_selection" />
+
+    <CheckBox
+        android:id="@+id/playground_select_on_snap"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_select_on_snap"
+        style="@style/SetupChoice" />
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_select_on_snap_hint" />
+
+    <CheckBox
+        android:id="@+id/playground_select_while_scrolling"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_select_while_scrolling"
+        style="@style/SetupChoice" />
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_select_while_scrolling_hint" />
+</LinearLayout>
