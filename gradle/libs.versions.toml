@@ -21,11 +21,17 @@ androidxTestRunner = "1.7.0"
 androidxTestRules = "1.7.0"
 espresso = "3.7.0"
 
+# Sample image loader (later Glide releases require API 23)
+glide = "5.0.7"
+kotlinBom = "1.8.22"
+
 # Benchmark
 recyclerview = "1.4.0"
 poolingcontainer = "1.0.0"
 
 [libraries]
+kotlin-bom = { module = "org.jetbrains.kotlin:kotlin-bom", version.ref = "kotlinBom" }
+glide = { group = "com.github.bumptech.glide", name = "glide", version.ref = "glide" }
 poolingcontainer = { group = "androidx.customview", name = "customview-poolingcontainer", version.ref = "poolingcontainer" }
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "androidxAnnotation" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

@@ -227,20 +227,29 @@ public class AtlasSetupTest {
         assertThat(form.findViewById(R.id.custom_ratio_row).getVisibility())
                 .isEqualTo(View.VISIBLE);
         assertThat(form.findViewById(R.id.custom_members_row).getVisibility()).isEqualTo(View.GONE);
-        select(form, R.id.custom_pattern, PatternOption.magazine);
         select(form, R.id.custom_ratio, RatioOption.inverseGolden);
-        final Intent settings = preview(form);
-        final AtlasPair configured = AtlasPair.fromBundle(settings.getBundleExtra("customPair"));
-        assertThat(configured.mBackground.getRatio()).isEqualTo(RatioOption.inverseGolden);
-        final ParallaxGalleryActivity pattern =
-                Robolectric.buildActivity(ParallaxGalleryActivity.class, settings).setup().get();
-        final AbstractAdapterView<?, ?> mosaic = pattern.findViewById(R.id.atlas_background);
-        int tiles = 0;
-        for (int scene = 0; scene < frontView.getCount(); scene++) {
-            tiles += PatternOption.magazine.itemCountInGroup(scene);
+        for (final PatternOption pattern : PatternOption.values()) {
+            select(form, R.id.custom_pattern, pattern);
+            final Intent settings = preview(form);
+            final AtlasPair pair = AtlasPair.fromBundle(settings.getBundleExtra("customPair"));
+            assertThat(pair.mBackground.getPattern()).isEqualTo(pattern);
+            assertThat(pair.mBackground.getRatio()).isEqualTo(RatioOption.inverseGolden);
+            final ActivityController<ParallaxGalleryActivity> stage =
+                    Robolectric.buildActivity(ParallaxGalleryActivity.class, settings).setup();
+            assertAttachedPlane(stage.get(), R.id.atlas_background, ViewKind.gridPatternView);
+            final AbstractAdapterView<?, ?> plane = stage.get().findViewById(R.id.atlas_background);
+            final AtlasAdapter prints = (AtlasAdapter) plane.getAdapter();
+            int position = 0;
+            for (int scene = 0; scene < frontView.getCount(); scene++) {
+                for (int member = 0; member < pattern.itemCountInGroup(scene); member++) {
+                    assertThat(prints.sceneAt(position)).isEqualTo(scene);
+                    assertThat(prints.memberAt(position)).isEqualTo(member);
+                    position++;
+                }
+            }
+            assertThat(prints.getCount()).isEqualTo(position);
+            stage.pause().stop().destroy();
         }
-        assertThat(mosaic.getCount()).isEqualTo(tiles);
-        assertAttachedPlane(pattern, R.id.atlas_background, ViewKind.gridPatternView);
         select(form, R.id.custom_background, ViewKind.listView);
         assertThat(form.findViewById(R.id.custom_ratio_row).getVisibility()).isEqualTo(View.GONE);
     }

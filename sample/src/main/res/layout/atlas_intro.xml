@@ -58,13 +58,11 @@
         android:layout_weight="2"
         android:importantForAccessibility="noHideDescendants">
 
-        <ImageView
+        <mobi.parchment.CoastImage
             android:id="@+id/menu_gallery_print"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:importantForAccessibility="no"
-            android:scaleType="matrix"
-            android:src="@drawable/atlas_light" />
+            android:importantForAccessibility="no" />
 
         <View
             android:layout_width="32dp"

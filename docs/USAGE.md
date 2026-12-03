@@ -244,6 +244,8 @@ bottom or right edge exceeds that grid limit.
 
 The catalog opens nine fixed examples covering the three layouts, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
 
+**Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
+
 **Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. Headland passage and Collector’s notes keep neighboring artwork visible along a strip. Contact sheets and Tide pool descent show one background scene at a time.
 
 **Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
@@ -251,6 +253,28 @@ The catalog opens nine fixed examples covering the three layouts, paging, center
 When a finite regular-grid foreground uses **Align both ends**, the sample measures the intervening bands to locate the endpoints. The editor explains the cost and restores your preferred measurement policy when you switch away. The sample contains five scenes. For a much larger adapter, consult the distance and measurement contracts in [Paired parallax](#paired-parallax).
 
 The collection layouts reference theme attributes. `PlaygroundTheme` applies an overlay for each selected option before inflation, so presets and custom collections use the same attribute path. [Sample source](../sample/src/main/java/mobi/parchment)
+
+#### Serving sample artwork over USB
+
+The standard sample loads its six WebPs from the APK. Glide fetches and decodes images asynchronously for the displayed size and crop. Recycled cells can share cached bitmaps. View inflation, attachment and drawing still run on the Android UI thread.
+
+To try HTTP delivery on a USB-connected Android device, start the following server from the repository root and leave it running:
+
+```sh
+python3 -m http.server 8734 --bind 127.0.0.1 --directory sample/src/main/res/drawable-nodpi
+```
+
+In a second terminal, choose the device serial from `adb devices -l` and run:
+
+```sh
+export ANDROID_SERIAL=YOUR_DEVICE_SERIAL
+adb reverse tcp:8734 tcp:8734
+./gradlew -PparchmentUsbArtwork=true :sample:assembleDebug
+adb install -r sample/build/outputs/apk/debug/sample-debug.apk
+adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity
+```
+
+The USB build requests artwork from `127.0.0.1:8734` on the device. ADB forwards that port to the Mac or PC. Server logs show the first requests, and subsequent visits can use Glide’s cache. If a request fails, the bundled asset supplies the image. Reconnect the forwarding rule after unplugging USB. To return to bundled loading, install a debug build made without the project property. Stop the server with Ctrl-C and remove the mapping with `adb reverse --remove tcp:8734`. Release builds always load the bundled assets.
 
 ## Scrolling programmatically
 

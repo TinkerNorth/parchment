@@ -30,7 +30,16 @@ public enum PatternOption implements RadioOption {
                             item(2, 0, 4, 4),
                             item(0, 3, 2, 3),
                             item(2, 4, 2, 2),
-                            item(4, 4, 2, 2))));
+                            item(4, 4, 2, 2)))),
+    mosaic(
+            R.id.playground_pattern_mosaic,
+            groups(
+                    // Two columns with offset horizontal seams.
+                    group(item(0, 0, 4, 3), item(4, 0, 2, 3), item(0, 3, 2, 2), item(2, 3, 4, 2)),
+                    // A wide band above a deeper print.
+                    group(item(0, 0, 2, 5), item(2, 0, 4, 5)),
+                    // A full-height portrait beside two details.
+                    group(item(0, 0, 6, 3), item(0, 3, 3, 2), item(3, 3, 3, 2))));
 
     private final int mRadioButtonId;
     private final List<List<GridPatternItemDefinition>> mGroups;

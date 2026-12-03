@@ -80,7 +80,7 @@ Open **Tidal atlas** in the sample app and use **Choose a walk** to explore four
 
 Tap a named layout or behavior to try its rules immediately. **Center snap**, for example, always opens with center snapping enabled. The player includes a position jump, live scrolling information, and copyable layout XML.
 
-**Custom setup** opens the configuration tools. Preview a single collection or choose **Pair with a background** to combine any two lists, grids, or pattern grids. All artwork ships with the app.
+**Custom setup** opens the configuration tools. Preview a single collection or choose **Pair with a background** to combine any two lists, grids, or pattern grids. All artwork ships with the app. Glide loads prints asynchronously and reuses decoded images across cells. The Pattern grid example cycles through a staggered mosaic, two wide bands, and a portrait with two smaller prints. [Try the same images over USB](docs/USAGE.md#serving-sample-artwork-over-usb)
 
 ![Sample catalog, fixed scrolling example, custom setup and paired preview](docs/images/sample-overview.webp)
 

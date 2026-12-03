@@ -25,11 +25,10 @@
                 android:id="@+id/custom_hero"
                 android:layout_marginBottom="@dimen/suite_space_md">
 
-                <ImageView
+                <mobi.parchment.CoastImage
+                    android:id="@+id/custom_hero_print"
                     android:layout_width="match_parent"
                     android:layout_height="112dp"
-                    android:src="@drawable/atlas_stacks"
-                    android:scaleType="centerCrop"
                     android:importantForAccessibility="no" />
 
                 <TextView

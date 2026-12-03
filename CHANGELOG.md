@@ -9,7 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
-- Named examples in the sample app open directly with fixed rules. Custom setup supports editable standalone collections and all nine foreground/background layout pairings. The catalog, players and configuration screens share TinkerNorth styling and six bundled coastal illustrations. The sample works offline and drops its network permission and image-download dependencies.
+- Named examples in the sample app open directly with fixed rules. Custom setup supports editable standalone collections and all nine foreground/background layout pairings. The catalog, players and configuration screens share TinkerNorth styling and six bundled coastal illustrations. Glide decodes and caches prints for each display size. The standard app works offline, and a debug option loads the same artwork over USB. The Pattern grid showcase cycles through three distinct compositions.
 
 - Owned touch drags apply movement during input dispatch. Standalone drags remove touch slop once. Subpixel movement accumulates across dispatched events, and nested parents keep their full-distance consumption contract.
 - Patterned scrolling skips tile searches while visibility is unchanged. List and regular-grid prefetch follows the approaching edge, and typed prefetch can reuse the binding it would evict.

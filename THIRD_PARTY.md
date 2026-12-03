@@ -19,6 +19,8 @@ versions pinned in `gradle/libs.versions.toml`.
 
 ## Sample app
 
+The sample uses Glide for asynchronous image decoding and memory and disk caching. Its BSD and third-party notices ship with the app. [Glide license](sample/src/main/assets/licenses/Glide-LICENSE.txt)
+
 The sample ships its coastal illustrations in the APK. It uses the Inter and
 Roboto Mono typefaces under the SIL Open Font License 1.1 and colors from the
 MIT-licensed Nord palette. The notices ship with the app.

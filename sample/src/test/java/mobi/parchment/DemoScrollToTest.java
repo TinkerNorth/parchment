@@ -12,10 +12,12 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.os.Looper;
 import android.view.View;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import mobi.parchment.playground.PlaygroundXml;
@@ -166,16 +168,23 @@ public class DemoScrollToTest {
             R.drawable.atlas_pool
         };
         final View card = adapter.getView(0, null, view);
+        final FrameLayout display = new FrameLayout(activity);
+        activity.setContentView(display);
+        display.addView(card);
+        idleMainLooper();
+        final CoastImage artwork = card.findViewById(R.id.demo_artwork);
+        final CoastImage expected = new CoastImage(activity, null);
+        display.addView(expected, artwork.getWidth(), artwork.getHeight());
         assertThat(adapter.getCount()).isEqualTo(prints.length * 3);
         for (int position = 0; position < adapter.getCount(); position++) {
             assertThat(adapter.getView(position, card, view)).isSameAs(card);
-            final CoastImage artwork = card.findViewById(R.id.demo_artwork);
+            expected.show(prints[position % prints.length], position / prints.length);
+            final Bitmap print = CoastImageTest.awaitBitmap(expected);
             final TextView caption = card.findViewById(R.id.demo_caption);
             final String label =
                     activity.getString(
                             R.string.demo_plate_description, position, caption.getText());
-            assertThat(shadowOf(artwork.getDrawable()).getCreatedFromResId())
-                    .isEqualTo(prints[position % prints.length]);
+            assertThat(CoastImageTest.awaitBitmap(artwork)).isSameAs(print);
             assertThat(card.getContentDescription().toString()).startsWith(label);
             assertThat(caption.getText().toString()).isEqualTo(adapter.getItem(position));
         }

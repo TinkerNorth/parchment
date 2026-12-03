@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/MenuRow">
 
-    <ImageView
+    <mobi.parchment.CoastImage
         android:id="@+id/menu_thumbnail"
         android:contentDescription="@null"
         style="@style/MenuThumbnail" />

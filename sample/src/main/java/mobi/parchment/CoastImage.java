@@ -4,12 +4,34 @@
 package mobi.parchment;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
+import android.util.Size;
+import android.util.SparseArray;
 import android.widget.ImageView;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.RequestManager;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
+import mobi.parchment.sample.R;
 
 public final class CoastImage extends ImageView {
+    private static final SparseArray<Size> PRINT_SIZES = new SparseArray<>();
+
+    static {
+        PRINT_SIZES.put(R.drawable.atlas_light, new Size(480, 724));
+        PRINT_SIZES.put(R.drawable.atlas_arch, new Size(510, 724));
+        PRINT_SIZES.put(R.drawable.atlas_spruce, new Size(470, 724));
+        PRINT_SIZES.put(R.drawable.atlas_wharf, new Size(570, 724));
+        PRINT_SIZES.put(R.drawable.atlas_stacks, new Size(482, 724));
+        PRINT_SIZES.put(R.drawable.atlas_pool, new Size(724, 2172));
+    }
+
+    private static final Framing CENTER = new Framing(1f, 0.5f, 0.5f);
+    private static final Framing TOP = new Framing(1f, 0.5f, 0f);
     private static final Framing[] STANDARD = {
         new Framing(1f, 0.5f, 0.4f),
         new Framing(1.65f, 0.5f, 0.17f),
@@ -29,6 +51,12 @@ public final class CoastImage extends ImageView {
     };
     private final Matrix mCrop = new Matrix();
     private Framing mFraming = STANDARD[0];
+    private int mArtwork;
+    private int mRequestedArtwork;
+    private int mRequestedSample;
+    private RequestManager mRequests;
+    private boolean mMeasuredFlexibly;
+    private boolean mChangingFixedArtwork;
 
     public CoastImage(final Context context, final AttributeSet attrs) {
         super(context, attrs);
@@ -37,6 +65,18 @@ public final class CoastImage extends ImageView {
 
     void show(final int resource, final int member) {
         show(resource, STANDARD[member]);
+    }
+
+    void showCentered(final int resource) {
+        show(resource, CENTER);
+    }
+
+    void showTop(final int resource) {
+        show(resource, TOP);
+    }
+
+    static Size sourceSize(final int resource) {
+        return PRINT_SIZES.get(resource);
     }
 
     void showScene(final int scene, final int member) {
@@ -48,21 +88,95 @@ public final class CoastImage extends ImageView {
     }
 
     private void show(final int resource, final Framing framing) {
+        mArtwork = resource;
         mFraming = framing;
-        setImageResource(resource);
+        requestArtwork();
         crop();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        requestArtwork();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mRequests != null) {
+            mRequests.clear(this);
+            mRequests = null;
+            mRequestedArtwork = 0;
+        }
+        super.onDetachedFromWindow();
     }
 
     @Override
     protected void onSizeChanged(
             final int width, final int height, final int oldWidth, final int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        requestArtwork();
         crop();
+    }
+
+    private void requestArtwork() {
+        if (mArtwork == 0 || !isAttachedToWindow() || getWidth() <= 0 || getHeight() <= 0) return;
+        final Size size = sourceSize(mArtwork);
+        final int width = (int) Math.ceil(getWidth() * mFraming.mZoom);
+        final int height = (int) Math.ceil(getHeight() * mFraming.mZoom);
+        final int fit = Math.min(size.getWidth() / width, size.getHeight() / height);
+        final int sample = Math.max(1, Integer.highestOneBit(fit));
+        if (mRequestedArtwork == mArtwork && mRequestedSample <= sample) return;
+        mRequestedArtwork = mArtwork;
+        mRequestedSample = sample;
+        if (mRequests == null) mRequests = Glide.with(this);
+        final RequestBuilder<Bitmap> request =
+                mRequests
+                        .asBitmap()
+                        .override(size.getWidth() / sample, size.getHeight() / sample)
+                        .downsample(DownsampleStrategy.AT_LEAST)
+                        .dontTransform()
+                        .diskCacheStrategy(DiskCacheStrategy.NONE);
+        final Object model = ArtworkSource.model(getContext(), mArtwork);
+        if (ArtworkSource.isHosted()) {
+            final RequestBuilder<Bitmap> bundled = request.clone().load(mArtwork);
+            request.diskCacheStrategy(DiskCacheStrategy.DATA).error(bundled);
+        }
+        request.load(model).into(this);
+    }
+
+    @Override
+    protected void onMeasure(final int widthSpec, final int heightSpec) {
+        // A parent can first ask for an intrinsic size and then measure the same child exactly.
+        if (MeasureSpec.getMode(widthSpec) != MeasureSpec.EXACTLY
+                || MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY) {
+            mMeasuredFlexibly = true;
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    @Override
+    public void setImageDrawable(final Drawable drawable) {
+        mChangingFixedArtwork =
+                mArtwork != 0
+                        && !mMeasuredFlexibly
+                        && getMeasuredWidth() > 0
+                        && getMeasuredHeight() > 0;
+        try {
+            super.setImageDrawable(drawable);
+        } finally {
+            mChangingFixedArtwork = false;
+        }
+        crop();
+    }
+
+    @Override
+    public void requestLayout() {
+        if (!mChangingFixedArtwork) super.requestLayout();
     }
 
     private void crop() {
         final Drawable print = getDrawable();
-        if (print == null || getWidth() == 0 || getHeight() == 0) return;
+        if (mArtwork == 0 || print == null || getWidth() == 0 || getHeight() == 0) return;
         final int width = print.getIntrinsicWidth();
         final int height = print.getIntrinsicHeight();
         final float cover = Math.max((float) getWidth() / width, (float) getHeight() / height);

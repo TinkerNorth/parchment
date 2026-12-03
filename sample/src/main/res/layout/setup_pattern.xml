@@ -75,6 +75,13 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_pattern_magazine"
             style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_pattern_mosaic"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_pattern_mosaic"
+            style="@style/SetupChoice" />
     </mobi.parchment.AdaptiveChoices>
 
     <TextView

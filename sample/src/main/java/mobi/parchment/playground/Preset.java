@@ -30,7 +30,7 @@ public enum Preset {
             R.drawable.atlas_spruce,
             example(ViewKind.gridPatternView, OrientationOption.horizontal)
                     .ratio(RatioOption.inverseGolden)
-                    .pattern(PatternOption.hero)),
+                    .pattern(PatternOption.mosaic)),
     viewPager(
             Group.features,
             R.string.preset_view_pager,

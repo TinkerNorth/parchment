@@ -8,10 +8,14 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Dialog;
 import android.content.Intent;
+import android.graphics.Point;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import mobi.parchment.playground.PatternOption;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
@@ -78,16 +82,22 @@ public class MenuNavigationTest {
         final Intent editor = shadowOf(menu).getNextStartedActivity();
         assertThat(editor.getComponent().getClassName())
                 .isEqualTo(PlaygroundActivity.class.getName());
-        final PlaygroundActivity form =
-                Robolectric.buildActivity(PlaygroundActivity.class, editor).setup().get();
+        final ActivityController<PlaygroundActivity> designer =
+                Robolectric.buildActivity(PlaygroundActivity.class, editor).setup();
+        final PlaygroundActivity form = designer.get();
         form.<RadioGroup>findViewById(R.id.playground_view_kind)
                 .check(R.id.playground_view_kind_grid_pattern_view);
         form.<RadioGroup>findViewById(R.id.playground_orientation)
                 .check(R.id.playground_orientation_vertical);
+        form.<RadioGroup>findViewById(R.id.playground_pattern)
+                .check(R.id.playground_pattern_mosaic);
         form.findViewById(R.id.playground_circular_scroll).performClick();
-        form.findViewById(R.id.playground_show).performClick();
+        designer.recreate();
+        designer.get().findViewById(R.id.playground_show).performClick();
 
-        final Intent preview = shadowOf(form).getNextStartedActivity();
+        final Intent preview = shadowOf(designer.get()).getNextStartedActivity();
+        assertThat(PlaygroundOptions.fromBundle(preview.getBundleExtra("options")).getPattern())
+                .isEqualTo(PatternOption.mosaic);
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, preview).setup().get();
         assertThat(demo.<View>findViewById(R.id.parchment_view))
@@ -111,18 +121,42 @@ public class MenuNavigationTest {
 
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
-    public void openingPatternGridShowsDifferentSizedPrintsTogether() {
+    public void scrollingThePatternGridShowsThreeArrangementsTwiceAcrossAllPrints() {
         final Intent example =
                 DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.gridPatternView);
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, example).setup().get();
         final GridPatternView<?> grid = demo.findViewById(R.id.parchment_view);
-        assertThat(grid.getChildCount()).isGreaterThanOrEqualTo(3);
-        final View large = grid.getChildAt(0);
-        final View small = grid.getChildAt(1);
-        assertThat(large.getWidth()).isGreaterThan(small.getWidth());
-        assertThat(small.getTop()).isGreaterThanOrEqualTo(large.getBottom());
-        assertThat(grid.getChildAt(2).getRight()).isLessThanOrEqualTo(grid.getWidth());
+        assertThat(grid.getChildCount()).isGreaterThanOrEqualTo(4);
+        assertThat(grid.canScrollHorizontally(1)).isTrue();
+        final Point[] sizes = new Point[grid.getCount()];
+        final Rect bounds = new Rect();
+        int pages = 0;
+        do {
+            for (int index = 0; index < grid.getChildCount(); index++) {
+                final View print = grid.getChildAt(index);
+                print.getHitRect(bounds);
+                if (bounds.intersects(0, 0, grid.getWidth(), grid.getHeight())) {
+                    sizes[grid.getPositionForView(print)] =
+                            new Point(print.getWidth(), print.getHeight());
+                }
+            }
+            assertThat(++pages).isLessThanOrEqualTo(grid.getCount());
+        } while (grid.performAccessibilityAction(
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null));
+        assertThat(sizes).hasSize(18).doesNotContainNull();
+        // The opening columns break at different heights.
+        assertThat(sizes[0].x).isGreaterThan(sizes[2].x);
+        assertThat(sizes[0].y).isGreaterThan(sizes[1].y);
+        assertThat(sizes[2].y).isLessThan(sizes[3].y);
+        // Both bands span the group. The next portrait spans its full height.
+        assertThat(sizes[4].x).isEqualTo(sizes[5].x).isGreaterThan(sizes[0].x);
+        assertThat(sizes[4].y).isLessThan(sizes[5].y);
+        assertThat(sizes[6].y).isGreaterThan(sizes[5].y);
+        assertThat(sizes[7]).isEqualTo(sizes[8]);
+        for (int position = 0; position < 9; position++) {
+            assertThat(sizes[position + 9]).isEqualTo(sizes[position]);
+        }
     }
 
     @Test

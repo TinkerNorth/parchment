@@ -25,6 +25,8 @@ public final class PlaygroundActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_playground);
         findViewById(R.id.custom_hero).setClipToOutline(true);
+        final CoastImage hero = findViewById(R.id.custom_hero_print);
+        hero.showCentered(R.drawable.atlas_stacks);
         setTitle(R.string.playground_title);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         mForm = new PlaygroundForm(this);

@@ -166,6 +166,7 @@ public class ParallaxGalleryTest {
         final AtlasPrint card = (AtlasPrint) prints.getView(1, null, viewport);
         final CoastImage image = (CoastImage) card.getChildAt(0);
         image.layout(0, 0, 150, 150);
+        image.setImageDrawable(context.getDrawable(R.drawable.atlas_arch));
         final TextView caption = (TextView) card.getChildAt(1);
         final Set<String> names = new HashSet<>();
         final Set<String> crops = new HashSet<>();

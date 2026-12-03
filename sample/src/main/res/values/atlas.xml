@@ -46,6 +46,7 @@
     <string-array name="atlas_patterns">
         <item>@string/playground_pattern_hero</item>
         <item>@string/playground_pattern_magazine</item>
+        <item>@string/playground_pattern_mosaic</item>
     </string-array>
     <string-array name="atlas_ratios">
         <item>@string/playground_ratio_square</item>

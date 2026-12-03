@@ -5,8 +5,6 @@ package mobi.parchment;
 
 import android.app.Activity;
 import android.content.Context;
-import android.graphics.Matrix;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -26,7 +24,8 @@ public final class MenuActivity extends Activity {
         final View gallery = findViewById(R.id.open_atlas);
         gallery.setClipToOutline(true);
         gallery.setOnClickListener(new OpenAtlas());
-        findViewById(R.id.menu_gallery_print).addOnLayoutChangeListener(new FrameLighthouse());
+        final CoastImage hero = findViewById(R.id.menu_gallery_print);
+        hero.showTop(R.drawable.atlas_light);
         bindCard(
                 findViewById(R.id.open_custom),
                 R.string.menu_custom_setup,
@@ -74,9 +73,13 @@ public final class MenuActivity extends Activity {
             final int artwork,
             final ImageView.ScaleType scale,
             final View.OnClickListener listener) {
-        final ImageView thumbnail = card.findViewById(R.id.menu_thumbnail);
-        thumbnail.setImageResource(artwork);
-        thumbnail.setScaleType(scale);
+        final CoastImage thumbnail = card.findViewById(R.id.menu_thumbnail);
+        if (scale == ImageView.ScaleType.CENTER_CROP) {
+            thumbnail.showCentered(artwork);
+        } else {
+            thumbnail.setScaleType(scale);
+            thumbnail.setImageResource(artwork);
+        }
         thumbnail.setClipToOutline(true);
         final TextView heading = card.findViewById(R.id.menu_row_title);
         heading.setText(title);
@@ -85,31 +88,6 @@ public final class MenuActivity extends Activity {
         card.setContentDescription(
                 getString(R.string.menu_card_description, heading.getText(), detail.getText()));
         card.setOnClickListener(listener);
-    }
-
-    private static final class FrameLighthouse implements View.OnLayoutChangeListener {
-        @Override
-        public void onLayoutChange(
-                final View view,
-                final int left,
-                final int top,
-                final int right,
-                final int bottom,
-                final int oldLeft,
-                final int oldTop,
-                final int oldRight,
-                final int oldBottom) {
-            final ImageView image = (ImageView) view;
-            final Drawable print = image.getDrawable();
-            final float width = print.getIntrinsicWidth();
-            final float height = print.getIntrinsicHeight();
-            final float scale = Math.max(image.getWidth() / width, image.getHeight() / height);
-            final float horizontalInset = (image.getWidth() - width * scale) / 2f;
-            final Matrix crop = new Matrix();
-            crop.setScale(scale, scale);
-            crop.postTranslate(horizontalInset, 0);
-            image.setImageMatrix(crop);
-        }
     }
 
     private static final class OpenAtlas implements View.OnClickListener {
