@@ -41,6 +41,9 @@ public final class TouchInjector extends Instrumentation {
             intent.putExtra("engine", mArguments.getString("engine"));
             intent.putExtra("token", mArguments.getString("token"));
             intent.putExtra("workload", "systemDrag");
+            if (mArguments.containsKey("paired_arm")) {
+                intent.putExtra("paired_arm", mArguments.getString("paired_arm"));
+            }
             intent.putExtra("phase_probe", true);
             intent.putExtra(
                     "cache_size", Integer.parseInt(mArguments.getString("cache_size", "2")));

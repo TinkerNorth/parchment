@@ -15,6 +15,13 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
     private final long[] mVsync = new long[2048];
     private int mCount;
     private long[][] mPhases;
+    private long[] mGpu;
+    private long[] mLayoutDraw;
+
+    synchronized void enablePairedMetrics() {
+        mGpu = new long[mVsync.length];
+        mLayoutDraw = new long[mVsync.length];
+    }
 
     synchronized void enablePhases() {
         mPhases = new long[mVsync.length][];
@@ -37,6 +44,12 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
         mVsync[mCount] = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP);
         mDurations[mCount] = metrics.getMetric(FrameMetrics.TOTAL_DURATION);
         mDeadlines[mCount] = metrics.getMetric(FrameMetrics.DEADLINE);
+        if (mGpu != null) {
+            mGpu[mCount] = metrics.getMetric(FrameMetrics.GPU_DURATION);
+            mLayoutDraw[mCount] =
+                    metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
+                            + metrics.getMetric(FrameMetrics.DRAW_DURATION);
+        }
         if (mPhases != null) {
             // Android 36 added this public metric but omitted it from getMetric's @IntDef.
             @android.annotation.SuppressLint("WrongConstant")
@@ -97,6 +110,32 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
         result.put("p50_ms", percentile(sample, count, 0.50));
         result.put("p95_ms", percentile(sample, count, 0.95));
         result.put("p99_ms", percentile(sample, count, 0.99));
+        if (mGpu != null) {
+            recordMetric(result, "gpu", mGpu, start, end, sample);
+            recordMetric(result, "layout_draw", mLayoutDraw, start, end, sample);
+        }
+    }
+
+    private void recordMetric(
+            final JSONObject result,
+            final String name,
+            final long[] values,
+            final long start,
+            final long end,
+            final long[] scratch)
+            throws JSONException {
+        int count = 0;
+        for (int i = 0; i < mCount; i++) {
+            if (mVsync[i] >= start
+                    && mVsync[i] <= end
+                    && mDeadlines[i] > 0
+                    && mDurations[i] > 0
+                    && values[i] >= 0) scratch[count++] = values[i];
+        }
+        if (count == 0) return;
+        Arrays.sort(scratch, 0, count);
+        result.put(name + "_p95_ms", percentile(scratch, count, 0.95));
+        result.put(name + "_p99_ms", percentile(scratch, count, 0.99));
     }
 
     private static double percentile(final long[] sample, final int count, final double quantile) {

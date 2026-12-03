@@ -3,7 +3,10 @@
 
 package mobi.parchment.benchmark;
 
+import android.content.Context;
+import android.view.View;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import org.json.JSONException;
@@ -11,6 +14,16 @@ import org.json.JSONObject;
 
 abstract class BenchmarkAdapter extends BaseAdapter {
     static final int DEFAULT_CACHE_SIZE = 0;
+
+    static Cards.PlatformAdapter indexedAdapter(final Cards cards) {
+        throw new UnsupportedOperationException(
+                "Indexed paired benchmark requires the candidate library");
+    }
+
+    static FrameLayout pairedStage(
+            final Context context, final String arm, final View front, final View back) {
+        throw new UnsupportedOperationException("Paired benchmark requires the candidate library");
+    }
 
     static int effectiveCacheSize(final int requested) {
         return DEFAULT_CACHE_SIZE;
