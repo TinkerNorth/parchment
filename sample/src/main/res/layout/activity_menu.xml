@@ -1,23 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/menu_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/activity_background"
-    android:fitsSystemWindows="true"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
 
     <LinearLayout
         android:id="@+id/menu_items"
-        android:layout_width="match_parent"
+        style="@style/MenuContentWidth"
         android:layout_height="wrap_content"
-        android:gravity="center"
+        android:layout_gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="@dimen/page_padding">
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingTop="@dimen/suite_space_lg"
+        android:paddingEnd="@dimen/suite_space_lg"
+        android:paddingBottom="@dimen/suite_space_xl">
 
-        <TextView
-            style="@style/Hint"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/menu_hint" />
+            android:layout_marginBottom="@dimen/suite_space_lg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="@dimen/suite_space_md"
+                android:importantForAccessibility="no"
+                android:src="@drawable/parchment_mark" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/MenuEyebrow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/menu_studio" />
+
+                <TextView
+                    style="@style/SuiteTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <include layout="@layout/atlas_intro" />
+
+        <include
+            android:id="@+id/open_custom"
+            layout="@layout/menu_button" />
     </LinearLayout>
 </ScrollView>

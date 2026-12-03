@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/suite_space_lg" android:paddingEnd="@dimen/suite_space_lg"
+    android:paddingTop="@dimen/suite_space_sm" android:paddingBottom="@dimen/suite_space_sm">
+    <TextView android:id="@+id/atlas_mode" style="@style/SuiteCaption"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/suite_accent" />
+    <Button android:id="@+id/atlas_navigate" style="@style/SuiteSecondaryButton"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/suite_space_sm"
+        android:text="@string/atlas_choose_walk" />
+</LinearLayout>

@@ -12,59 +12,74 @@ public enum Preset {
     listView(
             Group.views,
             R.string.preset_list_view,
-            new PlaygroundOptions.Builder()
+            R.string.preset_list_view_description,
+            R.drawable.atlas_arch,
+            example(ViewKind.listView, OrientationOption.horizontal)
                     .snapToPosition(true)
                     .snapPosition(SnapPositionOption.start)),
     gridView(
             Group.views,
             R.string.preset_grid_view,
-            new PlaygroundOptions.Builder()
-                    .viewKind(ViewKind.gridView)
-                    .orientation(OrientationOption.vertical)
-                    .hasDivider(true)),
+            R.string.preset_grid_view_description,
+            R.drawable.atlas_wharf,
+            example(ViewKind.gridView, OrientationOption.vertical).hasDivider(true)),
     gridPatternView(
             Group.views,
             R.string.preset_grid_pattern_view,
-            new PlaygroundOptions.Builder().viewKind(ViewKind.gridPatternView).hasDivider(true)),
+            R.string.preset_grid_pattern_view_description,
+            R.drawable.atlas_spruce,
+            example(ViewKind.gridPatternView, OrientationOption.horizontal)
+                    .ratio(RatioOption.inverseGolden)
+                    .pattern(PatternOption.mosaic)),
     viewPager(
             Group.features,
             R.string.preset_view_pager,
-            new PlaygroundOptions.Builder()
-                    .orientation(OrientationOption.vertical)
+            R.string.preset_view_pager_description,
+            R.drawable.menu_page,
+            example(ViewKind.listView, OrientationOption.vertical)
                     .snapToPosition(true)
                     .snapPosition(SnapPositionOption.start)
                     .isViewPager(true)
-                    .isCircularScroll(true)),
+                    .viewPagerInterval(ViewPagerIntervalOption.one)),
     snapping(
             Group.features,
             R.string.preset_snapping,
-            new PlaygroundOptions.Builder()
+            R.string.preset_snapping_description,
+            R.drawable.menu_snap,
+            example(ViewKind.listView, OrientationOption.horizontal)
                     .snapToPosition(true)
                     .snapPosition(SnapPositionOption.center)),
     circularScroll(
             Group.features,
             R.string.preset_circular_scroll,
-            new PlaygroundOptions.Builder().isCircularScroll(true)),
+            R.string.preset_circular_scroll_description,
+            R.drawable.menu_loop,
+            example(ViewKind.listView, OrientationOption.horizontal).isCircularScroll(true)),
     dividers(
             Group.features,
             R.string.preset_dividers,
-            new PlaygroundOptions.Builder()
-                    .viewKind(ViewKind.gridPatternView)
-                    .orientation(OrientationOption.vertical)
-                    .cellSpacing(CellSpacingOption.small)
+            R.string.preset_dividers_description,
+            R.drawable.menu_dividers,
+            example(ViewKind.gridPatternView, OrientationOption.vertical)
                     .hasDivider(true)
                     .ratio(RatioOption.square)
                     .pattern(PatternOption.hero)),
     selection(
             Group.features,
             R.string.preset_selection,
-            new PlaygroundOptions.Builder()
+            R.string.preset_selection_description,
+            R.drawable.menu_selection,
+            example(ViewKind.listView, OrientationOption.horizontal)
                     .snapToPosition(true)
                     .snapPosition(SnapPositionOption.center)
                     .selectOnSnap(true)
                     .selectWhileScrolling(true)),
     scrollListener(
-            Group.features, R.string.preset_scroll_listener, new PlaygroundOptions.Builder());
+            Group.features,
+            R.string.preset_scroll_listener,
+            R.string.preset_scroll_listener_description,
+            R.drawable.menu_listener,
+            example(ViewKind.listView, OrientationOption.horizontal));
 
     public enum Group {
         views(R.string.menu_views),
@@ -83,20 +98,55 @@ public enum Preset {
 
     private final Group mGroup;
     private final int mTitleResourceId;
+    private final int mDescriptionResourceId;
+    private final int mArtworkResourceId;
     private final PlaygroundOptions mOptions;
 
-    Preset(final Group group, final int titleResourceId, final PlaygroundOptions.Builder options) {
+    Preset(
+            final Group group,
+            final int titleResourceId,
+            final int descriptionResourceId,
+            final int artworkResourceId,
+            final PlaygroundOptions.Builder options) {
         mGroup = group;
         mTitleResourceId = titleResourceId;
+        mDescriptionResourceId = descriptionResourceId;
+        mArtworkResourceId = artworkResourceId;
         mOptions = options.build();
     }
 
-    public Group getGroup() {
-        return mGroup;
+    // Keep the catalog independent of the designer's initial settings.
+    private static PlaygroundOptions.Builder example(
+            final ViewKind viewKind, final OrientationOption axis) {
+        return new PlaygroundOptions.Builder()
+                .viewKind(viewKind)
+                .orientation(axis)
+                .cellSpacing(CellSpacingOption.small)
+                .hasDivider(false)
+                .snapToPosition(false)
+                .snapPosition(SnapPositionOption.onScreen)
+                .scrollWithinContent(false)
+                .isCircularScroll(false)
+                .isViewPager(false)
+                .viewPagerInterval(ViewPagerIntervalOption.viewport)
+                .selectOnSnap(false)
+                .selectWhileScrolling(false)
+                .viewsPerCell(ViewsPerCellOption.two)
+                .gravity(GravityOption.top)
+                .ratio(RatioOption.golden)
+                .pattern(PatternOption.magazine);
     }
 
     public int getTitleResourceId() {
         return mTitleResourceId;
+    }
+
+    public int getDescriptionResourceId() {
+        return mDescriptionResourceId;
+    }
+
+    public int getArtworkResourceId() {
+        return mArtworkResourceId;
     }
 
     public PlaygroundOptions getOptions() {

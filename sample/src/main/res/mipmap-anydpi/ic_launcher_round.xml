@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="84" android:viewportHeight="84">
+    <path android:fillColor="@color/suite_canvas"
+        android:pathData="M42,0A42,42 0 1,1 42,84A42,42 0 1,1 42,0Z" />
+    <group android:translateX="-12" android:translateY="-12">
+        <path android:fillColor="@color/suite_accent"
+            android:pathData="@string/parchment_gear_path" />
+        <path android:fillColor="@color/suite_gold"
+            android:pathData="@string/parchment_scroll_path" />
+    </group>
+</vector>

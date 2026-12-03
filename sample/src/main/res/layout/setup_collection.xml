@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SuitePanel">
+
+    <TextView
+        style="@style/SuiteHeading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_view" />
+
+    <mobi.parchment.AdaptiveChoices
+        android:id="@+id/playground_view_kind"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checkedButton="@+id/playground_view_kind_list_view">
+
+        <RadioButton
+            android:id="@+id/playground_view_kind_list_view"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_list_view"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_view_kind_grid_view"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_grid_view"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_view_kind_grid_pattern_view"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_grid_pattern_view"
+            style="@style/SetupChoice" />
+    </mobi.parchment.AdaptiveChoices>
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_view_kind_hint" />
+
+    <TextView
+        style="@style/Label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_orientation" />
+
+    <mobi.parchment.AdaptiveChoices
+        android:id="@+id/playground_orientation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checkedButton="@+id/playground_orientation_horizontal">
+
+        <RadioButton
+            android:id="@+id/playground_orientation_horizontal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_horizontal"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_orientation_vertical"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_vertical"
+            style="@style/SetupChoice" />
+    </mobi.parchment.AdaptiveChoices>
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_orientation_hint" />
+
+    <TextView
+        style="@style/Label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_cell_spacing" />
+
+    <mobi.parchment.AdaptiveChoices
+        android:id="@+id/playground_cell_spacing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checkedButton="@+id/playground_cell_spacing_large">
+
+        <RadioButton
+            android:id="@+id/playground_cell_spacing_none"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_cell_spacing_none"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_cell_spacing_small"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_cell_spacing_small"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_cell_spacing_large"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_cell_spacing_large"
+            style="@style/SetupChoice" />
+    </mobi.parchment.AdaptiveChoices>
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_cell_spacing_hint" />
+
+    <CheckBox
+        android:id="@+id/playground_divider"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_divider"
+        style="@style/SetupChoice" />
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_divider_hint" />
+</LinearLayout>

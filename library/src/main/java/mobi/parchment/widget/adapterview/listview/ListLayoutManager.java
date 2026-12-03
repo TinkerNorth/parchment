@@ -35,6 +35,18 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected long sceneHintGeneration() {
+        if (!(mViewGroup instanceof AdapterView)) return 0;
+        final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
+        if (adapter instanceof ItemExtentProvider)
+            return ((ItemExtentProvider) adapter).getItemExtentGeneration();
+        if (adapter instanceof FixedItemExtentProvider)
+            return ((FixedItemExtentProvider) adapter)
+                    .getFixedItemExtent(mViewGroup, isVerticalScroll());
+        return 0;
+    }
+
+    @Override
     protected boolean preparePixelIndex() {
         if (getClass() != ListLayoutManager.class
                 || getCellSpacing() < 0

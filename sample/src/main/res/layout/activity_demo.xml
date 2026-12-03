@@ -2,33 +2,63 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/activity_background"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <TextView
-        android:id="@+id/demo_status"
-        style="@style/Status"
+        android:id="@+id/demo_description"
+        style="@style/SuiteBody"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
+        android:layout_height="wrap_content"
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingEnd="@dimen/suite_space_lg"
+        android:paddingTop="@dimen/suite_space_sm"
+        android:textColor="@color/suite_muted" />
 
     <FrameLayout
+        android:id="@+id/demo_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1" />
 
-        <FrameLayout
-            android:id="@+id/demo_container"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/suite_surface"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingEnd="@dimen/suite_space_sm">
 
-        <ImageButton
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingTop="@dimen/suite_space_sm"
+            android:paddingBottom="@dimen/suite_space_sm">
+            <TextView
+                android:id="@+id/demo_motion"
+                style="@style/SuiteCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/suite_accent" />
+            <TextView
+                android:id="@+id/demo_status"
+                style="@style/SuiteCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <Button
             android:id="@+id/demo_show_xml"
-            style="@style/FloatingActionButton"
-            android:layout_width="@dimen/floating_action_button_size"
-            android:layout_height="@dimen/floating_action_button_size"
-            android:layout_gravity="bottom|start"
-            android:contentDescription="@string/demo_show_xml"
-            android:src="@drawable/ic_info" />
-    </FrameLayout>
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/demo_show_xml"
+            android:textAllCaps="false"
+            android:textColor="@color/suite_accent" />
+    </LinearLayout>
 </LinearLayout>

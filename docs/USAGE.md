@@ -2,6 +2,70 @@
 
 The examples use Parchment views and a standard Android adapter. This guide follows the source on `main`. See the [release notes](../CHANGELOG.md) for the changes available in each published version.
 
+## Paired parallax
+
+`mobi.parchment.widget.adapterview.ParallaxView` hosts two Parchment collections. Add the background first and the foreground second. Both scroll on the same axis and each owns its adapter. Keep a portion of the foreground transparent so the background can show through. The following vertical gallery uses a list of chapter cards to move a patterned background.
+
+```xml
+<mobi.parchment.widget.adapterview.ParallaxView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/gallery"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+        android:id="@+id/artwork"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        p:parchment_orientation="vertical" />
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/chapters"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        p:parchment_orientation="vertical"
+        p:parchment_snapToPosition="true"
+        p:parchment_snapPosition="center" />
+</mobi.parchment.widget.adapterview.ParallaxView>
+```
+
+Configure the pattern and set each adapter just as for a standalone collection. The foreground owns gestures, nested scrolling, paging, focus, selection and accessibility actions. The background is decorative. Put essential descriptions and actions in the foreground. All nine ordered combinations of `ListView`, `GridView` and `GridPatternView` use the same pairing rule. A scene is a list item, one grid row or column, or one occurrence of a pattern group. Two chapter cards can pair with six artwork tiles when the artwork forms two groups of three.
+
+The default pairs equal numbers of logical scenes in order. Neighboring background scenes appear wherever they fit. An oversized foreground scene pans through the available interior of its paired background. A background that fits stays aligned during that interior travel. With a finite background the viewport stops at its content edges. With circular foreground scrolling, background scenes wrap across the seam. Identical scene geometry moves at the same rate in both planes. Different extents set the local speed required to reach the next pair.
+
+To show a single background scene, configure the host in Java. At the midpoint between two scenes, it switches to the later scene in sequence order. A short scene reveals the host background around it. System-disabled animations or `gallery.setMotionEnabled(false)` select a static pose within each scene and a discrete handoff. Re-enabling motion resolves the current foreground position.
+
+```java
+final ParallaxView gallery = findViewById(R.id.gallery);
+gallery.setOptions(new ParallaxOptions.Builder()
+        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+        .build());
+```
+
+For independently changing datasets, supply a `ParallaxSceneMap`. Its two arrays pair foreground scene keys with background scene keys. Each adapter must expose stable IDs. A band's or group's key is the stable ID of its first adapter item. Consecutive foreground scenes paired with the same background form one chapter. For adapters with positional identity, `ParallaxSceneMap.byPosition(new int[] {0, 0, 1})` explicitly pairs three foreground scenes to two backgrounds. Replace the positional map when an edit changes that correspondence. An unresolved pair shows the host's stage color.
+
+`ParallaxOptions.Builder` also sets the reading line, finite edge behavior, short-strip gravity, circular seam behavior, oversized-scene traversal, interpolation curve and handoff fraction. A forward continuous strip requires ordered landmarks. For sparsely mapped variable-size rows, provide exact extents or choose `Fallback.MEASURE` to allow measuring the intervening cells. That traversal can bind many rows on the UI thread. The default uses local geometry and available indexes. [List extent providers](#lists-with-known-variable-row-sizes)
+
+| Situation | Default on screen | Configuration |
+| --- | --- | --- |
+| A background scene is narrower or shorter than its viewport | Its neighbors can appear across their normal gaps. A whole strip that fits is centered as a unit. | Use `ONE_SCENE` for stage fill around the active scene. Use `underfill` to place a short strip at the start or end. |
+| Both paired scenes are larger than their viewports | Scrolling from the foreground scene’s leading edge to its trailing edge pans through the available background interior. | `interior(LANDMARK)` uses a single aligned pose for each scene. |
+| The foreground snaps or free-scrolls | Corresponding scenes meet at the foreground snap line. Free scrolling and `onScreen` use the center reading line. | `alignment(START)`, `CENTER` or `END` sets the visual reading line. |
+| A finite edge prevents perfect alignment | Background motion stops at the content boundary. | `edges(GUTTERS)` allows outside space. `ENDS_TOGETHER` pairs the reachable endpoints. |
+| The foreground loops past its last scene | The background transitions across its own seam. Each background cell has one recycled occurrence. | `seam(CUT)` switches a finite background at handoff. `HOLD` retains the outgoing pose until the next entry. |
+| The adapters update independently | An ordinal count mismatch leaves the stage empty. With a stable-key map, missing correspondences leave the affected intervals empty. | Use unique stable IDs for editable chapters. Use a positional map for snapshots whose ordering you control. |
+
+For example, two product bands can share a cover print and the third band can introduce a new print. The mapper takes the stable ID of the first product in each band and the stable ID of the print it drives.
+
+```java
+final ParallaxSceneMap chapters = new ParallaxSceneMap(
+        new long[] {101L, 201L, 301L}, new long[] {14L, 14L, 27L});
+gallery.setOptions(new ParallaxOptions.Builder().sceneMap(chapters).build());
+```
+
+A keyed map requires stable IDs on both adapters. Duplicate keys, opposite scroll axes and conflicting landmarks raise configuration errors. A temporarily absent key or unavailable exact distance displays stage fill until a later layout can resolve it.
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
@@ -176,22 +240,41 @@ A unit along the scrolling direction takes at least one pixel. Rows and columns
 must fit in an `int`, including the item's span. Parchment skips an item whose
 bottom or right edge exceeds that grid limit.
 
-The [sample app](../sample/src/main/java/mobi/parchment) is a playground for
-all of this. Its first page lists the high-level items — the three views and
-the behaviours that cut across them: paging, snapping, circular scrolling,
-dividers, selection, the scroll listener. Each opens the playground with a
-preset that shows that item off, where every attribute above is a control;
-Show then inflates the configured view with a status line of what its
-listeners report, the action bar's Scroll to… asks for a position and calls
-`smoothScrollToPosition` with it, and the info button shows the layout that
-reproduces it, which Copy puts on the clipboard. Every control carries a hint
-saying what its attribute does, and a control whose attribute would have no
-effect under the other settings — the paging interval without
-`parchment_isViewPager`, say — disables itself and says what it needs. Parchment reads its attributes
-only when a view is inflated, so the playground drives them through theme
-attributes: the layouts under `sample/src/main/res/layout/playground_*.xml`
-reference `?attr/playground_*`, and `PlaygroundTheme` applies one overlay
-style per chosen option before inflating.
+### Exploring the sample app
+
+The catalog opens nine fixed examples covering the three layouts, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
+
+**Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
+
+**Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. The gallery respects Android’s reduced-motion setting.
+
+**Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
+
+When a finite regular-grid foreground uses **Align both ends**, the sample measures the intervening bands to locate the endpoints. The editor explains the cost and restores your preferred measurement policy when you switch away. The sample contains five scenes. For a much larger adapter, consult the distance and measurement contracts in [Paired parallax](#paired-parallax).
+
+The collection layouts reference theme attributes. `PlaygroundTheme` applies an overlay for each selected option before inflation, so presets and custom collections use the same attribute path. [Sample source](../sample/src/main/java/mobi/parchment)
+
+#### Serving sample artwork over USB
+
+The standard sample loads its six WebPs from the APK. Each visible image shows a lightweight placeholder while Glide fetches and decodes the print for its measured size and crop. Glide can deliver a decoded memory-cache hit immediately. The USB build can also reuse previously fetched image data from disk. Attachment and drawable delivery run on the Android UI thread. [Glide’s caching guide](https://bumptech.github.io/glide/doc/caching.html)
+
+To try HTTP delivery on a USB-connected Android device, start the following server from the repository root and leave it running:
+
+```sh
+python3 -m http.server 8734 --bind 127.0.0.1 --directory sample/src/main/res/drawable-nodpi
+```
+
+In a second terminal, choose the device serial from `adb devices -l` and run:
+
+```sh
+export ANDROID_SERIAL=YOUR_DEVICE_SERIAL
+adb reverse tcp:8734 tcp:8734
+./gradlew -PparchmentUsbArtwork=true :sample:assembleDebug
+adb install -r sample/build/outputs/apk/debug/sample-debug.apk
+adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity
+```
+
+The USB build requests artwork from `127.0.0.1:8734` on the device. ADB forwards that port to the Mac or PC. Server logs show the first requests, and subsequent visits can use Glide’s cache. If a request fails, the bundled asset supplies the image. Reconnect the forwarding rule after unplugging USB. To return to bundled loading, install a debug build made without the project property. Stop the server with Ctrl-C and remove the mapping with `adb reverse --remove tcp:8734`. Release builds always load the bundled assets.
 
 ## Scrolling programmatically
 

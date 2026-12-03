@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fitsSystemWindows="true" android:baselineAligned="false">
+    <ScrollView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <include layout="@layout/atlas_heading" />
+            <include layout="@layout/atlas_controls" />
+        </LinearLayout>
+    </ScrollView>
+    <FrameLayout android:id="@+id/atlas_stage" android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="2" android:background="@color/suite_canvas" />
+</LinearLayout>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SuitePanel">
+
+    <TextView
+        style="@style/SuiteHeading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_scrolling" />
+
+    <CheckBox
+        android:id="@+id/playground_circular_scroll"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_circular_scroll"
+        style="@style/SetupChoice" />
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_circular_scroll_hint" />
+
+    <CheckBox
+        android:id="@+id/playground_view_pager"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_view_pager"
+        style="@style/SetupChoice" />
+
+    <TextView
+        android:id="@+id/playground_view_pager_hint"
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_view_pager_hint_needs_snapping" />
+
+    <mobi.parchment.AdaptiveChoices
+        android:id="@+id/playground_view_pager_interval"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checkedButton="@+id/playground_view_pager_interval_viewport">
+
+        <RadioButton
+            android:id="@+id/playground_view_pager_interval_viewport"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_interval_viewport"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_view_pager_interval_one"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_interval_one"
+            style="@style/SetupChoice" />
+
+        <RadioButton
+            android:id="@+id/playground_view_pager_interval_two"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playground_interval_two"
+            style="@style/SetupChoice" />
+    </mobi.parchment.AdaptiveChoices>
+
+    <TextView
+        style="@style/ControlHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_view_pager_interval_hint" />
+</LinearLayout>

@@ -133,7 +133,10 @@ abstract class Surface {
                 mController = list.mController;
             }
             BenchmarkAdapter.configure(mView, cacheSize, prefetchCount);
-            mAdapter = new Cards.PlatformAdapter(cards);
+            mAdapter =
+                    cards.mIndexed
+                            ? BenchmarkAdapter.indexedAdapter(cards)
+                            : new Cards.PlatformAdapter(cards);
             mView.setAdapter(mAdapter);
             final long now = SystemClock.uptimeMillis();
             mDown = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 160, 40, 0);

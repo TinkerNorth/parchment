@@ -5,7 +5,6 @@ package mobi.parchment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.view.View;
@@ -13,7 +12,6 @@ import android.widget.CheckBox;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
-import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewsPerCellOption;
 import mobi.parchment.sample.R;
 import org.junit.Test;
@@ -21,18 +19,31 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
-import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
-// SampleApplication installs a Picasso singleton, which a JVM accepts once.
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class)
 public class PlaygroundFormTest {
 
     private static final int NOTHING_LEFT_OVER = 0;
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void choiceRowsStackWhenNarrowAndRestoreWhenWide() {
+        final RadioGroup kinds = controller().get().findViewById(R.id.playground_view_kind);
+        for (int i = 0; i < kinds.getChildCount(); i++) {
+            ((TextView) kinds.getChildAt(i)).setTextSize(30);
+        }
+        final int wide = View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY);
+        final int narrow = View.MeasureSpec.makeMeasureSpec(220, View.MeasureSpec.EXACTLY);
+        kinds.measure(narrow, 0);
+        assertThat(kinds.getOrientation()).isEqualTo(RadioGroup.VERTICAL);
+        kinds.measure(wide, 0);
+        assertThat(kinds.getOrientation()).isEqualTo(RadioGroup.HORIZONTAL);
+    }
+
+    @Test
     public void theIntervalButtons_withoutViewPager_areDisabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = controller().get();
 
         assertThat(isEnabled(activity, R.id.playground_view_pager_interval_viewport)).isFalse();
         assertThat(isEnabled(activity, R.id.playground_view_pager_interval_one)).isFalse();
@@ -41,7 +52,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theIntervalButtons_withViewPager_areEnabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = controller().get();
 
         setChecked(activity, R.id.playground_view_pager, true);
 
@@ -51,22 +62,15 @@ public class PlaygroundFormTest {
     }
 
     @Test
-    public void theIntervalButtons_withTheViewPagerPreset_areEnabled() {
-        final PlaygroundActivity activity = playground(Preset.viewPager);
-
-        assertThat(isEnabled(activity, R.id.playground_view_pager_interval_viewport)).isTrue();
-    }
-
-    @Test
     public void selectOnSnap_withSnapToPosition_isEnabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         assertThat(isEnabled(activity, R.id.playground_select_on_snap)).isTrue();
     }
 
     @Test
     public void selectOnSnap_withoutSnapToPosition_isDisabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         setChecked(activity, R.id.playground_snap_to_position, false);
 
@@ -75,7 +79,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void selectOnSnap_snappingOnScreenWithAnEndToPushAgainst_isEnabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_on_screen);
         setChecked(activity, R.id.playground_circular_scroll, false);
@@ -85,7 +89,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void selectOnSnap_snappingOnScreenUnderCircularScroll_isDisabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_on_screen);
         setChecked(activity, R.id.playground_circular_scroll, true);
@@ -95,7 +99,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void scrollWithinContent_withAnotherPositionAndEnds_isEnabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_start);
         setChecked(activity, R.id.playground_circular_scroll, false);
@@ -105,7 +109,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void scrollWithinContent_withOnScreen_isDisabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_on_screen);
 
@@ -114,7 +118,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void scrollWithinContent_underCircularScroll_isDisabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_start);
         setChecked(activity, R.id.playground_circular_scroll, true);
@@ -124,7 +128,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void selectWhileScrolling_withOnScreen_isDisabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_on_screen);
 
@@ -133,7 +137,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void selectWhileScrolling_withAnotherPositionAndNoSnapToPosition_isEnabled() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         setChecked(activity, R.id.playground_snap_to_position, false);
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_center);
@@ -143,7 +147,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void everyGravityButton_inAVerticalGridWithAShortRow_isEnabled() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
 
         check(activity, R.id.playground_views_per_cell, leavingAShortLine().getRadioButtonId());
 
@@ -155,7 +159,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void leftAndRight_inAVerticalGridWithFullRows_areDisabled() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
 
         check(activity, R.id.playground_views_per_cell, fillingEveryLine().getRadioButtonId());
 
@@ -167,7 +171,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void leftAndRight_inAHorizontalGridWithAShortColumn_areDisabled() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
 
         check(activity, R.id.playground_views_per_cell, leavingAShortLine().getRadioButtonId());
         check(activity, R.id.playground_orientation, R.id.playground_orientation_horizontal);
@@ -180,7 +184,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void everyGravityButton_inAHorizontalGridWithFullColumns_isDisabled() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
 
         check(activity, R.id.playground_views_per_cell, fillingEveryLine().getRadioButtonId());
         check(activity, R.id.playground_orientation, R.id.playground_orientation_horizontal);
@@ -193,7 +197,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aCheckedGravity_thatLosesItsEffect_movesToTheFirstWithAnEffect() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
         check(activity, R.id.playground_views_per_cell, leavingAShortLine().getRadioButtonId());
         check(activity, R.id.playground_gravity, R.id.playground_gravity_left);
 
@@ -205,7 +209,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aCheckedGravity_thatKeepsItsEffect_staysChecked() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
         check(activity, R.id.playground_views_per_cell, leavingAShortLine().getRadioButtonId());
         check(activity, R.id.playground_gravity, R.id.playground_gravity_bottom);
 
@@ -217,7 +221,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aCheckedGravity_whenNoneHasAnEffect_staysChecked() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
         check(activity, R.id.playground_gravity, R.id.playground_gravity_bottom);
 
         check(activity, R.id.playground_views_per_cell, fillingEveryLine().getRadioButtonId());
@@ -229,7 +233,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theSnapPositionHint_withoutCircularScroll_describesThePositions() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         assertThat(text(activity, R.id.playground_snap_position_hint))
                 .isEqualTo(activity.getString(R.string.playground_snap_position_hint));
@@ -237,7 +241,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theSnapPositionHint_underCircularScroll_saysThePositionsAreForcedOnScreen() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         setChecked(activity, R.id.playground_circular_scroll, true);
 
@@ -247,7 +251,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theViewPagerHint_snappingToAPosition_saysADragSettles() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         assertThat(text(activity, R.id.playground_view_pager_hint))
                 .isEqualTo(activity.getString(R.string.playground_view_pager_hint_settles));
@@ -255,7 +259,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theViewPagerHint_withoutSnapToPosition_saysWhatAPagerNeeds() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         setChecked(activity, R.id.playground_snap_to_position, false);
 
@@ -265,7 +269,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theViewPagerHint_snappingOnScreen_saysWhatAPagerNeeds() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         check(activity, R.id.playground_snap_position, R.id.playground_snap_position_on_screen);
 
@@ -275,7 +279,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theGravityHint_inAVerticalGridWithAShortRow_describesBothPairs() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
 
         check(activity, R.id.playground_views_per_cell, leavingAShortLine().getRadioButtonId());
 
@@ -285,7 +289,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theGravityHint_inAVerticalGridWithFullRows_countsThePhotosOverTheRows() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
         final ViewsPerCellOption viewsPerCell = fillingEveryLine();
 
         check(activity, R.id.playground_views_per_cell, viewsPerCell.getRadioButtonId());
@@ -300,7 +304,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theGravityHint_inAHorizontalGridWithAShortColumn_describesBothPairs() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
 
         check(activity, R.id.playground_views_per_cell, leavingAShortLine().getRadioButtonId());
         check(activity, R.id.playground_orientation, R.id.playground_orientation_horizontal);
@@ -311,7 +315,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theGravityHint_inAHorizontalGridWithFullColumns_countsThePhotosOverTheColumns() {
-        final PlaygroundActivity activity = playground(Preset.gridView);
+        final PlaygroundActivity activity = verticalGrid();
         final ViewsPerCellOption viewsPerCell = fillingEveryLine();
 
         check(activity, R.id.playground_views_per_cell, viewsPerCell.getRadioButtonId());
@@ -327,7 +331,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void theGridViewSection_isShownOnlyForAGridView() {
-        final PlaygroundActivity activity = playground(Preset.listView);
+        final PlaygroundActivity activity = snappingList();
 
         assertThat(visibility(activity, R.id.playground_grid_view_section)).isEqualTo(View.GONE);
 
@@ -338,7 +342,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aRecreatedPlayground_atEveryDefault_stillDisablesWhatHasNoEffect() {
-        final ActivityController<PlaygroundActivity> controller = controller(Preset.scrollListener);
+        final ActivityController<PlaygroundActivity> controller = controller();
 
         controller.recreate();
 
@@ -348,7 +352,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aRecreatedPlayground_atEveryDefault_stillShowsTheRefreshedHint() {
-        final ActivityController<PlaygroundActivity> controller = controller(Preset.scrollListener);
+        final ActivityController<PlaygroundActivity> controller = controller();
         final String hintBefore = text(controller.get(), R.id.playground_gravity_hint);
 
         controller.recreate();
@@ -358,7 +362,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aRecreatedPlayground_atEveryDefault_stillHidesTheOtherViewsSections() {
-        final ActivityController<PlaygroundActivity> controller = controller(Preset.scrollListener);
+        final ActivityController<PlaygroundActivity> controller = controller();
 
         controller.recreate();
 
@@ -368,7 +372,7 @@ public class PlaygroundFormTest {
 
     @Test
     public void aRecreatedPlayground_keepsWhatWasChanged() {
-        final ActivityController<PlaygroundActivity> controller = controller(Preset.listView);
+        final ActivityController<PlaygroundActivity> controller = controller();
         setChecked(controller.get(), R.id.playground_circular_scroll, true);
 
         controller.recreate();
@@ -378,13 +382,23 @@ public class PlaygroundFormTest {
                 .isEqualTo(recreated.getString(R.string.playground_snap_position_hint_circular));
     }
 
-    private static PlaygroundActivity playground(final Preset preset) {
-        return controller(preset).get();
+    private static PlaygroundActivity snappingList() {
+        final PlaygroundActivity activity = controller().get();
+        check(activity, R.id.playground_snap_position, R.id.playground_snap_position_start);
+        setChecked(activity, R.id.playground_snap_to_position, true);
+        return activity;
     }
 
-    private static ActivityController<PlaygroundActivity> controller(final Preset preset) {
+    private static PlaygroundActivity verticalGrid() {
+        final PlaygroundActivity activity = controller().get();
+        check(activity, R.id.playground_view_kind, R.id.playground_view_kind_grid_view);
+        check(activity, R.id.playground_orientation, R.id.playground_orientation_vertical);
+        return activity;
+    }
+
+    private static ActivityController<PlaygroundActivity> controller() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final Intent intent = PlaygroundActivity.intentFor(context, preset);
+        final Intent intent = PlaygroundActivity.intentFor(context);
         return Robolectric.buildActivity(PlaygroundActivity.class, intent).setup();
     }
 
@@ -421,7 +435,7 @@ public class PlaygroundFormTest {
     }
 
     private static int itemCount() {
-        return ProductsAdapter.getPictures().size();
+        return CoastAdapter.itemCount();
     }
 
     private static ViewsPerCellOption leavingAShortLine() {

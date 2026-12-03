@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_studio">TinkerNorth</string>
+    <string name="menu_views">Scroll layouts</string>
+    <string name="menu_features">Scroll behaviors</string>
+    <string name="menu_explore_walks">Explore walks</string>
+    <string name="menu_custom_setup">Custom setup</string>
+    <string name="menu_custom_description">Build a collection or pair it with a background.</string>
+    <string name="menu_card_description">%1$s. %2$s</string>
+
+    <string name="preset_list_view">Linear list</string>
+    <string name="preset_list_view_description">Swipe sideways through a single row of prints.</string>
+    <string name="preset_grid_view">Column grid</string>
+    <string name="preset_grid_view_description">Scroll through two prints in each row.</string>
+    <string name="preset_grid_pattern_view">Pattern grid</string>
+    <string name="preset_grid_pattern_view_description">Swipe through staggered columns, wide bands, and tall portraits.</string>
+    <string name="preset_view_pager">Paging</string>
+    <string name="preset_view_pager_description">Fling up or down to advance one print.</string>
+    <string name="preset_snapping">Center snap</string>
+    <string name="preset_snapping_description">Release a print to let it settle in the center.</string>
+    <string name="preset_circular_scroll">Circular scroll</string>
+    <string name="preset_circular_scroll_description">Keep swiping past the last print to loop back.</string>
+    <string name="preset_dividers">Dividers</string>
+    <string name="preset_dividers_description">Follow the lines between neighboring prints.</string>
+    <string name="preset_selection">Live selection</string>
+    <string name="preset_selection_description">Swipe slowly to move the selected print.</string>
+    <string name="preset_scroll_listener">Scroll listener</string>
+    <string name="preset_scroll_listener_description">Drag the strip and watch the movement readout.</string>
+    <style name="MenuContentWidth">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+
+    <style name="MenuRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">72dp</item>
+        <item name="android:layout_marginTop">@dimen/suite_space_sm</item>
+        <item name="android:background">@drawable/suite_card</item>
+        <item name="android:padding">@dimen/suite_space_md</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="MenuEyebrow" parent="SuiteMonoFace">
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">@color/suite_accent</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="MenuThumbnail">
+        <item name="android:layout_width">56dp</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:background">@drawable/menu_thumbnail_background</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+</resources>

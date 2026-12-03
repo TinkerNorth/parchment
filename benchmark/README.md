@@ -21,6 +21,8 @@ python3 scripts/scroll_benchmark.py --serial SERIAL --apk /tmp/parchment-benchma
 
 Use the same unlocked device, orientation, refresh setting and power conditions for both builds. The runner installs and precompiles the benchmark application, then warms each scene and workload pair. It executes five measured pairs per workload, alternating execution order. Every pair uses a fresh activity and repeats a short scroll in both directions before measurement. The JSON Lines file includes warmups with negative iteration numbers. Use a new file name for each run. The fingerprint, emulator flag, APK checksum, refresh rate and workload counters travel with every trial.
 
+The paired-adapter benchmark runs the same foreground alone, over a static adapter, over a continuous strip and over a single active background scene. It checks deep-jump geometry and records each adapter's work alongside frame timing and process PSS. [Paired parallax measurements and reproduction commands](results/paired-parallax/README.md)
+
 ## Workloads
 
 Both implementations bind the same 1,200 records to the same fixed-size card and text child. The ordinary list has a 480 × 128 pixel viewport and 64 × 128 pixel cards. Each 192 × 128 pixel carousel page has a 128 × 128 pixel card beside two stacked 64 × 64 pixel cards. Parchment uses a circular GridPatternView. RecyclerView uses a horizontal two-span GridLayoutManager, repeated logical records and a snap helper that positions the same page boundary. The carousel starts on the last logical page and scrolls through the seam.

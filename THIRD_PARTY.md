@@ -4,7 +4,7 @@ The library has no runtime dependencies. The compile-time, test, and sample
 dependencies below are resolved from Maven Central and Google Maven at the
 versions pinned in `gradle/libs.versions.toml`.
 
-## Library (compile-time only)
+## Library and sample (compile-time only)
 
 - **androidx.annotation** (Apache-2.0): nullability and threading annotations.
   `compileOnly`, so nothing is added to consumers' classpaths.
@@ -19,17 +19,14 @@ versions pinned in `gradle/libs.versions.toml`.
 
 ## Sample app
 
-- **Picasso** (Apache-2.0): image loading in the demo adapters.
-- **OkHttp**, **Okio**, and the **Kotlin standard library** (Apache-2.0) support
-  the sample’s image requests. The resolved runtime versions are in
-  `sample/gradle.lockfile`.
-- **AndroidX ExifInterface**, **Startup**, and **Tracing** (Apache-2.0) are
-  runtime dependencies of the sample’s image stack.
-- **Unsplash** photos: the demo images the adapters load. They are hotlinked
-  from the Unsplash CDN (`images.unsplash.com`) with a `w` parameter, which is
-  how the [Unsplash License](https://unsplash.com/license) asks that they be
-  served, and are not part of this repository. An app that ships should bundle
-  its own images rather than depend on a CDN it does not control.
+The sample uses Glide for asynchronous image decoding and memory and disk caching. Its BSD and third-party notices ship with the app. [Glide license](sample/src/main/assets/licenses/Glide-LICENSE.txt)
+
+The sample ships its coastal illustrations in the APK. It uses the Inter and
+Roboto Mono typefaces under the SIL Open Font License 1.1 and colors from the
+MIT-licensed Nord palette. The notices ship with the app.
+[Inter license](sample/src/main/assets/licenses/Inter-OFL.txt) ·
+[Roboto Mono license](sample/src/main/assets/licenses/RobotoMono-OFL.txt) ·
+[Nord license](sample/src/main/assets/licenses/Nord-MIT.txt)
 
 ## Build
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SuiteMonoFace"><item name="android:fontFamily">@font/roboto_mono_semibold</item></style>
+    <style name="SuiteBodyFace"><item name="android:fontFamily">@font/inter_regular</item></style>
+    <style name="SuiteMediumFace"><item name="android:fontFamily">@font/inter_semibold</item></style>
+</resources>

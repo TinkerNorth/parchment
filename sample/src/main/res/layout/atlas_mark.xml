@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:layout_margin="5dp" android:background="@color/atlas_legend" android:textColor="@color/atlas_paper"
+    android:textSize="11sp" android:fontFamily="monospace" android:paddingStart="5dp" android:paddingEnd="5dp"
+    android:paddingTop="2dp" android:paddingBottom="2dp" android:importantForAccessibility="no" />

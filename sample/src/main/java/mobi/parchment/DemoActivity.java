@@ -11,7 +11,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.res.Resources;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -23,11 +22,12 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
-import mobi.parchment.playground.Cell;
+import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.playground.PatternOption;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.PlaygroundTheme;
 import mobi.parchment.playground.PlaygroundXml;
+import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
@@ -35,12 +35,11 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
 public final class DemoActivity extends Activity {
 
+    private static final String EXTRA_PRESET = "preset";
     private static final String EXTRA_OPTIONS = "options";
     private static final String STATE_IS_XML_SHOWN = "isXmlShown";
     private static final String STATE_IS_SCROLL_TO_SHOWN = "isScrollToShown";
     private static final String STATE_SCROLL_TO_POSITION = "scrollToPosition";
-    private static final boolean ATTACH_TO_CONTAINER = true;
-    private static final int NO_POSITION = -1;
 
     private Dialog mXmlDialog;
     private Dialog mScrollToDialog;
@@ -52,18 +51,49 @@ public final class DemoActivity extends Activity {
         return intent;
     }
 
+    public static Intent intentFor(final Context context, final Preset preset) {
+        return new Intent(context, DemoActivity.class).putExtra(EXTRA_PRESET, preset.name());
+    }
+
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_demo);
-        final PlaygroundOptions options = optionsFromIntent();
+        final String name = getIntent().getStringExtra(EXTRA_PRESET);
+        final Preset preset = name == null ? null : Preset.valueOf(name);
+        final PlaygroundOptions options =
+                preset == null
+                        ? PlaygroundOptions.fromBundle(getIntent().getBundleExtra(EXTRA_OPTIONS))
+                        : preset.getOptions();
         final ViewKind viewKind = options.getViewKind();
-        setTitle(viewKind.getTitleResourceId());
+        setTitle(preset == null ? R.string.demo_custom : preset.getTitleResourceId());
         getActionBar().setDisplayHomeAsUpEnabled(true);
+        final TextView description = findViewById(R.id.demo_description);
+        if (preset == null) {
+            final int direction =
+                    options.getOrientation() == OrientationOption.vertical
+                            ? R.string.demo_swipe_up
+                            : R.string.demo_swipe_sideways;
+            description.setText(getString(direction, getString(viewKind.getTitleResourceId())));
+        } else {
+            description.setText(preset.getDescriptionResourceId());
+        }
 
         final AbstractAdapterView<BaseAdapter, ?> view = inflate(options);
-        report(view);
-        final ProductsAdapter adapter = createAdapter(viewKind.getCell(options.getOrientation()));
+        final CoastAdapter adapter =
+                new CoastAdapter(
+                        getResources(),
+                        viewKind.getCell(options.getOrientation()).getLayoutResourceId());
+        final boolean showMotion = preset == null || preset == Preset.scrollListener;
+        final DemoStatus status =
+                new DemoStatus(
+                        findViewById(R.id.demo_status),
+                        findViewById(R.id.demo_motion),
+                        showMotion,
+                        adapter.getCount());
+        if (showMotion) view.setOnScrollListener(status);
+        view.setOnItemSelectedListener(status);
+        view.setOnItemClickListener(status);
         view.setAdapter(adapter);
 
         mXmlDialog = createXmlDialog(options);
@@ -76,8 +106,11 @@ public final class DemoActivity extends Activity {
         final View scrollToContent =
                 getLayoutInflater().inflate(R.layout.dialog_scroll_to, contentRoot, false);
         mScrollToPositionView = scrollToContent.findViewById(R.id.demo_scroll_to_position);
-        mScrollToDialog = createScrollToDialog(view, scrollToContent, mScrollToPositionView);
         final int lastPosition = adapter.getCount() - 1;
+        final TextView range = scrollToContent.findViewById(R.id.demo_position_range);
+        range.setText(getString(R.string.demo_position_range, lastPosition));
+        mScrollToDialog =
+                createScrollToDialog(view, scrollToContent, mScrollToPositionView, lastPosition);
         final String offeredPosition = savedScrollToPosition(savedInstanceState, lastPosition);
         mScrollToPositionView.setText(offeredPosition);
         if (wasShown(savedInstanceState, STATE_IS_SCROLL_TO_SHOWN)) {
@@ -119,17 +152,12 @@ public final class DemoActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
-    private PlaygroundOptions optionsFromIntent() {
-        final Bundle bundle = getIntent().getBundleExtra(EXTRA_OPTIONS);
-        return PlaygroundOptions.fromBundle(bundle);
-    }
-
     private AbstractAdapterView<BaseAdapter, ?> inflate(final PlaygroundOptions options) {
         final ViewGroup container = findViewById(R.id.demo_container);
         final Context themedContext = PlaygroundTheme.contextFor(this, options);
         final LayoutInflater inflater = LayoutInflater.from(themedContext);
         final ViewKind viewKind = options.getViewKind();
-        inflater.inflate(viewKind.getLayoutResourceId(), container, ATTACH_TO_CONTAINER);
+        inflater.inflate(viewKind.getLayoutResourceId(), container, true);
         if (viewKind == ViewKind.gridPatternView) {
             addPattern(container, options.getPattern());
         }
@@ -142,29 +170,15 @@ public final class DemoActivity extends Activity {
         pattern.addTo(gridPatternView);
     }
 
-    private void report(final AbstractAdapterView<BaseAdapter, ?> view) {
-        final TextView statusView = findViewById(R.id.demo_status);
-        final DemoStatus status = new DemoStatus(statusView);
-        view.setOnScrollListener(status);
-        view.setOnItemSelectedListener(status);
-        view.setOnItemClickListener(status);
-    }
-
-    private ProductsAdapter createAdapter(final Cell cell) {
-        final Resources resources = getResources();
-        final int widthPixels = cell.getRequestWidthPixels(resources);
-        final int heightPixels = cell.getRequestHeightPixels(resources);
-        return new ProductsAdapter(cell.getLayoutResourceId(), widthPixels, heightPixels);
-    }
-
     private Dialog createXmlDialog(final PlaygroundOptions options) {
         final String xml = PlaygroundXml.of(options, getResources());
         final CharSequence title = getTitle();
-        final View content = getLayoutInflater().inflate(R.layout.dialog_xml, null);
+        final ViewGroup contentRoot = findViewById(android.R.id.content);
+        final View content = getLayoutInflater().inflate(R.layout.dialog_xml, contentRoot, false);
         final TextView xmlView = content.findViewById(R.id.demo_xml);
         xmlView.setText(xml);
         return new AlertDialog.Builder(this)
-                .setTitle(title)
+                .setTitle(R.string.demo_layout_xml)
                 .setView(content)
                 .setPositiveButton(R.string.demo_copy, new CopyXml(this, title, xml))
                 .setNegativeButton(R.string.demo_close, null)
@@ -174,13 +188,17 @@ public final class DemoActivity extends Activity {
     private Dialog createScrollToDialog(
             final AbstractAdapterView<BaseAdapter, ?> view,
             final View content,
-            final EditText positionView) {
-        return new AlertDialog.Builder(this)
-                .setTitle(R.string.demo_scroll_to)
-                .setView(content)
-                .setPositiveButton(R.string.demo_scroll, new ScrollTo(view, positionView))
-                .setNegativeButton(R.string.demo_close, null)
-                .create();
+            final EditText positionView,
+            final int lastPosition) {
+        final AlertDialog dialog =
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.demo_scroll_to)
+                        .setView(content)
+                        .setPositiveButton(R.string.demo_scroll, null)
+                        .setNegativeButton(R.string.demo_close, null)
+                        .create();
+        dialog.setOnShowListener(new GoToPlate(dialog, view, positionView, lastPosition));
+        return dialog;
     }
 
     private String offeredScrollToPosition() {
@@ -205,7 +223,6 @@ public final class DemoActivity extends Activity {
     }
 
     private static final class ShowDialog implements View.OnClickListener {
-
         private final Dialog mDialog;
 
         private ShowDialog(final Dialog dialog) {
@@ -215,6 +232,51 @@ public final class DemoActivity extends Activity {
         @Override
         public void onClick(final View view) {
             mDialog.show();
+        }
+    }
+
+    private static final class GoToPlate
+            implements DialogInterface.OnShowListener, View.OnClickListener {
+        private final AlertDialog mDialog;
+        private final AbstractAdapterView<BaseAdapter, ?> mView;
+        private final EditText mInput;
+        private final int mLastPosition;
+
+        private GoToPlate(
+                final AlertDialog dialog,
+                final AbstractAdapterView<BaseAdapter, ?> view,
+                final EditText input,
+                final int lastPosition) {
+            mDialog = dialog;
+            mView = view;
+            mInput = input;
+            mLastPosition = lastPosition;
+        }
+
+        @Override
+        public void onShow(final DialogInterface shown) {
+            mDialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(this);
+        }
+
+        @Override
+        public void onClick(final View button) {
+            final int position = parsedPosition();
+            if (position < 0 || position > mLastPosition) {
+                mInput.setError(
+                        mInput.getResources()
+                                .getString(R.string.demo_position_range, mLastPosition));
+                return;
+            }
+            mView.smoothScrollToPosition(position);
+            mDialog.dismiss();
+        }
+
+        private int parsedPosition() {
+            try {
+                return Integer.parseInt(mInput.getText().toString().trim());
+            } catch (final NumberFormatException invalid) {
+                return -1;
+            }
         }
     }
 
@@ -247,37 +309,6 @@ public final class DemoActivity extends Activity {
 
         private void confirm() {
             Toast.makeText(mContext, R.string.demo_copied, Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private static final class ScrollTo implements DialogInterface.OnClickListener {
-
-        private final AbstractAdapterView<BaseAdapter, ?> mView;
-        private final EditText mPositionView;
-
-        private ScrollTo(
-                final AbstractAdapterView<BaseAdapter, ?> view, final EditText positionView) {
-            mView = view;
-            mPositionView = positionView;
-        }
-
-        @Override
-        public void onClick(final DialogInterface dialog, final int which) {
-            final CharSequence positionText = mPositionView.getText();
-            final int position = parsePosition(positionText);
-            final boolean isAPosition = position != NO_POSITION;
-            if (isAPosition) {
-                mView.smoothScrollToPosition(position);
-            }
-        }
-
-        private static int parsePosition(final CharSequence positionText) {
-            final String trimmed = positionText.toString().trim();
-            try {
-                return Integer.parseInt(trimmed);
-            } catch (final NumberFormatException notAPosition) {
-                return NO_POSITION;
-            }
         }
     }
 }

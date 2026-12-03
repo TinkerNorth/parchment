@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <lint>
-    <!-- Picasso's unused RemoteViews path; the sample posts no notifications. -->
-    <issue id="NotificationPermission" severity="ignore" />
     <!-- The only text field takes an adapter position, which no autofill service could know. -->
     <issue id="Autofill" severity="ignore" />
     <!-- Queries Maven Central as it runs, so an upstream release fails a build that changed
@@ -10,4 +8,14 @@
     <!-- Queries the network as it runs, so an Android Gradle plugin release fails a build that
          changed nothing, the same way NewerVersionAvailable used to. Dependabot owns upgrades. -->
     <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <!-- These labels are drawn over illustrations inside cells and need their own contrast surface. -->
+    <issue id="Overdraw">
+        <ignore path="src/main/res/layout/atlas_mark.xml" />
+        <ignore path="src/main/res/layout/demo_index.xml" />
+    </issue>
+    <!-- These adapter-only pages receive their collection and atlas when the recycler creates them. -->
+    <issue id="ViewConstructor">
+        <ignore path="src/main/java/mobi/parchment/AtlasCaption.java" />
+        <ignore path="src/main/java/mobi/parchment/AtlasPrint.java" />
+    </issue>
 </lint>

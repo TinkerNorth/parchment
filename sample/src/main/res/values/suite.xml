@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="suite_canvas">#2E3440</color>
+    <color name="suite_surface">#3B4252</color>
+    <color name="suite_raised">#434C5E</color>
+    <color name="suite_text">#ECEFF4</color>
+    <color name="suite_muted">#B8C1D1</color>
+    <color name="suite_accent">#88C0D0</color>
+    <color name="suite_gold">#EBCB8B</color>
+    <color name="suite_on_accent">@color/suite_canvas</color>
+    <color name="suite_outline">#596579</color>
+    <color name="suite_focus">#3888C0D0</color>
+    <dimen name="suite_space_xs">4dp</dimen>
+    <dimen name="suite_space_sm">8dp</dimen>
+    <dimen name="suite_space_md">12dp</dimen>
+    <dimen name="suite_space_lg">16dp</dimen>
+    <dimen name="suite_space_xl">24dp</dimen>
+    <dimen name="suite_radius_card">16dp</dimen>
+
+    <style name="SuiteMonoFace"><item name="android:fontFamily">monospace</item></style>
+    <style name="SuiteBodyFace"><item name="android:fontFamily">sans-serif</item></style>
+    <style name="SuiteMediumFace"><item name="android:fontFamily">sans-serif-medium</item></style>
+    <style name="SuiteTitle" parent="SuiteMonoFace">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+    </style>
+    <style name="SuiteHeading" parent="SuiteMonoFace">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+    </style>
+    <style name="SuiteBody" parent="SuiteBodyFace">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+    </style>
+    <style name="SuiteCaption" parent="SuiteBodyFace">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/suite_muted</item>
+    </style>
+    <style name="SuitePrimaryButton" parent="SuiteMediumFace">
+        <item name="android:textColor">@color/suite_on_accent</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/suite_primary_button</item>
+        <item name="android:paddingStart">@dimen/suite_space_lg</item>
+        <item name="android:paddingEnd">@dimen/suite_space_lg</item>
+        <item name="android:paddingTop">@dimen/suite_space_sm</item>
+        <item name="android:paddingBottom">@dimen/suite_space_sm</item>
+    </style>
+    <style name="SuiteSecondaryButton" parent="SuitePrimaryButton">
+        <item name="android:textColor">@color/suite_accent</item>
+        <item name="android:background">@drawable/suite_card</item>
+    </style>
+    <style name="SuitePanel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">@dimen/suite_space_md</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:padding">@dimen/suite_space_lg</item>
+        <item name="android:background">@drawable/suite_panel</item>
+    </style>
+</resources>

@@ -37,6 +37,12 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private final FrameSamples mFrames = new FrameSamples();
     private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
     private Surface mSurface;
+    private Surface mBackground;
+    private String mPairedArm;
+    private int mColdFrontBinds;
+    private int mColdBackBinds;
+    private int mColdFrontMetadata;
+    private int mColdBackMetadata;
     private PhaseProbe mProbe;
     final CountDownLatch mInputReady = new CountDownLatch(1);
     final CountDownLatch mInputDone = new CountDownLatch(1);
@@ -83,7 +89,16 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                     new StyledListing.Cache(getIntent().getIntExtra("layout_cache", 0));
         }
         cards.mPayloadUpdates = "payloadChange".equals(mCase);
+        mPairedArm = getIntent().getStringExtra("paired_arm");
+        cards.mIndexed = mPairedArm != null;
+        if (cards.mIndexed) mFrames.enablePairedMetrics();
         mSurface = createSurface(cards);
+        if (mPairedArm != null && !"foreground".equals(mPairedArm)) {
+            final Cards background = new Cards(false);
+            background.mIndexed = true;
+            background.mListWidth = 96;
+            mBackground = createSurface(background);
+        }
         mSystemDrag = "systemDrag".equals(mCase);
         if (getIntent().getBooleanExtra("phase_probe", false)) {
             mProbe = new PhaseProbe(mSurface);
@@ -103,10 +118,22 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         final FrameLayout container = new FrameLayout(this);
         final boolean operationProbe = "short".equals(mCase) || "singleChange".equals(mCase);
         final int width = pattern ? Cards.PAGE : operationProbe ? 300 : 480;
-        container.addView(
-                mTouch == null ? mSurface.view() : mTouch.view(),
-                new FrameLayout.LayoutParams(
-                        width, mTouch == null ? Cards.BREADTH : mTouch.height(), Gravity.CENTER));
+        if (mPairedArm == null) {
+            container.addView(
+                    mTouch == null ? mSurface.view() : mTouch.view(),
+                    new FrameLayout.LayoutParams(
+                            width,
+                            mTouch == null ? Cards.BREADTH : mTouch.height(),
+                            Gravity.CENTER));
+        } else {
+            final View back = mBackground == null ? null : mBackground.view();
+            final FrameLayout stage =
+                    BenchmarkAdapter.pairedStage(this, mPairedArm, mSurface.view(), back);
+            container.addView(
+                    stage,
+                    new FrameLayout.LayoutParams(
+                            width, Cards.BREADTH + Cards.UNIT / 2, Gravity.CENTER));
+        }
         setContentView(container);
         mMetricsThread.start();
         getWindow()
@@ -156,6 +183,14 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 next();
                 return;
             }
+            if (mStep == 0 && mPairedArm != null) {
+                mColdFrontBinds = mSurface.mCards.mBinds;
+                mColdFrontMetadata = mSurface.mCards.mMetadataReads;
+                if (mBackground != null) {
+                    mColdBackBinds = mBackground.mCards.mBinds;
+                    mColdBackMetadata = mBackground.mCards.mMetadataReads;
+                }
+            }
             if (mStep == 0 && mSurface.mCards.mPattern) mSurface.jump(Cards.COUNT - 3);
             if (mStep >= 4 && mStep < 4 + WARM_FRAMES) {
                 mSurface.scroll(mStep < 4 + WARM_FRAMES / 2 ? 8 : -8);
@@ -178,6 +213,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                             "Warm-up left offset " + mInitial + " expected " + expected);
                 mRevision = mSurface.firstVisible().mRevision;
                 mSurface.mCards.resetOperations();
+                if (mBackground != null) mBackground.mCards.resetOperations();
 
                 mStart = frameTime;
                 if (mProbe != null) mProbe.start();
@@ -350,6 +386,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 if (mSurface.mCards.mStyled)
                     result.put("visible_card_pixels_sha256", VisiblePixels.digest(mSurface));
             }
+            if (mPairedArm != null) recordPaired(result);
             result.put("engine", mEngine);
             result.put("workload", mCase);
             result.put("fling_velocity_px_s", mFlingVelocity);
@@ -380,6 +417,40 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         }
         mInputDone.countDown();
         finish();
+    }
+
+    private void recordPaired(final JSONObject result) throws JSONException {
+        result.put("paired_arm", mPairedArm);
+        result.put("process_pss_kib", android.os.Debug.getPss());
+        result.put("cold_foreground_binds", mColdFrontBinds);
+        result.put("cold_background_binds", mColdBackBinds);
+        result.put("cold_foreground_metadata", mColdFrontMetadata);
+        result.put("cold_background_metadata", mColdBackMetadata);
+        result.put("foreground_metadata", mSurface.mCards.mMetadataReads);
+        result.put("foreground_cache", pairedCache(mSurface));
+        if (mBackground == null) return;
+        result.put("background_metadata", mBackground.mCards.mMetadataReads);
+        result.put("background_cache", pairedCache(mBackground));
+        result.put("background_creates", mBackground.mCards.mCreates);
+        result.put("background_binds", mBackground.mCards.mBinds);
+        result.put("background_measures", mBackground.mCards.mMeasures);
+        result.put("background_layouts", mBackground.mCards.mLayouts);
+        result.put("background_attached", mBackground.cardCount());
+        final Cards.Card first = mBackground.firstVisible();
+        result.put("background_first", first.mPosition);
+        result.put("background_first_start", first.getLeft());
+    }
+
+    private static JSONObject pairedCache(final Surface surface) throws JSONException {
+        final JSONObject cache = new JSONObject();
+        final BenchList list = (BenchList) surface.view();
+        try {
+            BenchmarkAdapter.recordCache(list.mRecycler, cache);
+        } catch (final ReflectiveOperationException failure) {
+            throw new IllegalStateException(
+                    "Cannot inspect the paired benchmark recycler", failure);
+        }
+        return cache;
     }
 
     @Override
@@ -420,6 +491,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     }
 
     public static final class BenchList extends ListView<Cards.PlatformAdapter> {
+        AdapterViewManager mRecycler;
         ChildTouchGestureListener mController;
 
         public BenchList(final Context context, final AttributeSet attrs) {
@@ -435,6 +507,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 final boolean vertical,
                 final Drawable divider,
                 final int size) {
+            mRecycler = views;
             final AdapterViewInitializer<View> initializer =
                     super.createAdapterViewInitializer(
                             context, pager, views, manager, vertical, divider, size);

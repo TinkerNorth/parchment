@@ -24,6 +24,9 @@ final class Cards {
     final boolean mPattern;
     private final String[] mTitles = new String[COUNT];
     private final int[] mRevisions = new int[COUNT];
+    int mListWidth = UNIT;
+    boolean mIndexed;
+    int mMetadataReads;
     boolean mStyled;
     StyledListing.Cache mLayoutCache;
     boolean mPayloadUpdates;
@@ -45,7 +48,8 @@ final class Cards {
     }
 
     int width(final int position) {
-        return mPattern && type(position) == 0 ? BREADTH : UNIT;
+        if (!mPattern) return mListWidth;
+        return type(position) == 0 ? BREADTH : UNIT;
     }
 
     int height(final int position) {
@@ -57,7 +61,7 @@ final class Cards {
     }
 
     int start(final int position) {
-        if (!mPattern) return position * UNIT;
+        if (!mPattern) return position * mListWidth;
         return position / 3 * PAGE + (type(position) == 0 ? 0 : BREADTH);
     }
 
@@ -70,6 +74,7 @@ final class Cards {
             mLayoutCache.mBuilds = 0;
             mLayoutCache.mHits = 0;
         }
+        mMetadataReads = 0;
         mPayloadBinds = 0;
         mTextNanos = 0;
         mTextCpuNanos = 0;
@@ -81,7 +86,7 @@ final class Cards {
 
     Card create(final ViewGroup host, final int type, final boolean recycler) {
         final int height = type == 0 ? BREADTH : UNIT;
-        final int width = mPattern && type == 0 ? BREADTH : UNIT;
+        final int width = mPattern && type == 0 ? BREADTH : mListWidth;
         final Card view = new Card(host.getContext(), this);
         final ViewGroup.LayoutParams params =
                 recycler
@@ -167,7 +172,7 @@ final class Cards {
         }
     }
 
-    static final class PlatformAdapter extends BenchmarkAdapter {
+    static class PlatformAdapter extends BenchmarkAdapter {
         private final Cards mCards;
 
         PlatformAdapter(final Cards cards) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/demo_index"
+    style="@style/CoastPlateIndex"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top|start"
+    android:background="@color/suite_surface"
+    android:layout_margin="@dimen/suite_space_sm"
+    android:importantForAccessibility="no"
+    android:paddingStart="@dimen/suite_space_sm"
+    android:paddingEnd="@dimen/suite_space_sm"
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp" />

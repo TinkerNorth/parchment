@@ -48,6 +48,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mAnimationFrameRequested;
     private AdjacentPrefetch mPrefetch;
     private ItemGestures mItemGestures;
+    private SceneHost mSceneHost;
+    private boolean mPassive;
     private ItemTransitions mItemTransitions;
     private CollectionNavigation mNavigation;
     private CollectionAccessibility mAccessibility;
@@ -147,6 +149,39 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected abstract AdapterViewInitializer<Cell> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet);
 
+    final LayoutManager<Cell> sceneLayout() {
+        return mAdapterViewInitializer.getLayoutManager();
+    }
+
+    final void setSceneHost(final SceneHost host, final boolean passive) {
+        if (passive != mPassive) {
+            cancelItemInteractions();
+            cancelPrefetch();
+            removeCallbacks(mAnimationFrameRunnable);
+            mAnimationFrameRequested = false;
+            sceneLayout().setPassive(passive);
+        }
+        mSceneHost = host;
+        mPassive = passive;
+    }
+
+    final void sceneDataChanged() {
+        if (mSceneHost != null) mSceneHost.onSceneDataChanged();
+    }
+
+    final void placeScene(
+            final long occurrence,
+            final long start,
+            final boolean single,
+            final boolean wrap,
+            final int readingLine) {
+        sceneLayout().placeScene(this, occurrence, start, single, wrap, readingLine);
+    }
+
+    final void clearScene() {
+        sceneLayout().clearScene();
+    }
+
     @Override
     public int getCount() {
         final ADAPTER adapter = getAdapter();
@@ -226,6 +261,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     public void smoothScrollToPosition(final int position) {
+        if (mPassive) return;
         mNestedDrag.stopFling();
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
@@ -234,6 +270,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setSelection(final int position) {
+        if (mPassive) return;
         mNestedDrag.stopFling();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         cancelPrefetch();
@@ -272,6 +309,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void requestAnimationFrame() {
+        if (mPassive) return;
         if (Build.VERSION.SDK_INT >= 35 && mPreviousSettlingFrame == NO_ANIMATION_FRAME) {
             final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
             if (ScrollState.from(animator.getState()) == ScrollState.settling) {
@@ -284,6 +322,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     protected void onAnimationFrame() {
+        if (mPassive) return;
         mAnimationFrameRequested = false;
         if (isLayoutRequested()) return;
         layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
@@ -372,6 +411,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.replaceAdapter(adapter);
+        sceneDataChanged();
 
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
@@ -423,6 +463,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         if (layoutManager == null) return;
 
+        final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
+        if (mSceneHost == null && !mPassive) {
+            measureCollection(layoutManager, widthMeasureSpec, heightMeasureSpec);
+            return;
+        }
+        recycler.beginSceneBindings();
+        try {
+            measureCollection(layoutManager, widthMeasureSpec, heightMeasureSpec);
+        } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            sceneDataChanged();
+        } finally {
+            recycler.endSceneBindings();
+        }
+    }
+
+    private void measureCollection(
+            final LayoutManager<Cell> layoutManager,
+            final int widthMeasureSpec,
+            final int heightMeasureSpec) {
         layoutManager.measure(this, widthMeasureSpec, heightMeasureSpec);
         final ScrollDirectionManager scrollDirectionManager =
                 layoutManager.getScrollDirectionManager();
@@ -484,7 +543,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int top,
             final int right,
             final int bottom) {
-        layoutFrame(left, top, right, bottom, false);
+        if (!mPassive) layoutFrame(left, top, right, bottom, false);
     }
 
     private int layoutFrame(
@@ -566,23 +625,41 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final boolean movementFrame) {
         if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
 
-        layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
+        if (mSceneHost == null) {
+            layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
+        } else {
+            final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
+            recycler.beginSceneBindings();
+            try {
+                layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
+            } catch (final AdapterViewManager.StaleSceneBinding changed) {
+                sceneDataChanged();
+                return ScrollListenerDispatcher.NO_DISPLACEMENT;
+            } finally {
+                recycler.endSceneBindings();
+            }
+        }
         if (mItemTransitions != null) mItemTransitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
+        if (mSceneHost != null) mSceneHost.onForegroundCommitted();
         if (applied != 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
         return applied;
     }
 
     @Override
     protected void dispatchDraw(final Canvas canvas) {
-        super.dispatchDraw(canvas);
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
+        final int save = mPassive ? canvas.save() : 0;
+        if (mPassive) layoutManager.clipPassiveScene(canvas);
+        super.dispatchDraw(canvas);
         cellDivider.draw(canvas, layoutManager);
+        if (mPassive) canvas.restoreToCount(save);
     }
 
     @Override
     public boolean dispatchKeyEvent(final KeyEvent event) {
+        if (mPassive) return false;
         if (super.dispatchKeyEvent(event)) return true;
         if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return false;
         return mNavigation.move(event.getKeyCode());
@@ -622,6 +699,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean performAccessibilityAction(final int action, final Bundle arguments) {
+        if (mPassive) return false;
         final int direction = mAccessibility.direction(action);
         if (direction == 0) return super.performAccessibilityAction(action, arguments);
         if (!isEnabled() || !canScrollInDirection(direction)) return false;
@@ -630,7 +708,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final boolean canScrollInDirection(final int direction) {
-        return mAdapterViewInitializer.getLayoutManager().canScrollForInput(direction);
+        return !mPassive && mAdapterViewInitializer.getLayoutManager().canScrollForInput(direction);
     }
 
     @Override
@@ -680,7 +758,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public boolean dispatchHoverEvent(final MotionEvent event) {
+        return !mPassive && super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(final MotionEvent event) {
+        return !mPassive && super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
     public boolean dispatchTouchEvent(final MotionEvent event) {
+        if (mPassive) return false;
         if (mItemGestures != null && mItemGestures.touch(event)) return true;
         return dispatchCollectionTouch(event);
     }
@@ -742,6 +831,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void onClick(final View view) {
+        if (mPassive) return;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         if (layoutManager == null || mAdapter == null) return;
 
@@ -767,6 +857,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void removeViewInAdapterView(final View view) {
         if (mItemGestures != null) mItemGestures.removed(view);
+        if (mPassive && view.getAnimation() != null) view.clearAnimation();
         removeViewInLayout(view);
         final boolean inOverlay = mItemTransitions != null && mItemTransitions.removed(view);
         // ViewGroup continues to draw a removed child until its legacy Animation finishes.
@@ -806,7 +897,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void onSelected(final View view) {
-        if (mOnItemSelectedListener == null) {
+        if (mPassive || mOnItemSelectedListener == null) {
             return;
         }
 
@@ -826,6 +917,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean onLongClick(final View view) {
+        if (mPassive) return false;
         if (mItemGestures != null && mItemGestures.pickUp(view)) return true;
         final OnItemLongClickListener onItemLongClickListener = getOnItemLongClickListener();
         if (onItemLongClickListener == null || view == null) return false;

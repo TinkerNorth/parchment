@@ -67,7 +67,22 @@ listView.setAdapter(adapter);
 Import `mobi.parchment.widget.adapterview.listview.ListView` and
 `android.widget.BaseAdapter`. For a grid, paging, dividers, snap positions,
 or scroll callbacks, see the [usage and XML attribute guide](docs/USAGE.md).
-The [sample app](sample/) lets you try each setting on a device.
+
+## Paired parallax
+
+In the 2.4.0 development version, `ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. [Usage and configuration](docs/USAGE.md#paired-parallax)
+
+Open **Tidal atlas** in the sample app and use **Choose a walk** to explore four fixed examples. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time.
+
+![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
+
+## Sample app
+
+Tap a named layout or behavior to try its rules immediately. **Center snap**, for example, always opens with center snapping enabled. The player includes a position jump, live scrolling information, and copyable layout XML.
+
+**Custom setup** opens the configuration tools. Preview a single collection or choose **Pair with a background** to combine any two lists, grids, or pattern grids. All artwork ships with the app. Glide loads prints asynchronously and reuses decoded images across cells. The Pattern grid example cycles through a staggered mosaic, two wide bands, and a portrait with two smaller prints. [Try the same images over USB](docs/USAGE.md#serving-sample-artwork-over-usb)
+
+![Sample catalog, fixed scrolling example, custom setup and paired preview](docs/images/sample-overview.webp)
 
 ## Building from source
 

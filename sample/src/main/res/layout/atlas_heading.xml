@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingStart="@dimen/suite_space_lg"
+    android:paddingEnd="@dimen/suite_space_lg" android:paddingBottom="@dimen/suite_space_md">
+    <TextView android:id="@+id/atlas_walk_title" style="@style/SuiteTitle"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="@dimen/atlas_title_size" />
+    <TextView android:id="@+id/atlas_walk_hint" style="@style/SuiteCaption"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/suite_space_xs" />
+</LinearLayout>

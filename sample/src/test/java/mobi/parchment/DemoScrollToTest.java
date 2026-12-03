@@ -7,35 +7,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.AlertDialog;
-import android.app.Application;
 import android.app.Dialog;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.os.Looper;
 import android.view.View;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
-import com.squareup.picasso.Downloader;
-import com.squareup.picasso.Picasso;
-import java.io.IOException;
+import mobi.parchment.playground.PlaygroundXml;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
-import okhttp3.Request;
-import okhttp3.Response;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
-import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowDialog;
 
-// SampleApplication installs a Picasso singleton, which a JVM accepts once.
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class)
 public class DemoScrollToTest {
 
     private static final int FIRST_POSITION = 0;
@@ -120,19 +116,93 @@ public class DemoScrollToTest {
                 .isEqualTo(Integer.toString(lastPosition(controller.get())));
     }
 
+    @Test
+    public void positionOutsideTheCollection_keepsTheDialogOpenForCorrection() {
+        final DemoActivity activity = demo(Preset.listView);
+        openScrollTo(activity);
+        final Dialog dialog = ShadowDialog.getLatestDialog();
+
+        scrollTo(dialog, Integer.toString(lastPosition(activity) + 1));
+        idleMainLooper();
+
+        assertThat(dialog.isShowing()).isTrue();
+        final EditText input = dialog.findViewById(R.id.demo_scroll_to_position);
+        assertThat(input.getError()).isNotNull();
+    }
+
+    @Test
+    public void fixedDemoCopiesItsOwnXml_evenWithCustomOptionsOnItsIntent() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final Intent intent = DemoActivity.intentFor(context, Preset.viewPager);
+        intent.putExtra("options", Preset.dividers.getOptions().toBundle());
+        final ActivityController<DemoActivity> controller =
+                Robolectric.buildActivity(DemoActivity.class, intent).setup();
+        controller.recreate();
+        final DemoActivity activity = controller.get();
+
+        activity.findViewById(R.id.demo_show_xml).performClick();
+        final AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        final TextView xml = dialog.findViewById(R.id.demo_xml);
+        final String expected =
+                PlaygroundXml.of(Preset.viewPager.getOptions(), activity.getResources());
+        assertThat(xml.getText().toString()).isEqualTo(expected);
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        idleMainLooper();
+        final ClipboardManager clipboard =
+                (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        assertThat(clipboard.getPrimaryClip().getItemAt(0).getText().toString())
+                .isEqualTo(expected);
+    }
+
+    @Test
+    public void recycledPlatesChangeArtworkAndAnnounceTheirPositionAndCaption() {
+        final DemoActivity activity = demo(Preset.gridView);
+        final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(activity);
+        final BaseAdapter adapter = view.getAdapter();
+        final int[] prints = {
+            R.drawable.atlas_light,
+            R.drawable.atlas_arch,
+            R.drawable.atlas_spruce,
+            R.drawable.atlas_wharf,
+            R.drawable.atlas_stacks,
+            R.drawable.atlas_pool
+        };
+        final View card = adapter.getView(0, null, view);
+        final FrameLayout display = new FrameLayout(activity);
+        activity.setContentView(display);
+        display.addView(card);
+        idleMainLooper();
+        final CoastImage artwork = card.findViewById(R.id.demo_artwork);
+        final CoastImage expected = new CoastImage(activity, null);
+        display.addView(expected, artwork.getWidth(), artwork.getHeight());
+        assertThat(adapter.getCount()).isEqualTo(prints.length * 3);
+        for (int position = 0; position < adapter.getCount(); position++) {
+            assertThat(adapter.getView(position, card, view)).isSameAs(card);
+            expected.show(prints[position % prints.length], position / prints.length);
+            final Bitmap print = CoastImageTest.awaitBitmap(expected);
+            final TextView caption = card.findViewById(R.id.demo_caption);
+            final String label =
+                    activity.getString(
+                            R.string.demo_plate_description, position, caption.getText());
+            assertThat(CoastImageTest.awaitBitmap(artwork)).isSameAs(print);
+            assertThat(card.getContentDescription().toString()).startsWith(label);
+            assertThat(caption.getText().toString()).isEqualTo(adapter.getItem(position));
+        }
+    }
+
     private static DemoActivity demo(final Preset preset) {
         return controller(preset).get();
     }
 
     private static ActivityController<DemoActivity> controller(final Preset preset) {
         final Context context = ApplicationProvider.getApplicationContext();
-        installAPicassoThatLoadsNothing(context);
-        final Intent intent = DemoActivity.intentFor(context, preset.getOptions());
+        final Intent intent = DemoActivity.intentFor(context, preset);
         return Robolectric.buildActivity(DemoActivity.class, intent).setup();
     }
 
     private static void openScrollTo(final DemoActivity activity) {
         shadowOf(activity).clickMenuItem(R.id.demo_scroll_to);
+        idleMainLooper();
     }
 
     private static void scrollTo(final Dialog dialog, final String position) {
@@ -167,27 +237,5 @@ public class DemoScrollToTest {
 
     private static void idleMainLooper() {
         shadowOf(Looper.getMainLooper()).idle();
-    }
-
-    // The demo adapter asks Picasso for every photo, and a JVM accepts one singleton: the first
-    // demo built here installs one that never reaches the network, and every later one keeps it.
-    private static void installAPicassoThatLoadsNothing(final Context context) {
-        try {
-            final Picasso picasso =
-                    new Picasso.Builder(context).downloader(new NoDownloads()).build();
-            Picasso.setSingletonInstance(picasso);
-        } catch (final IllegalStateException alreadyInstalled) {
-            // The first demo of this JVM installed it.
-        }
-    }
-
-    private static final class NoDownloads implements Downloader {
-        @Override
-        public Response load(final Request request) throws IOException {
-            throw new IOException("unit tests load no photos");
-        }
-
-        @Override
-        public void shutdown() {}
     }
 }

@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="activity_background">#efefeb</color>
-    <color name="action_bar_text_color">#4c4c4c</color>
-    <color name="action_bar_background">#f5f5f5</color>
+    <color name="action_bar_text_color">@color/suite_text</color>
+    <color name="action_bar_background">@color/suite_canvas</color>
 
-    <color name="press_state_colour">#6600498b</color>
-    <color name="selected_state_colour">#338b7700</color>
-
-    <color name="cell_divider">#664c4c4c</color>
+    <color name="cell_divider">@color/suite_outline</color>
 </resources>

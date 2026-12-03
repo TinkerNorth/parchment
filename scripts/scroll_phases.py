@@ -161,11 +161,13 @@ duration_ms: 5600
 '''
 
 
-def capture(device, parse, directory, engine, workload, cache, prefetch, gap, layout_capacity):
+def capture(device, parse, directory, engine, workload, cache, prefetch, gap, layout_capacity, paired_arm=None):
     system = workload == "systemDrag"
     extras = ("-e", "gap_ms", str(gap), "-e", "cache_size", str(cache), "-e", "prefetch_count", str(prefetch)) if system else (
         "--ez", "phase_probe", "true", "--ez", "styled", str(workload == "jump").lower(),
         "--ei", "cache_size", str(cache), "--ei", "prefetch_count", str(prefetch))
+    if paired_arm is not None:
+        extras += ("-e" if system else "--es", "paired_arm", paired_arm)
     if layout_capacity is not None:
         extras += ("--ei", "layout_cache", str(layout_capacity))
     scene = "carousel" if workload == "jump" or workload == "nestedTouchReverse" else "list"
@@ -174,7 +176,8 @@ def capture(device, parse, directory, engine, workload, cache, prefetch, gap, la
     with path.open("wb") as trace, (directory / "perfetto.log").open("wb") as log:
         with subprocess.Popen(device.command + ["shell", "-T", "perfetto", "--txt", "-c", "-", "-o", "-"],
                               stdin=subprocess.PIPE, stdout=trace, stderr=log) as capture_process:
-            capture_process.stdin.write(CONFIG)
+            config = CONFIG if paired_arm is None else CONFIG.replace(b"duration_ms: 5600", b"duration_ms: 11000")
+            capture_process.stdin.write(config)
             capture_process.stdin.close()
             time.sleep(.5)
             row = device.trial(scene, engine, workload, extras=extras)

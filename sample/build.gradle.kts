@@ -4,12 +4,26 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+val usbArtwork = providers.gradleProperty("parchmentUsbArtwork").map(String::toBooleanStrict).orElse(false)
+
 android {
+    buildFeatures {
+        buildConfig = true
+    }
+
+    if (usbArtwork.get()) {
+        sourceSets.getByName("debug") {
+            manifest.srcFile("src/usbArtwork/AndroidManifest.xml")
+            res.directories.add("src/usbArtwork/res")
+        }
+    }
+
     namespace = "mobi.parchment.sample"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
         applicationId = "mobi.parchment.sample"
+        buildConfigField("boolean", "USB_ARTWORK", "false")
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
@@ -17,6 +31,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "USB_ARTWORK", usbArtwork.get().toString())
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -47,12 +64,9 @@ android {
 
 dependencies {
     implementation(project(":library"))
-    implementation(libs.picasso)
-    constraints {
-        implementation(libs.okhttp) {
-            because("Picasso 2.8 requests OkHttp 3.10.0 and Okio 1.14.0, which have known security issues")
-        }
-    }
+    compileOnly(libs.androidx.annotation)
+    implementation(platform(libs.kotlin.bom))
+    implementation(libs.glide)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)
