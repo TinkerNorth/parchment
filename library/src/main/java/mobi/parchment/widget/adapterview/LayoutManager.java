@@ -243,9 +243,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void clearScene() {
+        final boolean hadCells = !mCells.isEmpty();
         releaseDrawnCells();
         mLayoutCellCount = 0;
         mLayoutSize = 0;
+        if (hadCells) mViewGroup.invalidate();
     }
 
     final void placeScene(
@@ -259,6 +261,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int padding = getStartSizePadding();
         final int clipStart = sceneClipStart();
         final int clipEnd = sceneClipEnd();
+        final boolean clipModeChanged = mSceneIsolated != single;
         mSceneIsolated = single;
         final PassiveWindow<Cell> window = mPassiveWindow;
         window.locate(
@@ -273,7 +276,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 && sameClip
                 && mCells.size() == mPassiveWindow.size()
                 && mStartCellPosition == mPassiveWindow.first()
-                && mOffset == mPassiveWindow.start()) return;
+                && mOffset == mPassiveWindow.start()) {
+            if (clipModeChanged) mViewGroup.invalidate();
+            return;
+        }
         mSceneClipStart = clipStart;
         mSceneClipEnd = clipEnd;
         mCellHost = host;
@@ -293,6 +299,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mSceneNeedsLayout = false;
         }
         if (window == mPassiveWindow && generation != mSceneGeometry.generation()) clearScene();
+        mViewGroup.invalidate();
     }
 
     protected final int sceneClipStart() {

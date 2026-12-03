@@ -59,8 +59,8 @@ public class ParallaxGalleryTest {
         final AbstractAdapterView<?, ?> back = activity.findViewById(R.id.atlas_background);
         assertThat(front.getCount()).isEqualTo(5);
         assertThat(back.getCount()).isEqualTo(5);
-        assertThat(extent(front, 1, false)).isLessThan(extent(back, 1, false));
-        assertThat(extent(front, 2, false)).isGreaterThan(extent(back, 2, false));
+        assertThat(extent(front, 2, false)).isLessThan(extent(back, 2, false));
+        assertThat(extent(front, 3, false)).isGreaterThan(extent(back, 3, false));
     }
 
     @Test

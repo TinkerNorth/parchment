@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="atlas_title_size">26sp</dimen>
+    <dimen name="atlas_note_gap">8dp</dimen>
+    <dimen name="atlas_field_print_gap">6dp</dimen>
     <color name="atlas_ink">#112F38</color>
     <color name="atlas_paper">#F7EFD9</color>
     <color name="atlas_red">#8E391F</color>
@@ -115,6 +117,12 @@
     </style>
     <style name="AtlasPlane.Vertical">
         <item name="parchment_orientation">vertical</item>
-        <item name="parchment_cellSpacing">8dp</item>
+        <item name="parchment_cellSpacing">@dimen/atlas_note_gap</item>
+    </style>
+    <style name="AtlasPlane.Horizontal.Print">
+        <item name="parchment_cellSpacing">15dp</item>
+    </style>
+    <style name="AtlasPlane.Vertical.FieldPrint">
+        <item name="parchment_cellSpacing">@dimen/atlas_field_print_gap</item>
     </style>
 </resources>

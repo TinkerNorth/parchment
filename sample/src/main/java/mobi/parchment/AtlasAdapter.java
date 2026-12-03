@@ -12,6 +12,7 @@ import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 
 final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
@@ -35,6 +36,9 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
     };
     private static final int[] FRONT_WIDTHS = {300, 180, 540, 240, 300};
     private static final int[] BACK_WIDTHS = {300, 600, 120, 480, 300};
+    // Adjacent print centers are three quarters as far apart as the corresponding captions.
+    private static final int[] PASSAGE_CAPTIONS = {300, 420, 180, 540, 300};
+    private static final int[] PASSAGE_PRINTS = {300, 240, 210, 330, 300};
     private static final int REFERENCE_WIDTH = 300;
     private static final int REFERENCE_HEIGHT = 360;
 
@@ -49,10 +53,13 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
     final String[] mDepthNotes;
     private final int[] mStarts;
     private final boolean mDepth;
+    private final AtlasWalk mWalk;
+    private AtlasCaption.Reserve mCaptionReserve;
 
     AtlasAdapter(final Context context, final AtlasWalk walk, final Page page) {
         this(
                 context,
+                walk,
                 page,
                 walk != AtlasWalk.PASSAGE,
                 page == Page.NOTES || page == Page.COLLAGE,
@@ -63,11 +70,13 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
 
     private AtlasAdapter(
             final Context context,
+            final AtlasWalk walk,
             final Page page,
             final boolean vertical,
             final boolean patterned,
             final int[] starts) {
         mPage = page;
+        mWalk = walk;
         mVertical = vertical;
         mPatterned = patterned;
         mStarts = starts;
@@ -98,6 +107,7 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
         }
         return new AtlasAdapter(
                 context,
+                null,
                 page,
                 options.getOrientation() == OrientationOption.vertical,
                 kind == ViewKind.gridPatternView,
@@ -154,8 +164,12 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
             final int depth = mPage == Page.DEPTH_NOTES ? 1000 : 600;
             return Math.round((float) available * depth / REFERENCE_HEIGHT);
         }
-        final int[] widths =
-                mPage == Page.CAPTION || mPage == Page.NOTES ? FRONT_WIDTHS : BACK_WIDTHS;
+        if (mWalk == AtlasWalk.FIELD_CARDS)
+            return FieldNotesPattern.printHeight(viewport, position == getCount() - 1);
+        final int[] widths;
+        if (mWalk == AtlasWalk.PASSAGE)
+            widths = mPage == Page.CAPTION ? PASSAGE_CAPTIONS : PASSAGE_PRINTS;
+        else widths = mPage == Page.CAPTION || mPage == Page.NOTES ? FRONT_WIDTHS : BACK_WIDTHS;
         return Math.round((float) available * widths[sceneAt(position)] / REFERENCE_WIDTH);
     }
 
@@ -173,7 +187,13 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
             case DEPTH_PRINT:
                 return new AtlasPrint(parent, this);
             default:
-                return new AtlasCaption(parent, this);
+                return mCaptionReserve == null
+                        ? new AtlasCaption(parent, this)
+                        : mCaptionReserve.take(parent);
         }
+    }
+
+    void preparePassageCaptions(final AbstractAdapterView<?, ?> foreground) {
+        mCaptionReserve = new AtlasCaption.Reserve(foreground, this);
     }
 }

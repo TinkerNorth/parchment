@@ -3,12 +3,16 @@
 
 package mobi.parchment;
 
+import android.os.Looper;
+import android.os.MessageQueue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import java.util.ArrayDeque;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 
 final class AtlasCaption extends AtlasSheet {
     private final Note[] mNotes;
@@ -62,6 +66,86 @@ final class AtlasCaption extends AtlasSheet {
             mNotes[index].show(station, mAtlas.mDepths[index], mAtlas.mDepthNotes[index]);
         }
         setContentDescription(getResources().getString(R.string.atlas_descent_label));
+    }
+
+    /** Passage can show the short caption between two neighboring captions in one viewport. */
+    static final class Reserve
+            implements View.OnLayoutChangeListener,
+                    View.OnAttachStateChangeListener,
+                    MessageQueue.IdleHandler,
+                    Runnable {
+        private static final int VISIBLE_CAPTIONS = 3;
+        private final AtlasAdapter mAtlas;
+        private final ArrayDeque<AtlasCaption> mReady = new ArrayDeque<>(VISIBLE_CAPTIONS - 1);
+        private AbstractAdapterView<?, ?> mForeground;
+        private int mCreated;
+
+        Reserve(final AbstractAdapterView<?, ?> foreground, final AtlasAdapter atlas) {
+            mForeground = foreground;
+            mAtlas = atlas;
+            foreground.addOnLayoutChangeListener(this);
+            foreground.addOnAttachStateChangeListener(this);
+        }
+
+        AtlasCaption take(final ViewGroup parent) {
+            final AtlasCaption ready = mReady.pollFirst();
+            if (ready != null) return ready;
+            return create(parent);
+        }
+
+        private AtlasCaption create(final ViewGroup parent) {
+            mCreated++;
+            return new AtlasCaption(parent, mAtlas);
+        }
+
+        @Override
+        public void onLayoutChange(
+                final View view,
+                final int left,
+                final int top,
+                final int right,
+                final int bottom,
+                final int oldLeft,
+                final int oldTop,
+                final int oldRight,
+                final int oldBottom) {
+            view.removeOnLayoutChangeListener(this);
+            view.postOnAnimation(this);
+        }
+
+        @Override
+        public void run() {
+            if (needsCaption()) Looper.myQueue().addIdleHandler(this);
+        }
+
+        @Override
+        public boolean queueIdle() {
+            if (needsCaption()) {
+                mReady.addLast(create(mForeground));
+                if (needsCaption()) mForeground.postOnAnimation(this);
+            }
+            return false;
+        }
+
+        private boolean needsCaption() {
+            return mForeground != null
+                    && mForeground.getAdapter() == mAtlas
+                    && mCreated < VISIBLE_CAPTIONS
+                    && mReady.size() < VISIBLE_CAPTIONS - 1;
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            view.removeCallbacks(this);
+            Looper.myQueue().removeIdleHandler(this);
+            view.removeOnAttachStateChangeListener(this);
+            view.removeOnLayoutChangeListener(this);
+            mReady.clear();
+            mForeground = null;
+        }
     }
 
     private static final class Note {

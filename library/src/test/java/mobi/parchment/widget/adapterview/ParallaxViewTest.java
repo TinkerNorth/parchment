@@ -31,7 +31,7 @@ public final class ParallaxViewTest {
     private static final int VIEWPORT = 200;
     private final Context mContext = ApplicationProvider.getApplicationContext();
     private final ParallaxView mStage = new ParallaxView(mContext);
-    private final ListView<Rows> mBackground = new ListView<>(mContext);
+    private final CountingBackground mBackground = new CountingBackground(mContext);
     private final ListView<Rows> mForeground = onScreenList();
 
     private ListView<Rows> onScreenList() {
@@ -217,22 +217,71 @@ public final class ParallaxViewTest {
     }
 
     @Test
+    public void foregroundMotionOnlyInvalidatesBackgroundWhenItsPoseChanges() {
+        pair(new Rows(1, 320), new Rows(1, 600));
+        mStage.setMotionEnabled(false);
+        layout();
+        final AbstractAdapterView<?, ?> foreground = mForeground;
+        mBackground.mInvalidations = 0;
+        for (int step = 0; step < 48; step++) {
+            assertThat(foreground.scrollForInput(-2)).isEqualTo(-2);
+        }
+        assertThat(mBackground.getChildAt(0).getTop()).isEqualTo(-60);
+        assertThat(mBackground.mInvalidations).isZero();
+        mStage.setMotionEnabled(true);
+        layout();
+        mBackground.mInvalidations = 0;
+        foreground.scrollForInput(-20);
+        assertThat(mBackground.mInvalidations).isPositive();
+    }
+
+    @Test
+    public void changingOnlyTheSceneClipOrClearingTheLastCellInvalidatesThePlane() {
+        pair(new Rows(1, 80), new Rows(1, 100));
+        final AbstractAdapterView<?, ?> plane = mBackground;
+        plane.placeScene(0, 60, false, false, 100);
+        final View row = mBackground.getChildAt(0);
+        mBackground.mInvalidations = 0;
+        plane.placeScene(0, 60, true, false, 100);
+        assertThat(mBackground.getChildAt(0)).isSameAs(row);
+        assertThat(row.getTop()).isEqualTo(60);
+        assertThat(mBackground.mInvalidations).isPositive();
+        row.setLayoutParams(new ViewGroup.LayoutParams(90, 80));
+        mBackground.mInvalidations = 0;
+        layout();
+        assertThat(mBackground.getChildAt(0)).isSameAs(row);
+        assertThat(row.getWidth()).isEqualTo(90);
+        assertThat(mBackground.mInvalidations).isPositive();
+        mBackground.mInvalidations = 0;
+        plane.clearScene();
+        assertThat(mBackground.getChildCount()).isZero();
+        assertThat(mBackground.mInvalidations).isPositive();
+        mBackground.mInvalidations = 0;
+        plane.clearScene();
+        assertThat(mBackground.mInvalidations).isZero();
+    }
+
+    @Test
     public void idleAdapterRebindAndReplacementReachTheBackgroundWithoutMovingForeground() {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setContentView(mStage);
         final Rows original = new Rows(4, 100);
         pair(original, new Rows(4, 140));
         final int before = mForeground.getChildAt(0).getTop();
+        mBackground.mInvalidations = 0;
         original.mRevision = 2;
         original.notifyItemRangeChanged(0, 1, "changed");
         layout();
         assertThat(mBackground.getChildAt(0).getTag()).isEqualTo(2);
+        assertThat(mBackground.mInvalidations).isPositive();
         final Rows replacement = new Rows(4, 75);
         replacement.mRevision = 3;
+        mBackground.mInvalidations = 0;
         mBackground.setAdapter(replacement);
         layout();
         assertThat(mBackground.getChildAt(0).getTag()).isEqualTo(3);
         assertThat(mBackground.getChildAt(0).getHeight()).isEqualTo(75);
+        assertThat(mBackground.mInvalidations).isPositive();
         assertThat(mForeground.getChildAt(0).getTop()).isEqualTo(before);
         mForeground.setAdapter(null);
         layout();
@@ -325,6 +374,20 @@ public final class ParallaxViewTest {
         public void onScrollStateChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollState state) {
             mStates++;
+        }
+    }
+
+    private static final class CountingBackground extends ListView<Rows> {
+        private int mInvalidations;
+
+        CountingBackground(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void invalidate() {
+            mInvalidations++;
+            super.invalidate();
         }
     }
 

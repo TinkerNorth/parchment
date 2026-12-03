@@ -7,6 +7,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.util.Size;
 import android.util.SparseArray;
@@ -19,6 +21,7 @@ import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import mobi.parchment.sample.R;
 
 public final class CoastImage extends ImageView {
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final SparseArray<Size> PRINT_SIZES = new SparseArray<>();
 
     static {
@@ -50,16 +53,19 @@ public final class CoastImage extends ImageView {
         {new Framing(2.75f, 0f, 0.66f), new Framing(2.75f, 0.84f, 0.50f)}
     };
     private final Matrix mCrop = new Matrix();
+    private final Drawable mPlaceholder;
     private Framing mFraming = STANDARD[0];
     private int mArtwork;
     private int mRequestedArtwork;
     private int mRequestedSample;
     private RequestManager mRequests;
+    private final Runnable mClearDetached = new ClearDetached(this);
     private boolean mMeasuredFlexibly;
     private boolean mChangingFixedArtwork;
 
     public CoastImage(final Context context, final AttributeSet attrs) {
         super(context, attrs);
+        mPlaceholder = context.getDrawable(R.drawable.coast_print_placeholder);
         setScaleType(ScaleType.MATRIX);
     }
 
@@ -90,40 +96,55 @@ public final class CoastImage extends ImageView {
     private void show(final int resource, final Framing framing) {
         mArtwork = resource;
         mFraming = framing;
-        requestArtwork();
+        requestArtwork(getWidth(), getHeight());
         crop();
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        requestArtwork();
+        if (mRequests != null) MAIN.removeCallbacks(mClearDetached);
+        // A recycled pattern tile has its new measurement before its old layout bounds change.
+        requestArtwork(getMeasuredWidth(), getMeasuredHeight());
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        if (mRequests != null) {
-            mRequests.clear(this);
-            mRequests = null;
-            mRequestedArtwork = 0;
-        }
+        if (mRequests != null) MAIN.post(mClearDetached);
         super.onDetachedFromWindow();
+    }
+
+    private static final class ClearDetached implements Runnable {
+        private final CoastImage mImage;
+
+        ClearDetached(final CoastImage image) {
+            mImage = image;
+        }
+
+        @Override
+        public void run() {
+            if (mImage.isAttachedToWindow() || mImage.mRequests == null) return;
+            mImage.mRequests.clear(mImage);
+            mImage.mRequests = null;
+            mImage.mRequestedArtwork = 0;
+        }
     }
 
     @Override
     protected void onSizeChanged(
             final int width, final int height, final int oldWidth, final int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        requestArtwork();
+        requestArtwork(width, height);
         crop();
     }
 
-    private void requestArtwork() {
-        if (mArtwork == 0 || !isAttachedToWindow() || getWidth() <= 0 || getHeight() <= 0) return;
+    private void requestArtwork(final int width, final int height) {
+        if (mArtwork == 0 || !isAttachedToWindow() || width <= 0 || height <= 0) return;
         final Size size = sourceSize(mArtwork);
-        final int width = (int) Math.ceil(getWidth() * mFraming.mZoom);
-        final int height = (int) Math.ceil(getHeight() * mFraming.mZoom);
-        final int fit = Math.min(size.getWidth() / width, size.getHeight() / height);
+        final int fit =
+                Math.min(
+                        size.getWidth() / (int) Math.ceil(width * mFraming.mZoom),
+                        size.getHeight() / (int) Math.ceil(height * mFraming.mZoom));
         final int sample = Math.max(1, Integer.highestOneBit(fit));
         if (mRequestedArtwork == mArtwork && mRequestedSample <= sample) return;
         mRequestedArtwork = mArtwork;
@@ -132,6 +153,7 @@ public final class CoastImage extends ImageView {
         final RequestBuilder<Bitmap> request =
                 mRequests
                         .asBitmap()
+                        .placeholder(mPlaceholder)
                         .override(size.getWidth() / sample, size.getHeight() / sample)
                         .downsample(DownsampleStrategy.AT_LEAST)
                         .dontTransform()
@@ -179,6 +201,11 @@ public final class CoastImage extends ImageView {
         if (mArtwork == 0 || print == null || getWidth() == 0 || getHeight() == 0) return;
         final int width = print.getIntrinsicWidth();
         final int height = print.getIntrinsicHeight();
+        // ImageView already fits an intrinsic-size-free placeholder to the content bounds.
+        if (width <= 0 || height <= 0) {
+            setImageMatrix(null);
+            return;
+        }
         final float cover = Math.max((float) getWidth() / width, (float) getHeight() / height);
         final float scale = cover * mFraming.mZoom;
         final float offsetX = (getWidth() - width * scale) * mFraming.mAcross;

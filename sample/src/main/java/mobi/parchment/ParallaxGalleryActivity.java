@@ -106,11 +106,14 @@ public final class ParallaxGalleryActivity extends Activity {
                 (ParallaxView) getLayoutInflater().inflate(walk.mLayout, stage, false);
         final AbstractAdapterView<BaseAdapter, ?> back = pair.findViewById(R.id.atlas_background);
         final AbstractAdapterView<BaseAdapter, ?> front = pair.findViewById(R.id.atlas_foreground);
-        if (walk == AtlasWalk.FIELD_CARDS) addNotePattern(pair.findViewById(R.id.atlas_foreground));
+        if (walk == AtlasWalk.FIELD_CARDS)
+            FieldNotesPattern.addTo(pair.findViewById(R.id.atlas_foreground));
         if (walk == AtlasWalk.CONTACT_SHEETS)
             addPrintPattern(pair.findViewById(R.id.atlas_background));
         back.setAdapter(new AtlasAdapter(this, walk, walk.mBackground));
-        front.setAdapter(new AtlasAdapter(this, walk, walk.mForeground));
+        final AtlasAdapter captions = new AtlasAdapter(this, walk, walk.mForeground);
+        if (walk == AtlasWalk.PASSAGE) captions.preparePassageCaptions(front);
+        front.setAdapter(captions);
         pair.setOptions(walk.mOptions);
         showScene(getText(walk.mTitle), getText(walk.mHint), walk.mPresentation, pair);
     }
@@ -132,14 +135,6 @@ public final class ParallaxGalleryActivity extends Activity {
         final FrameLayout stage = findViewById(R.id.atlas_stage);
         stage.removeAllViews();
         stage.addView(pair);
-    }
-
-    private static void addNotePattern(final GridPatternView<?> pattern) {
-        pattern.addGridPatternGroupDefinition(
-                Arrays.asList(
-                        new GridPatternItemDefinition(0, 0, 3, 4),
-                        new GridPatternItemDefinition(3, 2, 2, 4),
-                        new GridPatternItemDefinition(5, 1, 2, 4)));
     }
 
     private static void addPrintPattern(final GridPatternView<?> pattern) {

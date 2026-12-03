@@ -246,7 +246,7 @@ The catalog opens nine fixed examples covering the three layouts, paging, center
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
 
-**Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. Headland passage and Collector’s notes keep neighboring artwork visible along a strip. Contact sheets and Tide pool descent show one background scene at a time.
+**Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. The gallery respects Android’s reduced-motion setting.
 
 **Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
 
@@ -256,7 +256,7 @@ The collection layouts reference theme attributes. `PlaygroundTheme` applies an 
 
 #### Serving sample artwork over USB
 
-The standard sample loads its six WebPs from the APK. Glide fetches and decodes images asynchronously for the displayed size and crop. Recycled cells can share cached bitmaps. View inflation, attachment and drawing still run on the Android UI thread.
+The standard sample loads its six WebPs from the APK. Each visible image shows a lightweight placeholder while Glide fetches and decodes the print for its measured size and crop. Glide can deliver a decoded memory-cache hit immediately. The USB build can also reuse previously fetched image data from disk. Attachment and drawable delivery run on the Android UI thread. [Glide’s caching guide](https://bumptech.github.io/glide/doc/caching.html)
 
 To try HTTP delivery on a USB-connected Android device, start the following server from the repository root and leave it running:
 

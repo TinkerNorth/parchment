@@ -2,7 +2,7 @@
 <mobi.parchment.widget.adapterview.ParallaxView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <mobi.parchment.widget.adapterview.listview.ListView
-        android:id="@+id/atlas_background" style="@style/AtlasPlane.Horizontal" />
+        android:id="@+id/atlas_background" style="@style/AtlasPlane.Horizontal.Print" />
     <mobi.parchment.widget.adapterview.listview.ListView
         android:id="@+id/atlas_foreground" style="@style/AtlasPlane.Horizontal" />
 </mobi.parchment.widget.adapterview.ParallaxView>

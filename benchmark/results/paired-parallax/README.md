@@ -136,6 +136,29 @@ javac -d "$classes" "$src"/ParallaxProjection.java "$src"/ParallaxSceneMap.java 
 java -cp "$classes" mobi.parchment.widget.adapterview.ProjectionAllocations
 ```
 
+## Pixel 8 sample gallery
+
+The USB debug build ran on a physical Pixel 8 at 1080 × 2400, 420 dpi and 120 Hz with the animator duration scale at 1. On the previous build (`a034923`), the Headland passage print stayed stationary while the foreground moved through Spruce Reach. A separate timing run of four slow drags recorded zero missed frames.
+
+| Headland passage | Previous build | Updated strip |
+| --- | --- | --- |
+| A steady 135 px finger movement beyond touch slop | Five consecutive steps through Spruce Reach left the print stationary while the caption moved | The print moved 101–102 px per full step in both directions |
+
+To reproduce the motion check, start at Signal Point, drag horizontally in 135 px increments and match the textured region in successive screenshots. Check the caption or its bounds for foreground movement. Exclude the initial touch slop when comparing the 3:4 distance ratio. The sample’s `AtlasStripMotionTest` separately measures attached children in both planes to the finite endpoints and back in portrait and landscape. [Per-step Pixel measurements](pixel8-headland-motion.csv)
+
+Each timing run used four 700 ms drags or four 75 ms flings, including reversals. Android’s `gfxinfo` counters were reset before each run. Two runs per gesture and walk produced the following counts. The on-demand matrix used the resource-ID version of the gradient. The delivered build supplies the same gradient as a framework drawable. [Per-run frame counts](pixel8-gallery-frames.csv)
+
+| Walk | Previous missed / rendered | On-demand missed / rendered |
+| --- | ---: | ---: |
+| Headland passage | 2 / 1,544 | 3 / 1,799 |
+| Collector’s notes | 1 / 1,215 | 3 / 1,181 |
+| Contact sheets | 5 / 1,504 | 4 / 1,533 |
+| Tide pool descent | 0 / 1,131 | 0 / 1,150 |
+
+The overall deadline rates were 0.15% and 0.18%. The reproducible improvement was the removal of the visual pause. A separate first-fling trace exposed 3.39 ms and 6.24 ms spent inflating a new text caption about 0.2 seconds after release. Preparing up to two captions during separate idle opportunities eliminated caption inflation from both repeated drags and flings.
+
+In the delivered APK, six cold-process flings produced eight Glide worker decode slices, the longest lasting 17.64 ms. The same six flings with a warm memory cache produced zero artwork decode slices. On an API 35 emulator, a loopback server delivered the WebPs one byte at a time while the foreground moved from Signal Point into Fog Arch. The gradient filled the tile, then the print appeared without a change in foreground bounds after the remaining bytes arrived. With normal delivery and empty disk and memory caches, the sample fetched all six images. Repeating the route after a process restart rendered identical opening pixels with zero additional HTTP requests.
+
 ## Reproduce
 
 Build the candidate benchmark and run each command against one explicitly selected Android virtual device. Leave the global animator duration scale above zero. The runner checks this setting because reduced motion deliberately switches the strip to isolated cuts. Use the final library with `--workload steady --workload jump --repetitions 2` for the host-GPU controls. To reproduce the smaller-framebuffer experiment, use `adb -s "$SERIAL" shell wm size 600x1000` on the disposable emulator and select `--workload steady`. Use a fresh output file for each capture. The two timing matrices used the same APK and SwiftShader, with separate API 35 and API 37 system images. OS version, graphics scheduling and concurrent host load affect total frame duration. Compare configurations within a matrix.

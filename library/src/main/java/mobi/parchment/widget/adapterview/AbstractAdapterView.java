@@ -176,12 +176,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final boolean wrap,
             final int readingLine) {
         sceneLayout().placeScene(this, occurrence, start, single, wrap, readingLine);
-        invalidate();
     }
 
     final void clearScene() {
         sceneLayout().clearScene();
-        invalidate();
     }
 
     @Override
