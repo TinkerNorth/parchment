@@ -427,8 +427,10 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         result.put("cold_foreground_metadata", mColdFrontMetadata);
         result.put("cold_background_metadata", mColdBackMetadata);
         result.put("foreground_metadata", mSurface.mCards.mMetadataReads);
+        result.put("foreground_cache", pairedCache(mSurface));
         if (mBackground == null) return;
         result.put("background_metadata", mBackground.mCards.mMetadataReads);
+        result.put("background_cache", pairedCache(mBackground));
         result.put("background_creates", mBackground.mCards.mCreates);
         result.put("background_binds", mBackground.mCards.mBinds);
         result.put("background_measures", mBackground.mCards.mMeasures);
@@ -437,6 +439,18 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         final Cards.Card first = mBackground.firstVisible();
         result.put("background_first", first.mPosition);
         result.put("background_first_start", first.getLeft());
+    }
+
+    private static JSONObject pairedCache(final Surface surface) throws JSONException {
+        final JSONObject cache = new JSONObject();
+        final BenchList list = (BenchList) surface.view();
+        try {
+            BenchmarkAdapter.recordCache(list.mRecycler, cache);
+        } catch (final ReflectiveOperationException failure) {
+            throw new IllegalStateException(
+                    "Cannot inspect the paired benchmark recycler", failure);
+        }
+        return cache;
     }
 
     @Override
@@ -477,6 +491,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     }
 
     public static final class BenchList extends ListView<Cards.PlatformAdapter> {
+        AdapterViewManager mRecycler;
         ChildTouchGestureListener mController;
 
         public BenchList(final Context context, final AttributeSet attrs) {
@@ -492,6 +507,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 final boolean vertical,
                 final Drawable divider,
                 final int size) {
+            mRecycler = views;
             final AdapterViewInitializer<View> initializer =
                     super.createAdapterViewInitializer(
                             context, pager, views, manager, vertical, divider, size);

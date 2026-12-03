@@ -11,7 +11,7 @@ import re
 import tempfile
 
 from scroll_benchmark import Device, MINIMUM_FRAMES, PACKAGE, check_motion
-from scroll_phase_export import public_trial
+from scroll_phase_export import FAILURES, public_trial
 from scroll_phases import capture, decoder, validate
 
 ARMS = ("foreground", "static", "strip", "isolated")
@@ -36,7 +36,7 @@ def check_art(trial):
         raise ValueError(f"{arm} background {actual} expected {(ordinal, start)}")
 
 
-def input_trials(device, output, metadata, repetitions):
+def input_trials(device, output, metadata, repetitions, gap):
     with decoder() as parse:
         for iteration in range(repetitions):
             for order in range(len(ARMS)):
@@ -44,7 +44,7 @@ def input_trials(device, output, metadata, repetitions):
                 with tempfile.TemporaryDirectory() as tmp:
                     directory = Path(tmp)
                     try:
-                        row = capture(device, parse, directory, "parchment", "systemDrag", 2, 1, 47,
+                        row = capture(device, parse, directory, "parchment", "systemDrag", 2, 1, gap,
                                       None, paired_arm=arm)
                         errors = validate(row)
                     except ValueError as error:
@@ -55,7 +55,13 @@ def input_trials(device, output, metadata, repetitions):
                                comparison_failures=[])
                     actual = parse(directory / "raw.pftrace")
                     public = public_trial(row, actual, 0)
-                    public.update(paired_arm=arm, comparison_failures=errors)
+                    categories = [next((reason for reason in FAILURES if error.startswith(reason)), error)
+                                  for error in errors]
+                    public.update(paired_arm=arm, comparison_failures=categories, producer_gap_ms=gap,
+                                  logical_display_size=metadata["logical_display_size"])
+                    for key in ("foreground_cache", "background_cache", "background_attached"):
+                        if key in row:
+                            public[key] = row[key]
                     if row.get("hold_start_ns") and row.get("up_ns"):
                         offset = row["boot_minus_monotonic_ns"]
                         draws = row.get("phase", {}).get("draw", [])
@@ -75,7 +81,8 @@ def main():
     parser.add_argument("--repetitions", type=int, default=4)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--input", action="store_true",
-                        help="capture independent 47 ms MOVE-to-virtual-presentation and idle frames on API 36+")
+                        help="capture independent MOVE-to-virtual-presentation and idle frames on API 36+")
+    parser.add_argument("--input-gap", type=int, default=47, help="milliseconds between changing MOVEs")
     parser.add_argument("--workload", choices=WORKLOADS, action="append")
     args = parser.parse_args()
     if args.repetitions < 1 or args.warmups < 0:
@@ -92,6 +99,7 @@ def main():
     metadata = {
         "apk_sha256": hashlib.sha256(args.apk.read_bytes()).hexdigest(),
         "fingerprint": device.run("shell", "getprop", "ro.build.fingerprint"),
+        "logical_display_size": device.run("shell", "wm", "size"),
         "model": device.run("shell", "getprop", "ro.product.model"),
         "emulator": device.run("shell", "getprop", "ro.kernel.qemu") == "1",
         "display_refresh_rates_hz": sorted({float(rate) for rate in refresh_rates}),
@@ -101,7 +109,7 @@ def main():
         parser.error("Enable animator duration scale on the test device to measure continuous strip motion")
     with args.output.open("x", encoding="utf-8") as output:
         if args.input:
-            input_trials(device, output, metadata, args.repetitions)
+            input_trials(device, output, metadata, args.repetitions, args.input_gap)
             return
         for workload in args.workload or WORKLOADS:
             for iteration in range(-args.warmups, args.repetitions):
