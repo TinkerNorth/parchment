@@ -51,6 +51,10 @@ public final class ItemContentPreparationTest {
         return mRecycler.getView(mHost, position, WIDTH, HEIGHT);
     }
 
+    private void disablePrefetch() {
+        mRecycler.setItemPrefetchEnabled(false);
+    }
+
     @Test
     public void predictionCapturesImmutableInputAndDemandBindsTheCompletedContentOnMain()
             throws Exception {
@@ -84,12 +88,20 @@ public final class ItemContentPreparationTest {
 
     @Test
     public void notificationDuringSnapshotCannotPublishOrBindTheOldPosition() throws Exception {
-        mRows.mInvalidateOnSnapshot = mRecycler;
+        mRows.mOnSnapshot = mRecycler::invalidateBoundViews;
         assertThat(mRecycler.prefetch(mHost, 1, WIDTH, HEIGHT, Long.MAX_VALUE)).isFalse();
         if (!mRows.mJobs.isEmpty()) mRows.runWorker();
         assertThat(mRows.mPrepared).isZero();
         assertThat(mRows.mBinds).isZero();
         assertThat(demand(1).getTag()).isEqualTo("full");
+    }
+
+    @Test
+    public void disablingPrefetchDuringSnapshotDeclinesThePrediction() {
+        mRows.mOnSnapshot = this::disablePrefetch;
+        assertThat(mRecycler.prefetch(mHost, 1, WIDTH, HEIGHT, Long.MAX_VALUE)).isFalse();
+        assertThat(mRows.mJobs).isEmpty();
+        assertThat(mRows.mBinds).isZero();
     }
 
     @Test
@@ -258,7 +270,7 @@ public final class ItemContentPreparationTest {
         private boolean mDecline;
         private Thread mWorker;
         private Thread mBinder;
-        private AdapterViewManager mInvalidateOnSnapshot;
+        private Runnable mOnSnapshot;
         private AdapterViewManager mClearDuringBind;
         private AdapterViewManager mClearAdapter;
         private int mChecksBeforeClear;
@@ -292,9 +304,9 @@ public final class ItemContentPreparationTest {
         public String getItemPreparationKey(final int position, final int width, final int height) {
             if (mClearAdapter != null && --mChecksBeforeClear == 0)
                 mClearAdapter.setAdapter(mReplacement);
-            if (mInvalidateOnSnapshot != null) {
-                mInvalidateOnSnapshot.invalidateBoundViews();
-                mInvalidateOnSnapshot = null;
+            if (mOnSnapshot != null) {
+                mOnSnapshot.run();
+                mOnSnapshot = null;
             }
             return mDecline ? null : getItem(position);
         }

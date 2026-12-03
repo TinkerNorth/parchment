@@ -13,7 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 - Headland passage and Collector’s notes scroll their prints at three quarters of foreground speed across scene boundaries and reversals. Coastal prints load on demand with a lightweight placeholder. Recycled tiles request the size of their new layout, and a stationary parallax background can reuse its display list while the foreground moves.
 
 - Owned touch drags apply movement during input dispatch. Standalone drags remove touch slop once. Subpixel movement accumulates across dispatched events, and nested parents keep their full-distance consumption contract.
-- Patterned scrolling skips tile searches while visibility is unchanged. List and regular-grid prefetch follows the approaching edge, and typed prefetch can reuse the binding it would evict.
+- Patterned scrolling skips tile searches while visibility is unchanged. List and regular-grid prefetch follows the approaching edge, and typed prefetch can reuse the binding it would evict. If an adapter or row callback disables prefetch or clears the bindings, the pending prefetch stops and releases any newly bound row.
 - Range updates visit the changed part of regular windows. Structural edits reuse compatible surviving rows through the next layout. Async list comparisons reuse the ID index from the last published snapshot.
 
 - Scroll frames offset retained children and lay out newly visible rows or tiles. Repeating patterns reuse resolved pixel geometry and index group boundaries across repetitions.

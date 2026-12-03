@@ -476,12 +476,15 @@ public class AdapterViewManager {
         mBound.add(entry);
     }
 
-    private int cachedIndex(final int position, final int type) {
+    private int cachedIndex(
+            final int position, final int type, final BindingGeneration generation) {
         for (int index = mBound.size() - 1; index >= 0; index--) {
             final Entry entry = mBound.get(index);
             if (entry.mPosition != position || entry.mType != type) continue;
             if (!entry.mView.hasTransientState()) return index;
             releaseBound(removeBound(index).mView);
+            if (!generation.mCurrent) return -1;
+            index = Math.min(index, mBound.size());
         }
         return -1;
     }
@@ -524,16 +527,18 @@ public class AdapterViewManager {
             final int width,
             final int height,
             final long deadline) {
-        if (mPrefetchCount == 0 || position < 0 || position >= getAdapterCount()) return false;
+        if (mPrefetchCount == 0 || position < 0) return false;
         final BindingGeneration generation = mBindings;
+        if (position >= getAdapterCount() || !canPrefetch(generation)) return false;
         final int type = mAdapter.getItemViewType(position);
-        if (!generation.mCurrent || type == Adapter.IGNORE_ITEM_VIEW_TYPE) return false;
-        if (cachedIndex(position, type) >= 0) return true;
-        if (!generation.mCurrent || mPrefetchCount == 0) return false;
+        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || !canPrefetch(generation)) return false;
+        final int cached = cachedIndex(position, type, generation);
+        if (!canPrefetch(generation)) return false;
+        if (cached >= 0) return true;
         if (mPreparations != null) {
             if (nanoTime() >= deadline) return false;
             final boolean ready = mPreparations.readyForView(position, width, height);
-            if (!generation.mCurrent || mPrefetchCount == 0) return false;
+            if (!canPrefetch(generation)) return false;
             if (!ready) return true;
         }
         final Pool pool = mScrap.get(type);
@@ -543,17 +548,25 @@ public class AdapterViewManager {
         if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
         if (donor != null && !offerPrefetchEviction(donor, pool, generation)) return false;
         final View view = obtainView(parent, position, width, height, generation, type);
-        if (view == null) return false;
-        if (!generation.mCurrent || mPrefetchCount == 0) {
-            discard(view);
-            return false;
+        return view != null && cachePrefetched(view, generation);
+    }
+
+    private boolean canPrefetch(final BindingGeneration generation) {
+        return generation.mCurrent && mPrefetchCount != 0;
+    }
+
+    private boolean cachePrefetched(final View view, final BindingGeneration generation) {
+        while (canPrefetch(generation) && !view.hasTransientState()) {
+            if (mBound.size() < capacity()) {
+                final Entry entry = mAttached.remove(view);
+                if (entry == null) return false;
+                mBound.add(entry);
+                return true;
+            }
+            addToScrap(removeBound(0));
         }
-        if (view.hasTransientState()) {
-            discard(view);
-            return false;
-        }
-        recycleDetached(view);
-        return true;
+        discard(view);
+        return false;
     }
 
     private Entry prefetchEviction(final Pool pool, final int type) {
@@ -570,7 +583,7 @@ public class AdapterViewManager {
             final Entry donor, final Pool pool, final BindingGeneration generation) {
         removeBound(0);
         unbind(donor.mView);
-        if (!generation.mCurrent || mPrefetchCount == 0 || donor.mView.hasTransientState()) {
+        if (!canPrefetch(generation) || donor.mView.hasTransientState()) {
             release(donor.mView);
             return false;
         }
@@ -648,7 +661,8 @@ public class AdapterViewManager {
             mJumpTarget = null;
             return takeView(prepared, widthMeasureSpec, heightMeasureSpec, false);
         }
-        final int index = cachedIndex(position, type);
+        final int index = cachedIndex(position, type, generation);
+        if (!generation.mCurrent) return null;
         if (index >= 0) {
             final Entry bound = removeBound(index);
             return takeView(bound, widthMeasureSpec, heightMeasureSpec, false);

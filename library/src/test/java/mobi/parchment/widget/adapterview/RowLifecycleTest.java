@@ -36,6 +36,22 @@ public final class RowLifecycleTest {
         return (Row) mRecycler.getView(mParent, position, 0, 0);
     }
 
+    private void disablePrefetch() {
+        mRecycler.setItemPrefetchEnabled(false);
+    }
+
+    private void shrinkCacheToOne() {
+        mRecycler.setItemViewCacheSize(1);
+    }
+
+    private void removeAdapter() {
+        mRecycler.setAdapter(null);
+    }
+
+    private void replaceAdapter() {
+        mRecycler.setAdapter(new Rows());
+    }
+
     @Test
     public void exactCacheKeepsItemWorkUntilTheRowBecomesTypedScrap() {
         final Row row = obtain(0);
@@ -87,10 +103,108 @@ public final class RowLifecycleTest {
         mRecycler.setItemPrefetchEnabled(true);
         final Row first = obtain(0);
         mRecycler.recycleDetached(first);
-        first.mClearOnUnbind = mRecycler;
+        first.mOnUnbind = mRecycler::clearRecycledViews;
         assertThat(mRecycler.prefetch(mParent, 1, 0, 0, Long.MAX_VALUE)).isFalse();
         assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
         assertThat(mRows.mLast).isSameAs(first);
+    }
+
+    @Test
+    public void disablingPrefetchWhileReleasingATransientCacheHitSkipsTheNewBind() {
+        mRecycler.setItemPrefetchEnabled(true);
+        final Row cached = obtain(0);
+        mRecycler.recycleDetached(cached);
+        cached.setHasTransientState(true);
+        cached.mOnRelease = this::disablePrefetch;
+
+        assertThat(mRecycler.prefetch(mParent, 0, 0, 0, Long.MAX_VALUE)).isFalse();
+        assertThat(cached.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(mRows.mLast).isSameAs(cached);
+    }
+
+    @Test
+    public void releasingATransientCacheEntryCanClearTheRemainingEntriesDuringLookup() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.setItemViewCacheSize(2);
+        final Row older = obtain(0);
+        final Row newer = obtain(1);
+        mRecycler.recycleDetached(older);
+        mRecycler.recycleDetached(newer);
+        newer.setHasTransientState(true);
+        newer.mOnRelease = mRecycler::clearRecycledViews;
+
+        assertThat(mRecycler.prefetch(mParent, 1, 0, 0, Long.MAX_VALUE)).isFalse();
+        assertThat(newer.mEvents).containsExactly("bind 1", "unbind", "release");
+        assertThat(older.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(mRows.mLast).isSameAs(newer);
+    }
+
+    @Test
+    public void shrinkingTheCacheDuringTransientReleaseFindsTheSurvivingExactBinding() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRecycler.setItemViewCacheSize(3);
+        final Row oldest = obtain(0);
+        final Row survivor = obtain(1);
+        final Row newest = obtain(1);
+        mRecycler.recycleDetached(oldest);
+        mRecycler.recycleDetached(survivor);
+        mRecycler.recycleDetached(newest);
+        newest.setHasTransientState(true);
+        newest.mOnRelease = this::shrinkCacheToOne;
+
+        assertThat(obtain(1)).isSameAs(survivor);
+        assertThat(survivor.mEvents).containsExactly("bind 1");
+        assertThat(oldest.mEvents).containsExactly("bind 0", "unbind");
+        assertThat(newest.mEvents).containsExactly("bind 1", "unbind", "release");
+    }
+
+    @Test
+    public void disablingPrefetchDuringTypeLookupDeclinesAnExistingCachedRow() {
+        mRecycler.setItemPrefetchEnabled(true);
+        final Row cached = obtain(0);
+        mRecycler.recycleDetached(cached);
+        mRows.mOnTypeRead = this::disablePrefetch;
+
+        assertThat(mRecycler.prefetch(mParent, 0, 0, 0, Long.MAX_VALUE)).isFalse();
+        assertThat(obtain(0)).isSameAs(cached);
+        assertThat(cached.mEvents).containsExactly("bind 0");
+    }
+
+    @Test
+    public void removingTheAdapterDuringCountLookupDeclinesPrefetch() {
+        mRecycler.setItemPrefetchEnabled(true);
+        mRows.mRemoveAdapterOnCount = mRecycler;
+        assertThat(mRecycler.prefetch(mParent, 0, 0, 0, Long.MAX_VALUE)).isFalse();
+        assertThat(mRows.mLast).isNull();
+    }
+
+    @Test
+    public void disablingPrefetchDuringBindingReleasesTheNewRow() {
+        mRecycler.setItemPrefetchEnabled(true);
+        obtain(0);
+        mRows.mDisablePrefetchOnBind = mRecycler;
+
+        assertThat(mRecycler.prefetch(mParent, 1, 0, 0, Long.MAX_VALUE)).isFalse();
+        final Row discarded = mRows.mLast;
+        assertThat(discarded.mEvents).containsExactly("bind 1", "unbind", "release");
+        assertThat(obtain(1)).isNotSameAs(discarded);
+    }
+
+    @Test
+    public void disablingPrefetchWhileEvictingAnIncompatibleRowReleasesTheNewRow() {
+        mRows.mTypeCount = 2;
+        mRecycler.setAdapter(mRows);
+        mRecycler.setItemPrefetchEnabled(true);
+        obtain(1);
+        final Row cached = obtain(0);
+        mRecycler.recycleDetached(cached);
+        cached.mOnUnbind = this::disablePrefetch;
+
+        assertThat(mRecycler.prefetch(mParent, 3, 0, 0, Long.MAX_VALUE)).isFalse();
+        final Row discarded = mRows.mLast;
+        assertThat(cached.mEvents).containsExactly("bind 0", "unbind");
+        assertThat(discarded.mEvents).containsExactly("bind 3", "unbind", "release");
+        assertThat(obtain(3)).isNotSameAs(discarded);
     }
 
     @Test
@@ -100,7 +214,7 @@ public final class RowLifecycleTest {
         final RangeUpdate append = new RangeUpdate(RangeUpdate.Kind.INSERT, 7, 1, 0, null);
         mRecycler.scrapForUpdate(first, append);
         mRecycler.scrapForUpdate(second, append);
-        first.mRemoveAdapterOnUnbind = mRecycler;
+        first.mOnUnbind = this::removeAdapter;
         mRecycler.finishUpdateLayout();
         assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
         assertThat(second.mEvents).containsExactly("bind 1", "unbind", "release");
@@ -111,7 +225,7 @@ public final class RowLifecycleTest {
     @Test
     public void replacingTheAdapterDuringAnUpdateTypeLookupCannotRetainTheOldBinding() {
         final Row original = obtain(0);
-        mRows.mReplaceOnTypeRead = mRecycler;
+        mRows.mOnTypeRead = this::replaceAdapter;
         final RangeUpdate append = new RangeUpdate(RangeUpdate.Kind.INSERT, 7, 1, 0, null);
         mRecycler.scrapForUpdate(original, append);
         assertThat(obtain(0)).isNotSameAs(original);
@@ -248,7 +362,7 @@ public final class RowLifecycleTest {
         final Row second = obtain(1);
         mRecycler.recycle(first);
         mRecycler.recycle(second);
-        first.mClearOnRelease = mRecycler;
+        first.mOnRelease = mRecycler::clearRecycledViews;
         mRecycler.detach();
         assertThat(first.mEvents).containsExactly("bind 0", "unbind", "release");
         assertThat(second.mEvents).containsExactly("bind 1", "unbind", "release");
@@ -256,9 +370,8 @@ public final class RowLifecycleTest {
 
     static final class Row extends View implements RowLifecycle {
         final List<String> mEvents = new ArrayList<>();
-        private AdapterViewManager mClearOnRelease;
-        private AdapterViewManager mClearOnUnbind;
-        private AdapterViewManager mRemoveAdapterOnUnbind;
+        private Runnable mOnRelease;
+        private Runnable mOnUnbind;
         private boolean mBecomeTransientOnUnbind;
 
         Row(final Context context) {
@@ -269,26 +382,29 @@ public final class RowLifecycleTest {
         public void onRowUnbound() {
             mEvents.add("unbind");
             if (mBecomeTransientOnUnbind) setHasTransientState(true);
-            if (mClearOnUnbind != null) mClearOnUnbind.clearRecycledViews();
-            if (mRemoveAdapterOnUnbind != null) mRemoveAdapterOnUnbind.setAdapter(null);
+            if (mOnUnbind != null) mOnUnbind.run();
         }
 
         @Override
         public void onRowReleased() {
             mEvents.add("release");
-            if (mClearOnRelease != null) mClearOnRelease.clearRecycledViews();
+            if (mOnRelease != null) mOnRelease.run();
         }
     }
 
     private static final class Rows extends IncrementalAdapter {
+        private int mTypeCount = 1;
         private boolean mIgnored;
         private boolean mReject;
         private boolean mFail;
-        private AdapterViewManager mReplaceOnTypeRead;
+        private AdapterViewManager mRemoveAdapterOnCount;
+        private AdapterViewManager mDisablePrefetchOnBind;
+        private Runnable mOnTypeRead;
         private Row mLast;
 
         @Override
         public int getCount() {
+            if (mRemoveAdapterOnCount != null) mRemoveAdapterOnCount.setAdapter(null);
             return 8;
         }
 
@@ -303,13 +419,18 @@ public final class RowLifecycleTest {
         }
 
         @Override
+        public int getViewTypeCount() {
+            return mTypeCount;
+        }
+
+        @Override
         public int getItemViewType(final int position) {
-            if (mReplaceOnTypeRead != null) {
-                final AdapterViewManager manager = mReplaceOnTypeRead;
-                mReplaceOnTypeRead = null;
-                manager.setAdapter(new Rows());
+            if (mOnTypeRead != null) {
+                final Runnable onRead = mOnTypeRead;
+                mOnTypeRead = null;
+                onRead.run();
             }
-            return mIgnored ? Adapter.IGNORE_ITEM_VIEW_TYPE : 0;
+            return mIgnored ? Adapter.IGNORE_ITEM_VIEW_TYPE : position % mTypeCount;
         }
 
         @Override
@@ -319,6 +440,8 @@ public final class RowLifecycleTest {
                     convert == null || mReject ? new Row(parent.getContext()) : (Row) convert;
             row.mEvents.add("bind " + position);
             mLast = row;
+            if (mDisablePrefetchOnBind != null)
+                mDisablePrefetchOnBind.setItemPrefetchEnabled(false);
             return row;
         }
     }
