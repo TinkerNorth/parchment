@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="@dimen/suite_space_lg">
+        <mobi.parchment.CoastImage android:id="@+id/field_note_print" android:layout_width="match_parent"
+            android:layout_height="200dp" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/field_note_observation" style="@style/SuiteHeading"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_lg" />
+        <TextView android:id="@+id/field_note_details" style="@style/SuiteBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_sm" />
+    </LinearLayout>
+</ScrollView>
