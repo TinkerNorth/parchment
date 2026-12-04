@@ -84,14 +84,24 @@ final class RecyclerSections {
         if (section == mChildren.size() || count(section) == 0) return mapped;
         final int count = count(section);
         if (id != RecyclerView.NO_ID) {
-            if (local < count && child.getItemId(local) == id) return start(section) + local;
-            // A full data change has no positional map. Only this child's IDs are comparable.
-            for (int index = 0; index < count; index++) {
-                if (child.getItemId(index) == id) return start(section) + index;
-            }
-            return mapped;
+            final int found = findItemId(child, count, local, id);
+            return found == RecyclerView.NO_POSITION ? mapped : start(section) + found;
         }
         return start(section) + Math.min(local, count - 1);
+    }
+
+    static int findItemId(
+            final RecyclerView.Adapter<?> adapter,
+            final int count,
+            final int candidate,
+            final long id) {
+        if (candidate >= 0 && candidate < count && adapter.getItemId(candidate) == id)
+            return candidate;
+        // A full refresh supplies no positional map for a stable ID.
+        for (int i = 0; i < count; i++) {
+            if (adapter.getItemId(i) == id) return i;
+        }
+        return RecyclerView.NO_POSITION;
     }
 
     /** RecyclerView dispatches layout callbacks later than nested prefetch can observe new data. */

@@ -567,6 +567,84 @@ public class MenuNavigationTest {
         assertThat(showXml(demo)).contains("withDecoration");
     }
 
+    @Test
+    @Config(qualifiers = "w600dp-h600dp-port-mdpi")
+    public void switchingTheGalleryToAContactSheetKeepsTheSelectedPrintInPlace() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Gallery sections").performClick();
+        final ActivityController<DemoActivity> screen =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup();
+        final DemoActivity demo = screen.get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final TextView mode = demo.findViewById(R.id.demo_edit_chapter);
+        assertThat(mode.getVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(mode.getText().toString()).isEqualTo("Use contact sheet");
+        gallery.smoothScrollToPosition(8);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        gallery.setSelection(8);
+        final long id = gallery.getSelectedItemId();
+        final View print = sectionPrint(gallery, 8);
+        final int top = print.getTop();
+        final int width = print.getWidth();
+        assertThat(mode.performClick()).isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(gallery.getSelectedItemId()).isEqualTo(id);
+        assertThat(sectionPrint(gallery, 8).getTop())
+                .as(
+                        "Gallery height %s, padding %s/%s, visible %s–%s, selected %s at ID %s and"
+                                + " focus %s",
+                        gallery.getHeight(),
+                        gallery.getPaddingTop(),
+                        gallery.getPaddingBottom(),
+                        gallery.getFirstVisiblePosition(),
+                        gallery.getLastVisiblePosition(),
+                        gallery.getSelectedItemPosition(),
+                        id,
+                        gallery.findFocus())
+                .isEqualTo(top);
+        assertThat(sectionPrint(gallery, 8).getWidth()).isLessThan(width);
+        assertThat(mode.getText().toString()).isEqualTo("Use chapter layouts");
+        screen.recreate();
+        final DemoActivity restored = screen.get();
+        final TextView restoreMode = restored.findViewById(R.id.demo_edit_chapter);
+        final GridPatternView<?> restoredGallery = restored.findViewById(R.id.parchment_view);
+        assertThat(restoreMode.getText().toString()).isEqualTo("Use chapter layouts");
+        assertThat(restoredGallery.getSelectedItemId()).isEqualTo(id);
+        assertThat(restoreMode.performClick()).isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(sectionPrint(restoredGallery, 8).getWidth()).isEqualTo(width);
+        assertThat(restoreMode.getText().toString()).isEqualTo("Use contact sheet");
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h600dp-port-mdpi")
+    public void aContactSheetThatFitsTheWindowKeepsEveryPrintAccessible() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Gallery sections").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        gallery.smoothScrollToPosition(8);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        gallery.setSelection(8);
+        final long id = gallery.getSelectedItemId();
+        demo.findViewById(R.id.demo_edit_chapter).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(gallery.getSelectedItemId()).isEqualTo(id);
+        assertThat(gallery.getFirstVisiblePosition()).isZero();
+        assertThat(gallery.getLastVisiblePosition()).isEqualTo(gallery.getCount() - 1);
+        final int firstEdge = sectionPrint(gallery, 0).getTop();
+        final int lastEdge = sectionPrint(gallery, gallery.getCount() - 1).getBottom();
+        assertThat(firstEdge).isGreaterThanOrEqualTo(0);
+        assertThat(lastEdge).isLessThanOrEqualTo(gallery.getHeight());
+        assertThat(Math.abs(firstEdge - (gallery.getHeight() - lastEdge))).isLessThanOrEqualTo(1);
+    }
+
     private static ListView<?> innerShelf(final View row) {
         final ViewGroup group = (ViewGroup) row;
         for (int index = 0; index < group.getChildCount(); index++) {

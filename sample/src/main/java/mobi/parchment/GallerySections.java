@@ -7,7 +7,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import java.util.Arrays;
+import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.SectionAdapter;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -15,11 +17,14 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 
-final class GallerySections implements SectionLayoutLookup<Adapter> {
+final class GallerySections implements SectionLayoutLookup<Adapter>, View.OnClickListener {
     private static final int OPENING = 0;
     private static final int CONTACT_SHEET = 1;
     private static final int HIGHLIGHTS = 2;
+    private final GridPatternView<?> mGallery;
+    private final Button mSwitch;
     private final SectionAdapter mSections;
+    private boolean mUniformGrid;
     private final SectionLayout mOpening = SectionLayout.rows();
     private final SectionLayout mPairs = SectionLayout.grid(2);
     private final SectionLayout mMosaic =
@@ -31,22 +36,54 @@ final class GallerySections implements SectionLayoutLookup<Adapter> {
                                     new GridPatternItemDefinition(0, 2, 1, 1),
                                     new GridPatternItemDefinition(1, 2, 1, 1))));
 
-    private GallerySections(final SectionAdapter sections) {
-        mSections = sections;
-    }
-
-    static SectionAdapter attach(final CoastAdapter prints, final GridPatternView<?> gallery) {
-        final PrintRange opening = new PrintRange(prints, 0, 1);
-        final PrintRange contactSheet = new PrintRange(prints, 1, 4);
-        final PrintRange highlights = new PrintRange(prints, 4, prints.getCount());
-        final SectionAdapter sections =
+    GallerySections(
+            final CoastAdapter prints,
+            final GridPatternView<?> gallery,
+            final Button action,
+            final boolean uniformGrid) {
+        mGallery = gallery;
+        mSwitch = action;
+        mUniformGrid = uniformGrid;
+        mSections =
                 new SectionAdapter(
                         1, SectionAdapter.StableIdMode.SHARED, SectionAdapter.ViewTypeMode.SHARED);
-        sections.insertSection(0, opening, OPENING);
-        sections.insertSection(1, contactSheet, CONTACT_SHEET);
-        sections.insertSection(2, highlights, HIGHLIGHTS);
-        gallery.setSectionLayoutLookup(new GallerySections(sections));
-        return sections;
+        mSections.insertSection(0, new PrintRange(prints, 0, 1), OPENING);
+        mSections.insertSection(1, new PrintRange(prints, 1, 4), CONTACT_SHEET);
+        mSections.insertSection(2, new PrintRange(prints, 4, prints.getCount()), HIGHLIGHTS);
+        mSwitch.setOnClickListener(this);
+        mSwitch.setVisibility(View.VISIBLE);
+        applyMode();
+    }
+
+    SectionAdapter adapter() {
+        return mSections;
+    }
+
+    boolean usesContactSheet() {
+        return mUniformGrid;
+    }
+
+    @Override
+    public void onClick(final View button) {
+        mUniformGrid = !mUniformGrid;
+        applyMode();
+    }
+
+    private void applyMode() {
+        mGallery.setSectionLayoutLookup(mUniformGrid ? UniformGrid.INSTANCE : this);
+        mSwitch.setText(
+                mUniformGrid ? R.string.gallery_use_chapters : R.string.gallery_use_contact_sheet);
+    }
+
+    private enum UniformGrid implements SectionLayoutLookup<Adapter> {
+        INSTANCE;
+
+        private final SectionLayout mGrid = SectionLayout.grid(4);
+
+        @Override
+        public SectionLayout layoutFor(final Adapter section) {
+            return mGrid;
+        }
     }
 
     @Override
