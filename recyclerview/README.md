@@ -55,6 +55,8 @@ chapter moves those starts to 5 and 13. Call `setPatternChapterStarts()` to
 resume continuous repetition. Reapply the chapter configuration when creating
 a new manager for saved data. [Standalone example](../docs/USAGE.md#restarting-a-mosaic-at-chapter-boundaries)
 
+For a `ConcatAdapter` whose children have different layouts, install a `SectionLayoutLookup<RecyclerView.Adapter<?>>` with `setSectionLayoutLookup`. The lookup chooses `SectionLayout.rows()`, `SectionLayout.grid(lanes)` or `SectionLayout.mosaic(groups...)` from the immediate child adapter. Each child starts a fresh section. Its count supplies the boundary, including after edits. The host’s orientation, tile ratio and spacing apply throughout. [Section layouts and fallback behavior](../docs/USAGE.md#different-layouts-in-one-collection)
+
 During scrolling, the layout manager reports up to two tiles at the next
 entering edge within one viewport of travel, with their pixel distance from
 the padded viewport. For a nested RecyclerView, it reports a pending target,

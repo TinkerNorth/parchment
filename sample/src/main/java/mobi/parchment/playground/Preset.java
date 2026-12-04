@@ -43,6 +43,13 @@ public enum Preset {
             R.string.preset_justified_prints_description,
             R.drawable.atlas_wharf,
             example(ViewKind.gridView, OrientationOption.vertical)),
+    gallerySections(
+            Group.views,
+            R.string.preset_gallery_sections,
+            R.string.preset_gallery_sections_description,
+            R.drawable.atlas_arch,
+            example(ViewKind.gridPatternView, OrientationOption.vertical)
+                    .ratio(RatioOption.inverseGolden)),
     chapterMosaics(
             Group.views,
             R.string.preset_chapter_mosaics,

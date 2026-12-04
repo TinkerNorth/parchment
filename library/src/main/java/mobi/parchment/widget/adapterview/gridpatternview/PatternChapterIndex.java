@@ -4,11 +4,12 @@
 package mobi.parchment.widget.adapterview.gridpatternview;
 
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
 
-/** Group boundaries for one template period and the occupied prefix of each chapter. */
+/** Indexes each chapter by its repeated template and the occupied prefix of its last group. */
 final class PatternChapterIndex {
-    private final Template mTemplate;
+    private final Template[] mTemplates;
     private final int[] mChapterItems;
     private final int[] mChapterGroups;
     private final long[] mChapterLines;
@@ -28,27 +29,73 @@ final class PatternChapterIndex {
     }
 
     PatternChapterIndex(final Template template, final int[] starts, final int itemCount) {
-        mTemplate = template;
-        mChapterItems = chapterItems(starts, itemCount);
-        mChapterGroups = new int[mChapterItems.length];
-        mChapterLines = new long[mChapterItems.length];
-        int longestChapter = 0;
-        for (int chapter = 1; chapter < mChapterItems.length; chapter++) {
-            final int length = mChapterItems[chapter] - mChapterItems[chapter - 1];
-            longestChapter = Math.max(longestChapter, length);
+        this(new Template[] {template}, chapterItems(starts, itemCount));
+    }
+
+    static PatternChapterIndex sections(
+            final Template fallback, final int[] counts, final SectionLayout[] layouts) {
+        if (counts.length != layouts.length) {
+            throw new IllegalArgumentException("Supply one layout per section");
         }
-        mBreadth = template.breadth(longestChapter);
-        for (int chapter = 0; chapter < mChapterItems.length - 1; chapter++) {
-            final int lastItem = mChapterItems[chapter + 1] - mChapterItems[chapter] - 1;
-            final int lastGroup = groupAt(mTemplate.mItems, lastItem);
-            final int lastTile = lastItem - (int) beforeGroup(mTemplate.mItems, lastGroup);
-            final int definition = lastGroup % mTemplate.mOccupiedLines.length;
+        final IdentityHashMap<SectionLayout, Integer> longest = new IdentityHashMap<>();
+        int occupied = 0;
+        long total = 0;
+        for (int i = 0; i < counts.length; i++) {
+            final int count = counts[i];
+            total += count;
+            if (count < 0 || total > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("Invalid combined section item count");
+            }
+            if (count == 0) continue;
+            occupied++;
+            final SectionLayout layout = layouts[i];
+            if (layout != null) {
+                final Integer previous = longest.get(layout);
+                if (previous == null || count > previous) longest.put(layout, count);
+            }
+        }
+        final Template[] templates = new Template[occupied];
+        final int[] items = new int[occupied + 1];
+        int chapter = 0;
+        for (int i = 0; i < counts.length; i++) {
+            final int size = counts[i];
+            if (size == 0) continue;
+            final SectionLayout layout = layouts[i];
+            templates[chapter] =
+                    layout == null
+                            ? fallback
+                            : layout.template(fallback.mVertical, longest.get(layout));
+            items[chapter + 1] = items[chapter] + size;
+            chapter++;
+        }
+        return new PatternChapterIndex(templates, items);
+    }
+
+    private PatternChapterIndex(final Template[] templates, final int[] items) {
+        mTemplates = templates;
+        mChapterItems = items;
+        mChapterGroups = new int[items.length];
+        mChapterLines = new long[items.length];
+        int breadth = 0;
+        for (int chapter = 0; chapter < items.length - 1; chapter++) {
+            final Template template = template(chapter);
+            final int length = items[chapter + 1] - items[chapter];
+            breadth = Math.max(breadth, template.breadth(length));
+            final int lastItem = length - 1;
+            final int lastGroup = groupAt(template.mItems, lastItem);
+            final int lastTile = lastItem - (int) beforeGroup(template.mItems, lastGroup);
+            final int definition = lastGroup % template.mDefinitions.length;
             mChapterGroups[chapter + 1] = mChapterGroups[chapter] + lastGroup + 1;
             mChapterLines[chapter + 1] =
                     mChapterLines[chapter]
-                            + beforeGroup(mTemplate.mLines, lastGroup)
-                            + mTemplate.mOccupiedLines[definition][lastTile];
+                            + beforeGroup(template.mLines, lastGroup)
+                            + template.mOccupiedLines[definition][lastTile];
         }
+        mBreadth = breadth;
+    }
+
+    private Template template(final int chapter) {
+        return mTemplates[mTemplates.length == 1 ? 0 : chapter];
     }
 
     private static int[] chapterItems(final int[] starts, final int itemCount) {
@@ -77,14 +124,14 @@ final class PatternChapterIndex {
         if (position < 0 || itemCount() == 0) return -1;
         final int bounded = Math.min(position, itemCount() - 1);
         final int chapter = atOrBefore(mChapterItems, bounded);
-        final int local = groupAt(mTemplate.mItems, bounded - mChapterItems[chapter]);
+        final int local = groupAt(template(chapter).mItems, bounded - mChapterItems[chapter]);
         return mChapterGroups[chapter] + local;
     }
 
     int first(final int group) {
         if (group == groupCount()) return itemCount();
         final int chapter = atOrBefore(mChapterGroups, group);
-        final long local = beforeGroup(mTemplate.mItems, group - mChapterGroups[chapter]);
+        final long local = beforeGroup(template(chapter).mItems, group - mChapterGroups[chapter]);
         return mChapterItems[chapter] + (int) local;
     }
 
@@ -94,16 +141,23 @@ final class PatternChapterIndex {
 
     int definitionIndex(final int group) {
         final int chapter = atOrBefore(mChapterGroups, group);
-        return (group - mChapterGroups[chapter]) % mTemplate.mOccupiedLines.length;
+        return definitionIndex(chapter, group);
+    }
+
+    GridPatternGroupDefinition definition(final int group) {
+        final int chapter = atOrBefore(mChapterGroups, group);
+        return template(chapter).mDefinitions[definitionIndex(chapter, group)];
+    }
+
+    private int definitionIndex(final int chapter, final int group) {
+        return (group - mChapterGroups[chapter]) % template(chapter).mDefinitions.length;
     }
 
     long line(final int group) {
-        return coordinate(mChapterLines, mTemplate.mLines, group);
-    }
-
-    private long coordinate(final long[] chapters, final long[] template, final int group) {
         final int chapter = atOrBefore(mChapterGroups, group);
-        return chapters[chapter] + beforeGroup(template, group - mChapterGroups[chapter]);
+        if (group == groupCount()) return mChapterLines[chapter];
+        final int local = group - mChapterGroups[chapter];
+        return mChapterLines[chapter] + beforeGroup(template(chapter).mLines, local);
     }
 
     private static long beforeGroup(final long[] starts, final int group) {
@@ -137,13 +191,17 @@ final class PatternChapterIndex {
 
     static final class Template {
         private final boolean mVertical;
+        private final GridPatternGroupDefinition[] mDefinitions;
         private final long[] mItems;
         private final long[] mLines;
         private final int[][] mOccupiedLines;
         private final int[][] mOccupiedBreadths;
 
+        private volatile MeasuredTemplate mMeasured;
+
         Template(final boolean vertical, final List<GridPatternGroupDefinition> definitions) {
             mVertical = vertical;
+            mDefinitions = definitions.toArray(new GridPatternGroupDefinition[0]);
             mItems = new long[definitions.size() + 1];
             mLines = new long[definitions.size() + 1];
             mOccupiedLines = new int[definitions.size()][];
@@ -171,6 +229,23 @@ final class PatternChapterIndex {
             }
         }
 
+        int firstGroupSize() {
+            return mOccupiedLines[0].length;
+        }
+
+        private MeasuredTemplate measure(final int breadth, final int spacing, final float ratio) {
+            final MeasuredTemplate cached = mMeasured;
+            if (cached != null && cached.mGeometry[0].matches(breadth, spacing, ratio))
+                return cached;
+            final PatternGeometry[] geometries = new PatternGeometry[mDefinitions.length];
+            for (int i = 0; i < geometries.length; i++) {
+                geometries[i] = mDefinitions[i].geometry(breadth, spacing, ratio);
+            }
+            final MeasuredTemplate result = measure(geometries, spacing);
+            mMeasured = result;
+            return result;
+        }
+
         MeasuredTemplate measure(final PatternGeometry[] geometries, final int spacing) {
             return new MeasuredTemplate(this, geometries, spacing);
         }
@@ -185,7 +260,15 @@ final class PatternChapterIndex {
     }
 
     Pixels measure(final MeasuredTemplate template) {
-        return new Pixels(this, template);
+        return new Pixels(this, new MeasuredTemplate[] {template});
+    }
+
+    Pixels measure(final int breadth, final int spacing, final float ratio) {
+        final MeasuredTemplate[] measured = new MeasuredTemplate[mTemplates.length];
+        for (int i = 0; i < measured.length; i++) {
+            measured[i] = mTemplates[i].measure(breadth, spacing, ratio);
+        }
+        return new Pixels(this, measured);
     }
 
     static final class MeasuredTemplate {
@@ -214,31 +297,44 @@ final class PatternChapterIndex {
 
     static final class Pixels {
         private final PatternChapterIndex mIndex;
-        private final long[] mTemplateStarts;
+        private final MeasuredTemplate[] mMeasured;
         private final long[] mChapterStarts;
 
-        private Pixels(final PatternChapterIndex index, final MeasuredTemplate template) {
+        private Pixels(final PatternChapterIndex index, final MeasuredTemplate[] measured) {
             mIndex = index;
-            mTemplateStarts = template.mStarts;
+            mMeasured = measured;
             mChapterStarts = new long[index.mChapterGroups.length];
             for (int chapter = 0; chapter < mChapterStarts.length - 1; chapter++) {
+                final MeasuredTemplate template = measured(chapter);
                 final int localLast =
                         index.mChapterGroups[chapter + 1] - index.mChapterGroups[chapter] - 1;
                 final int definition = localLast % template.mGeometry.length;
                 final int length = index.mChapterItems[chapter + 1] - index.mChapterItems[chapter];
                 final int lastTile =
-                        length - (int) beforeGroup(index.mTemplate.mItems, localLast) - 1;
+                        length - (int) beforeGroup(index.template(chapter).mItems, localLast) - 1;
                 final int extent = template.extent(definition, lastTile);
                 mChapterStarts[chapter + 1] =
                         mChapterStarts[chapter]
-                                + beforeGroup(mTemplateStarts, localLast)
+                                + beforeGroup(template.mStarts, localLast)
                                 + extent
                                 + template.mSpacing;
             }
         }
 
+        private MeasuredTemplate measured(final int chapter) {
+            return mMeasured[mMeasured.length == 1 ? 0 : chapter];
+        }
+
+        PatternGeometry geometry(final int group) {
+            final int chapter = atOrBefore(mIndex.mChapterGroups, group);
+            return measured(chapter).mGeometry[mIndex.definitionIndex(chapter, group)];
+        }
+
         long start(final int group) {
-            return mIndex.coordinate(mChapterStarts, mTemplateStarts, group);
+            final int chapter = atOrBefore(mIndex.mChapterGroups, group);
+            if (group == mIndex.groupCount()) return mChapterStarts[chapter];
+            final int local = group - mIndex.mChapterGroups[chapter];
+            return mChapterStarts[chapter] + beforeGroup(measured(chapter).mStarts, local);
         }
 
         int groupForPixel(final long pixel) {
@@ -246,7 +342,7 @@ final class PatternChapterIndex {
             if (last < 0 || pixel >= start(last)) return last;
             if (pixel < 0) return 0;
             final int chapter = atOrBefore(mChapterStarts, pixel);
-            final int local = groupAt(mTemplateStarts, pixel - mChapterStarts[chapter]);
+            final int local = groupAt(measured(chapter).mStarts, pixel - mChapterStarts[chapter]);
             return mIndex.mChapterGroups[chapter] + local;
         }
     }

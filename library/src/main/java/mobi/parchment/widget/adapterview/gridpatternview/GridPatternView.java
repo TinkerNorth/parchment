@@ -110,6 +110,16 @@ public class GridPatternView<ADAPTER extends Adapter>
         mGridPatternLayoutManager.setPatternChapterStarts(starts);
     }
 
+    /**
+     * Selects a layout for each nonempty immediate child of a SectionAdapter or for a single
+     * ordinary adapter. A null result uses this view's configured pattern. Section boundaries
+     * follow child counts while a lookup is installed. Set the lookup again to refresh its
+     * selections, or pass null to resume the configured pattern and manual chapter starts.
+     */
+    public void setSectionLayoutLookup(final SectionLayoutLookup<? super Adapter> lookup) {
+        mGridPatternLayoutManager.setSectionLayoutLookup(lookup);
+    }
+
     public void clear() {
         mGridPatternLayoutManager.clearGridPatternGroupDefinition();
     }

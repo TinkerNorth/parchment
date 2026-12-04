@@ -274,6 +274,37 @@ Calling `setPatternChapterStarts()` or passing zero alone restores the continuou
 sequence. Supply the same configuration when creating a replacement view. The
 [RecyclerView bridge](../recyclerview/README.md) accepts the same method.
 
+### Different layouts in one collection
+
+A `GridPatternView` can show an opening list, a regular grid and a mosaic in one scrolling collection. Compose the immediate child adapters with `SectionAdapter`, then call `setSectionLayoutLookup` on the view. The lookup receives the child adapter. Each section starts its layout at its own first item. If a three-item section uses a two-column grid, its third item occupies the first slot in the second row, and the next section starts below that row.
+
+```java
+final class GalleryLayouts implements SectionLayoutLookup<Adapter> {
+    private final Adapter mHighlights;
+    private final SectionLayout mMosaic;
+    private final SectionLayout mContacts = SectionLayout.grid(2);
+
+    GalleryLayouts(final Adapter highlights, final GridPatternGroupDefinition group) {
+        mHighlights = highlights;
+        mMosaic = SectionLayout.mosaic(group);
+    }
+
+    @Override
+    public SectionLayout layoutFor(final Adapter child) {
+        return child == mHighlights ? mMosaic : mContacts;
+    }
+}
+
+gallery.setSectionLayoutLookup(new GalleryLayouts(highlights, featuredGroup));
+gallery.setAdapter(sections);
+```
+
+The layout types are in `mobi.parchment.widget.adapterview.gridpatternview`. Use `SectionLayout.rows()` for one item across the available breadth, `grid(lanes)` for regular bands, and `mosaic(groups...)` for an authored sequence that repeats within the section. The view supplies the orientation, tile ratio and spacing. In a horizontal collection the regular bands are columns. Mosaic coordinates retain their declared top and left.
+
+An empty child contributes no space. Insertions and removals adjust section boundaries from the child counts. Nested composites count as one immediate child and a plain adapter forms one section. Return `null` for a child to use the host’s default pattern in that section. Reapply the lookup when changing your mapping independently of the section structure, including after a content-only edit. Clearing it with `setSectionLayoutLookup(null)` restores the host pattern and any configured chapter starts.
+
+The RecyclerView `PatternLayoutManager` accepts the same lookup for children of an AndroidX `ConcatAdapter`. [RecyclerView guide](../recyclerview/README.md)
+
 ### Masonry photo grids
 
 Use `mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView` for a finite vertical gallery. The columns have a fixed count (two by default). Items arrive in adapter order. Each goes in the column with the smallest occupied height, with ties going to the leftmost column. The configured spacing separates columns and consecutive items in the same column.
@@ -333,6 +364,8 @@ The catalog includes examples for the standalone layouts, adaptive grids, per-it
 **Masonry prints** displays the coastal artwork in two columns with its original aspect ratios. Follow the third print into the shorter column. Its top falls alongside the first print.
 
 **Justified prints** groups the same artwork into full-width rows. Resize the gallery to see the prints change rows.
+
+**Gallery sections** opens with one full-width print, continues with three photos in a two-column grid and then switches to a mosaic. All three sections scroll together.
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 

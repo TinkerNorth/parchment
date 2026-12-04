@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Patterned collections can mix full-width items, regular grids and repeating mosaics in one viewport with `setSectionLayoutLookup`. The native host uses the children of a `SectionAdapter`, and the RecyclerView bridge uses a `ConcatAdapter`. The **Gallery sections** example shows the three layouts together.
 - `JustifiedGridView` groups photos into full-width rows using adapter-provided aspect ratios and a preferred row height. The **Justified prints** sample shows how the rows regroup when the gallery resizes.
 - `MasonryGridView` lays out a vertical gallery in fixed columns. Each photo takes its height from the adapter’s aspect ratio and starts in the shortest column. The sample catalog includes **Masonry prints**.
 - Patterned collections can restart their tile sequence at chapter boundaries with `setPatternChapterStarts` on `GridPatternView` and the RecyclerView `PatternLayoutManager`. The **Chapter mosaics** sample shows Winter’s opening tile staying featured as Autumn gains or loses a print.

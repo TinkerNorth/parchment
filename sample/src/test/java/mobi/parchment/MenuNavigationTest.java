@@ -371,6 +371,41 @@ public class MenuNavigationTest {
         return count;
     }
 
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void sectionPrintsShowAFullWidthOpeningAPartialGridAndAMosaic() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Gallery sections").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        resizeGallery(gallery, 264);
+        final View opening = sectionPrint(gallery, 0);
+        final int width = gallery.getWidth() - gallery.getPaddingLeft() - gallery.getPaddingRight();
+        assertThat(opening.getWidth()).isEqualTo(width);
+        final View pair = sectionPrint(gallery, 1);
+        final View second = sectionPrint(gallery, 2);
+        assertThat(pair.getTop()).isEqualTo(second.getTop());
+        assertThat(pair.getWidth() + 8 + second.getWidth()).isEqualTo(width);
+        final View partial = sectionPrint(gallery, 3);
+        final View lead = sectionPrint(gallery, 4);
+        assertThat(partial.getLeft()).isEqualTo(pair.getLeft());
+        assertThat(lead.getTop()).isGreaterThan(partial.getBottom());
+        assertThat(lead.getWidth()).isGreaterThan(partial.getWidth());
+        assertThat(showXml(demo)).contains("setSectionLayoutLookup");
+    }
+
+    private static View sectionPrint(final GridPatternView<?> gallery, final int position) {
+        for (int i = 0; i < gallery.getChildCount(); i++) {
+            final View child = gallery.getChildAt(i);
+            if (gallery.getPositionForView(child) == position) return child;
+        }
+        throw new AssertionError("Missing section print " + position);
+    }
+
     private static String showXml(final DemoActivity demo) {
         demo.findViewById(R.id.demo_show_xml).performClick();
         final Dialog dialog = ShadowDialog.getLatestDialog();

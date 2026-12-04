@@ -28,16 +28,33 @@ public final class PlaygroundXml {
     private PlaygroundXml() {}
 
     public static String of(final PlaygroundOptions options, final Resources resources) {
+        return of(options, resources, null);
+    }
+
+    public static String of(
+            final PlaygroundOptions options, final Resources resources, final Preset preset) {
+        if (preset != null && preset.usesPhotoRatios()) return photoGrid(preset, resources);
         final StringBuilder xml = new StringBuilder();
         appendOpeningTag(xml, options.getViewKind().getXmlTag());
         appendSharedAttributes(xml, options, resources);
         appendGridAttributes(xml, options, resources);
         appendGridPatternAttributes(xml, options, resources);
-        appendClosingTag(xml, options);
+        xml.append(CLOSING_TAG);
+        if (preset == Preset.gallerySections) {
+            xml.append(
+                    "\n"
+                        + "<!-- GallerySections installs full-width rows, a two-column grid and a"
+                        + " mosaic with setSectionLayoutLookup. -->");
+        } else if (options.getViewKind() == ViewKind.gridPatternView) {
+            xml.append('\n')
+                    .append(PATTERN_COMMENT_START)
+                    .append(options.getPattern().name())
+                    .append(PATTERN_COMMENT_END);
+        }
         return xml.toString();
     }
 
-    public static String photoGrid(final Preset preset, final Resources resources) {
+    private static String photoGrid(final Preset preset, final Resources resources) {
         final PlaygroundOptions options = preset.getOptions();
         final StringBuilder xml = new StringBuilder();
         if (preset == Preset.justifiedPrints) {
@@ -124,17 +141,6 @@ public final class PlaygroundXml {
         final boolean isGridPatternView = options.getViewKind() == ViewKind.gridPatternView;
         if (isGridPatternView) {
             parchment(xml, "ratio", ratio(resources, options.getRatio().getFloatResourceId()));
-        }
-    }
-
-    private static void appendClosingTag(final StringBuilder xml, final PlaygroundOptions options) {
-        xml.append(CLOSING_TAG);
-        final boolean isGridPatternView = options.getViewKind() == ViewKind.gridPatternView;
-        if (isGridPatternView) {
-            xml.append('\n')
-                    .append(PATTERN_COMMENT_START)
-                    .append(options.getPattern().name())
-                    .append(PATTERN_COMMENT_END);
         }
     }
 
