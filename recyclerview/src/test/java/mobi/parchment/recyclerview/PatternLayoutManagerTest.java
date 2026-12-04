@@ -4,8 +4,10 @@
 package mobi.parchment.recyclerview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,7 +20,9 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
@@ -29,6 +33,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
 public final class PatternLayoutManagerTest {
@@ -73,23 +78,21 @@ public final class PatternLayoutManagerTest {
         mosaic.mCount = 3;
         final ConcatAdapter collection = new ConcatAdapter(mRows, captions, mosaic);
         mLayout = manager(true);
-        final List<RecyclerView.Adapter<?>> lookups = new ArrayList<>();
-        mLayout.setSectionLayoutLookup(child -> {
-            lookups.add(child);
-            if (child == captions) return SectionLayout.grid(2);
-            return child == mRows ? SectionLayout.rows() : null;
-        });
+        final RecordingLookup lookup = new RecordingLookup(null);
+        lookup.mLayouts.put(mRows, SectionLayout.rows());
+        lookup.mLayouts.put(captions, SectionLayout.grid(2));
+        mLayout.setSectionLayoutLookup(lookup);
         mount(true, collection);
         assertBounds(0, 5, 3, 105, 103);
         assertBounds(1, 5, 107, 53, 155);
         assertBounds(2, 57, 107, 105, 155);
         assertCaption(1, 0);
         assertThat(mLayout.getRowCountForAccessibility(null, new ItemState(12))).isEqualTo(8);
-        final int resolved = lookups.size();
+        final int resolved = lookup.mCalls.size();
         mView.scrollBy(0, 45);
         mView.scrollBy(0, -45);
-        assertThat(lookups).hasSize(resolved);
-        assertThat(lookups).contains(mRows, captions, mosaic);
+        assertThat(lookup.mCalls).hasSize(resolved);
+        assertThat(lookup.mCalls).contains(mRows, captions, mosaic);
         mLayout.scrollToPosition(9);
         layout(true);
         assertThat(mLayout.findViewByPosition(9).getWidth()).isEqualTo(48);
@@ -103,6 +106,153 @@ public final class PatternLayoutManagerTest {
     }
 
     @Test
+    public void replacingTheLookupInsideItsFirstCallUsesTheReplacementForThisLayout() {
+        verifyChangedLookup(new GridLookup(2));
+        assertBounds(0, 5, 3, 53, 51);
+        assertBounds(1, 57, 3, 105, 51);
+    }
+
+    @Test
+    public void clearingTheLookupInsideItsFirstCallResumesTheManualChapterStarts() {
+        verifyChangedLookup(null);
+        assertBounds(0, 5, 3, 53, 51);
+        assertBounds(1, 5, 55, 53, 103);
+    }
+
+    private void verifyChangedLookup(final SectionLayoutLookup<RecyclerView.Adapter<?>> next) {
+        mRows.mCount = 2;
+        final Rows tail = new Rows();
+        tail.mCount = 5;
+        mLayout = manager(true);
+        mLayout.setPatternChapterStarts(1);
+        final ReplacingLookup old = new ReplacingLookup(mLayout, next);
+        mLayout.setSectionLayoutLookup(old);
+        mount(true, new ConcatAdapter(mRows, tail));
+        assertThat(old.mCalls).isEqualTo(1);
+    }
+
+    @Test
+    public void clearingTheLookupFromAChildCountSkipsAllOldLookupsInNestedPrefetch() {
+        final ClearingRows lead = new ClearingRows();
+        mRows.mCount = 2;
+        mLayout = manager(true);
+        mLayout.setPatternChapterStarts(1);
+        final ConcatAdapter collection = new ConcatAdapter(lead, mRows);
+        mount(true, collection);
+        final RecordingLookup old = new RecordingLookup(SectionLayout.rows());
+        mLayout.setSectionLayoutLookup(old);
+        lead.mManager = mLayout;
+        final Registry initial = new Registry();
+        mLayout.collectInitialPrefetchPositions(collection.getItemCount(), initial);
+        assertThat(old.mCalls).isEmpty();
+        assertThat(initial.mPositions).containsExactly(0);
+        layout(true);
+        assertBounds(1, 5, 55, 53, 103);
+    }
+
+    private static final class ClearingRows extends Rows {
+        PatternLayoutManager mManager;
+
+        @Override
+        public int getItemCount() {
+            if (mManager != null) {
+                mManager.setSectionLayoutLookup(null);
+                mManager = null;
+            }
+            return super.getItemCount();
+        }
+    }
+
+    @Test
+    public void repeatedlyReplacingTheLookupStopsAfterTwoReadsAndRetriesAtTheNextLayout() {
+        mRows.mCount = 2;
+        final Rows tail = new Rows();
+        tail.mCount = 5;
+        mLayout = manager(true);
+        mount(true, new ConcatAdapter(mRows, tail));
+        final ShadowLooper main = shadowOf(Looper.getMainLooper());
+        main.idleFor(100, TimeUnit.MILLISECONDS);
+        final RefreshingLookup lookup = new RefreshingLookup(mLayout);
+        mLayout.setSectionLayoutLookup(lookup);
+        for (int task = 0; task < 30 && lookup.mCalls == 0; task++) main.runOneTask();
+        assertThat(lookup.mCalls).isEqualTo(2);
+        final int width = mView.getWidth() - mView.getPaddingLeft() - mView.getPaddingRight();
+        assertThat(mLayout.findViewByPosition(0).getWidth()).isLessThan(width);
+        lookup.mChanging = false;
+        main.idleFor(100, TimeUnit.MILLISECONDS);
+        assertThat(mLayout.findViewByPosition(0).getWidth()).isEqualTo(width);
+    }
+
+    private static final class RecordingLookup
+            implements SectionLayoutLookup<RecyclerView.Adapter<?>> {
+        final List<RecyclerView.Adapter<?>> mCalls = new ArrayList<>();
+        final IdentityHashMap<RecyclerView.Adapter<?>, SectionLayout> mLayouts =
+                new IdentityHashMap<>();
+        final SectionLayout mFallback;
+
+        RecordingLookup(final SectionLayout fallback) {
+            mFallback = fallback;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final RecyclerView.Adapter<?> child) {
+            mCalls.add(child);
+            return mLayouts.containsKey(child) ? mLayouts.get(child) : mFallback;
+        }
+    }
+
+    private static final class GridLookup implements SectionLayoutLookup<RecyclerView.Adapter<?>> {
+        int mLanes;
+
+        GridLookup(final int lanes) {
+            mLanes = lanes;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final RecyclerView.Adapter<?> child) {
+            return SectionLayout.grid(mLanes);
+        }
+    }
+
+    private static final class RefreshingLookup
+            implements SectionLayoutLookup<RecyclerView.Adapter<?>> {
+        final PatternLayoutManager mManager;
+        int mCalls;
+        boolean mChanging = true;
+
+        RefreshingLookup(final PatternLayoutManager manager) {
+            mManager = manager;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final RecyclerView.Adapter<?> child) {
+            mCalls++;
+            if (mChanging) mManager.setSectionLayoutLookup(this);
+            return SectionLayout.rows();
+        }
+    }
+
+    private static final class ReplacingLookup
+            implements SectionLayoutLookup<RecyclerView.Adapter<?>> {
+        private final PatternLayoutManager mManager;
+        private final SectionLayoutLookup<RecyclerView.Adapter<?>> mNext;
+        private int mCalls;
+
+        ReplacingLookup(
+                final PatternLayoutManager manager,
+                final SectionLayoutLookup<RecyclerView.Adapter<?>> next) {
+            mManager = manager;
+            mNext = next;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final RecyclerView.Adapter<?> child) {
+            if (++mCalls == 1) mManager.setSectionLayoutLookup(mNext);
+            return SectionLayout.rows();
+        }
+    }
+
+    @Test
     public void sameSizeChildReplacementRefreshesPrefetchWithoutChangingAttachedGeometry() {
         final Rows first = new Rows();
         first.mCount = 2;
@@ -111,8 +261,9 @@ public final class PatternLayoutManagerTest {
         mRows.mCount = 10;
         final ConcatAdapter collection = new ConcatAdapter(first, mRows);
         mLayout = manager(true);
-        mLayout.setSectionLayoutLookup(
-                child -> child == replacement ? SectionLayout.grid(2) : SectionLayout.rows());
+        final RecordingLookup lookup = new RecordingLookup(SectionLayout.rows());
+        lookup.mLayouts.put(replacement, SectionLayout.grid(2));
+        mLayout.setSectionLayoutLookup(lookup);
         mount(true, collection);
         assertBounds(0, 5, 3, 105, 103);
         collection.removeAdapter(first);
@@ -145,7 +296,7 @@ public final class PatternLayoutManagerTest {
         tail.mCount = 10;
         final ConcatAdapter collection = new ConcatAdapter(lead, album, tail);
         mLayout = manager(true);
-        mLayout.setSectionLayoutLookup(child -> SectionLayout.grid(2));
+        mLayout.setSectionLayoutLookup(new GridLookup(2));
         mount(true, collection);
         mLayout.scrollToPosition(10);
         layout(true);
@@ -167,9 +318,7 @@ public final class PatternLayoutManagerTest {
     @Test
     public void aFullChildRefreshRestoresItsStableIdAndReapplyingALookupReplacesItsRules() {
         final StableRows photos = new StableRows();
-        final int[] lanes = {2};
-        final SectionLayoutLookup<RecyclerView.Adapter<?>> lookup =
-                child -> SectionLayout.grid(lanes[0]);
+        final GridLookup lookup = new GridLookup(2);
         mLayout = manager(true);
         mLayout.setSectionLayoutLookup(lookup);
         mount(true, photos);
@@ -182,7 +331,7 @@ public final class PatternLayoutManagerTest {
         layout(true);
         assertBounds(14, 5, -8, 53, 40);
         assertThat(mView.findViewHolderForAdapterPosition(14).getItemId()).isEqualTo(12);
-        lanes[0] = 1;
+        lookup.mLanes = 1;
         photos.notifyItemChanged(14);
         final Registry registry = new Registry();
         mLayout.collectInitialPrefetchPositions(photos.getItemCount(), registry);
@@ -210,7 +359,7 @@ public final class PatternLayoutManagerTest {
     @Test
     public void changingManagersOnADetachedHostReleasesAdapterObservation() {
         mLayout = manager(true);
-        mLayout.setSectionLayoutLookup(child -> SectionLayout.rows());
+        mLayout.setSectionLayoutLookup(new GridLookup(1));
         mView.setAdapter(mRows);
         mView.setLayoutManager(mLayout);
         layout(112, 212);

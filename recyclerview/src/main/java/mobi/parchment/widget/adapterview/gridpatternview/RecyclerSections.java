@@ -14,26 +14,43 @@ final class RecyclerSections {
     private final int[] mStarts;
     final PatternChapterIndex mIndex;
 
-    RecyclerSections(
-            final RecyclerView.Adapter<?> adapter,
-            final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup,
-            final PatternChapterIndex.Template fallback) {
-        mChildren =
-                adapter instanceof ConcatAdapter
-                        ? ((ConcatAdapter) adapter).getAdapters()
-                        : Collections.singletonList(adapter);
-        final int[] counts = new int[mChildren.size()];
-        final SectionLayout[] layouts = new SectionLayout[counts.length];
-        mStarts = new int[counts.length + 1];
-        for (int section = 0; section < counts.length; section++) {
-            final RecyclerView.Adapter<?> child = mChildren.get(section);
-            counts[section] = child.getItemCount();
-            mStarts[section + 1] = mStarts[section] + counts[section];
+    private RecyclerSections(
+            final List<? extends RecyclerView.Adapter<?>> children,
+            final int[] starts,
+            final PatternChapterIndex index) {
+        mChildren = children;
+        mStarts = starts;
+        mIndex = index;
+    }
+
+    /** A lookup or child count can reconfigure the manager before this snapshot is complete. */
+    static final class Read {
+        boolean mCancelled;
+
+        RecyclerSections read(
+                final RecyclerView.Adapter<?> adapter,
+                final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup,
+                final PatternChapterIndex.Template fallback,
+                final int count) {
+            mCancelled = false;
+            if (adapter.getItemCount() != count || mCancelled) return null;
+            final List<? extends RecyclerView.Adapter<?>> children =
+                    adapter instanceof ConcatAdapter
+                            ? ((ConcatAdapter) adapter).getAdapters()
+                            : Collections.singletonList(adapter);
+            final int[] counts = new int[children.size()];
+            final SectionLayout[] layouts = new SectionLayout[counts.length];
+            final int[] starts = new int[counts.length + 1];
+            for (int section = 0; section < counts.length && !mCancelled; section++) {
+                final RecyclerView.Adapter<?> child = children.get(section);
+                counts[section] = child.getItemCount();
+                starts[section + 1] = starts[section] + counts[section];
+                if (!mCancelled && counts[section] > 0) layouts[section] = lookup.layoutFor(child);
+            }
+            if (mCancelled || starts[counts.length] != count) return null;
+            return new RecyclerSections(
+                    children, starts, PatternChapterIndex.sections(fallback, counts, layouts));
         }
-        for (int section = 0; section < counts.length; section++) {
-            if (counts[section] != 0) layouts[section] = lookup.layoutFor(mChildren.get(section));
-        }
-        mIndex = PatternChapterIndex.sections(fallback, counts, layouts);
     }
 
     int sectionAt(final int position) {

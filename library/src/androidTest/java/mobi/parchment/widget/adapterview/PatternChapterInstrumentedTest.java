@@ -16,7 +16,6 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
-import android.widget.Adapter;
 import android.widget.TextView;
 import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -112,55 +111,76 @@ public final class PatternChapterInstrumentedTest {
     @Test
     public void replacingLookupOnFirstChildUsesOnlyTheReplacementForTheRemainingSections()
             throws InterruptedException {
-        final ReplaceLookup replacement = new ReplaceLookup();
+        verifyReplacement(false);
+    }
+
+    @Test
+    public void recyclerReplacingLookupOnFirstChildUsesOnlyTheReplacementForTheRemainingSections()
+            throws InterruptedException {
+        verifyReplacement(true);
+    }
+
+    private void verifyReplacement(final boolean recycler) throws InterruptedException {
+        final ReplaceLookup replacement = new ReplaceLookup(recycler);
         mActivity.getScenario().onActivity(replacement);
         final boolean laidOut = replacement.mPair.mLaidOut.await(5, TimeUnit.SECONDS);
         mActivity.getScenario().onActivity(new CheckReplacement(replacement, laidOut));
     }
 
     private static final class ReplaceLookup
-            implements ActivityAction<HarnessActivity>, SectionLayoutLookup<Adapter> {
-        private final EditSections mFixture = new EditSections(false, true);
-        private final List<Adapter> mOldCalls = new ArrayList<>();
+            implements ActivityAction<HarnessActivity>, SectionLayoutLookup<Object> {
+        private final EditSections mFixture;
+        private final List<Object> mOldCalls = new ArrayList<>();
         private final PairAfterTraversal mPair = new PairAfterTraversal();
-        private GridPatternView<?> mGrid;
+
+        ReplaceLookup(final boolean recycler) {
+            mFixture = new EditSections(recycler, true);
+        }
 
         @Override
         public void perform(final HarnessActivity activity) {
             mFixture.mount(activity);
-            mGrid = (GridPatternView<?>) mFixture.mHost;
-            mGrid.getLayoutParams().width = 128;
-            mPair.mGrid = mGrid;
-            mGrid.setSectionLayoutLookup(this);
+            mFixture.mHost.getLayoutParams().width = 128;
+            mPair.mHost = mFixture.mHost;
+            install(this);
+        }
+
+        private void install(final SectionLayoutLookup<Object> lookup) {
+            if (mFixture.mHost instanceof RecyclerView) {
+                final RecyclerView host = (RecyclerView) mFixture.mHost;
+                ((PatternLayoutManager) host.getLayoutManager()).setSectionLayoutLookup(lookup);
+            } else {
+                ((GridPatternView<?>) mFixture.mHost).setSectionLayoutLookup(lookup);
+            }
         }
 
         @Override
-        public SectionLayout layoutFor(final Adapter child) {
+        public SectionLayout layoutFor(final Object child) {
             mOldCalls.add(child);
-            if (mOldCalls.size() == 1) mGrid.setSectionLayoutLookup(mPair);
+            if (mOldCalls.size() == 1) install(mPair);
             return SectionLayout.rows();
         }
     }
 
     private static final class PairAfterTraversal
-            implements SectionLayoutLookup<Adapter>, ViewTreeObserver.OnGlobalLayoutListener {
+            implements SectionLayoutLookup<Object>, ViewTreeObserver.OnGlobalLayoutListener {
         private final CountDownLatch mLaidOut = new CountDownLatch(1);
         private final SectionLayout mLayout = SectionLayout.grid(2);
-        private GridPatternView<?> mGrid;
+        private ViewGroup mHost;
         private boolean mRegistered;
 
         @Override
-        public SectionLayout layoutFor(final Adapter child) {
+        public SectionLayout layoutFor(final Object child) {
             if (!mRegistered) {
                 mRegistered = true;
-                mGrid.getViewTreeObserver().addOnGlobalLayoutListener(this);
+                mHost.getViewTreeObserver().addOnGlobalLayoutListener(this);
             }
             return mLayout;
         }
 
         @Override
         public void onGlobalLayout() {
-            mGrid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            mHost.getViewTreeObserver().removeOnGlobalLayoutListener(this);
             mLaidOut.countDown();
         }
     }
@@ -176,8 +196,7 @@ public final class PatternChapterInstrumentedTest {
 
         @Override
         public void perform(final HarnessActivity activity) {
-            final SectionAdapter sections = (SectionAdapter) mReplacement.mGrid.getAdapter();
-            assertEquals(Arrays.asList(sections.getSectionAdapter(0)), mReplacement.mOldCalls);
+            assertEquals(Arrays.asList(mReplacement.mFixture.mOpening), mReplacement.mOldCalls);
             assertTrue("Framework laid out the replacement", mLaidOut);
             mReplacement.mFixture.assertTile(0, 10, 0, 0, 62, 62);
             mReplacement.mFixture.assertTile(2, 21, 66, 66, 62, 62);
@@ -197,6 +216,7 @@ public final class PatternChapterInstrumentedTest {
         private final Prints mNativeGrid = new Prints(mGridIds);
         private final Photos mRecyclerGrid = new Photos(mGridIds);
         private ViewGroup mHost;
+        private Object mOpening;
 
         EditSections(final boolean recycler, final boolean vertical) {
             mRecycler = recycler;
@@ -221,6 +241,7 @@ public final class PatternChapterInstrumentedTest {
                 host.setLayoutManager(layout);
                 host.setItemAnimator(null);
                 final Photos opening = new Photos(intro);
+                mOpening = opening;
                 final Photos highlights = new Photos(mosaic);
                 final ConcatAdapter.Config config =
                         new ConcatAdapter.Config.Builder()
@@ -241,6 +262,7 @@ public final class PatternChapterInstrumentedTest {
                         layout.findViewById(R.id.parchment_view);
                 final SectionAdapter sections = new SectionAdapter(3, true);
                 final Prints opening = new Prints(intro);
+                mOpening = opening;
                 final Prints highlights = new Prints(mosaic);
                 sections.insertSection(0, opening);
                 sections.insertSection(1, mNativeGrid);

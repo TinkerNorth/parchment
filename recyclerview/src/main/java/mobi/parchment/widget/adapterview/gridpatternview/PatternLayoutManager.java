@@ -23,6 +23,7 @@ import java.util.List;
 /** Finite, repeating Parchment tile groups for an AndroidX RecyclerView. */
 public final class PatternLayoutManager extends RecyclerView.LayoutManager
         implements RecyclerView.SmoothScroller.ScrollVectorProvider {
+    private static final int SECTION_READ_ATTEMPTS = 2;
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
     private final boolean mVertical;
@@ -36,6 +37,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private RecyclerView.Adapter<?> mAdapter;
     private SectionLayoutLookup<? super RecyclerView.Adapter<?>> mLookup;
     private final RecyclerSections.Watch mSectionWatch = new RecyclerSections.Watch();
+    private RecyclerSections.Read mSectionRead;
+    private RetrySections mRetrySections;
     private RecyclerSections mRequestedSections;
     private RecyclerSections mLayoutSections;
     private int mAnchorSection;
@@ -117,6 +120,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void invalidateIndex() {
+        if (mSectionRead != null) mSectionRead.mCancelled = true;
         mRequestedVersion++;
         mRequestedIndex = null;
         mRequestedSections = null;
@@ -130,6 +134,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private PatternChapterIndex requestedIndex(final int count) {
+        if (mSectionRead != null) return new PatternChapterIndex(mTemplate, mChapterStarts, count);
         if (mLookup != null && mAdapter != null && sectionDataPending()) {
             invalidateIndex();
             if (isAttachedToWindow()) mSectionWatch.observe(mAdapter);
@@ -140,23 +145,60 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mRequestedSections = mLayoutSections;
             mRequestedIndex = mLayoutIndex;
         } else if (mRequestedIndex == null || mRequestedIndex.itemCount() != count) {
-            mRequestedSections =
-                    mLookup != null && mAdapter != null && mAdapter.getItemCount() == count
-                            ? new RecyclerSections(mAdapter, mLookup, mTemplate)
-                            : null;
-            mRequestedIndex =
+            mRequestedSections = readSections(count);
+            final PatternChapterIndex index =
                     mRequestedSections == null
                             ? new PatternChapterIndex(mTemplate, mChapterStarts, count)
                             : mRequestedSections.mIndex;
+            // An unfinished section read supplies geometry for this call only.
+            if (mRequestedSections == null && mLookup != null) return index;
+            mRequestedIndex = index;
         }
         return mRequestedIndex;
     }
 
+    private RecyclerSections readSections(final int count) {
+        if (mLookup == null || mAdapter == null) return null;
+        mSectionRead = new RecyclerSections.Read();
+        try {
+            for (int attempt = 0; attempt < SECTION_READ_ATTEMPTS; attempt++) {
+                final RecyclerSections sections =
+                        mSectionRead.read(mAdapter, mLookup, mTemplate, count);
+                if (!mSectionRead.mCancelled || mLookup == null || mAdapter == null)
+                    return sections;
+            }
+            // RecyclerView intercepts immediate layout requests during onLayoutChildren.
+            if (mRetrySections == null) mRetrySections = new RetrySections(this);
+            removeCallbacks(mRetrySections);
+            postOnAnimation(mRetrySections);
+            return null;
+        } finally {
+            mSectionRead = null;
+        }
+    }
+
+    private static final class RetrySections implements Runnable {
+        private final PatternLayoutManager mManager;
+
+        RetrySections(final PatternLayoutManager manager) {
+            mManager = manager;
+        }
+
+        @Override
+        public void run() {
+            if (mManager.mLookup != null && mManager.mLayoutVersion != mManager.mRequestedVersion) {
+                mManager.requestLayout();
+            }
+        }
+    }
+
     private void measurePattern(final int breadth) {
         final PatternChapterIndex index = requestedIndex(mCount);
-        if (mRecoverSectionAnchor && mLayoutSections != null && mRequestedSections != null) {
+        final RecyclerSections sections = mRequestedSections;
+        final long version = mRequestedIndex == index ? mRequestedVersion : -1;
+        if (mRecoverSectionAnchor && mLayoutSections != null && sections != null) {
             mAnchor =
-                    mRequestedSections.restore(
+                    sections.restore(
                             mLayoutSections.child(mAnchorSection),
                             mAnchorLocal,
                             mAnchorId,
@@ -165,8 +207,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mRecoverSectionAnchor = false;
         if (mLayoutIndex == index && mBreadth == breadth) return;
         mBreadth = breadth;
-        mLayoutVersion = mRequestedVersion;
-        mLayoutSections = mRequestedSections;
+        mLayoutVersion = version;
+        mLayoutSections = sections;
         mLayoutIndex = index;
         mPixels = index.measure(breadth, mSpacing, mRatio);
     }
@@ -190,6 +232,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void onDetachedFromWindow(
             final RecyclerView host, final RecyclerView.Recycler recycler) {
         super.onDetachedFromWindow(host, recycler);
+        if (mRetrySections != null) removeCallbacks(mRetrySections);
         mSectionWatch.observe(null);
     }
 
