@@ -40,6 +40,11 @@ Or in a version catalog:
 parchment = { group = "mobi.parchment", name = "parchment", version = "2.4.0" }
 ```
 
+Both the core library and the optional RecyclerView bridge support devices
+running Android 5.0 (API 21) or later. Both AARs require the consuming app to
+build with `compileSdk` 37 or later. An app can compile with SDK 37 and keep
+`minSdk` 21. Its `targetSdk` is a separate application setting.
+
 2.0 is a breaking upgrade from 1.6.x: every XML attribute gained a
 `parchment_` prefix, and a few `protected` hooks changed shape. The class
 names and packages are unchanged. [`CHANGELOG.md`](CHANGELOG.md) lists every
@@ -88,8 +93,8 @@ Tap a named layout or behavior to try its rules immediately. **Center snap**, fo
 
 ## Building from source
 
-The library supports Android API 21 and later. Install the SDK declared in
-[the version catalog](gradle/libs.versions.toml) and use a JDK 17+ launcher.
+Install the SDK declared in [the version catalog](gradle/libs.versions.toml)
+and use a JDK 17+ launcher.
 Gradle provisions the JDK 21 daemon. Run `./gradlew :library:assembleRelease` to
 build the AAR, or `./gradlew :sample:installDebug` to install the playground.
 
