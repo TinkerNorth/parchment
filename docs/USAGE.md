@@ -794,6 +794,25 @@ stands.
 
 ## Paging
 
+### Fragment pages and tabs
+
+For a photo strip or magazine spread, Parchment pages the adapter's views by
+cell or by viewport. For sibling screens such as Albums and Favorites, put
+an AndroidX `ViewPager2` in the host activity or fragment. A
+`FragmentStateAdapter` creates each screen fragment and manages its saved
+state as pages leave and return. Each page can contain its own Parchment
+collection. Give the collection a view ID so Android can restore its view
+state. If pages can move or disappear, implement both `getItemId(position)`
+and `containsItem(id)` using stable screen IDs. [AndroidX fragment adapter](https://developer.android.com/reference/androidx/viewpager2/adapter/FragmentStateAdapter)
+
+To show tabs, install the pager adapter, then attach a Material
+`TabLayoutMediator` that gives each tab its screen title. Detach the mediator
+when the host fragment destroys its view. This keeps swipes and tab selection
+in sync through the pager and lets the collection manage scrolling within
+each screen. [Android tab and swipe example](https://developer.android.com/guide/navigation/navigation-swipe-view-2) · [Mediator lifecycle](https://developer.android.com/reference/com/google/android/material/tabs/TabLayoutMediator)
+
+### Paging through adapter cells
+
 `parchment_isViewPager="true"` turns a completed gesture into a page, however
 far the finger travelled. `parchment_viewPagerInterval` says how far a page is,
 and it carries two kinds of value in the way `layout_width` carries a dimension
