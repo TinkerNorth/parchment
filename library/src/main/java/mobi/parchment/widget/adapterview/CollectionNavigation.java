@@ -45,7 +45,10 @@ final class CollectionNavigation {
             if (!along) return false;
             target = firstEnabled(forward);
         } else {
-            target = neighbor(source, horizontal, forward, along);
+            target =
+                    mLayout instanceof SpatialLayout
+                            ? ((SpatialLayout) mLayout).neighbor(source, direction)
+                            : neighbor(source, horizontal, forward, along);
         }
         if (target == LayoutManager.INVALID_POSITION) return false;
         mView.focusItem(target, direction);

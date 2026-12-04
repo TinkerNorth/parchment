@@ -14,6 +14,8 @@
     <string name="preset_grid_view_description">Scroll through two prints in each row.</string>
     <string name="preset_chapter_mosaics">Chapter mosaics</string>
     <string name="preset_chapter_mosaics_description">Add a print to Autumn. Winter still opens with its featured Spruce Reach photograph.</string>
+    <string name="preset_masonry_prints">Masonry prints</string>
+    <string name="preset_masonry_prints_description">Browse coastal prints at their original proportions. Each print joins the shorter column.</string>
     <string name="preset_adaptive_grid">Adaptive grid</string>
     <string name="preset_adaptive_grid_description">Resize the gallery to fit more or fewer columns of prints.</string>
     <string name="preset_featured_prints">Featured prints</string>

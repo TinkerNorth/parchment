@@ -312,6 +312,30 @@ public class MenuNavigationTest {
         assertThat(showXml(demo)).contains("setSpanSizeLookup");
     }
 
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void masonryPrintsUsesArtworkDimensionsAndFillsTheShorterColumn() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Masonry prints").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final ViewGroup gallery = demo.findViewById(R.id.parchment_view);
+        resizeGallery(gallery, 300);
+        final View first = gallery.getChildAt(0);
+        final View second = gallery.getChildAt(1);
+        final View third = gallery.getChildAt(2);
+        assertThat(first.getTop()).isEqualTo(second.getTop());
+        assertThat(first.getHeight()).isEqualTo(Math.round(first.getWidth() * 724f / 480f));
+        assertThat(second.getHeight()).isEqualTo(Math.round(second.getWidth() * 724f / 510f));
+        assertThat(third.getLeft()).isEqualTo(second.getLeft());
+        assertThat(third.getTop()).isEqualTo(second.getBottom() + 8);
+        assertThat(showXml(demo))
+                .contains("MasonryGridView", "parchment_numberOfViewsPerCell=\"2\"");
+    }
+
     private static String showXml(final DemoActivity demo) {
         demo.findViewById(R.id.demo_show_xml).performClick();
         final Dialog dialog = ShadowDialog.getLatestDialog();

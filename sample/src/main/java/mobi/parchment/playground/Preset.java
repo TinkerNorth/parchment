@@ -31,6 +31,12 @@ public enum Preset {
             example(ViewKind.gridPatternView, OrientationOption.horizontal)
                     .ratio(RatioOption.inverseGolden)
                     .pattern(PatternOption.mosaic)),
+    masonryPrints(
+            Group.views,
+            R.string.preset_masonry_prints,
+            R.string.preset_masonry_prints_description,
+            R.drawable.atlas_stacks,
+            example(ViewKind.gridView, OrientationOption.vertical)),
     chapterMosaics(
             Group.views,
             R.string.preset_chapter_mosaics,

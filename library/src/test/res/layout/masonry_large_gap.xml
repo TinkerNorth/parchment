@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/masonry_gap"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    p:parchment_numberOfViewsPerCell="1"
+    p:parchment_cellSpacing="1000000px" />

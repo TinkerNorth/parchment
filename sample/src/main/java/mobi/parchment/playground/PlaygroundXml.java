@@ -7,6 +7,7 @@ import android.content.res.Resources;
 import android.util.TypedValue;
 import java.util.Locale;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
 
 public final class PlaygroundXml {
 
@@ -27,7 +28,7 @@ public final class PlaygroundXml {
 
     public static String of(final PlaygroundOptions options, final Resources resources) {
         final StringBuilder xml = new StringBuilder();
-        appendOpeningTag(xml, options.getViewKind());
+        appendOpeningTag(xml, options.getViewKind().getXmlTag());
         appendSharedAttributes(xml, options, resources);
         appendGridAttributes(xml, options, resources);
         appendGridPatternAttributes(xml, options, resources);
@@ -35,8 +36,20 @@ public final class PlaygroundXml {
         return xml.toString();
     }
 
-    private static void appendOpeningTag(final StringBuilder xml, final ViewKind viewKind) {
-        xml.append('<').append(viewKind.getXmlTag());
+    public static String masonry(final PlaygroundOptions options, final Resources resources) {
+        final StringBuilder xml = new StringBuilder();
+        appendOpeningTag(xml, MasonryGridView.class.getName());
+        parchment(xml, "numberOfViewsPerCell", options.getViewsPerCell().getXmlValue());
+        parchment(
+                xml,
+                "cellSpacing",
+                dp(resources, options.getCellSpacing().getDimensionResourceId()));
+        xml.append(CLOSING_TAG);
+        return xml.toString();
+    }
+
+    private static void appendOpeningTag(final StringBuilder xml, final String tag) {
+        xml.append('<').append(tag);
         attribute(xml, "xmlns:android", ANDROID_NAMESPACE);
         attribute(xml, "xmlns:parchment", PARCHMENT_NAMESPACE);
         attribute(xml, "android:layout_width", MATCH_PARENT);

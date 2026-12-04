@@ -9,6 +9,8 @@ Horizontal and vertical **ListView**, **GridView**, **GridPatternView**, and a
 view recycler and layout engine. Snap positioning, circular scrolling, and
 repeating grid patterns are single XML attributes rather than add-on helpers.
 
+Source builds also include a standalone vertical gallery that places each photo in the shortest available column. [Masonry grid usage](docs/USAGE.md#masonry-photo-grids)
+
 Parchment predates `RecyclerView`: it was written in 2013 for Google TV and
 tablet carousels, when `Gallery` was the only horizontal widget and it kept
 every child in memory. The story, and a feature-by-feature comparison with

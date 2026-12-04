@@ -4,14 +4,16 @@
 package mobi.parchment;
 
 import android.content.res.Resources;
+import android.util.Size;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios;
 
-final class CoastAdapter extends BaseAdapter {
+final class CoastAdapter extends BaseAdapter implements MasonryItemAspectRatios {
     private static final int SCENES = AtlasAdapter.PRINTS.length + 1;
     private final int mLayout;
     private final Plate[] mPlates = new Plate[itemCount()];
@@ -53,6 +55,12 @@ final class CoastAdapter extends BaseAdapter {
             final int position = scene + SCENES * crop;
             mPlates[position] = new Plate(resources, position, artwork, crop, titles[crop], note);
         }
+    }
+
+    @Override
+    public float getItemAspectRatio(final int position) {
+        final Size size = CoastImage.sourceSize(mPlates[position].mArtwork);
+        return (float) size.getWidth() / size.getHeight();
     }
 
     static int itemCount() {

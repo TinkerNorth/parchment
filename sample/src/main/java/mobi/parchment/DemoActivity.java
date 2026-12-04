@@ -82,7 +82,7 @@ public final class DemoActivity extends Activity {
             description.setText(preset.getDescriptionResourceId());
         }
 
-        final AbstractAdapterView<BaseAdapter, ?> view = inflate(options);
+        final AbstractAdapterView<BaseAdapter, ?> view = inflate(options, preset);
         final BaseAdapter adapter = createAdapter(options, preset, savedInstanceState);
         final boolean showMotion = preset == null || preset == Preset.scrollListener;
         final DemoStatus status =
@@ -155,12 +155,17 @@ public final class DemoActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
-    private AbstractAdapterView<BaseAdapter, ?> inflate(final PlaygroundOptions options) {
+    private AbstractAdapterView<BaseAdapter, ?> inflate(
+            final PlaygroundOptions options, final Preset preset) {
         final ViewGroup container = findViewById(R.id.demo_container);
         final Context themedContext = PlaygroundTheme.contextFor(this, options);
         final LayoutInflater inflater = LayoutInflater.from(themedContext);
         final ViewKind viewKind = options.getViewKind();
-        inflater.inflate(viewKind.getLayoutResourceId(), container, true);
+        final int layout =
+                preset == Preset.masonryPrints
+                        ? R.layout.demo_masonry_grid
+                        : viewKind.getLayoutResourceId();
+        inflater.inflate(layout, container, true);
         if (viewKind == ViewKind.gridPatternView) {
             addPattern(container, options.getPattern());
         }
@@ -175,6 +180,9 @@ public final class DemoActivity extends Activity {
 
     private BaseAdapter createAdapter(
             final PlaygroundOptions options, final Preset preset, final Bundle state) {
+        if (preset == Preset.masonryPrints) {
+            return new CoastAdapter(getResources(), R.layout.list_item_gridpatternview_picture);
+        }
         final int layout =
                 options.getViewKind().getCell(options.getOrientation()).getLayoutResourceId();
         final CoastAdapter prints = new CoastAdapter(getResources(), layout);
@@ -196,7 +204,10 @@ public final class DemoActivity extends Activity {
     }
 
     private Dialog createXmlDialog(final PlaygroundOptions options, final Preset preset) {
-        final String layout = PlaygroundXml.of(options, getResources());
+        final String layout =
+                preset == Preset.masonryPrints
+                        ? PlaygroundXml.masonry(options, getResources())
+                        : PlaygroundXml.of(options, getResources());
         String xml =
                 preset == Preset.featuredPrints
                         ? layout
