@@ -13,7 +13,7 @@ import android.widget.TextView;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.ItemAspectRatios;
 
-final class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
+class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     private static final int SCENES = AtlasAdapter.PRINTS.length + 1;
     private final int mLayout;
     private final Plate[] mPlates = new Plate[itemCount()];

@@ -11,6 +11,8 @@ repeating grid patterns are single XML attributes rather than add-on helpers.
 
 Source builds also include two vertical photo galleries. Masonry places photos in the shortest column. Justified rows give neighboring photos a common height so each completed row fits the gallery width. [Masonry grids](docs/USAGE.md#masonry-photo-grids) · [Justified photo rows](docs/USAGE.md#justified-photo-rows)
 
+The **Coastal carousel** sample opens cropped previews of full-size prints as you swipe. Switch between a single hero and several large prints with the same adapter. [Masked photo carousels](docs/USAGE.md#masked-photo-carousels)
+
 Parchment predates `RecyclerView`: it was written in 2013 for Google TV and
 tablet carousels, when `Gallery` was the only horizontal widget and it kept
 every child in memory. The story, and a feature-by-feature comparison with

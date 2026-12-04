@@ -22,6 +22,7 @@ import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -353,6 +354,50 @@ public class MenuNavigationTest {
         resizeGallery(gallery, 225);
         assertThat(checkFirstPhotoRow(gallery)).isLessThan(wideCount);
         assertThat(showXml(demo)).contains("JustifiedGridView", "parchment_targetRowHeight=");
+    }
+
+    @Test
+    @Config(qualifiers = "w600dp-h700dp-port-mdpi")
+    public void coastalCarouselOpensAPreviewNoteAndRestoresTheMultiBrowseArrangement() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Coastal carousel").performClick();
+        final ActivityController<DemoActivity> screen =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup();
+        final DemoActivity demo = screen.get();
+        final MaskedCarouselView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final TextView selector = demo.findViewById(R.id.demo_edit_chapter);
+        final View preview = gallery.getChildAt(1);
+        assertThat(preview.getWidth()).isEqualTo(48);
+        final View note = preview.findViewById(R.id.coastal_note);
+        final Rect hit = new Rect();
+        assertThat(note.getLocalVisibleRect(hit)).isTrue();
+        assertThat(hit.width()).isEqualTo(48);
+        assertThat(note.requestFocusFromTouch()).isTrue();
+        assertThat(gallery.findFocus()).isSameAs(note);
+        assertThat(note.getContentDescription().toString())
+                .contains(gallery.getItemAtPosition(1).toString());
+        assertThat(note.performClick()).isTrue();
+        assertThat(demo.<TextView>findViewById(R.id.demo_status).getText().toString())
+                .isEqualTo(demo.getResources().getStringArray(R.array.atlas_notes)[1]);
+        assertThat(selector.getText().toString()).isEqualTo("Use multi-browse");
+        assertThat(selector.performClick()).isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(gallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.MULTI_BROWSE);
+        assertThat(gallery.getChildAt(0).getWidth()).isEqualTo(gallery.getChildAt(1).getWidth());
+        assertThat(showXml(demo))
+                .contains("MaskedCarouselView", "parchment_carouselPreset=\"multiBrowse\"");
+        ShadowDialog.getLatestDialog().dismiss();
+        screen.recreate();
+        final DemoActivity restored = screen.get();
+        final MaskedCarouselView<?> restoredGallery = restored.findViewById(R.id.parchment_view);
+        final TextView restoredSelector = restored.findViewById(R.id.demo_edit_chapter);
+        assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.MULTI_BROWSE);
+        assertThat(restoredSelector.getText().toString()).isEqualTo("Use hero");
+        assertThat(restoredSelector.performClick()).isTrue();
+        assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.HERO);
+        assertThat(showXml(restored)).contains("parchment_carouselPreset=\"hero\"");
     }
 
     private static int checkFirstPhotoRow(final ViewGroup gallery) {
