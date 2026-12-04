@@ -709,7 +709,7 @@ public class AdapterViewManager {
             releaseBound(view);
             return null;
         }
-        final boolean reused = view == convert && scrap != null;
+        final boolean reused = view == convert;
         final Entry entry = reused ? scrap : new Entry(view, type);
         entry.mPosition = position;
         entry.mId = stableIdAt(position);
