@@ -12,11 +12,10 @@ import java.util.Map;
 
 /** Indexes each chapter by its repeated template and the occupied prefix of its last group. */
 final class PatternChapterIndex {
-    private static final int[] NO_HEADER_RUNS = new int[0];
+    private static final int[] NO_BAND_EXTENTS = new int[0];
     private final Template[] mTemplates;
     private final int[] mChapterItems;
-    // One-based owner run for the heading and its body. Zero marks an ordinary section.
-    private final int[] mHeaderRuns;
+    private final Sections mSections;
     private final int[] mChapterGroups;
     private final long[] mChapterLines;
     private final int mBreadth;
@@ -35,7 +34,7 @@ final class PatternChapterIndex {
     }
 
     PatternChapterIndex(final Template template, final int[] starts, final int itemCount) {
-        this(new Template[] {template}, chapterItems(starts, itemCount), NO_HEADER_RUNS);
+        this(new Template[] {template}, chapterItems(starts, itemCount), null);
     }
 
     static PatternChapterIndex sections(
@@ -45,7 +44,10 @@ final class PatternChapterIndex {
         }
         final IdentityHashMap<SectionLayout, Integer> longest = new IdentityHashMap<>();
         int runs = 0;
-        boolean hasHeadings = false;
+        int occupied = 0;
+        boolean hasBands = false;
+        boolean hasPinnedHeaders = false;
+        boolean hasDecorations = false;
         long total = 0;
         for (int i = 0; i < counts.length; i++) {
             final int count = counts[i];
@@ -54,13 +56,13 @@ final class PatternChapterIndex {
                 throw new IllegalArgumentException("Invalid combined section item count");
             }
             if (count == 0) continue;
+            occupied++;
             final SectionLayout layout = layouts[i];
-            final boolean hasHeader = layout != null && layout.mPinnedHeaderExtent > 0;
-            if (hasHeader) {
-                hasHeadings = true;
-                runs++;
-            }
-            final int body = hasHeader ? count - 1 : count;
+            final int body = layout == null ? count : layout.bodyCount(count);
+            runs += count - body;
+            hasBands |= body < count;
+            hasPinnedHeaders |= layout != null && layout.mPinnedHeader;
+            hasDecorations |= layout != null && layout.mDecoration != null;
             if (body == 0) continue;
             runs++;
             if (layout != null) {
@@ -70,41 +72,76 @@ final class PatternChapterIndex {
         }
         final Template[] templates = new Template[runs];
         final int[] items = new int[runs + 1];
-        final int[] owners = hasHeadings ? new int[runs] : NO_HEADER_RUNS;
-        final int[] extents = hasHeadings ? new int[runs] : NO_HEADER_RUNS;
+        final Sections sections =
+                new Sections(occupied, runs, hasBands, hasPinnedHeaders, hasDecorations);
+        final int[] extents = hasBands ? new int[runs] : NO_BAND_EXTENTS;
         int run = 0;
+        int section = 0;
         int breadth = 1;
         for (int i = 0; i < counts.length; i++) {
-            int body = counts[i];
-            if (body == 0) continue;
+            final int count = counts[i];
+            if (count == 0) continue;
             final SectionLayout layout = layouts[i];
-            int owner = 0;
-            if (layout != null && layout.mPinnedHeaderExtent > 0) {
-                owner = run + 1;
-                owners[run] = owner;
-                extents[run] = layout.mPinnedHeaderExtent;
+            sections.mLayouts[section] = layout;
+            sections.mFirstRuns[section++] = run;
+            if (layout != null && layout.mHeaderExtent > 0) {
+                sections.mBands[run] = layout.mPinnedHeader ? Band.PINNED : Band.HEADER;
+                extents[run] = layout.mHeaderExtent;
                 items[run + 1] = items[run] + 1;
                 run++;
-                body--;
             }
-            if (body == 0) continue;
-            final Template template =
-                    layout == null
-                            ? fallback
-                            : layout.template(fallback.mVertical, longest.get(layout));
-            templates[run] = template;
-            items[run + 1] = items[run] + body;
-            if (hasHeadings) {
-                owners[run] = owner;
-                breadth = Math.max(breadth, template.breadth(body));
+            final int body = layout == null ? count : layout.bodyCount(count);
+            if (body > 0) {
+                final Template template =
+                        layout == null
+                                ? fallback
+                                : layout.template(fallback.mVertical, longest.get(layout));
+                templates[run] = template;
+                items[run + 1] = items[run] + body;
+                if (hasBands) breadth = Math.max(breadth, template.breadth(body));
+                run++;
             }
-            run++;
+            if (layout != null && layout.hasFooter(count)) {
+                sections.mBands[run] = Band.FOOTER;
+                extents[run] = layout.mFooterExtent;
+                items[run + 1] = items[run] + 1;
+                run++;
+            }
         }
-        if (hasHeadings) installHeaders(fallback.mVertical, breadth, templates, extents);
-        return new PatternChapterIndex(templates, items, owners);
+        sections.mFirstRuns[section] = run;
+        if (hasBands) installBands(fallback.mVertical, breadth, templates, extents);
+        return new PatternChapterIndex(templates, items, sections);
     }
 
-    private static void installHeaders(
+    private enum Band {
+        HEADER,
+        PINNED,
+        FOOTER
+    }
+
+    private static final class Sections {
+        private static final Band[] NO_BANDS = new Band[0];
+        final int[] mFirstRuns;
+        final SectionLayout[] mLayouts;
+        final Band[] mBands;
+        final boolean mHasPinnedHeaders;
+        final boolean mHasDecorations;
+
+        Sections(
+                final int count,
+                final int runs,
+                final boolean hasBands,
+                final boolean hasPinnedHeaders,
+                final boolean hasDecorations) {
+            mFirstRuns = new int[count + 1];
+            mLayouts = new SectionLayout[count];
+            mBands = hasBands ? new Band[runs] : NO_BANDS;
+            mHasPinnedHeaders = hasPinnedHeaders;
+            mHasDecorations = hasDecorations;
+        }
+    }
+
+    private static void installBands(
             final boolean vertical,
             final int breadth,
             final Template[] templates,
@@ -113,20 +150,20 @@ final class PatternChapterIndex {
         for (int run = 0; run < extents.length; run++) {
             final int extent = extents[run];
             if (extent == 0) continue;
-            Template header = byExtent.get(extent);
-            if (header == null) {
+            Template template = byExtent.get(extent);
+            if (template == null) {
                 final GridPatternGroupDefinition band =
                         GridPatternGroupDefinition.fullBand(vertical, breadth, extent);
-                header = new Template(vertical, Collections.singletonList(band));
-                byExtent.put(extent, header);
+                template = new Template(vertical, Collections.singletonList(band));
+                byExtent.put(extent, template);
             }
-            templates[run] = header;
+            templates[run] = template;
         }
     }
 
     private PatternChapterIndex(
-            final Template[] templates, final int[] items, final int[] headerRuns) {
-        mHeaderRuns = headerRuns;
+            final Template[] templates, final int[] items, final Sections sections) {
+        mSections = sections;
         mTemplates = templates;
         mChapterItems = items;
         mChapterGroups = new int[items.length];
@@ -163,14 +200,53 @@ final class PatternChapterIndex {
         return items;
     }
 
+    boolean isHeader(final int group) {
+        final Band role = band(group);
+        return role == Band.HEADER || role == Band.PINNED;
+    }
+
+    boolean isFooter(final int group) {
+        return band(group) == Band.FOOTER;
+    }
+
+    boolean hasDecorations() {
+        return mSections != null && mSections.mHasDecorations;
+    }
+
     boolean hasPinnedHeaders() {
-        return mHeaderRuns.length != 0;
+        return mSections != null && mSections.mHasPinnedHeaders;
     }
 
     boolean isPinnedHeader(final int group) {
-        if (!hasPinnedHeaders() || group < 0 || group >= groupCount()) return false;
-        final int run = atOrBefore(mChapterGroups, group);
-        return mHeaderRuns[run] == run + 1;
+        return band(group) == Band.PINNED;
+    }
+
+    private Band band(final int group) {
+        if (mSections == null || mSections.mBands.length == 0 || group < 0 || group >= groupCount())
+            return null;
+        return mSections.mBands[atOrBefore(mChapterGroups, group)];
+    }
+
+    /** Occupied extent and adapter items of one nonempty section in a measured snapshot. */
+    static final class SectionRange {
+        final int mFirstPosition;
+        final int mItemCount;
+        final long mStart;
+        final long mOccupiedEnd;
+        final SectionLayout mLayout;
+
+        private SectionRange(
+                final int first,
+                final int count,
+                final long start,
+                final long end,
+                final SectionLayout layout) {
+            mFirstPosition = first;
+            mItemCount = count;
+            mStart = start;
+            mOccupiedEnd = end;
+            mLayout = layout;
+        }
     }
 
     /** A heading in the measured snapshot, in content coordinates along the scroll axis. */
@@ -392,6 +468,7 @@ final class PatternChapterIndex {
         private final long[] mChapterStarts;
         private static final PinnedHeader[] NO_HEADERS = new PinnedHeader[0];
         private final PinnedHeader[] mHeaders;
+        private final SectionRange[] mRanges;
 
         private Pixels(final PatternChapterIndex index, final MeasuredTemplate[] measured) {
             mIndex = index;
@@ -412,30 +489,42 @@ final class PatternChapterIndex {
                                 + extent
                                 + template.mSpacing;
             }
-            mHeaders = index.hasPinnedHeaders() ? measureHeaders(index.mHeaderRuns) : NO_HEADERS;
+            mRanges =
+                    new SectionRange
+                            [index.mSections == null
+                                    ? mChapterStarts.length - 1
+                                    : index.mSections.mLayouts.length];
+            final Sections sections = index.mSections;
+            mHeaders =
+                    sections != null && sections.mHasPinnedHeaders
+                            ? measureHeaders(sections)
+                            : NO_HEADERS;
         }
 
-        private PinnedHeader[] measureHeaders(final int[] owners) {
-            final PinnedHeader[] headers = new PinnedHeader[owners.length];
-            int end = owners.length;
-            while (end > 0) {
-                final int first = owners[end - 1] - 1;
-                if (first < 0) {
-                    end--;
-                    continue;
-                }
-                final MeasuredTemplate template = measured(first);
+        private PinnedHeader[] measureHeaders(final Sections sections) {
+            final PinnedHeader[] headers = new PinnedHeader[mChapterStarts.length - 1];
+            for (int section = 0; section < sectionCount(); section++) {
+                final int first = firstRun(section);
+                if (sections.mBands[first] != Band.PINNED) continue;
                 final PinnedHeader header =
                         new PinnedHeader(
                                 mIndex.mChapterGroups[first],
                                 mIndex.mChapterItems[first],
                                 mChapterStarts[first],
-                                mChapterStarts[end] - template.mSpacing,
-                                template.extent(0, 0));
-                Arrays.fill(headers, first, end, header);
-                end = first;
+                                occupiedEnd(section),
+                                measured(first).extent(0, 0));
+                Arrays.fill(headers, first, firstRun(section + 1), header);
             }
             return headers;
+        }
+
+        private int firstRun(final int section) {
+            return mIndex.mSections == null ? section : mIndex.mSections.mFirstRuns[section];
+        }
+
+        private long occupiedEnd(final int section) {
+            final int end = firstRun(section + 1);
+            return mChapterStarts[end] - measured(end - 1).mSpacing;
         }
 
         private MeasuredTemplate measured(final int chapter) {
@@ -463,6 +552,38 @@ final class PatternChapterIndex {
             if (run >= mHeaders.length) return null;
             final PinnedHeader header = mHeaders[run];
             return header != null && leading < header.mOccupiedEnd ? header : null;
+        }
+
+        int sectionCount() {
+            return mRanges.length;
+        }
+
+        /** First nonempty section intersecting the half-open viewport, or -1. */
+        int firstSectionIntersecting(final long start, final long end) {
+            if (start >= end) return -1;
+            int low = 0;
+            int high = sectionCount();
+            while (low < high) {
+                final int mid = (low + high) >>> 1;
+                if (occupiedEnd(mid) <= start) low = mid + 1;
+                else high = mid;
+            }
+            return low < sectionCount() && mChapterStarts[firstRun(low)] < end ? low : -1;
+        }
+
+        SectionRange section(final int ordinal) {
+            final SectionRange cached = mRanges[ordinal];
+            if (cached != null) return cached;
+            final int first = firstRun(ordinal);
+            final int position = mIndex.mChapterItems[first];
+            final int count = mIndex.mChapterItems[firstRun(ordinal + 1)] - position;
+            final SectionLayout layout =
+                    mIndex.mSections == null ? null : mIndex.mSections.mLayouts[ordinal];
+            final SectionRange range =
+                    new SectionRange(
+                            position, count, mChapterStarts[first], occupiedEnd(ordinal), layout);
+            mRanges[ordinal] = range;
+            return range;
         }
 
         int groupForPixel(final long pixel) {

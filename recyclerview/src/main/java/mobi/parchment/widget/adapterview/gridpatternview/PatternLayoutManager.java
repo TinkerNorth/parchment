@@ -50,6 +50,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private PatternChapterIndex.Pixels mPixels;
     private PatternChapterIndex.PinnedHeader mPinnedHeader;
     private final PinnedHeadingZ mHeadingZ = new PinnedHeadingZ();
+    private final RecyclerSectionDrawing mSectionDrawing = new RecyclerSectionDrawing();
     private int mBreadth = -1;
     private final BitSet mVisible = new BitSet();
     private final Rect mDecor = new Rect();
@@ -220,6 +221,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onAttachedToWindow(final RecyclerView host) {
         super.onAttachedToWindow(host);
+        mSectionDrawing.attach(host);
         rememberHost(host);
         updateAdapter(host.getAdapter());
     }
@@ -232,6 +234,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void onDetachedFromWindow(
             final RecyclerView host, final RecyclerView.Recycler recycler) {
         mHeadingZ.clear();
+        mSectionDrawing.detach(host);
         super.onDetachedFromWindow(host, recycler);
         if (mRetrySections != null) removeCallbacks(mRetrySections);
         mSectionWatch.observe(null);
@@ -306,6 +309,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
+            mSectionDrawing.clear();
             mLayoutIndex = null;
             mRequestedIndex = null;
             mRequestedSections = null;
@@ -496,7 +500,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private void fill(
             final RecyclerView.Recycler recycler, final long windowStart, final long windowEnd) {
-        if (viewport() == 0) return;
+        if (viewport() == 0) {
+            mSectionDrawing.clear();
+            return;
+        }
         // Actual heading views follow the adapter-sorted body views in drawing and hit-test
         // order. Keeping this partition as they enter and leave the pin avoids detaching focus.
         int bodies = getChildCount();
@@ -560,6 +567,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             group++;
         }
         if (pinned != null) mHeadingZ.place((ViewGroup) pinned.getParent(), pinned);
+        if (mLayoutIndex.hasDecorations())
+            mSectionDrawing.commit(mPixels, mVertical, mOffset, pinned);
+        else mSectionDrawing.clear();
     }
 
     private int insertionIndex(int child, final int end, final int position) {
@@ -775,7 +785,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 index.definition(group).itemAt(position - index.first(group));
         final int row = bounded((mVertical ? line : 0L) + tile.getTop());
         final int column = bounded((mVertical ? 0L : line) + tile.getLeft());
-        final boolean heading = index.isPinnedHeader(group);
+        final boolean heading = index.isHeader(group);
         if (heading) info.setHeading(true);
         info.setCollectionItemInfo(
                 AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
