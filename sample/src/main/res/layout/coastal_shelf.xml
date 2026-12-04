@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/coastal_shelf_title"
+        style="@style/SuiteHeading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="@dimen/suite_space_sm" />
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/coastal_shelf"
+        android:layout_width="match_parent"
+        android:layout_height="156dp"
+        android:scrollbars="horizontal"
+        p:parchment_cellSpacing="@dimen/suite_space_sm"
+        p:parchment_orientation="horizontal"
+        p:parchment_snapPosition="onScreen"
+        p:parchment_snapToPosition="false" />
+</LinearLayout>

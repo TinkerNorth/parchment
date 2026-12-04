@@ -43,7 +43,9 @@ public final class DemoActivity extends Activity {
     private static final String STATE_SCROLL_TO_POSITION = "scrollToPosition";
 
     private static final String STATE_EXTRA_AUTUMN_PRINT = "extraAutumnPrint";
+    private static final String STATE_SHELVES = "coastalShelves";
     private ChapterPrints mChapterPrints;
+    private CoastalShelves mCoastalShelves;
     private Dialog mXmlDialog;
     private Dialog mScrollToDialog;
     private EditText mScrollToPositionView;
@@ -92,8 +94,19 @@ public final class DemoActivity extends Activity {
                         showMotion,
                         adapter.getCount());
         if (showMotion) view.setOnScrollListener(status);
-        view.setOnItemSelectedListener(status);
-        view.setOnItemClickListener(status);
+        if (mCoastalShelves == null) {
+            view.setOnItemSelectedListener(status);
+            view.setOnItemClickListener(status);
+        } else {
+            final TextView summary = findViewById(R.id.demo_status);
+            summary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            summary.setText(
+                    getResources()
+                            .getQuantityString(
+                                    R.plurals.coastal_shelf_count,
+                                    adapter.getCount(),
+                                    adapter.getCount()));
+        }
         view.setAdapter(adapter);
         if (mChapterPrints != null) {
             mChapterPrints.bindEditor(findViewById(R.id.demo_edit_chapter), status);
@@ -121,12 +134,15 @@ public final class DemoActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
         getMenuInflater().inflate(R.menu.demo, menu);
+        if (mCoastalShelves != null)
+            menu.findItem(R.id.demo_scroll_to).setTitle(R.string.coastal_go_to);
         return true;
     }
 
     @Override
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
             outState.putBoolean(STATE_EXTRA_AUTUMN_PRINT, mChapterPrints.hasExtraPrint());
         }
@@ -178,6 +194,14 @@ public final class DemoActivity extends Activity {
 
     private BaseAdapter createAdapter(
             final PlaygroundOptions options, final Preset preset, final Bundle state) {
+        if (preset == Preset.coastalShelves) {
+            mCoastalShelves =
+                    new CoastalShelves(
+                            getResources(),
+                            findViewById(R.id.demo_status),
+                            state == null ? null : state.getBundle(STATE_SHELVES));
+            return mCoastalShelves;
+        }
         if (preset != null && preset.usesPhotoRatios()) {
             return new CoastAdapter(getResources(), R.layout.list_item_gridpatternview_picture);
         }
@@ -238,7 +262,10 @@ public final class DemoActivity extends Activity {
             final EditText positionView) {
         final AlertDialog dialog =
                 new AlertDialog.Builder(this)
-                        .setTitle(R.string.demo_scroll_to)
+                        .setTitle(
+                                mCoastalShelves == null
+                                        ? R.string.demo_scroll_to
+                                        : R.string.coastal_go_to)
                         .setView(content)
                         .setPositiveButton(R.string.demo_scroll, null)
                         .setNegativeButton(R.string.demo_close, null)
