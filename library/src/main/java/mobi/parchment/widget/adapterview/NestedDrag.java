@@ -12,14 +12,9 @@ final class NestedDrag {
     private final int[] mConsumed = new int[2];
     private final int[] mOffset = new int[2];
     private NestedFlingConnection mFlingConnection;
-    private NestedFlingConnection mActiveFling;
-    private int mFlingGeneration;
-    private int mOfferedDistance;
-    private int mRemainingDistance;
-    private boolean mFlingFrame;
-    private boolean mChildStopped;
+    private Fling mFling;
     private MotionEvent mObservedEvent;
-    private int mTouchGeneration;
+    private Touch mTouch = new Touch(0);
     private int mWindowX;
     private int mWindowY;
 
@@ -39,7 +34,7 @@ final class NestedDrag {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN
                 || action == MotionEvent.ACTION_UP
-                || action == MotionEvent.ACTION_CANCEL) mTouchGeneration++;
+                || action == MotionEvent.ACTION_CANCEL) mTouch = mTouch.next();
         final boolean adjust =
                 action != MotionEvent.ACTION_DOWN && (mWindowX != 0 || mWindowY != 0);
         final MotionEvent observed = adjust ? MotionEvent.obtain(event) : event;
@@ -47,9 +42,9 @@ final class NestedDrag {
         final MotionEvent previous = mObservedEvent;
         mObservedEvent = observed;
         try {
-            final int generation = mTouchGeneration;
+            final Touch touch = mTouch;
             final boolean handled = initializer.getGestureDetector().onTouchEvent(observed);
-            if (generation != mTouchGeneration) return handled;
+            if (touch.mEnded) return handled;
             return initializer.getChildTouchListener().finishObservedTouch(observed, handled);
         } finally {
             mObservedEvent = previous;
@@ -62,7 +57,7 @@ final class NestedDrag {
     }
 
     int touchGeneration() {
-        return mTouchGeneration;
+        return mTouch.mGeneration;
     }
 
     int afterPreScroll(final int distance) {
@@ -77,9 +72,9 @@ final class NestedDrag {
     }
 
     void applyDrag(final int distance, final boolean nested) {
-        final int gesture = mTouchGeneration;
+        final Touch touch = mTouch;
         final int applied = mView.layoutTouchDrag();
-        if (!nested || gesture != mTouchGeneration) return;
+        if (!nested || touch.mEnded) return;
         final int consumed = clampConsumption(distance, applied);
         final int remainder = distance - consumed;
         mOffset[0] = 0;
@@ -109,60 +104,95 @@ final class NestedDrag {
                 || !mView.isNestedScrollingEnabled()
                 || !mView.isAttachedToWindow()) return false;
         final int axis = mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
-        final NestedFlingConnection connection = mFlingConnection;
-        final int generation = mFlingGeneration;
-        if (!connection.start(axis)) return false;
-        if (generation != mFlingGeneration) {
-            connection.stop();
-            return false;
-        }
-        mActiveFling = connection;
-        return true;
+        mFling = new Fling(mFlingConnection);
+        return mFling.start(axis);
     }
 
     void stopFling() {
-        if (mFlingConnection == null) return;
-        mFlingGeneration++;
-        final NestedFlingConnection active = mActiveFling;
-        mActiveFling = null;
-        mFlingFrame = false;
-        if (active != null) active.stop();
+        final Fling fling = mFling;
+        mFling = null;
+        if (fling != null) fling.stop();
     }
 
     void beforeFlingLayout(final Animation animation, final AdapterAnimator.State state) {
-        if (mActiveFling == null) return;
-        if (state != AdapterAnimator.State.flinging) {
-            stopFling();
-            return;
-        }
-        final int distance = -animation.getDisplacement();
-        if (distance == 0) return;
-        final int generation = mFlingGeneration;
-        final int taken = mActiveFling.preScroll(distance);
-        if (generation != mFlingGeneration) return;
-        mOfferedDistance = distance;
-        mRemainingDistance = distance - clampConsumption(distance, taken);
-        mFlingFrame = true;
-        mChildStopped = false;
-        animation.setDisplacement(-mRemainingDistance);
+        if (mFling == null || !mFling.mAccepted) return;
+        if (state == AdapterAnimator.State.flinging) mFling.beforeLayout(animation);
+        else stopFling();
     }
 
     boolean deferFlingStop() {
-        if (!mFlingFrame) return false;
-        mChildStopped = true;
+        if (mFling == null || !mFling.mFrame) return false;
+        mFling.mChildStopped = true;
         return true;
     }
 
     boolean afterFlingLayout(final int applied) {
-        if (!mFlingFrame) return false;
-        mFlingFrame = false;
-        final int consumed = clampConsumption(mRemainingDistance, -applied);
-        final int remainder = mRemainingDistance - consumed;
-        final int generation = mFlingGeneration;
-        final int taken = mActiveFling.scroll(consumed, remainder);
-        if (generation != mFlingGeneration) return false;
-        if (remainder != clampConsumption(remainder, taken)) return true;
-        return mChildStopped && mOfferedDistance == consumed;
+        return mFling != null && mFling.afterLayout(applied);
+    }
+
+    /** A stream can end while an Android parent or scroll listener is handling its event. */
+    private static final class Touch {
+        final int mGeneration;
+        boolean mEnded;
+
+        Touch(final int generation) {
+            mGeneration = generation;
+        }
+
+        Touch next() {
+            mEnded = true;
+            return new Touch(mGeneration + 1);
+        }
+    }
+
+    /** Keeps an accepting parent's start, frame distances and eventual stop in the same session. */
+    private static final class Fling {
+        final NestedFlingConnection mParent;
+        boolean mAccepted;
+        boolean mStopped;
+        boolean mFrame;
+        boolean mChildStopped;
+        int mOffered;
+        int mRemaining;
+
+        Fling(final NestedFlingConnection parent) {
+            mParent = parent;
+        }
+
+        boolean start(final int axis) {
+            mAccepted = mParent.start(axis);
+            if (mStopped && mAccepted) mParent.stop();
+            return mAccepted && !mStopped;
+        }
+
+        void stop() {
+            mStopped = true;
+            mFrame = false;
+            if (mAccepted) mParent.stop();
+        }
+
+        void beforeLayout(final Animation animation) {
+            final int distance = -animation.getDisplacement();
+            if (distance == 0) return;
+            final int taken = mParent.preScroll(distance);
+            if (mStopped) return;
+            mOffered = distance;
+            mRemaining = distance - clampConsumption(distance, taken);
+            mFrame = true;
+            mChildStopped = false;
+            animation.setDisplacement(-mRemaining);
+        }
+
+        boolean afterLayout(final int applied) {
+            if (!mFrame) return false;
+            mFrame = false;
+            final int consumed = clampConsumption(mRemaining, -applied);
+            final int remainder = mRemaining - consumed;
+            final int taken = mParent.scroll(consumed, remainder);
+            if (mStopped) return false;
+            if (remainder != clampConsumption(remainder, taken)) return true;
+            return mChildStopped && mOffered == consumed;
+        }
     }
 
     private static int clampConsumption(final int offered, final int taken) {

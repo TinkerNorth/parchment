@@ -12,6 +12,7 @@ import android.os.Parcelable;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo.CollectionInfo;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import java.time.Duration;
 import mobi.parchment.test.R;
@@ -21,6 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
 public final class GridSpanUpdatesTest {
@@ -205,18 +207,27 @@ public final class GridSpanUpdatesTest {
     }
 
     @Test
+    @Config(sdk = {24, 33, 35, 36})
+    @SuppressWarnings("deprecation") // Item heading is the public heading flag on API 24.
     public void arrowsAndAccessibilityUseTheSameOccupiedLanesInBothOrientations() {
-        final Cards cards = new Cards(8, false);
+        final Cards cards = new Cards(5, false);
         cards.mFeature = 1;
         final GridView<Cards> vertical = grid(cards);
         assertThat(item(vertical, 1).getColumnSpan()).isEqualTo(2);
         assertThat(item(vertical, 1).getColumnIndex()).isOne();
         assertThat(item(vertical, 4).getRowIndex()).isOne();
-        assertThat(vertical.createAccessibilityNodeInfo().getCollectionInfo().getRowCount())
-                .isEqualTo(3);
+        final CollectionInfo collection =
+                vertical.createAccessibilityNodeInfo().getCollectionInfo();
+        assertThat(collection.getRowCount()).isEqualTo(2);
+        assertThat(collection.getColumnCount()).isEqualTo(3);
+        assertThat(collection.isHierarchical()).isFalse();
+        assertThat(collection.getSelectionMode()).isEqualTo(CollectionInfo.SELECTION_MODE_SINGLE);
         assertThat(child(vertical, 4).requestFocus()).isTrue();
         key(vertical, KeyEvent.KEYCODE_DPAD_UP);
         assertThat(vertical.getSelectedItemPosition()).isOne();
+        assertThat(item(vertical, 1).isSelected()).isTrue();
+        assertThat(item(vertical, 1).isHeading()).isFalse();
+        assertThat(item(vertical, 4).isSelected()).isFalse();
         key(vertical, KeyEvent.KEYCODE_DPAD_LEFT);
         assertThat(vertical.getSelectedItemPosition()).isZero();
 
@@ -230,6 +241,9 @@ public final class GridSpanUpdatesTest {
         mActivity.setContentView(horizontal);
         cards.mHorizontal = true;
         size(horizontal);
+        final CollectionInfo rotated = horizontal.createAccessibilityNodeInfo().getCollectionInfo();
+        assertThat(rotated.getRowCount()).isEqualTo(3);
+        assertThat(rotated.getColumnCount()).isEqualTo(2);
         assertThat(item(horizontal, 1).getRowSpan()).isEqualTo(2);
         assertThat(item(horizontal, 1).getRowIndex()).isOne();
         assertThat(item(horizontal, 4).getColumnIndex()).isOne();

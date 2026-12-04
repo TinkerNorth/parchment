@@ -35,6 +35,11 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
 
     protected abstract boolean areContentsTheSame(T previous, T next);
 
+    /**
+     * Returns a partial-bind payload for two versions of the same stable item. The default requests
+     * a full bind. Overrides can compare the previously published item with the submitted item on
+     * the worker executor.
+     */
     protected Object getChangePayload(final T previous, final T next) {
         return null;
     }

@@ -203,6 +203,70 @@ public class AnimationFrameSchedulingTest {
         assertThat(mListView.hasNestedScrollingParent()).isFalse();
     }
 
+    @Test
+    public void replacingTheTouchDuringLayoutDoesNotSendOldTravelToTheNewStream() {
+        final TouchParent parent = attachTouchParent();
+        mListView.setOnScrollListener(new RestartTouch());
+        touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, 150, 150);
+        assertThat(parent.mOffered).containsExactly(50);
+        assertThat(parent.mChild).isEmpty();
+        touch(mListView, MotionEvent.ACTION_MOVE, 250, 150);
+        assertThat(parent.mOffered).containsExactly(50, 30);
+        assertThat(parent.mChild).containsExactly(23);
+    }
+
+    @Test
+    public void anUnhandledMoveReturningAfterANewDragCannotMoveThatNewDrag() {
+        final TouchParent parent = attachTouchParent();
+        parent.mRestartDuringPre = true;
+        mListView.mDetector.mReturnUnhandled = true;
+        touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, 150, 150);
+        assertThat(parent.mOffered).containsExactly(50, 30);
+        assertThat(parent.mChild).containsExactly(23);
+    }
+
+    private TouchParent attachTouchParent() {
+        mContent.removeView(mListView);
+        final TouchParent parent = new TouchParent(mListView.getContext());
+        mContent.addView(parent, VIEW_SIZE, VIEW_SIZE);
+        parent.addView(mListView, VIEW_SIZE, VIEW_SIZE);
+        measureAndLayout();
+        return parent;
+    }
+
+    private static final class RestartTouch implements OnScrollListener {
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            view.setOnScrollListener(null);
+            final CountingListView list = (CountingListView) view;
+            touch(list, MotionEvent.ACTION_CANCEL, 150, 150);
+            touch(list, MotionEvent.ACTION_DOWN, 280, 150);
+        }
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
+    }
+
+    private static final class ReportingDetector extends AdapterViewGestureDetector {
+        boolean mReturnUnhandled;
+
+        ReportingDetector(final Context context, final ChildTouchGestureListener listener) {
+            super(context, listener);
+        }
+
+        @Override
+        public boolean onTouchEvent(final MotionEvent event) {
+            final boolean unhandled =
+                    mReturnUnhandled && event.getActionMasked() == MotionEvent.ACTION_MOVE;
+            if (unhandled) mReturnUnhandled = false;
+            final boolean handled = super.onTouchEvent(event);
+            return !unhandled && handled;
+        }
+    }
+
     private static final class ScrollAgain implements OnScrollListener {
         @Override
         public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
@@ -217,6 +281,7 @@ public class AnimationFrameSchedulingTest {
 
     private static final class TouchParent extends FrameLayout {
         private boolean mCancelDuringPre;
+        private boolean mRestartDuringPre;
         final List<Integer> mOffered = new ArrayList<>();
         final List<Integer> mChild = new ArrayList<>();
         final List<Integer> mRemainders = new ArrayList<>();
@@ -234,6 +299,13 @@ public class AnimationFrameSchedulingTest {
         public void onNestedPreScroll(
                 final View target, final int dx, final int dy, final int[] consumed) {
             mOffered.add(dx);
+            if (mRestartDuringPre) {
+                mRestartDuringPre = false;
+                final CountingListView list = (CountingListView) target;
+                touch(list, MotionEvent.ACTION_CANCEL, 150, 150);
+                touch(list, MotionEvent.ACTION_DOWN, 280, 150);
+                touch(list, MotionEvent.ACTION_MOVE, 250, 150);
+            }
             if (mCancelDuringPre)
                 touch((CountingListView) target, MotionEvent.ACTION_CANCEL, 150, 150);
             consumed[0] = Integer.signum(dx) * Math.min(7, Math.abs(dx));
@@ -432,6 +504,67 @@ public class AnimationFrameSchedulingTest {
         assertThat(original.mStops).isOne();
         idleMainLooper();
         assertThat(original.mDistances).isZero();
+    }
+
+    @Test
+    public void cancellingFromFlingPreScrollDoesNotConsumeOrOpenAFrame() {
+        final NestedDrag drag = new NestedDrag(mListView, false);
+        final CancellingFling parent = new CancellingFling(drag, true);
+        drag.setFlingConnection(parent);
+        assertThat(drag.startFling()).isTrue();
+        final Animation frame = new Animation();
+        frame.setDisplacement(-17);
+        drag.beforeFlingLayout(frame, AdapterAnimator.State.flinging);
+        assertThat(frame.getDisplacement()).isEqualTo(-17);
+        assertThat(drag.deferFlingStop()).isFalse();
+        assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void cancellingFromFlingPostScrollDoesNotStopTheChildWithTheOldRemainder() {
+        final NestedDrag drag = new NestedDrag(mListView, false);
+        final CancellingFling parent = new CancellingFling(drag, false);
+        drag.setFlingConnection(parent);
+        assertThat(drag.startFling()).isTrue();
+        final Animation frame = new Animation();
+        frame.setDisplacement(-17);
+        drag.beforeFlingLayout(frame, AdapterAnimator.State.flinging);
+        assertThat(drag.afterFlingLayout(-5)).isFalse();
+        assertThat(parent.mStops).isOne();
+    }
+
+    private static final class CancellingFling implements NestedFlingConnection {
+        private final NestedDrag mDrag;
+        private final boolean mPre;
+        int mStops;
+
+        CancellingFling(final NestedDrag drag, final boolean pre) {
+            mDrag = drag;
+            mPre = pre;
+        }
+
+        @Override
+        public boolean start(final int axis) {
+            return true;
+        }
+
+        @Override
+        public int preScroll(final int distance) {
+            if (!mPre) return 0;
+            mDrag.stopFling();
+            return distance;
+        }
+
+        @Override
+        public int scroll(final int consumed, final int unconsumed) {
+            mDrag.stopFling();
+            return 0;
+        }
+
+        @Override
+        public void stop() {
+            mStops++;
+        }
     }
 
     private static final class SettlingParent implements NestedFlingConnection {
@@ -2059,6 +2192,7 @@ public class AnimationFrameSchedulingTest {
         int mFramesRun;
         int mLayoutPasses;
         ChildTouchGestureListener mGestureListener;
+        ReportingDetector mDetector;
         LayoutManager<View> mLayoutManager;
         private boolean mInLayout;
 
@@ -2103,7 +2237,13 @@ public class AnimationFrameSchedulingTest {
                             dividerSize);
             mGestureListener = initializer.getChildTouchListener();
             mLayoutManager = layoutManager;
-            return initializer;
+            mDetector = new ReportingDetector(context, mGestureListener);
+            return new AdapterViewInitializer<>(
+                    mGestureListener,
+                    mDetector,
+                    layoutManager,
+                    adapterViewManager,
+                    initializer.getCellDivider());
         }
 
         @Override

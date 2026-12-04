@@ -21,7 +21,6 @@ final class CollectionAccessibility {
         mLayout = layout;
     }
 
-    @SuppressWarnings("deprecation") // CollectionItemInfo.Builder requires API 33.
     void describeItem(final View child, final AccessibilityNodeInfo info) {
         final int position = mLayout.getPosition(child);
         if (position < 0 || position >= mView.getCount()) return;
@@ -32,27 +31,21 @@ final class CollectionAccessibility {
         final long column = (mLayout.isVerticalScroll() ? 0 : line) + mBounds.left;
         final boolean selected = position == mView.getSelectedItemPosition();
         info.setCollectionItemInfo(
-                CollectionItemInfo.obtain(
+                itemInfo(
                         bounded(row),
                         mBounds.height(),
                         bounded(column),
                         mBounds.width(),
-                        false,
                         selected));
     }
 
-    @SuppressWarnings("deprecation") // CollectionInfo.Builder requires API 35.
     void describe(final AccessibilityNodeInfo info) {
         final int cells = Math.max(0, mLayout.getCellCount());
         final int length = bounded(mLayout.getCollectionLine(cells));
         final int breadth = cells == 0 ? 0 : mLayout.getCollectionBreadth();
         final boolean vertical = mLayout.isVerticalScroll();
         info.setCollectionInfo(
-                CollectionInfo.obtain(
-                        vertical ? length : breadth,
-                        vertical ? breadth : length,
-                        false,
-                        CollectionInfo.SELECTION_MODE_SINGLE));
+                collectionInfo(vertical ? length : breadth, vertical ? breadth : length));
         final boolean forward = mView.isEnabled() && mLayout.canScrollForInput(1);
         final boolean backward = mView.isEnabled() && mLayout.canScrollForInput(-1);
         info.setScrollable(forward || backward);
@@ -91,6 +84,27 @@ final class CollectionAccessibility {
                             .getId()) return -1;
         }
         return 0;
+    }
+
+    @SuppressWarnings("deprecation") // API 21–29 expose only the pooled factory.
+    private static CollectionItemInfo itemInfo(
+            final int row,
+            final int rowSpan,
+            final int column,
+            final int columnSpan,
+            final boolean selected) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return new CollectionItemInfo(row, rowSpan, column, columnSpan, false, selected);
+        }
+        return CollectionItemInfo.obtain(row, rowSpan, column, columnSpan, false, selected);
+    }
+
+    @SuppressWarnings("deprecation") // API 21–29 expose only the pooled factory.
+    private static CollectionInfo collectionInfo(final int rows, final int columns) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return new CollectionInfo(rows, columns, false, CollectionInfo.SELECTION_MODE_SINGLE);
+        }
+        return CollectionInfo.obtain(rows, columns, false, CollectionInfo.SELECTION_MODE_SINGLE);
     }
 
     private static int bounded(final long coordinate) {
