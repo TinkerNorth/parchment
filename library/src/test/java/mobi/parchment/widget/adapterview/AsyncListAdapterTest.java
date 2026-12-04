@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
-import android.database.DataSetObserver;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -91,7 +90,7 @@ public class AsyncListAdapterTest {
         assertThat(mTasks.mPending).hasSize(1);
         mTasks.run(0);
         assertThat(mLabels.mIds).containsExactly("apricot", "banana");
-        assertThat(mLabels.mPayloads).containsExactly("apricot");
+        assertThat(mLabels.mPayloads).containsExactly("apple to apricot");
         idle();
         assertThat(mLabels.getItem(0)).isEqualTo("apricot");
         assertThat(mLabels.getItem(1)).isEqualTo("banana");
@@ -176,7 +175,9 @@ public class AsyncListAdapterTest {
         mLabels.registerDataSetObserver(mChanges);
         submit("apple", "banana");
         submit("apricot", "banana");
-        assertThat(mLabels.mPayloads).containsExactly("apricot");
+        assertThat(mLabels.mPayloads).containsExactly("apple to apricot");
+        assertThat(mChanges.mUpdate.payloadAt(0)).isEqualTo("apple to apricot");
+        assertThat(mChanges.mUpdate.payloadAt(1)).isSameAs(AdapterUpdate.UNCHANGED);
         submit("banana", "cherry", "apricot");
         assertThat(mChanges.mCount).isEqualTo(3);
         assertThat(mLabels.getItemId(2)).isEqualTo('a');
@@ -207,6 +208,21 @@ public class AsyncListAdapterTest {
         assertThat(recycler.getView(list, 1, spec, spec).getTag()).isEqualTo("date");
     }
 
+    @Test
+    public void defaultPayloadRequestsFullBindingOnlyForChangedItems() {
+        final DefaultPayloadLabels labels = new DefaultPayloadLabels(mTasks);
+        labels.registerDataSetObserver(mChanges);
+        labels.submitList(Arrays.asList("apple", "banana"));
+        mTasks.run(0);
+        idle();
+        labels.submitList(Arrays.asList("apricot", "banana"));
+        mTasks.run(0);
+        idle();
+
+        assertThat(mChanges.mUpdate.payloadAt(0)).isNull();
+        assertThat(mChanges.mUpdate.payloadAt(1)).isSameAs(AdapterUpdate.UNCHANGED);
+    }
+
     private void submit(final String... labels) {
         mLabels.submitList(Arrays.asList(labels));
         mTasks.run(0);
@@ -217,11 +233,13 @@ public class AsyncListAdapterTest {
         shadowOf(Looper.getMainLooper()).idle();
     }
 
-    private static final class Changes extends DataSetObserver {
+    private static final class Changes extends ItemUpdateObserver {
         private int mCount;
+        private AdapterUpdate mUpdate;
 
         @Override
-        public void onChanged() {
+        void onItemsUpdated(final AdapterUpdate update) {
+            mUpdate = update;
             mCount++;
         }
     }
@@ -241,7 +259,30 @@ public class AsyncListAdapterTest {
         }
     }
 
-    private static final class Labels extends AsyncListAdapter<String> {
+    private static class DefaultPayloadLabels extends AsyncListAdapter<String> {
+        private DefaultPayloadLabels(final Executor executor) {
+            super(executor);
+        }
+
+        @Override
+        protected long getStableId(final String item) {
+            return item.charAt(0);
+        }
+
+        @Override
+        protected boolean areContentsTheSame(final String previous, final String next) {
+            return previous.equals(next);
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            final View view = new View(parent.getContext());
+            view.setTag(getItem(position));
+            return view;
+        }
+    }
+
+    private static final class Labels extends DefaultPayloadLabels {
         private final List<String> mPayloads = new ArrayList<>();
 
         private final List<String> mIds = new ArrayList<>();
@@ -258,13 +299,13 @@ public class AsyncListAdapterTest {
         protected long getStableId(final String item) {
             mIds.add(item);
             if (item.equals(mPauseAtId)) awaitSubmission();
-            return item.charAt(0);
+            return super.getStableId(item);
         }
 
         @Override
         protected boolean areContentsTheSame(final String previous, final String next) {
             if (next.equals(mPauseAtContent)) awaitSubmission();
-            return previous.equals(next);
+            return super.areContentsTheSame(previous, next);
         }
 
         private void awaitSubmission() {
@@ -279,15 +320,9 @@ public class AsyncListAdapterTest {
 
         @Override
         protected Object getChangePayload(final String previous, final String next) {
-            mPayloads.add(next);
-            return next;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = new View(parent.getContext());
-            view.setTag(getItem(position));
-            return view;
+            final String change = previous + " to " + next;
+            mPayloads.add(change);
+            return change;
         }
     }
 }
