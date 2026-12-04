@@ -12,6 +12,7 @@ import java.util.Map;
 
 /** Indexes each chapter by its repeated template and the occupied prefix of its last group. */
 final class PatternChapterIndex {
+    private static final int[] NO_HEADER_RUNS = new int[0];
     private final Template[] mTemplates;
     private final int[] mChapterItems;
     // One-based owner run for the heading and its body. Zero marks an ordinary section.
@@ -34,7 +35,7 @@ final class PatternChapterIndex {
     }
 
     PatternChapterIndex(final Template template, final int[] starts, final int itemCount) {
-        this(new Template[] {template}, chapterItems(starts, itemCount), null);
+        this(new Template[] {template}, chapterItems(starts, itemCount), NO_HEADER_RUNS);
     }
 
     static PatternChapterIndex sections(
@@ -44,7 +45,7 @@ final class PatternChapterIndex {
         }
         final IdentityHashMap<SectionLayout, Integer> longest = new IdentityHashMap<>();
         int runs = 0;
-        int headings = 0;
+        boolean hasHeadings = false;
         long total = 0;
         for (int i = 0; i < counts.length; i++) {
             final int count = counts[i];
@@ -56,7 +57,7 @@ final class PatternChapterIndex {
             final SectionLayout layout = layouts[i];
             final boolean hasHeader = layout != null && layout.mPinnedHeaderExtent > 0;
             if (hasHeader) {
-                headings++;
+                hasHeadings = true;
                 runs++;
             }
             final int body = hasHeader ? count - 1 : count;
@@ -69,8 +70,8 @@ final class PatternChapterIndex {
         }
         final Template[] templates = new Template[runs];
         final int[] items = new int[runs + 1];
-        final int[] owners = headings == 0 ? null : new int[runs];
-        final int[] extents = headings == 0 ? null : new int[runs];
+        final int[] owners = hasHeadings ? new int[runs] : NO_HEADER_RUNS;
+        final int[] extents = hasHeadings ? new int[runs] : NO_HEADER_RUNS;
         int run = 0;
         int breadth = 1;
         for (int i = 0; i < counts.length; i++) {
@@ -93,13 +94,13 @@ final class PatternChapterIndex {
                             : layout.template(fallback.mVertical, longest.get(layout));
             templates[run] = template;
             items[run + 1] = items[run] + body;
-            if (owners != null) {
+            if (hasHeadings) {
                 owners[run] = owner;
                 breadth = Math.max(breadth, template.breadth(body));
             }
             run++;
         }
-        if (extents != null) installHeaders(fallback.mVertical, breadth, templates, extents);
+        if (hasHeadings) installHeaders(fallback.mVertical, breadth, templates, extents);
         return new PatternChapterIndex(templates, items, owners);
     }
 
@@ -163,7 +164,7 @@ final class PatternChapterIndex {
     }
 
     boolean hasPinnedHeaders() {
-        return mHeaderRuns != null;
+        return mHeaderRuns.length != 0;
     }
 
     boolean isPinnedHeader(final int group) {
@@ -389,6 +390,7 @@ final class PatternChapterIndex {
         private final PatternChapterIndex mIndex;
         private final MeasuredTemplate[] mMeasured;
         private final long[] mChapterStarts;
+        private static final PinnedHeader[] NO_HEADERS = new PinnedHeader[0];
         private final PinnedHeader[] mHeaders;
 
         private Pixels(final PatternChapterIndex index, final MeasuredTemplate[] measured) {
@@ -410,7 +412,7 @@ final class PatternChapterIndex {
                                 + extent
                                 + template.mSpacing;
             }
-            mHeaders = index.mHeaderRuns == null ? null : measureHeaders(index.mHeaderRuns);
+            mHeaders = index.hasPinnedHeaders() ? measureHeaders(index.mHeaderRuns) : NO_HEADERS;
         }
 
         private PinnedHeader[] measureHeaders(final int[] owners) {
@@ -456,7 +458,7 @@ final class PatternChapterIndex {
          * Returns the owner at the leading edge of a monotone pixel index, excluding section gaps.
          */
         PinnedHeader pinnedHeaderAt(final long leading) {
-            if (mHeaders == null || leading < 0) return null;
+            if (mHeaders.length == 0 || leading < 0) return null;
             final int run = atOrBefore(mChapterStarts, leading);
             if (run >= mHeaders.length) return null;
             final PinnedHeader header = mHeaders[run];

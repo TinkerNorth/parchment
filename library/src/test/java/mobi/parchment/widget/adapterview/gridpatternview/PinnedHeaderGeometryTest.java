@@ -21,6 +21,29 @@ public final class PinnedHeaderGeometryTest {
         verifyEdge(false);
     }
 
+    @Test
+    public void aPreviouslyEmptyHeadingDoesNotChangeAnOlderMeasuredIndex() {
+        final SectionLayout heading = SectionLayout.rows().withPinnedHeader(24);
+        final SectionLayout[] layouts = {null, heading, SectionLayout.grid(2)};
+        final int[] counts = {4, 0, 3};
+        final PatternChapterIndex before =
+                PatternChapterIndex.sections(fallback(true), counts, layouts);
+        final PatternChapterIndex.Pixels beforePixels = before.measure(120, 0, 1f);
+        counts[1] = 1;
+        final PatternChapterIndex after =
+                PatternChapterIndex.sections(fallback(true), counts, layouts);
+        final PatternChapterIndex.Pixels afterPixels = after.measure(120, 0, 1f);
+        final int run = after.groupForPosition(4);
+        final long edge = afterPixels.start(run);
+        assertFalse(before.hasPinnedHeaders());
+        assertNull(beforePixels.pinnedHeaderAt(edge));
+        assertTrue(after.isPinnedHeader(run));
+        assertEquals(4, afterPixels.pinnedHeaderAt(edge).mPosition);
+        counts[1] = 0;
+        assertNull(beforePixels.pinnedHeaderAt(edge));
+        assertEquals(4, afterPixels.pinnedHeaderAt(edge).mPosition);
+    }
+
     private static void verifyEdge(final boolean vertical) {
         final SectionLayout row = SectionLayout.rows();
         final SectionLayout header = row.withPinnedHeader(48);
