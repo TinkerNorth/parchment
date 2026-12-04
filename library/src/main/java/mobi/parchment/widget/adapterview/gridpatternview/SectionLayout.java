@@ -6,20 +6,35 @@ package mobi.parchment.widget.adapterview.gridpatternview;
 import java.util.Arrays;
 import java.util.Collections;
 
-/** Immutable layout rules for one adapter section. Each section begins with its first group. */
+/**
+ * Immutable layout rules for one adapter section. A header reserves its first real item and a
+ * footer reserves its last. Empty sections occupy no space. In a one-item section with both roles,
+ * the item is the header. Each section starts its body at the first group of its pattern.
+ */
 public final class SectionLayout {
-    private static final SectionLayout ROWS = new SectionLayout(1, null, 0);
+    private static final SectionLayout ROWS = new SectionLayout(1, null, 0, false, 0, null);
+    final SectionDecoration mDecoration;
     private final int mLanes;
-    final int mPinnedHeaderExtent;
+    final int mHeaderExtent;
+    final boolean mPinnedHeader;
+    final int mFooterExtent;
     private final GridPatternGroupDefinition[] mGroups;
     private volatile PatternChapterIndex.Template mVertical;
     private volatile PatternChapterIndex.Template mHorizontal;
 
     private SectionLayout(
-            final int lanes, final GridPatternGroupDefinition[] groups, final int headerExtent) {
-        mPinnedHeaderExtent = headerExtent;
+            final int lanes,
+            final GridPatternGroupDefinition[] groups,
+            final int headerExtent,
+            final boolean pinnedHeader,
+            final int footerExtent,
+            final SectionDecoration decoration) {
+        mDecoration = decoration;
         mLanes = lanes;
         mGroups = groups;
+        mHeaderExtent = headerExtent;
+        mPinnedHeader = pinnedHeader;
+        mFooterExtent = footerExtent;
     }
 
     /** Places one geometric tile across the collection in each row or column. */
@@ -31,7 +46,7 @@ public final class SectionLayout {
     public static SectionLayout grid(final int lanes) {
         if (lanes < 1)
             throw new IllegalArgumentException("A section grid needs a positive lane count");
-        return lanes == 1 ? rows() : new SectionLayout(lanes, null, 0);
+        return lanes == 1 ? rows() : new SectionLayout(lanes, null, 0, false, 0, null);
     }
 
     /**
@@ -52,17 +67,61 @@ public final class SectionLayout {
             }
             owned[i] = snapshot;
         }
-        return new SectionLayout(0, owned, 0);
+        return new SectionLayout(0, owned, 0, false, 0, null);
     }
 
     /**
      * Reserves the first item of each nonempty section for a full-breadth heading. Its extent along
-     * the scrolling axis is in pixels. The following item starts the body pattern.
+     * the scrolling axis is in pixels. The first unreserved item starts the body pattern.
      */
     public SectionLayout withPinnedHeader(final int extentPx) {
+        return withHeader(extentPx, true);
+    }
+
+    /**
+     * Reserves the first item of a nonempty section for a full-breadth, in-flow heading. Its extent
+     * along the scrolling axis must be positive, in pixels. Calling this on a policy with a pinned
+     * heading makes the new heading scroll with its section.
+     */
+    public SectionLayout withHeader(final int extentPx) {
+        return withHeader(extentPx, false);
+    }
+
+    private SectionLayout withHeader(final int extentPx, final boolean pinned) {
         if (extentPx <= 0)
-            throw new IllegalArgumentException("A pinned header needs a positive extent");
-        return new SectionLayout(mLanes, mGroups, extentPx);
+            throw new IllegalArgumentException("A section header needs a positive extent");
+        return new SectionLayout(mLanes, mGroups, extentPx, pinned, mFooterExtent, mDecoration);
+    }
+
+    /**
+     * Reserves the last item of a nonempty section for a full-breadth footer. Its extent along the
+     * scrolling axis must be positive, in pixels. In a section with both roles and only one item,
+     * that item is the heading. Two items form a heading and a footer with no body.
+     */
+    public SectionLayout withFooter(final int extentPx) {
+        if (extentPx <= 0)
+            throw new IllegalArgumentException("A section footer needs a positive extent");
+        return new SectionLayout(
+                mLanes, mGroups, mHeaderExtent, mPinnedHeader, extentPx, mDecoration);
+    }
+
+    /**
+     * Returns a policy that paints this section. Passing null clears its decoration. Changes to the
+     * drawing object's own appearance need only invalidate the host view.
+     */
+    public SectionLayout withDecoration(final SectionDecoration decoration) {
+        if (decoration == mDecoration) return this;
+        return new SectionLayout(
+                mLanes, mGroups, mHeaderExtent, mPinnedHeader, mFooterExtent, decoration);
+    }
+
+    int bodyCount(final int count) {
+        final int bands = (mHeaderExtent > 0 ? 1 : 0) + (mFooterExtent > 0 ? 1 : 0);
+        return Math.max(0, count - bands);
+    }
+
+    boolean hasFooter(final int count) {
+        return mFooterExtent > 0 && count > (mHeaderExtent > 0 ? 1 : 0);
     }
 
     PatternChapterIndex.Template template(final boolean vertical, final int count) {

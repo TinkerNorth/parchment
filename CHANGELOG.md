@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Sections can reserve real adapter rows for an in-flow header and footer, and draw a background or overlay across their visible area on both patterned hosts. The **Chapter field guide** sample opens each chapter’s notes from its footer.
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
 
 - A screen can use `ShelfStateStore` to remember each horizontal shelf’s scroll offset, selection and focused control across row reuse and Activity recreation. The **Coastal shelves** example uses one store for six locations.
