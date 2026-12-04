@@ -3,6 +3,11 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.action.ViewActions.pressKey;
+import static androidx.test.espresso.matcher.RootMatchers.withDecorView;
+import static androidx.test.espresso.matcher.ViewMatchers.isRoot;
+import static org.hamcrest.Matchers.is;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -20,6 +25,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
+import androidx.test.espresso.ViewInteraction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -119,15 +125,18 @@ public final class AuthoredMosaicInstrumentedTest {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.getUiAutomation();
         instrumentation.waitForIdleSync();
-        mActivity.getScenario().onActivity(new ScrollMosaic(recycler));
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+        final ScrollMosaic scroll = new ScrollMosaic(recycler);
+        mActivity.getScenario().onActivity(scroll);
+        final ViewInteraction window = onView(isRoot()).inRoot(withDecorView(is(scroll.mDecor)));
+        window.perform(pressKey(KeyEvent.KEYCODE_DPAD_DOWN));
         mActivity.getScenario().onActivity(new CheckFocus(2));
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT);
+        window.perform(pressKey(KeyEvent.KEYCODE_DPAD_LEFT));
         mActivity.getScenario().onActivity(new CheckFocus(0));
     }
 
     private static final class ScrollMosaic implements ActivityAction<HarnessActivity> {
         private final boolean mRecycler;
+        private View mDecor;
 
         ScrollMosaic(final boolean recycler) {
             mRecycler = recycler;
@@ -135,6 +144,7 @@ public final class AuthoredMosaicInstrumentedTest {
 
         @Override
         public void perform(final HarnessActivity activity) {
+            mDecor = activity.getWindow().getDecorView();
             final List<GridPatternItemDefinition> tiles =
                     Arrays.asList(
                             new GridPatternItemDefinition(0, 0, 2, 2),
