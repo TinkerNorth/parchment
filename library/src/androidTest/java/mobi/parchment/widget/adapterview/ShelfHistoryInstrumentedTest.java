@@ -243,7 +243,7 @@ public final class ShelfHistoryInstrumentedTest {
             final int x = Math.min(visible.right - 8, visible.left + (mHorizontal ? 190 : 128));
             final int y = Math.min(visible.bottom - 8, visible.top + (mHorizontal ? 44 : 66));
             assertTrue("Drag starts inside visible shelf", visible.contains(x, y));
-            row.mShelf.getLocationOnScreen(mState.mPoint);
+            row.mShelf.getLocationInWindow(mState.mPoint);
             mState.mPoint[0] += x;
             mState.mPoint[1] += y;
             mState.mOuter = feed.outerViewport();
@@ -251,7 +251,7 @@ public final class ShelfHistoryInstrumentedTest {
         }
     }
 
-    private static void drag(final int[] start, final int dx, final int dy) {
+    private void drag(final int[] start, final int dx, final int dy) {
         final long down = SystemClock.uptimeMillis();
         pointer(down, MotionEvent.ACTION_DOWN, start[0], start[1]);
         for (int i = 1; i <= 12; i++) {
@@ -269,14 +269,33 @@ public final class ShelfHistoryInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     }
 
-    private static void pointer(final long down, final int action, final float x, final float y) {
-        final MotionEvent event =
-                MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
-        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        try {
-            InstrumentationRegistry.getInstrumentation().sendPointerSync(event);
-        } finally {
-            event.recycle();
+    private void pointer(final long down, final int action, final float x, final float y) {
+        mActivity.getScenario().onActivity(new WindowPointer(down, action, x, y));
+    }
+
+    private static final class WindowPointer implements ActivityAction<Screen> {
+        private final long mDown;
+        private final int mAction;
+        private final float mX;
+        private final float mY;
+
+        WindowPointer(final long down, final int action, final float x, final float y) {
+            mDown = down;
+            mAction = action;
+            mX = x;
+            mY = y;
+        }
+
+        @Override
+        public void perform(final Screen screen) {
+            final MotionEvent event =
+                    MotionEvent.obtain(mDown, SystemClock.uptimeMillis(), mAction, mX, mY, 0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try {
+                screen.dispatchTouchEvent(event);
+            } finally {
+                event.recycle();
+            }
         }
     }
 
