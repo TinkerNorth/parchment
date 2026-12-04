@@ -203,6 +203,7 @@ public class HorizontalListViewTest {
                         "parchment_divider",
                         "parchment_dividerSize",
                         "parchment_numberOfViewsPerCell",
+                        "parchment_minLaneSize",
                         "parchment_gravity",
                         "parchment_ratio");
     }

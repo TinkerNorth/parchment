@@ -24,6 +24,9 @@ build/
 # Local configuration file (sdk path, etc)
 local.properties
 
+# Local feature research and decision records
+/planning/
+
 # Log Files
 *.log
 

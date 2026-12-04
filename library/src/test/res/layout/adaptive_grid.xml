@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/adaptive_grid"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingLeft="16px"
+    android:paddingRight="16px"
+    p:parchment_orientation="vertical"
+    p:parchment_cellSpacing="12px"
+    p:parchment_numberOfViewsPerCell="2"
+    p:parchment_minLaneSize="120px" />

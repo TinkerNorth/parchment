@@ -5,6 +5,12 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
+
 ## [2.4.0] - 2026-12-03
 
 ### Changed

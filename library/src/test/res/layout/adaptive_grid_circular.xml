@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@id/surface_grid_view"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    p:parchment_orientation="horizontal"
+    p:parchment_snapToPosition="true"
+    p:parchment_isCircularScroll="true" />

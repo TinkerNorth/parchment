@@ -10,6 +10,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -948,6 +949,99 @@ public class AnimationFrameSchedulingTest {
         assertThat(listener.mScrollStates)
                 .containsExactly(ScrollState.dragging, ScrollState.settling, ScrollState.idle);
         assertThat(listener.mDisplacementSum).isEqualTo(0);
+    }
+
+    @Test
+    public void regroupingCancelsTheOldPageFlingAndTheNextFlingPagesByTheNewBand() {
+        final CountingGridView grid = adaptivePager();
+        flingPage(grid);
+        assertThat(grid.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        resizePager(grid, 3 * CELL_SIZE);
+        idleMainLooper();
+        assertThat(grid.getFirstVisiblePosition()).isZero();
+
+        flingPage(grid);
+        idleMainLooper();
+        assertThat(grid.getFirstVisiblePosition()).isEqualTo(3);
+        assertThat(grid.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+    }
+
+    private CountingGridView adaptivePager() {
+        final Context context = mContent.getContext();
+        final CountingGridView grid =
+                (CountingGridView)
+                        View.inflate(context, R.layout.counting_adaptive_pager_grid, null);
+        grid.setAdapter(new FixedSizeAdapter(context));
+        mContent.addView(grid);
+        resizePager(grid, 2 * CELL_SIZE);
+        return grid;
+    }
+
+    @Test
+    public void aResizeDuringDragDiscardsTheOldPointerUntilTheNextDown() {
+        final CountingGridView grid = adaptivePager();
+        final long firstDown = SystemClock.uptimeMillis();
+        dragEvent(grid, firstDown, 0, MotionEvent.ACTION_DOWN, 250);
+        dragEvent(grid, firstDown, 16, MotionEvent.ACTION_MOVE, 200);
+        resizePager(grid, 3 * CELL_SIZE);
+        final int afterResize = grid.getChildAt(0).getLeft();
+        dragEvent(grid, firstDown, 32, MotionEvent.ACTION_MOVE, 140);
+        assertThat(grid.getChildAt(0).getLeft()).isEqualTo(afterResize);
+        dragEvent(grid, firstDown, 48, MotionEvent.ACTION_UP, 140);
+        idleMainLooper();
+
+        final View tracked = grid.getChildAt(0);
+        final int beforeDrag = tracked.getLeft();
+        final long nextDown = SystemClock.uptimeMillis() + 64;
+        dragEvent(grid, nextDown, 0, MotionEvent.ACTION_DOWN, 250);
+        dragEvent(grid, nextDown, 16, MotionEvent.ACTION_MOVE, 210);
+        assertThat(tracked.getLeft()).isLessThan(beforeDrag);
+        dragEvent(grid, nextDown, 32, MotionEvent.ACTION_CANCEL, 210);
+    }
+
+    @Test
+    public void aPendingSelectionBeforeResizeAlsoCancelsTheHeldPointer() {
+        final CountingGridView grid = adaptivePager();
+        final long firstDown = SystemClock.uptimeMillis();
+        dragEvent(grid, firstDown, 0, MotionEvent.ACTION_DOWN, 250);
+        dragEvent(grid, firstDown, 16, MotionEvent.ACTION_MOVE, 200);
+        grid.setSelection(3);
+        resizePager(grid, 3 * CELL_SIZE);
+        assertThat(grid.getSelectedItemPosition()).isEqualTo(3);
+        final View tracked = grid.getSelectedView();
+        assertThat(tracked).isNotNull();
+        final int oldLeft = tracked.getLeft();
+        dragEvent(grid, firstDown, 32, MotionEvent.ACTION_MOVE, 140);
+        assertThat(tracked.getLeft()).isEqualTo(oldLeft);
+    }
+
+    private static void dragEvent(
+            final View grid,
+            final long downTime,
+            final long elapsed,
+            final int action,
+            final int x) {
+        final MotionEvent event =
+                MotionEvent.obtain(downTime, downTime + elapsed, action, x, 50, 0);
+        try {
+            grid.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static void resizePager(final CountingGridView grid, final int height) {
+        grid.setLayoutParams(new FrameLayout.LayoutParams(VIEW_SIZE, height));
+        grid.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        grid.layout(0, 0, VIEW_SIZE, height);
+    }
+
+    private static void flingPage(final CountingGridView grid) {
+        grid.mGestureListener.onDown(down());
+        grid.mGestureListener.onFling(down(), moveTo(100f), FLING_VELOCITY, 0f);
+        grid.mGestureListener.onUp();
     }
 
     @Test

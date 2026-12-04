@@ -465,6 +465,113 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewGroup.requestLayout();
     }
 
+    protected boolean savesItemPositionAnchor() {
+        return false;
+    }
+
+    protected final void beginGridReflow() {
+        if (mCells.isEmpty()) {
+            if (mCellHost == null || !mAStopIsOwedToAJump || isPassive()) return;
+            if (mUpdateAnchor == null) {
+                final int selected = getSelectedPosition();
+                final int position =
+                        selected != INVALID_POSITION
+                                        && getCellPosition(selected) == mStartCellPosition
+                                ? selected
+                                : getFirstDrawnAdapterPosition();
+                mUpdateAnchor = new UpdateTarget(position, stableIdAt(position));
+            }
+            cancelGridMotion();
+            return;
+        }
+        if (isPassive()) {
+            releaseDrawnCells();
+            return;
+        }
+        final View focused = mViewGroup.findFocus();
+        final View focusedRow = mViewGroup.getFocusedChild();
+        mFocusTarget = visibleGridFocus();
+        mFocusedDescendantId = focusedDescendantId();
+        final Cell anchor = gridAnchorCell(mFocusTarget);
+        mUpdateAnchor = gridAnchorOf(anchor, mFocusTarget);
+        mOffset = getPlacedSceneStart(anchor);
+        cancelGridMotion();
+        if (!scrapDrawnRowsForUpdate(null)) releaseDrawnCells();
+        if (focused != null && focusedRow != null && focusedRow.getParent() == null) {
+            focused.requestLayout();
+        }
+    }
+
+    private void cancelGridMotion() {
+        if (mViewGroup instanceof AbstractAdapterView) {
+            ((AbstractAdapterView<?, ?>) mViewGroup).cancelForGridReflow();
+        }
+        mAStopIsOwedToAJump = true;
+        mHeldCell = null;
+    }
+
+    protected final void endGridReflow() {
+        if (mUpdateAnchor != null) {
+            mStartCellPosition = getCellPosition(mUpdateAnchor.getPosition());
+        }
+        if (mSceneGeometry != null) mSceneGeometry.reconfigured();
+    }
+
+    private Cell gridAnchorCell(final UpdateTarget focus) {
+        if (focus != null) {
+            final Cell focused = drawnScene(getCellPosition(focus.getPosition()));
+            if (focused != null) return focused;
+        }
+        for (final Cell cell : mCells) {
+            if (firstVisibleGridMember(cell) != null) return cell;
+        }
+        return mCells.get(0);
+    }
+
+    private UpdateTarget gridAnchorOf(final Cell cell, final UpdateTarget focus) {
+        if (focus != null) return UpdateTarget.copy(focus);
+        final View first = firstVisibleGridMember(cell);
+        return first == null ? anchorOf(cell) : UpdateTarget.forDrawnView(first, this);
+    }
+
+    private View firstVisibleGridMember(final Cell cell) {
+        final int count = getCellViewCount(cell);
+        for (int index = 0; index < count; index++) {
+            final View row = getCellView(cell, index);
+            if (row.getVisibility() == View.VISIBLE
+                    && gridRectIntersectsViewport(
+                            row.getLeft(), row.getTop(), row.getRight(), row.getBottom()))
+                return row;
+        }
+        return null;
+    }
+
+    private UpdateTarget visibleGridFocus() {
+        final View row = mViewGroup.getFocusedChild();
+        if (row == null) return null;
+        final View focused = row.findFocus();
+        if (focused == null) return null;
+        final Rect bounds = new Rect();
+        focused.getDrawingRect(bounds);
+        mViewGroup.offsetDescendantRectToMyCoords(focused, bounds);
+        if (!bounds.intersect(row.getLeft(), row.getTop(), row.getRight(), row.getBottom()))
+            return null;
+        return gridRectIntersectsViewport(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                ? UpdateTarget.forDrawnView(row, this)
+                : null;
+    }
+
+    private boolean gridRectIntersectsViewport(
+            final int left, final int top, final int right, final int bottom) {
+        final boolean padded = mViewGroup.getClipToPadding();
+        return right > left
+                && bottom > top
+                && right > (padded ? mViewGroup.getPaddingLeft() : 0)
+                && bottom > (padded ? mViewGroup.getPaddingTop() : 0)
+                && left < mViewGroup.getWidth() - (padded ? mViewGroup.getPaddingRight() : 0)
+                && top < mViewGroup.getHeight() - (padded ? mViewGroup.getPaddingBottom() : 0);
+    }
+
     public void measure(
             final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
         if (mSceneGeometry != null) {
@@ -1564,12 +1671,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 mOffset = mNextCellOffset;
                 mStartCellPosition = cellPosition;
             } else {
-                layoutCell(cell, start, end, firstPosition, breadth, spacing);
-                final int drawPosition =
-                        usesStandardCellLayout()
-                                ? mPositions.size()
-                                : getDrawPosition(mCells, mCells.size());
-                attachCell(cell, firstPosition, drawPosition);
+                placeEnteringCell(cell, start, end, firstPosition, breadth, spacing, false);
                 mCells.add(cell);
                 mLayoutSize += size;
             }
@@ -1659,8 +1761,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int start = end - size;
             if (start <= viewportEnd) {
                 if (mCells.isEmpty()) mNextCellOffset = mOffset;
-                layoutCell(cell, start, end, firstPosition, breadth, spacing);
-                attachCell(cell, firstPosition, 0);
+                placeEnteringCell(cell, start, end, firstPosition, breadth, spacing, true);
                 mCells.add(0, cell);
                 mStartCellPosition = cellPosition;
                 mLayoutSize += size;
@@ -1670,6 +1771,28 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mOffset = start;
             cellPosition = decrementCellPosition(cellPosition);
         }
+    }
+
+    private void placeEnteringCell(
+            final Cell cell,
+            final int start,
+            final int end,
+            final int first,
+            final int breadth,
+            final int spacing,
+            final boolean prepend) {
+        final int focused = getFocusPositionToRestore();
+        final boolean restoringFocus =
+                focused >= first && (long) focused - first < getCellViewCount(cell);
+        if (!restoringFocus) layoutCell(cell, start, end, first, breadth, spacing);
+        final int childIndex = prepend ? 0 : nextChildIndex();
+        attachCell(cell, first, childIndex);
+        if (restoringFocus) layoutCell(cell, start, end, first, breadth, spacing);
+    }
+
+    private int nextChildIndex() {
+        if (usesStandardCellLayout()) return mPositions.size();
+        return getDrawPosition(mCells, mCells.size());
     }
 
     private void attachCell(final Cell cell, final int firstPosition, final int drawPosition) {
@@ -2432,6 +2555,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
             mStartCellPosition = getCellPosition(position);
 
+            if (savesItemPositionAnchor()) {
+                mUpdateAnchor = new UpdateTarget(position, stableIdAt(position));
+                mFocusTarget = null;
+            }
+
             recycleCells(adapterViewHandler);
         }
     }
@@ -2507,17 +2635,28 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     public Parcelable onSaveInstanceState(final Parcelable parcelable) {
         if (isPassive()) return new LayoutManagerState<>(parcelable, 0, 0);
         if (mPendingRestore != null) return mPendingRestore.withSuperState(parcelable);
-        if (!mAdapterViewManager.hasStableIds()) {
+        if (!mAdapterViewManager.hasStableIds() && !savesItemPositionAnchor()) {
             return new LayoutManagerState<>(parcelable, mOffset, mStartCellPosition);
         }
         final boolean drawn = !mCells.isEmpty();
-        final UpdateTarget anchor = drawn ? anchorOf(mCells.get(0)) : mUpdateAnchor;
-        final int offset = drawn ? getCellStart(mCells.get(0)) : mOffset;
+        final Cell first = drawn ? mCells.get(0) : null;
+        final boolean adaptiveAnchor = drawn && savesItemPositionAnchor();
+        final UpdateTarget focus;
+        if (adaptiveAnchor) focus = visibleGridFocus();
+        else
+            focus =
+                    drawn
+                            ? UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this)
+                            : mFocusTarget;
+        final Cell anchorCell = adaptiveAnchor ? gridAnchorCell(focus) : first;
+        final UpdateTarget anchor;
+        if (adaptiveAnchor) anchor = gridAnchorOf(anchorCell, focus);
+        else anchor = drawn ? anchorOf(anchorCell) : mUpdateAnchor;
+        final int offset =
+                adaptiveAnchor
+                        ? getPlacedSceneStart(anchorCell)
+                        : drawn ? getCellStart(anchorCell) : mOffset;
         final UpdateTarget selection = new UpdateTarget(getSelectedPosition(), mSelectedId);
-        final UpdateTarget focus =
-                drawn
-                        ? UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this)
-                        : mFocusTarget;
         final int descendantId = drawn ? focusedDescendantId() : mFocusedDescendantId;
         return new StableLayoutManagerState(
                 parcelable, offset, mStartCellPosition, anchor, selection, focus, descendantId);
@@ -2547,7 +2686,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mUpdateAnchor = state.anchor();
         mFocusTarget = state.focus();
         mFocusedDescendantId = state.descendantId();
-        remapUpdateTargets(null);
+        final boolean positional = mUpdateAnchor != null && mUpdateAnchor.getId() == null;
+        if (positional) {
+            final int last = getAdapterCount() - 1;
+            mStartCellPosition = getCellPosition(Math.min(mUpdateAnchor.getPosition(), last));
+        } else {
+            remapUpdateTargets(null);
+        }
         final UpdateTarget selected = state.selection();
         if (selected == null) {
             selectPosition(INVALID_POSITION);

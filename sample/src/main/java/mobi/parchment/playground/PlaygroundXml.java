@@ -29,7 +29,7 @@ public final class PlaygroundXml {
         final StringBuilder xml = new StringBuilder();
         appendOpeningTag(xml, options.getViewKind());
         appendSharedAttributes(xml, options, resources);
-        appendGridAttributes(xml, options);
+        appendGridAttributes(xml, options, resources);
         appendGridPatternAttributes(xml, options, resources);
         appendClosingTag(xml, options);
         return xml.toString();
@@ -87,10 +87,14 @@ public final class PlaygroundXml {
     }
 
     private static void appendGridAttributes(
-            final StringBuilder xml, final PlaygroundOptions options) {
+            final StringBuilder xml, final PlaygroundOptions options, final Resources resources) {
         final boolean isGridView = options.getViewKind() == ViewKind.gridView;
         if (isGridView) {
-            parchment(xml, "numberOfViewsPerCell", options.getViewsPerCell().getXmlValue());
+            if (options.hasAdaptiveLanes()) {
+                parchment(xml, "minLaneSize", dp(resources, R.dimen.playground_min_lane_size));
+            } else {
+                parchment(xml, "numberOfViewsPerCell", options.getViewsPerCell().getXmlValue());
+            }
             parchment(xml, "gravity", options.getGravity().name());
         }
     }

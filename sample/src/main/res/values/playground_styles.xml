@@ -21,6 +21,10 @@
         <item name="playground_scrollbars">vertical</item>
     </style>
 
+    <style name="Playground_AdaptiveLanes">
+        <item name="parchment_minLaneSize">@dimen/playground_min_lane_size</item>
+    </style>
+
     <style name="Playground_Horizontal">
         <item name="playground_orientation">horizontal</item>
         <item name="playground_scrollbars">horizontal</item>

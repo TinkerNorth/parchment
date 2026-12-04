@@ -23,6 +23,7 @@ public final class PlaygroundTheme {
         apply(theme, options.getSnapPosition().getStyleResourceId());
         apply(theme, options.getViewPagerInterval().getStyleResourceId());
         apply(theme, options.getViewsPerCell().getStyleResourceId());
+        applyIf(theme, options.hasAdaptiveLanes(), R.style.Playground_AdaptiveLanes);
         apply(theme, options.getGravity().getStyleResourceId());
         apply(theme, options.getRatio().getStyleResourceId());
         applyIf(theme, options.isSnapToPosition(), R.style.Playground_SnapToPosition);
