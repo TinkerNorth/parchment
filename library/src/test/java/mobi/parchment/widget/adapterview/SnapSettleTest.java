@@ -985,6 +985,21 @@ public class SnapSettleTest {
     }
 
     @Test
+    public void customReadingLineReevaluatesTheSelectedPatternExtentOnABreadthOnlyResize() {
+        final SettleGridPatternView view = centerGridPatternView(80);
+        view.setSnapAlignment(new SnapAlignment(.25, .5, 6));
+        view.setSelection(13);
+        layOutAtRest(view);
+        final int before = topOfPosition(view, 12);
+        layoutAtSize(view, 300, VIEW_SIZE);
+        final int start = topOfPosition(view, 12);
+        final int extent = bottomOfPosition(view, 14) - start;
+        assertThat(start).isEqualTo((int) (VIEW_SIZE * .25 - extent * .5) + 6);
+        assertThat(start).isNotEqualTo(before);
+        assertThat(view.getSelectedItemPosition()).isEqualTo(13);
+    }
+
+    @Test
     public void customReadingLineUsesPhysicalLeftInBothLayoutDirections() {
         for (final int direction :
                 new int[] {View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {
