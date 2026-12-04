@@ -4,14 +4,20 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.database.MatrixCursor;
+import android.os.ConditionVariable;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
+import android.widget.SimpleCursorAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -44,6 +50,39 @@ public final class FeedGestureInstrumentedTest {
     }
 
     @Test
+    public void aDeclinedDragDeliversOneLongClickWithTheScrolledRowsStableId() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        try (final MatrixCursor cards = new MatrixCursor(new String[] {"_id", "title"})) {
+            for (int position = 0; position < 20; position++) {
+                cards.addRow(new Object[] {1000L + position, "Card " + position});
+            }
+            final SimpleCursorAdapter adapter =
+                    new SimpleCursorAdapter(
+                            context,
+                            android.R.layout.simple_list_item_1,
+                            cards,
+                            new String[] {"title"},
+                            new int[] {android.R.id.text1},
+                            0);
+            final Record actions = attach(adapter);
+            final LongClick click = new LongClick(actions);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(click);
+            final long down = SystemClock.uptimeMillis();
+            send(actions.mView, down, MotionEvent.ACTION_DOWN, 150, click.mY);
+            assertTrue("Timed out waiting for the long click", click.mReceived.block(5000));
+            send(actions.mView, down, MotionEvent.ACTION_UP, 150, click.mY);
+
+            assertEquals(1, click.mLongClicks);
+            assertSame(click.mExpectedRow, click.mRow);
+            assertEquals(click.mExpectedPosition, click.mPosition);
+            assertEquals(1000L + click.mExpectedPosition, click.mId);
+            assertEquals(0, click.mClicks);
+            assertEquals(click.mExpectedPosition, actions.mDeclinedPosition);
+            assertEquals(-1, actions.mFrom);
+        }
+    }
+
+    @Test
     public void perpendicularSwipeReportsTheSwipedRowWithoutScrollingTheList() {
         final Record actions = attach();
         final long down = SystemClock.uptimeMillis();
@@ -55,11 +94,15 @@ public final class FeedGestureInstrumentedTest {
     }
 
     private Record attach() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        return attach(new FixedSizeAdapter(context, 10, 300, 100));
+    }
+
+    private Record attach(final BaseAdapter adapter) {
         final ParchmentViewHarness<ListView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
                         mRule.getScenario(), R.layout.instrumented_surface_list, 300, 300);
-        final Context context = ApplicationProvider.getApplicationContext();
-        harness.setAdapter(new FixedSizeAdapter(context, 10, 300, 100));
+        harness.setAdapter(adapter);
         final Record record = new Record();
         harness.apply(record);
         return record;
@@ -92,10 +135,63 @@ public final class FeedGestureInstrumentedTest {
         }
     }
 
+    private static final class LongClick
+            implements Runnable,
+                    AdapterView.OnItemLongClickListener,
+                    AdapterView.OnItemClickListener {
+        private final Record mActions;
+        private final ConditionVariable mReceived = new ConditionVariable();
+        private View mExpectedRow;
+        private int mExpectedPosition;
+        private int mY;
+        private View mRow;
+        private int mPosition;
+        private long mId;
+        private int mLongClicks;
+        private int mClicks;
+
+        LongClick(final Record actions) {
+            mActions = actions;
+        }
+
+        @Override
+        public void run() {
+            final AbstractAdapterView<?, ?> view = mActions.mView;
+            mActions.mCanDrag = false;
+            view.scrollForInput(-2 * view.getChildAt(0).getHeight());
+            mExpectedRow = view.getChildAt(1);
+            mExpectedPosition = view.getPositionForView(mExpectedRow);
+            assertTrue(mExpectedPosition > 1);
+            mY = (mExpectedRow.getTop() + mExpectedRow.getBottom()) / 2;
+            assertTrue(mY > 0 && mY < view.getHeight());
+            view.setOnItemClickListener(this);
+            view.setOnItemLongClickListener(this);
+        }
+
+        @Override
+        public boolean onItemLongClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mLongClicks++;
+            mRow = row;
+            mPosition = position;
+            mId = id;
+            mReceived.open();
+            return true;
+        }
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mClicks++;
+        }
+    }
+
     private static final class Record
             implements OnItemGestureListener,
                     ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
         ListView<BaseAdapter> mView;
+        boolean mCanDrag = true;
+        int mDeclinedPosition = -1;
         volatile int mFrom = -1, mTo = -1, mDirection;
 
         @Override
@@ -106,7 +202,8 @@ public final class FeedGestureInstrumentedTest {
 
         @Override
         public boolean canDrag(final int position) {
-            return true;
+            if (!mCanDrag) mDeclinedPosition = position;
+            return mCanDrag;
         }
 
         @Override
