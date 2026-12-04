@@ -1000,6 +1000,23 @@ public class SnapSettleTest {
     }
 
     @Test
+    public void selectOnSnapKeepsTheSelectedItemAndItsCallbacksQuietDuringResize() {
+        final SettleListView view = listView(R.layout.settle_list_start_select_on_snap, 40, 80);
+        view.setPadding(0, 12, 0, 28);
+        installReadingLine(view);
+        final RecordingItemSelectedListener listener = new RecordingItemSelectedListener();
+        view.setOnItemSelectedListener(listener);
+        select(view, 6);
+        assertThat(topOfPosition(view, 6)).isEqualTo(63);
+        listener.mPositions.clear();
+        view.setPadding(0, 26, 0, 10);
+        layoutAtSize(view, 400, 360);
+        assertThat(listener.mPositions).isEmpty();
+        assertThat(view.getSelectedItemPosition()).isEqualTo(6);
+        assertThat(topOfPosition(view, 6)).isEqualTo(93);
+    }
+
+    @Test
     public void customReadingLineUsesPhysicalLeftInBothLayoutDirections() {
         for (final int direction :
                 new int[] {View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {

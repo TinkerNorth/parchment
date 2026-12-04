@@ -130,6 +130,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     getRepresentativePosition(getNearestCellToSnapPosition(Math.max(0, size)));
     }
 
+    private boolean alignmentViewportChanged(final int size, final int paddedBreadth) {
+        return mAlignmentSize >= 0
+                && (mAlignmentSize != size
+                        || mAlignmentBreadth != paddedBreadth
+                        || mAlignmentStartPadding != getStartSizePadding());
+    }
+
     private boolean hasConfiguredReadingLine() {
         return mAlignment != null || !mLayoutManagerAttributes.isSnapPositionOnScreen();
     }
@@ -955,10 +962,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int newSize = size - getStartSizePadding() - getEndSizePadding();
         if (mAlignment != null) {
             final int paddedBreadth = breadth - getStartBreadthPadding() - getEndBreadthPadding();
-            if (mAlignmentSize >= 0
-                    && (mAlignmentSize != newSize
-                            || mAlignmentBreadth != paddedBreadth
-                            || mAlignmentStartPadding != getStartSizePadding()))
+            if (alignmentViewportChanged(newSize, paddedBreadth))
                 rememberAlignmentTarget(mAlignmentSize);
             mAlignmentSize = newSize;
             mAlignmentBreadth = paddedBreadth;
@@ -2322,6 +2326,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         final int size = getSizeInsidePadding(viewGroup);
 
+        if (mAlignment != null) {
+            final int breadth = isVerticalScroll() ? viewGroup.getWidth() : viewGroup.getHeight();
+            final int paddedBreadth = breadth - getStartBreadthPadding() - getEndBreadthPadding();
+            if (alignmentViewportChanged(size, paddedBreadth))
+                rememberAlignmentTarget(mAlignmentSize);
+        }
+        if (mAlignmentTarget != INVALID_POSITION) return 0;
         if (mCells.isEmpty() || !hasConfiguredReadingLine()) return 0;
         final int fittedSize = mSnapPositionInterface.getFittedContentSize(this, mCells, size);
         final int nearestIndex = getNearestCellIndexToSnapPosition(size, fittedSize);
