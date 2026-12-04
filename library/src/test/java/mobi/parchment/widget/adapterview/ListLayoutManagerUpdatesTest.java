@@ -5,9 +5,12 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.robolectric.Shadows.shadowOf;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.database.DataSetObserver;
+import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.view.KeyEvent;
@@ -21,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -28,6 +32,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
@@ -64,6 +69,76 @@ public class ListLayoutManagerUpdatesTest {
     private View obtain(final int position) {
         final int spec = View.MeasureSpec.makeMeasureSpec(CARD, View.MeasureSpec.EXACTLY);
         return recycler().getView(mList, position, spec, spec);
+    }
+
+    @Test
+    public void zeroAnimatorScaleFinishesRowTransitionsAndReleasesTheRemovedRow() {
+        final float scale = ValueAnimator.getDurationScale();
+        final boolean paused = ShadowChoreographer.isPaused();
+        try {
+            ShadowChoreographer.setPaused(true);
+            setAnimatorScale(0f);
+            assertThat(ValueAnimator.areAnimatorsEnabled()).isFalse();
+            final Rows rows = new StyledRows();
+            mList.setAdapter(rows);
+            layout();
+            mList.setItemAnimationsEnabled(true);
+            final StyledRow removed = (StyledRow) mList.getChildAt(1);
+            rows.mIds.remove(1);
+            rows.notifyItemRangeRemoved(1, 1);
+            layout();
+
+            // Allow framework animation frames, well short of the regular 200ms transition.
+            shadowOf(Looper.getMainLooper()).idleFor(48, TimeUnit.MILLISECONDS);
+
+            assertThat(removed.getParent()).isNull();
+            assertThat(removed.getAlpha()).isEqualTo(StyledRows.ALPHA);
+            assertThat(removed.mReleases).isOne();
+            final View survivor = mList.getChildAt(1);
+            assertThat(survivor.getTag()).isEqualTo(12);
+            assertThat(survivor.getTop()).isEqualTo(CARD);
+            assertThat(survivor.getTranslationY()).isEqualTo(StyledRows.TRANSLATION);
+            assertThat(survivor.getAlpha()).isEqualTo(StyledRows.ALPHA);
+        } finally {
+            setAnimatorScale(scale);
+            ShadowChoreographer.setPaused(paused);
+        }
+    }
+
+    private static void setAnimatorScale(final float scale) {
+        // Android applies the system preference to each process through this framework method.
+        ReflectionHelpers.callStaticMethod(
+                ValueAnimator.class,
+                "setDurationScale",
+                ReflectionHelpers.ClassParameter.from(float.class, scale));
+    }
+
+    private static final class StyledRows extends Rows {
+        private static final float ALPHA = 0.65f;
+        private static final float TRANSLATION = 7f;
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            final View row = recycled == null ? new StyledRow(parent) : recycled;
+            row.setTag(getItem(position));
+            row.setAlpha(ALPHA);
+            row.setTranslationY(TRANSLATION);
+            return row;
+        }
+    }
+
+    private static final class StyledRow extends View implements RowLifecycle {
+        private int mReleases;
+
+        private StyledRow(final ViewGroup parent) {
+            super(parent.getContext());
+            setLayoutParams(new ViewGroup.LayoutParams(CARD, CARD));
+        }
+
+        @Override
+        public void onRowReleased() {
+            mReleases++;
+        }
     }
 
     @Test
