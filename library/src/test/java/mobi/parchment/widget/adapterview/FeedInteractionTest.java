@@ -242,6 +242,36 @@ public final class FeedInteractionTest {
     }
 
     @Test
+    public void cancellingAnEdgeDragRestoresThePickedRowAndStopsAutoScroll() {
+        mView.setOnItemGestureListener(mActions);
+        final View picked = mView.getChildAt(1);
+        picked.setTranslationX(4f);
+        picked.setTranslationY(6f);
+        final int startTop = picked.getTop();
+
+        down(150, 150);
+        assertTrue(mView.onLongClick(picked));
+        touch(MotionEvent.ACTION_MOVE, 160, 298);
+        for (int task = 0; task < 100 && picked.getTop() == startTop; task++) {
+            shadowOf(Looper.getMainLooper()).runOneTask();
+        }
+        final int scrolledTop = picked.getTop();
+        assertSame(mView, picked.getParent());
+        assertTrue("The edge drag should start scrolling", scrolledTop < startTop);
+        assertEquals(1, mView.getPositionForView(picked));
+        assertTrue(mView.canScrollVertically(1));
+        assertTrue(picked.getTranslationY() > 6f);
+
+        touch(MotionEvent.ACTION_CANCEL, 160, 298);
+        assertEquals(4f, picked.getTranslationX(), 0f);
+        assertEquals(6f, picked.getTranslationY(), 0f);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        assertSame(mView, picked.getParent());
+        assertEquals(scrolledTop, picked.getTop());
+        assertEquals(0, mActions.mCalls);
+    }
+
+    @Test
     public void disablingTheWidgetCancelsASwipeBeforeTheNextTouchEvent() {
         mView.setOnItemGestureListener(mActions);
         final View row = mView.getChildAt(1);
