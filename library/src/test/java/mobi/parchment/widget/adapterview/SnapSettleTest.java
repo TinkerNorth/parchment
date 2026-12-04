@@ -1110,7 +1110,8 @@ public class SnapSettleTest {
 
     @Test
     public void centeredLoopMeasuresEachIncomingCardAtAnUnequalSeam() {
-        final SettleListView view = (SettleListView) View.inflate(mActivity, R.layout.settle_list_centered_loop, null);
+        final SettleListView view =
+                (SettleListView) View.inflate(mActivity, R.layout.settle_list_centered_loop, null);
         view.setAdapter(new UnevenAdapter(mActivity, 10));
         attachAndLayout(view);
         select(view, 9);

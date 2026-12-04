@@ -1467,16 +1467,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     final void alignCircularItems() {
         if (!isCircular()) return;
         mAlignCircularItems = true;
-        mSnapPositionInterface = SnapPositionSelector.getSnapPositionInterface(getEffectiveSnapPosition(), false);
+        mSnapPositionInterface =
+                SnapPositionSelector.getSnapPositionInterface(getEffectiveSnapPosition(), false);
     }
 
     private boolean hasExplicitReadingLine() {
-        return mAlignment != null || (mAlignCircularItems && isSnapToPosition()
-                && !mLayoutManagerAttributes.isSnapPositionOnScreen());
+        return mAlignment != null
+                || (mAlignCircularItems
+                        && isSnapToPosition()
+                        && !mLayoutManagerAttributes.isSnapPositionOnScreen());
     }
 
     protected final SnapPosition getEffectiveSnapPosition() {
-        if (isCircular() && !(mAlignCircularItems && isSnapToPosition())) return SnapPosition.onScreen;
+        if (isCircular() && !(mAlignCircularItems && isSnapToPosition()))
+            return SnapPosition.onScreen;
         return mLayoutManagerAttributes.getSnapPosition();
     }
 

@@ -108,7 +108,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                                             R.styleable.AbstractAdapterView_android_focusable,
                                             FOCUSABLE)
                                     == FOCUSABLE_AUTO;
-            if (input.getBoolean(R.styleable.AbstractAdapterView_parchment_alignCircularItems, false))
+            if (input.getBoolean(
+                    R.styleable.AbstractAdapterView_parchment_alignCircularItems, false))
                 layout.alignCircularItems();
             mTouchFocusable = isFocusableInTouchMode();
             setNestedScrollingEnabled(
