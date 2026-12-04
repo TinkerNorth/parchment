@@ -25,8 +25,19 @@ public class Group {
 
     private final boolean mIsVerticalScroll;
 
+    private final int mFirstPosition;
+
     public Group(final boolean isVerticalScroll) {
+        this(isVerticalScroll, 0);
+    }
+
+    Group(final boolean isVerticalScroll, final int firstPosition) {
+        mFirstPosition = firstPosition;
         mIsVerticalScroll = isVerticalScroll;
+    }
+
+    int firstPosition() {
+        return mFirstPosition;
     }
 
     public int getTop() {

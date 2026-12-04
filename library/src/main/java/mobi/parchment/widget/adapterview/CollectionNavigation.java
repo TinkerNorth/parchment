@@ -99,19 +99,22 @@ final class CollectionNavigation {
             final boolean horizontal,
             final boolean forward,
             final boolean along) {
-        final int cellCount = mLayout.getCellCount();
+        final int cellLimit = mLayout.windowCellLimit();
         int cell = mLayout.getCellPosition(source);
         final int sourceUnits = mLayout.getCellBreadthUnits(cell);
         mLayout.getItemBoundsInCell(source, mSource);
-        for (int visited = 0; visited < cellCount; visited++) {
+        for (int visited = 0; visited < cellLimit; visited++) {
+            final int first = mLayout.getFirstAdapterPositionInCell(cell);
+            if (first >= mView.getCount()) break;
             final int target =
-                    nearestInCell(cell, source, sourceUnits, horizontal, forward, visited == 0);
+                    nearestInCell(
+                            cell, first, source, sourceUnits, horizontal, forward, visited == 0);
             if (target != LayoutManager.INVALID_POSITION) return target;
             if (!along) break;
             cell += forward ? 1 : -1;
-            if (cell < 0 || cell >= cellCount) {
+            if (cell < 0 || cell >= cellLimit) {
                 if (!mLayout.isCircular()) break;
-                cell = forward ? 0 : cellCount - 1;
+                cell = forward ? 0 : cellLimit - 1;
             }
         }
         return LayoutManager.INVALID_POSITION;
@@ -119,12 +122,12 @@ final class CollectionNavigation {
 
     private int nearestInCell(
             final int cell,
+            final int first,
             final int source,
             final int sourceUnits,
             final boolean horizontal,
             final boolean forward,
             final boolean sameCell) {
-        final int first = mLayout.getFirstAdapterPositionInCell(cell);
         final int last = Math.min(mView.getCount() - 1, mLayout.getLastAdapterPositionInCell(cell));
         final int targetUnits = mLayout.getCellBreadthUnits(cell);
         final long sourceStart = (long) (horizontal ? mSource.top : mSource.left) * targetUnits;

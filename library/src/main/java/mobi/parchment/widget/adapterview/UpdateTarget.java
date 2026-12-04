@@ -40,10 +40,12 @@ final class UpdateTarget {
             final boolean chooseNeighbor) {
         if (mPosition == LayoutManager.INVALID_POSITION) return;
         final int previous = mPosition;
-        if (update == null) {
-            mPosition = adapter.findStableId(mId, previous);
-        } else {
+        if (update != null) {
             mPosition = update.mapPosition(previous);
+        } else if (mId == null && !adapter.hasStableIds()) {
+            if (previous >= adapter.getAdapterCount()) mPosition = LayoutManager.INVALID_POSITION;
+        } else {
+            mPosition = adapter.findStableId(mId, previous);
         }
         if (mPosition == LayoutManager.INVALID_POSITION && chooseNeighbor) {
             mPosition = Math.min(previous, adapter.getAdapterCount() - 1);

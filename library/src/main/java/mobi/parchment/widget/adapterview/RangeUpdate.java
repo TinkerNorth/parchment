@@ -60,12 +60,13 @@ final class RangeUpdate implements AdapterUpdate {
 
     @Override
     public int changedStart() {
-        return mStart;
+        return mKind == Kind.MOVE ? Math.min(mStart, mDestination) : mStart;
     }
 
     @Override
     public int changedEnd() {
-        return mStart + mCount;
+        final int lastStart = mKind == Kind.MOVE ? Math.max(mStart, mDestination) : mStart;
+        return lastStart + mCount;
     }
 
     @Override

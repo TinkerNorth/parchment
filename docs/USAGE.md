@@ -242,7 +242,7 @@ bottom or right edge exceeds that grid limit.
 
 ### Exploring the sample app
 
-The catalog opens nine fixed examples covering the three layouts, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
+The catalog includes examples for all three layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
 
@@ -544,15 +544,15 @@ All views:
 | `parchment_dividerSize` | dimension | Divider thickness along the scroll axis; without it the drawable's intrinsic size along that axis is used, and a colour has none, so a colour divider with no size paints nothing |
 
 **GridView rows and columns.** A vertical grid with
-`parchment_numberOfViewsPerCell="4"` puts four adapter items in each row.
-Eight items fill two rows. In a horizontal grid the same attribute sets the
-number of items in each column, so use `"2"` for two rows and as many
-columns as the adapter needs. Choose `GridPatternView` when individual
-items need to span different numbers of rows or columns.
+`parchment_numberOfViewsPerCell="4"` has four columns. By default each item
+uses one column, so eight items fill two rows. In a horizontal grid the same
+attribute sets the number of rows. Use per-item spans for a heading or wider
+card anywhere in the adapter. Choose `GridPatternView` for repeating layouts
+whose tiles have explicit positions and can span both axes.
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
-| `parchment_numberOfViewsPerCell` | integer | Views per row (vertical) or column (horizontal) |
+| `parchment_numberOfViewsPerCell` | integer | Available columns (vertical) or rows (horizontal) |
 | `parchment_minLaneSize` | dimension | Choose the lane count from the available width (vertical) or height (horizontal). Takes precedence over the fixed count. |
 | `parchment_gravity` | `left`, `right`, `top`, `bottom` flags | Where shorter views sit inside a wrapping cell |
 
@@ -577,6 +577,25 @@ The grid uses the cross-axis space offered during measurement, including an `AT_
 When resizing changes the count, Parchment keeps a visible focused item or the leading visible item anchored within the new grouping, subject to the content bounds and the configured snap. A parallax grid still treats each band as one scene. Resizing can change the first item in a band and therefore its scene key. [Paired layouts](#paired-parallax)
 
 Open **Adaptive grid** in the sample app and resize or rotate it to see the same prints reflow.
+
+**Per-item spans.** Call `grid.setSpanSizeLookup(new GallerySpans())` on a regular `GridView` to reserve a different number of lanes for each adapter item. Import `GridSpanSizeLookup` from `mobi.parchment.widget.adapterview.gridview`. The lookup receives the adapter position and current lane count. This example works with either a fixed or an adaptive grid.
+
+```java
+private static final class GallerySpans implements GridSpanSizeLookup {
+    @Override
+    public int getSpanSize(final int position, final int laneCount) {
+        if (position == 0) return laneCount;
+        if (position == 1) return Math.min(2, laneCount);
+        return 1;
+    }
+}
+```
+
+In three columns the heading fills the first row. The featured print and one ordinary print share the second row. In two columns the featured print occupies its own row. The same rules apply to rows in a horizontally scrolling grid. Items stay in adapter order. If the next item needs more lanes than remain in a band, it starts a new band and leaves the unused lanes empty. A fill-sized child occupies its reserved lanes and their interior gaps. A narrower child uses the grid's cross-axis gravity within that space.
+
+Return a value between one and `laneCount`, inclusive. An out-of-range result throws `IllegalArgumentException` when the grid queries that position. Look up spans from your data without binding a view. Notify the adapter when the data that determines a span changes. Call `setSpanSizeLookup(null)` to return to ordinary one-slot placement. Reinstall the lookup when recreating the view. The **Featured prints** sample demonstrates the full-width heading and two-lane print. [Adapter update notifications](ADAPTER_UPDATES.md)
+
+The grid caches placements as it reads them. A first jump to a distant position reads the preceding span values. A request for the exact total band count, such as an accessibility query, can read the whole adapter. Subsequent visits reuse the cached prefix. Keep the lookup inexpensive and send range notifications for local edits so the grid can keep the entries before the change.
 
 GridPatternView:
 

@@ -32,6 +32,7 @@ import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridView;
 
 public final class DemoActivity extends Activity {
 
@@ -80,10 +81,7 @@ public final class DemoActivity extends Activity {
         }
 
         final AbstractAdapterView<BaseAdapter, ?> view = inflate(options);
-        final CoastAdapter adapter =
-                new CoastAdapter(
-                        getResources(),
-                        viewKind.getCell(options.getOrientation()).getLayoutResourceId());
+        final BaseAdapter adapter = createAdapter(options, preset);
         final boolean showMotion = preset == null || preset == Preset.scrollListener;
         final DemoStatus status =
                 new DemoStatus(
@@ -96,7 +94,7 @@ public final class DemoActivity extends Activity {
         view.setOnItemClickListener(status);
         view.setAdapter(adapter);
 
-        mXmlDialog = createXmlDialog(options);
+        mXmlDialog = createXmlDialog(options, preset);
         findViewById(R.id.demo_show_xml).setOnClickListener(new ShowDialog(mXmlDialog));
         if (wasShown(savedInstanceState, STATE_IS_XML_SHOWN)) {
             mXmlDialog.show();
@@ -170,8 +168,27 @@ public final class DemoActivity extends Activity {
         pattern.addTo(gridPatternView);
     }
 
-    private Dialog createXmlDialog(final PlaygroundOptions options) {
-        final String xml = PlaygroundXml.of(options, getResources());
+    private BaseAdapter createAdapter(final PlaygroundOptions options, final Preset preset) {
+        final int layout =
+                options.getViewKind().getCell(options.getOrientation()).getLayoutResourceId();
+        final CoastAdapter prints = new CoastAdapter(getResources(), layout);
+        if (preset != Preset.featuredPrints) return prints;
+        final FeaturedPrints featured =
+                new FeaturedPrints(prints, getText(R.string.featured_prints_heading));
+        final GridView<?> grid = findViewById(R.id.parchment_view);
+        grid.setSpanSizeLookup(featured);
+        return featured;
+    }
+
+    private Dialog createXmlDialog(final PlaygroundOptions options, final Preset preset) {
+        final String layout = PlaygroundXml.of(options, getResources());
+        final String xml =
+                preset == Preset.featuredPrints
+                        ? layout
+                                + "\n"
+                                + "<!-- DemoActivity installs FeaturedPrints with"
+                                + " grid.setSpanSizeLookup(featured). -->"
+                        : layout;
         final CharSequence title = getTitle();
         final ViewGroup contentRoot = findViewById(android.R.id.content);
         final View content = getLayoutInflater().inflate(R.layout.dialog_xml, contentRoot, false);

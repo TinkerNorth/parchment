@@ -9,6 +9,7 @@ import android.util.AttributeSet;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.widget.Adapter;
+import androidx.annotation.Nullable;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
@@ -100,6 +101,14 @@ public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
     /** Uses a fixed number of columns or rows at the next measure. */
     public void setFixedLaneCount(final int count) {
         gridLayout().setFixedLaneCount(count);
+    }
+
+    /**
+     * Packs items in adapter order using the supplied span policy at the next measure. Pass {@code
+     * null} to restore the default one-item-per-lane layout.
+     */
+    public void setSpanSizeLookup(@Nullable final GridSpanSizeLookup lookup) {
+        gridLayout().setSpanSizeLookup(lookup);
     }
 
     /** Returns the last measured lane count, initially one in adaptive mode. */

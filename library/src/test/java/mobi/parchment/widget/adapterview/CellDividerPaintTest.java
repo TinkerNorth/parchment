@@ -19,6 +19,8 @@ import java.util.List;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
+import mobi.parchment.widget.adapterview.gridview.GridView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -142,6 +144,30 @@ public class CellDividerPaintTest {
                 .isEqualTo(CELL_COLOUR);
         assertThat(bitmap.getPixel(THE_END_BREADTH_EDGE, INSIDE_THE_FIRST_CELL))
                 .isEqualTo(CELL_COLOUR);
+    }
+
+    @Test
+    public void fullWidthHeadingHasNoInteriorDividerAndTheTwoCardsBelowItShareOne() {
+        final View root = inflate();
+        final GridView<BaseAdapter> grid = root.findViewById(R.id.divider_grid_view);
+        grid.setSpanSizeLookup(HeadingSpan.INSTANCE);
+        grid.setAdapter(new ColouredAdapter(FILLS_THE_BREADTH, CELL_SIZE, LIST_ADAPTER_SIZE));
+        final Bitmap bitmap = paint(grid);
+
+        assertThat(bitmap.getPixel(BETWEEN_THE_GRID_COLUMNS, INSIDE_THE_FIRST_CELL))
+                .isEqualTo(CELL_COLOUR);
+        assertThat(bitmap.getPixel(INSIDE_A_GRID_CELL, FIRST_GAP_CENTRE)).isEqualTo(DIVIDER_COLOUR);
+        assertThat(bitmap.getPixel(BETWEEN_THE_GRID_COLUMNS, CELL_SIZE + FIRST_GAP_CENTRE))
+                .isEqualTo(DIVIDER_COLOUR);
+    }
+
+    private enum HeadingSpan implements GridSpanSizeLookup {
+        INSTANCE;
+
+        @Override
+        public int getSpanSize(final int position, final int laneCount) {
+            return position == 0 ? laneCount : 1;
+        }
     }
 
     @Test
