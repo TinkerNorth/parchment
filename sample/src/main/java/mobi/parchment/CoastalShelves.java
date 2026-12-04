@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment;
+
+import android.content.res.Resources;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.TextView;
+import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+final class CoastalShelves extends BaseAdapter {
+    private final ShelfStateStore mState = new ShelfStateStore();
+    private final Prints[] mShelves;
+
+    CoastalShelves(final Resources resources, final TextView status, final Bundle saved) {
+        mState.restoreState(saved);
+        final CoastAdapter photos = new CoastAdapter(resources, R.layout.coastal_shelf_print);
+        mShelves =
+                new Prints[] {
+                    new Prints(101, 0, photos, status), new Prints(203, 1, photos, status),
+                    new Prints(307, 2, photos, status), new Prints(409, 3, photos, status),
+                    new Prints(503, 4, photos, status), new Prints(607, 5, photos, status)
+                };
+    }
+
+    Bundle saveState() {
+        return mState.saveState();
+    }
+
+    @Override
+    public int getCount() {
+        return mShelves.length;
+    }
+
+    @Override
+    public Prints getItem(final int position) {
+        return mShelves[position];
+    }
+
+    @Override
+    public long getItemId(final int position) {
+        return getItem(position).mId;
+    }
+
+    @Override
+    public boolean hasStableIds() {
+        return true;
+    }
+
+    @Override
+    public View getView(final int position, final View recycled, final ViewGroup parent) {
+        final View row =
+                recycled == null
+                        ? LayoutInflater.from(parent.getContext())
+                                .inflate(R.layout.coastal_shelf, parent, false)
+                        : recycled;
+        final Prints prints = getItem(position);
+        final TextView title = row.findViewById(R.id.coastal_shelf_title);
+        title.setText(prints.getItem(0));
+        final ListView<Prints> shelf = row.findViewById(R.id.coastal_shelf);
+        shelf.setOnItemClickListener(prints);
+        mState.bind(prints.mId, shelf, prints);
+        return row;
+    }
+
+    private static final class Prints extends BaseAdapter
+            implements AdapterView.OnItemClickListener, View.OnClickListener {
+        private final long mId;
+        private final int mScene;
+        private final CoastAdapter mPhotos;
+        private final TextView mStatus;
+
+        Prints(final long id, final int scene, final CoastAdapter photos, final TextView status) {
+            mId = id;
+            mScene = scene;
+            mPhotos = photos;
+            mStatus = status;
+        }
+
+        private int photoAt(final int crop) {
+            return mScene + crop * (mPhotos.getCount() / AtlasAdapter.TILES);
+        }
+
+        @Override
+        public int getCount() {
+            return AtlasAdapter.TILES;
+        }
+
+        @Override
+        public String getItem(final int position) {
+            return mPhotos.getItem(photoAt(position));
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return mPhotos.getItemId(photoAt(position));
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            final int photo = photoAt(position);
+            final View card = mPhotos.getView(photo, recycled, parent);
+            final View note = card.findViewById(R.id.coastal_note);
+            note.setTag(mPhotos.noteAt(photo));
+            note.setContentDescription(
+                    card.getResources().getString(R.string.coastal_note_for, getItem(position)));
+            note.setOnClickListener(this);
+            return card;
+        }
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View view, final int position, final long id) {
+            mStatus.setText(getItem(position));
+        }
+
+        @Override
+        public void onClick(final View note) {
+            mStatus.setText((String) note.getTag());
+        }
+    }
+}

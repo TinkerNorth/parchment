@@ -75,3 +75,7 @@ RecyclerView adapters, including ListAdapter and ConcatAdapter.
 Call `AndroidXNestedFling.install(parchmentView)` to let a typed nested-scrolling parent consume distance before and after each frame of a user fling. The child and parent share the available motion when the child reaches a finite edge. A page fling keeps its page target. A new drag, adapter replacement, disabled nested scrolling or a detached host closes the session. Use the core view's `setNestedFlingConnection(null)` to remove the bridge.
 
 For a row containing a pooling-aware child, such as a `ComposeView`, return a `mobi.parchment.recyclerview.PooledRowLayout` from the adapter. The wrapper dispatches AndroidX release to a subtree when a direct child is removed and to the remaining descendants when Parchment releases the row. The adapter can reuse the bound or unbound row until that point.
+
+### Nested Parchment shelves
+
+When an outer RecyclerView row contains a horizontal Parchment collection, keep a `ShelfStateStore` with the screen. In `onBindViewHolder`, pass the row’s stable shelf key, its Parchment view and its current inner adapter to `store.bind`. The store captures the outgoing shelf when the holder detaches or changes keys. The screen can save the store’s Bundle and restore it before binding its rows. [Usage and lifecycle example](../docs/USAGE.md#remember-an-independently-scrolling-shelf)

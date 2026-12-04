@@ -4,17 +4,5 @@
     android:layout_width="@dimen/list_item_horizontal_height"
     android:layout_height="match_parent">
 
-    <mobi.parchment.CoastImage
-        android:id="@+id/demo_artwork"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no" />
-
-    <TextView
-        android:id="@+id/demo_caption"
-        style="@style/CoastOverlayCaption"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
-    <include layout="@layout/demo_index" />
+    <include layout="@layout/coastal_print_content" />
 </FrameLayout>

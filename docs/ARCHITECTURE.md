@@ -1142,6 +1142,8 @@ identities of the anchor, selection and focused row, along with the focused
 descendant's view ID. Restoration waits until the adapter has rows and can
 resolve those identities. Existing positional parcels remain readable.
 
+`ShelfStateStore` gives a nested collection a lifetime tied to a stable outer key. It captures the inner layout manager’s anchor, selection and focus before the holder loses its rows. An attached holder owns that key until it detaches or another holder takes over. A measured holder can prepare the same snapshot during outer prefetch. The store keeps a weak reference to the current holder and persists the focused shelf’s key separately because resource IDs can repeat between shelves. [Nested shelf usage](USAGE.md#remember-an-independently-scrolling-shelf)
+
 ## Where to look
 
 | Question | File |

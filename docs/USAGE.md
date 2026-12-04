@@ -305,6 +305,33 @@ An empty child contributes no space. Insertions and removals adjust section boun
 
 The RecyclerView `PatternLayoutManager` accepts the same lookup for children of an AndroidX `ConcatAdapter`. [RecyclerView guide](../recyclerview/README.md)
 
+### Remember an independently scrolling shelf
+
+Use one `mobi.parchment.widget.adapterview.ShelfStateStore` for a screen with nested Parchment collections. Give each shelf a stable key from your data. A vertical Parchment list or a RecyclerView can own the rows. Each row can then reuse its horizontal Parchment view for different shelves.
+
+```java
+private final ShelfStateStore shelves = new ShelfStateStore();
+
+void bindRow(final ShelfRow row, final Album album) {
+    shelves.bind(album.getId(), row.photos, album.getPhotoAdapter());
+}
+```
+
+`bind` installs the inner adapter. Binding the same key and adapter again keeps the live rows. When a row is reused for another shelf, the new shelf gets its own leading card, offset and selection. Give cards stable item IDs when they can move. Give each focusable control a view ID. The same button ID can appear on several cards because focus is restored within the remembered card. Positional adapters use the saved card position. When another part of the screen already has focus, it keeps focus until the user returns to the shelf. Keyboard entry then requests the remembered control. Calling the inner view’s ordinary `setAdapter` ends its binding to the store.
+
+Save the store with the outer screen. Restore it when building the screen's adapter.
+
+```java
+outState.putBundle("albumShelves", shelves.saveState());
+
+// On recreation, before binding the outer rows.
+if (savedInstanceState != null) {
+    shelves.restoreState(savedInstanceState.getBundle("albumShelves"));
+}
+```
+
+Call `shelves.forget(albumId)` when the album is permanently removed. Scrolling it offscreen and temporarily hiding it are normal reuse operations. The **Coastal shelves** sample lets you open a photo's field note, move to another location and return to the first shelf.
+
 ### Masonry photo grids
 
 Use `mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView` for a finite vertical gallery. The columns have a fixed count (two by default). Items arrive in adapter order. Each goes in the column with the smallest occupied height, with ties going to the leftmost column. The configured spacing separates columns and consecutive items in the same column.
