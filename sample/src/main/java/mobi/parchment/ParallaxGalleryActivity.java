@@ -20,6 +20,7 @@ import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 import mobi.parchment.widget.adapterview.ParallaxView;
+import mobi.parchment.widget.adapterview.RecyclerParallaxView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
@@ -102,8 +103,13 @@ public final class ParallaxGalleryActivity extends Activity {
     private void showWalk(final AtlasWalk walk) {
         mWalk = walk;
         final FrameLayout stage = findViewById(R.id.atlas_stage);
-        final ParallaxView pair =
-                (ParallaxView) getLayoutInflater().inflate(walk.mLayout, stage, false);
+        final View pair = getLayoutInflater().inflate(walk.mLayout, stage, false);
+        if (walk == AtlasWalk.FIELD_LOG) AtlasFieldLog.install((RecyclerParallaxView) pair);
+        else installNativeWalk((ParallaxView) pair, walk);
+        showScene(getText(walk.mTitle), getText(walk.mHint), walk.mPresentation, pair);
+    }
+
+    private void installNativeWalk(final ParallaxView pair, final AtlasWalk walk) {
         final AbstractAdapterView<BaseAdapter, ?> back = pair.findViewById(R.id.atlas_background);
         final AbstractAdapterView<BaseAdapter, ?> front = pair.findViewById(R.id.atlas_foreground);
         if (walk == AtlasWalk.FIELD_CARDS)
@@ -115,14 +121,13 @@ public final class ParallaxGalleryActivity extends Activity {
         if (walk == AtlasWalk.PASSAGE) captions.preparePassageCaptions(front);
         front.setAdapter(captions);
         pair.setOptions(walk.mOptions);
-        showScene(getText(walk.mTitle), getText(walk.mHint), walk.mPresentation, pair);
     }
 
     private void showScene(
             final CharSequence name,
             final CharSequence hint,
             final ParallaxOptions.Presentation presentation,
-            final ParallaxView pair) {
+            final View pair) {
         final TextView title = findViewById(R.id.atlas_walk_title);
         title.setText(name);
         final TextView subtitle = findViewById(R.id.atlas_walk_hint);

@@ -6,7 +6,7 @@ package mobi.parchment.widget.adapterview;
 import java.util.Arrays;
 
 /** Local measurements and lazy access to a plane's exact pixel index. */
-final class SceneGeometry<Cell> implements ParallaxProjection.Plane {
+final class SceneGeometry<Cell> implements ParallaxStage.Source {
     private static final int CACHE_SIZE = 64;
     private final LayoutManager<Cell> mLayout;
     private final int[] mCells = new int[CACHE_SIZE];
@@ -66,6 +66,21 @@ final class SceneGeometry<Cell> implements ParallaxProjection.Plane {
 
     private void checkGeneration() {
         if (mGeneration != mLayout.mAdapterViewManager.bindingGeneration()) beginFrame();
+    }
+
+    @Override
+    public int anchor() {
+        return mLayout.sceneAnchor();
+    }
+
+    @Override
+    public long anchorStart() {
+        return mLayout.sceneAnchorStart();
+    }
+
+    @Override
+    public SnapPosition alignment() {
+        return mLayout.sceneAlignment();
     }
 
     @Override

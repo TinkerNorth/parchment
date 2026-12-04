@@ -63,7 +63,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":library"))
+    implementation(project(":recyclerview"))
     compileOnly(libs.androidx.annotation)
     implementation(platform(libs.kotlin.bom))
     implementation(libs.glide)

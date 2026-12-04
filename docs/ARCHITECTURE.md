@@ -43,6 +43,8 @@ The geometry unit is the cell that each layout manager already uses for snap and
 
 `PassiveWindow` determines which background cells intersect the paint clip. The background manager retains, offsets, admits and recycles those cells through its own adapter. One-scene presentation limits admission to the active cell, including its visible member tiles. Stage fill shows through gaps. A background has no separate gesture, focus or accessibility targets. Reduced motion keeps the chosen scene aligned and switches at the same handoff. The executable pixel fixtures cover all nine ordered pairings and the five-scene unequal-size example. [Consumer guide](USAGE.md#paired-parallax) · [Instrumented tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PairedLayoutInstrumentedTest.java)
 
+The optional RecyclerView artifact uses the same projector and native background recycler. `RecyclerParallaxView` reads exact group starts and signed offsets from its finite `PatternLayoutManager` after committed layout. A window pre-draw listener observes independent adapter, alignment and viewport changes while idle. The stage withdraws a stale projection during pending updates, catches source replacement across application callbacks and detaches its listeners with the foreground. Holder binding and touch dispatch stay in RecyclerView. [AndroidX foreground](USAGE.md#androidx-foreground)
+
 ## The measure pass
 
 `AbstractAdapterView.onMeasure` first sets the measured size to the two spec

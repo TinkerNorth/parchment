@@ -11,6 +11,7 @@ import android.view.FocusFinder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
+import androidx.annotation.RestrictTo;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
@@ -63,6 +64,77 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private long mRemainder;
     private int mPendingPosition = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
+
+    private CommittedScenes mCommittedScenes;
+
+    /** Geometry shared with the optional paired-host implementation. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public static final class CommittedScenes {
+        private final PatternLayoutManager mManager;
+        private final PatternChapterIndex mIndex;
+        private final PatternChapterIndex.Pixels mPixels;
+        private final int mViewport;
+        private final RecyclerView.Adapter<?> mAdapter;
+
+        private CommittedScenes(final PatternLayoutManager manager, final RecyclerView host) {
+            mManager = manager;
+            mIndex = manager.mLayoutIndex;
+            mPixels = manager.mPixels;
+            mViewport = manager.viewport();
+            mAdapter = host.getAdapter();
+        }
+
+        public int count() {
+            return mIndex.groupCount();
+        }
+
+        public int viewport() {
+            return mViewport;
+        }
+
+        public int spacing() {
+            return mManager.mSpacing;
+        }
+
+        public int anchor() {
+            return mPixels.groupForPixel(mManager.mOffset);
+        }
+
+        public long anchorStart() {
+            return mPixels.start(anchor()) - mManager.mOffset;
+        }
+
+        public long start(final int group) {
+            return mPixels.start(group);
+        }
+
+        public long key(final int group) {
+            if (!mAdapter.hasStableIds())
+                throw new IllegalStateException(
+                        "A keyed scene mapping requires stable adapter IDs");
+            return mAdapter.getItemId(mIndex.first(group));
+        }
+    }
+
+    /**
+     * Returns geometry only for the current host after RecyclerView commits its adapter updates.
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public CommittedScenes committedScenes(final RecyclerView host) {
+        if (host.getLayoutManager() != this
+                || host.isComputingLayout()
+                || host.hasPendingAdapterUpdates()
+                || mHost.get() != host
+                || host.getAdapter() != mAdapter
+                || mPixels == null
+                || mLayoutVersion != mRequestedVersion) return null;
+        if (mCommittedScenes == null
+                || mCommittedScenes.mPixels != mPixels
+                || mCommittedScenes.mViewport != viewport()
+                || mCommittedScenes.mAdapter != mAdapter)
+            mCommittedScenes = new CommittedScenes(this, host);
+        return mCommittedScenes;
+    }
 
     /** Copies the supplied groups and repeats them in order until the adapter ends. */
     public PatternLayoutManager(
@@ -132,6 +204,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void invalidateIndex() {
+        mCommittedScenes = null;
         if (mSectionRead != null) mSectionRead.mCancelled = true;
         mRequestedVersion++;
         mRequestedIndex = null;
@@ -220,6 +293,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mLayoutVersion = version;
         mLayoutSections = sections;
         mLayoutIndex = index;
+        mCommittedScenes = null;
         mPixels = index.measure(breadth, mSpacing, mRatio);
     }
 
@@ -252,6 +326,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mHeadingZ.clear();
         mSectionDrawing.detach(host);
         super.onDetachedFromWindow(host, recycler);
+        mCommittedScenes = null;
         if (mRetrySections != null) removeCallbacks(mRetrySections);
         mSectionWatch.observe(null);
     }
@@ -265,6 +340,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
         if (mAdapter == adapter) return;
+        mCommittedScenes = null;
         if (mAdapter != null) mPolicyAnchor = null;
         mHeadingZ.clear();
         mSectionWatch.observe(null);
@@ -330,6 +406,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
+            mCommittedScenes = null;
             mPolicyAnchor = null;
             mLaidOutViewport.setEmpty();
             mSectionDrawing.clear();
