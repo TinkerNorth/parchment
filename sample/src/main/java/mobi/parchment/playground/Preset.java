@@ -37,6 +37,12 @@ public enum Preset {
             R.string.preset_masonry_prints_description,
             R.drawable.atlas_stacks,
             example(ViewKind.gridView, OrientationOption.vertical)),
+    justifiedPrints(
+            Group.views,
+            R.string.preset_justified_prints,
+            R.string.preset_justified_prints_description,
+            R.drawable.atlas_wharf,
+            example(ViewKind.gridView, OrientationOption.vertical)),
     chapterMosaics(
             Group.views,
             R.string.preset_chapter_mosaics,
@@ -180,6 +186,16 @@ public enum Preset {
 
     public PlaygroundOptions getOptions() {
         return mOptions;
+    }
+
+    public int getLayoutResourceId() {
+        if (this == justifiedPrints) return R.layout.demo_justified_grid;
+        if (this == masonryPrints) return R.layout.demo_masonry_grid;
+        return mOptions.getViewKind().getLayoutResourceId();
+    }
+
+    public boolean usesPhotoRatios() {
+        return this == masonryPrints || this == justifiedPrints;
     }
 
     public static List<Preset> in(final Group group) {

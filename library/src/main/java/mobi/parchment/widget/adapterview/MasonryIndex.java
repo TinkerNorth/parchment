@@ -5,15 +5,13 @@ package mobi.parchment.widget.adapterview;
 
 import android.view.View;
 import java.util.Arrays;
-import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios;
 
 /**
  * Packs an adapter prefix in content coordinates. Both item starts and each lane's ends are sorted.
  */
-final class MasonryIndex {
+final class MasonryIndex extends SpatialIndex {
     private static final int INITIAL_CAPACITY = 8;
 
-    private final MasonryItemAspectRatios mLookup;
     private final int mColumns;
     private final int mHorizontalGap;
     private final int mVerticalGap;
@@ -39,15 +37,15 @@ final class MasonryIndex {
     private int mFirstStart;
 
     MasonryIndex(
-            final MasonryItemAspectRatios lookup,
+            final ItemAspectRatios lookup,
             final int contentWidth,
             final int columnCount,
             final int horizontalGap,
             final int verticalGap) {
+        super(lookup);
         if (columnCount < 1 || contentWidth < 0 || horizontalGap < 0 || verticalGap < 0) {
             throw new IllegalArgumentException("Invalid masonry grid dimensions");
         }
-        mLookup = lookup;
         mColumns = Math.min(columnCount, contentWidth);
         mVerticalGap = verticalGap;
         final int maxGap = mColumns > 1 ? (contentWidth - mColumns) / (mColumns - 1) : 0;
@@ -57,56 +55,68 @@ final class MasonryIndex {
         mWideColumns = mColumns == 0 ? 0 : usable % mColumns;
     }
 
+    @Override
     int columnCount() {
         return mColumns;
     }
 
+    @Override
     int packedCount() {
         return mCount;
     }
 
+    @Override
     long knownHeight() {
         return mHeight;
     }
 
+    @Override
     int knownRowCount() {
         return mRowCount;
     }
 
+    @Override
     int lane(final int position) {
         ensurePosition(position);
         return mLanes[position];
     }
 
+    @Override
     int row(final int position) {
         ensurePosition(position);
         return mRows[position];
     }
 
+    @Override
     int left(final int position) {
         final int lane = lane(position);
         return lane * (mBaseWidth + mHorizontalGap) + Math.min(lane, mWideColumns);
     }
 
+    @Override
     int width(final int position) {
         return laneWidth(lane(position));
     }
 
+    @Override
     long top(final int position) {
         ensurePosition(position);
         return packedTop(position);
     }
 
+    @Override
     long bottom(final int position) {
         ensurePosition(position);
         return mBottoms[position];
     }
 
+    @Override
     void ensureThrough(final long end, final int itemCount) {
         if (mColumns == 0) return;
         while (mCount < itemCount && nextTop() < end) append();
     }
 
+    @Override
     int collectVisible(final long start, final long end, final int itemCount) {
         mCrossingCount = 0;
         if (end <= start || end <= 0 || itemCount == 0 || mColumns == 0) return 0;
@@ -118,6 +128,7 @@ final class MasonryIndex {
         return stop - mFirstStart + mCrossingCount;
     }
 
+    @Override
     int visiblePosition(final int index) {
         return index < mCrossingCount ? mCrossings[index] : mFirstStart + (index - mCrossingCount);
     }
@@ -186,6 +197,7 @@ final class MasonryIndex {
         return positionInLane(lane, low, itemCount) == -1 ? previous : low;
     }
 
+    @Override
     void invalidateFrom(final int position) {
         if (position >= mCount) return;
         mCount = Math.max(0, position);
@@ -224,6 +236,17 @@ final class MasonryIndex {
         return mBaseWidth + (lane < mWideColumns ? 1 : 0);
     }
 
+    @Override
+    int gapAnchor(final long y, final int itemCount) {
+        final int row = rowNear(0, y, itemCount);
+        return positionInLane(0, row, itemCount);
+    }
+
+    @Override
+    void ensurePosition(final int position, final int itemCount) {
+        ensurePosition(position);
+    }
+
     private void ensurePosition(final int position) {
         if (position < 0 || mColumns == 0 || position == Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Unavailable masonry position " + position);
@@ -240,15 +263,7 @@ final class MasonryIndex {
     }
 
     private int readHeight(final int position, final int lane) {
-        final float ratio = mLookup == null ? 1f : mLookup.getItemAspectRatio(position);
-        if (!(ratio > 0f) || Float.isInfinite(ratio)) {
-            throw new IllegalArgumentException(
-                    "Aspect ratio "
-                            + ratio
-                            + " at position "
-                            + position
-                            + " must be positive and finite");
-        }
+        final float ratio = aspectRatio(position);
         final long pixels = Math.round(laneWidth(lane) / (double) ratio);
         return (int) Math.max(1L, Math.min(View.MEASURED_SIZE_MASK, pixels));
     }

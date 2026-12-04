@@ -111,8 +111,8 @@ the result never exceeds it. Along the scroll axis `wrap_content` still fills
 the parent, because wrapping there would mean measuring every item in the
 adapter. `GridPatternView` sizes its cells from the view (`parchment_ratio`
 and the pattern), so it has nothing to wrap to and fills the parent on both
-axes whatever it is asked for. `MasonryGridView` also takes the width offered
-by the parent. Its column widths determine each photo’s height.
+axes whatever it is asked for. `MasonryGridView` and `JustifiedGridView` also take the width offered
+by the parent. Masonry columns determine each photo’s height, and justified rows determine each photo’s width.
 
 The wrapped size comes from the cells present when the view is measured: the
 cells already laid out, or, before the first layout, the cells that fill the
@@ -304,13 +304,35 @@ Use `setFixedLaneCount(count)` to change the number of columns and `getLaneCount
 
 The first jump to a distant item can read the ratios of every intervening photo. Keep this callback inexpensive. The grid caches placement information for the portion it has reached and binds views for the destination viewport.
 
+### Justified photo rows
+
+Use `mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView` for a vertical photo album. Photos keep their adapter order and original proportions. A completed row has one height, and its photo widths and gaps fill the available space inside the view’s padding. The next row can have a different height or number of photos.
+
+```xml
+<mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    p:parchment_targetRowHeight="120dp"
+    p:parchment_cellSpacing="8dp" />
+```
+
+An adapter can implement `mobi.parchment.widget.adapterview.ItemAspectRatios` and return each card’s width divided by its height from `getItemAspectRatio(position)`. The grid can read this metadata before binding a view. Ordinary adapters get square items. Existing `MasonryItemAspectRatios` adapters also work.
+
+The target row height defaults to 120dp. Use `setTargetRowHeight(heightPx)` to change it at runtime and `getTargetRowHeight()` to read it in pixels. As photos are added to a prospective row, the grid compares the full-width heights immediately above and below the target and chooses the closer one. When both are equally close, it includes the extra photo. An underfilled final row starts at the leading edge and keeps the target height. RTL galleries start on the right.
+
+For example, 320 px of content can fit a 2:1 landscape and two square photos in a 75 px row. Their widths are 150, 75 and 75 px, with two 10 px gaps. Changing the viewport width can regroup the row. Notify the adapter when an image’s dimensions change so the grid can reconsider the affected row break.
+
 ### Exploring the sample app
 
-The catalog includes examples for all four standalone layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
+The catalog includes examples for the standalone layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
 
 **Masonry prints** displays the coastal artwork in two columns with its original aspect ratios. Follow the third print into the shorter column. Its top falls alongside the first print.
+
+**Justified prints** groups the same artwork into full-width rows. Resize the gallery to see the prints change rows.
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
@@ -597,6 +619,7 @@ detach; a platform `ListView` keeps its children and keeps reporting them
 The following attributes apply to `ListView`, `GridView` and `GridPatternView`.
 For `MasonryGridView`, use `parchment_numberOfViewsPerCell` for the fixed column
 count and `parchment_cellSpacing` for the gaps. [Masonry photo grids](#masonry-photo-grids)
+For `JustifiedGridView`, `parchment_targetRowHeight` sets the preferred height and `parchment_cellSpacing` sets the horizontal and vertical gaps. [Justified photo rows](#justified-photo-rows)
 
 | Attribute | Type | Description |
 |-----------|------|-------------|

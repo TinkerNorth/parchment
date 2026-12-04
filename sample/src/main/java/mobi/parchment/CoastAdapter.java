@@ -11,9 +11,9 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
 import mobi.parchment.sample.R;
-import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios;
+import mobi.parchment.widget.adapterview.ItemAspectRatios;
 
-final class CoastAdapter extends BaseAdapter implements MasonryItemAspectRatios {
+final class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     private static final int SCENES = AtlasAdapter.PRINTS.length + 1;
     private final int mLayout;
     private final Plate[] mPlates = new Plate[itemCount()];

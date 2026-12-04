@@ -47,6 +47,11 @@
         <attr name="parchment_cellSpacing" />
     </declare-styleable>
 
+    <declare-styleable name="JustifiedGridView">
+        <attr name="parchment_targetRowHeight" format="dimension" />
+        <attr name="parchment_cellSpacing" />
+    </declare-styleable>
+
     <declare-styleable name="GridPatternView">
         <attr name="parchment_ratio" format="float"/>
     </declare-styleable>
