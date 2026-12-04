@@ -27,7 +27,7 @@ public class GridPatternGroupDefinition {
 
     private final boolean mIsVerticalScroll;
     private boolean mPrivateSnapshot;
-    private PatternGeometry mGeometry;
+    private volatile PatternGeometry mGeometry;
     private final List<GridPatternItemDefinition> mGridPatternItemDefinitions =
             new ArrayList<GridPatternItemDefinition>();
 
@@ -45,6 +45,18 @@ public class GridPatternGroupDefinition {
                 gridPatternItemDefinitionsToAdd) {
             addGridPatternItemDefinition(gridPatternItemDefinition);
         }
+    }
+
+    GridPatternGroupDefinition(final boolean vertical, final int lanes, final int occupied) {
+        mIsVerticalScroll = vertical;
+        mPrivateSnapshot = true;
+        for (int lane = 0; lane < occupied; lane++) {
+            final int top = vertical ? 0 : lane;
+            final int left = vertical ? lane : 0;
+            addGridPatternItemDefinition(new GridPatternItemDefinition(top, left, 1, 1));
+        }
+        if (vertical) mWidth = lanes;
+        else mHeight = lanes;
     }
 
     protected GridPatternGroupDefinition(
@@ -281,16 +293,26 @@ public class GridPatternGroupDefinition {
     }
 
     final PatternGeometry geometry(final ViewGroup viewport, final int spacing, final float ratio) {
-        final int breadth = availableBreadth(viewport);
-        if (mGeometry != null && mGeometry.matches(breadth, spacing, ratio)) return mGeometry;
-        final PatternGeometry geometry =
-                new PatternGeometry(this, viewport, mIsVerticalScroll, breadth, spacing, ratio);
-        if (mPrivateSnapshot) mGeometry = geometry;
-        return geometry;
+        return geometry(viewport, availableBreadth(viewport), spacing, ratio, mPrivateSnapshot);
     }
 
     final PatternGeometry geometry(final int breadth, final int spacing, final float ratio) {
-        return new PatternGeometry(this, null, mIsVerticalScroll, breadth, spacing, ratio);
+        final boolean shared = mPrivateSnapshot && getClass() == GridPatternGroupDefinition.class;
+        return geometry(null, breadth, spacing, ratio, shared);
+    }
+
+    private PatternGeometry geometry(
+            final ViewGroup viewport,
+            final int breadth,
+            final int spacing,
+            final float ratio,
+            final boolean cache) {
+        final PatternGeometry prior = mGeometry;
+        if (cache && prior != null && prior.matches(breadth, spacing, ratio)) return prior;
+        final PatternGeometry measured =
+                new PatternGeometry(this, viewport, mIsVerticalScroll, breadth, spacing, ratio);
+        if (cache) mGeometry = measured;
+        return measured;
     }
 
     final int pixelStart(

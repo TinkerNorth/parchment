@@ -49,6 +49,8 @@ The benchmark includes a six-entry implementation for its alternating pair of th
 
 ## Combining adapters
 
+On `GridPatternView`, `setSectionLayoutLookup` can assign geometry to each child of a `SectionAdapter`. Child insertions and removals move the geometry boundaries along with the data. [Section layouts](USAGE.md#different-layouts-in-one-collection)
+
 `SectionAdapter` presents header, body and footer adapters through one platform adapter. With the default isolated view types, reserve enough slots for all simultaneously installed sections. The type count stays fixed for the lifetime of the composite, including when the header is removed.
 
 ```java

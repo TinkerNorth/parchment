@@ -79,6 +79,16 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
         mViewTypeMode = Objects.requireNonNull(viewTypeMode);
     }
 
+    /** Returns the number of immediate child adapters, including empty children. */
+    public int getSectionCount() {
+        return mSections.size();
+    }
+
+    /** Returns the immediate child adapter at its current section index. */
+    public Adapter getSectionAdapter(final int index) {
+        return mSections.get(index).mAdapter;
+    }
+
     /** Installs a section in NONE or SHARED stable-ID mode. */
     @MainThread
     public void insertSection(final int index, final Adapter adapter) {

@@ -164,7 +164,7 @@ public final class DemoActivity extends Activity {
         final int layout =
                 preset == null ? viewKind.getLayoutResourceId() : preset.getLayoutResourceId();
         inflater.inflate(layout, container, true);
-        if (viewKind == ViewKind.gridPatternView) {
+        if (viewKind == ViewKind.gridPatternView && preset != Preset.gallerySections) {
             addPattern(container, options.getPattern());
         }
         return container.findViewById(R.id.parchment_view);
@@ -184,6 +184,9 @@ public final class DemoActivity extends Activity {
         final int layout =
                 options.getViewKind().getCell(options.getOrientation()).getLayoutResourceId();
         final CoastAdapter prints = new CoastAdapter(getResources(), layout);
+        if (preset == Preset.gallerySections) {
+            return GallerySections.attach(prints, findViewById(R.id.parchment_view));
+        }
         if (preset == Preset.chapterMosaics) {
             final GridPatternView<?> grid = findViewById(R.id.parchment_view);
             mChapterPrints =
@@ -202,10 +205,7 @@ public final class DemoActivity extends Activity {
     }
 
     private Dialog createXmlDialog(final PlaygroundOptions options, final Preset preset) {
-        final String layout =
-                preset != null && preset.usesPhotoRatios()
-                        ? PlaygroundXml.photoGrid(preset, getResources())
-                        : PlaygroundXml.of(options, getResources());
+        final String layout = PlaygroundXml.of(options, getResources(), preset);
         String xml =
                 preset == Preset.featuredPrints
                         ? layout

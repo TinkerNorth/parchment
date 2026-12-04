@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import android.widget.TextView;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -30,6 +31,8 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinit
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
+import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
+import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -61,6 +64,11 @@ public final class PatternChapterInstrumentedTest {
     }
 
     private void verify(final boolean recycler, final boolean vertical) {
+        enableAccessibility(recycler);
+        mActivity.getScenario().onActivity(new EditChapter(recycler, vertical));
+    }
+
+    private static void enableAccessibility(final boolean recycler) {
         if (recycler) {
             final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
             instrumentation.getUiAutomation();
@@ -75,7 +83,202 @@ public final class PatternChapterInstrumentedTest {
             }
             assertTrue("Enable accessibility before RecyclerView binds", accessibility.isEnabled());
         }
-        mActivity.getScenario().onActivity(new EditChapter(recycler, vertical));
+    }
+
+    @Test
+    public void nativeSectionsChooseLayoutsWhileTheGridGrowsAndEmpties() {
+        verifySections(false, true);
+    }
+
+    @Test
+    public void recyclerSectionsChooseLayoutsWhileTheGridGrowsAndEmpties() {
+        verifySections(true, true);
+    }
+
+    @Test
+    public void nativeSectionsFollowTheHorizontalScrollAxis() {
+        verifySections(false, false);
+    }
+
+    @Test
+    public void recyclerSectionsFollowTheHorizontalScrollAxis() {
+        verifySections(true, false);
+    }
+
+    private void verifySections(final boolean recycler, final boolean vertical) {
+        enableAccessibility(recycler);
+        mActivity.getScenario().onActivity(new EditSections(recycler, vertical));
+    }
+
+    private static final class EditSections implements ActivityAction<HarnessActivity> {
+        private static final int GAP = 4;
+        private final boolean mRecycler;
+        private final boolean mVertical;
+        private final List<Integer> mGridIds = new ArrayList<>(Arrays.asList(20, 21, 22));
+        private final Prints mNativeGrid = new Prints(mGridIds);
+        private final Photos mRecyclerGrid = new Photos(mGridIds);
+        private ViewGroup mHost;
+
+        EditSections(final boolean recycler, final boolean vertical) {
+            mRecycler = recycler;
+            mVertical = vertical;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final List<Integer> intro = Arrays.asList(10);
+            final List<Integer> mosaic = Arrays.asList(30, 31, 32);
+            if (mRecycler) {
+                final RecyclerView host = new RecyclerView(activity);
+                final GridPatternGroupDefinition fallback =
+                        new GridPatternGroupDefinition(
+                                mVertical,
+                                Arrays.asList(new GridPatternItemDefinition(0, 0, 1, 1)));
+                final PatternLayoutManager layout =
+                        new PatternLayoutManager(
+                                mVertical ? RecyclerView.VERTICAL : RecyclerView.HORIZONTAL,
+                                GAP,
+                                1f,
+                                Arrays.asList(fallback));
+                host.setLayoutManager(layout);
+                host.setItemAnimator(null);
+                final Photos opening = new Photos(intro);
+                final Photos highlights = new Photos(mosaic);
+                final ConcatAdapter.Config config =
+                        new ConcatAdapter.Config.Builder()
+                                .setStableIdMode(
+                                        ConcatAdapter.Config.StableIdMode.SHARED_STABLE_IDS)
+                                .build();
+                host.setAdapter(new ConcatAdapter(config, opening, mRecyclerGrid, highlights));
+                layout.setSectionLayoutLookup(new Layouts<>(mRecyclerGrid, highlights, mVertical));
+                mHost = host;
+            } else {
+                final int resource =
+                        mVertical
+                                ? R.layout.instrumented_chapter_pattern_vertical
+                                : R.layout.instrumented_chapter_pattern_horizontal;
+                final View layout =
+                        activity.getLayoutInflater().inflate(resource, activity.content(), false);
+                final GridPatternView<SectionAdapter> host =
+                        layout.findViewById(R.id.parchment_view);
+                final SectionAdapter sections = new SectionAdapter(3, true);
+                final Prints opening = new Prints(intro);
+                final Prints highlights = new Prints(mosaic);
+                sections.insertSection(0, opening);
+                sections.insertSection(1, mNativeGrid);
+                sections.insertSection(2, highlights);
+                host.setAdapter(sections);
+                host.setSectionLayoutLookup(new Layouts<>(mNativeGrid, highlights, mVertical));
+                mHost = host;
+            }
+            activity.content().addView(mHost);
+            layout(128);
+            assertTile(0, 10, 0, 0, 128, 128);
+            assertTile(1, 20, 132, 0, 62, 62);
+            assertTile(2, 21, 132, 66, 62, 62);
+            assertTile(3, 22, 198, 0, 62, 62);
+            assertHero(4, 264, 84, 3);
+
+            mGridIds.add(23);
+            if (mRecycler) mRecyclerGrid.notifyItemInserted(3);
+            else mNativeGrid.notifyItemRangeInserted(3, 1);
+            layout(128);
+            assertTile(4, 23, 198, 66, 62, 62);
+            assertHero(5, 264, 84, 3);
+            mGridIds.clear();
+            if (mRecycler) mRecyclerGrid.notifyItemRangeRemoved(0, 4);
+            else mNativeGrid.notifyItemRangeRemoved(0, 4);
+            layout(128);
+            assertHero(1, 132, 84, 1);
+
+            mGridIds.addAll(Arrays.asList(20, 21));
+            if (mRecycler) mRecyclerGrid.notifyItemRangeInserted(0, 2);
+            else mNativeGrid.notifyItemRangeInserted(0, 2);
+            layout(188);
+            assertTile(1, 20, 192, 0, 92, 92);
+            assertHero(3, 288, 124, 2);
+        }
+
+        private void layout(final int breadth) {
+            final int width = mVertical ? breadth : 720;
+            final int height = mVertical ? 720 : breadth;
+            mHost.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            mHost.layout(0, 0, width, height);
+        }
+
+        private void assertHero(
+                final int position, final int start, final int size, final int line) {
+            final View tile = assertTile(position, 30, start, 0, size, size);
+            final CollectionItemInfo item =
+                    tile.createAccessibilityNodeInfo().getCollectionItemInfo();
+            assertNotNull(item);
+            assertEquals(mVertical ? line : 0, item.getRowIndex());
+            assertEquals(mVertical ? 0 : line, item.getColumnIndex());
+            assertEquals(2, item.getColumnSpan());
+            assertEquals(2, item.getRowSpan());
+        }
+
+        private View assertTile(
+                final int position,
+                final int id,
+                final int start,
+                final int leading,
+                final int length,
+                final int breadth) {
+            final Rect expected =
+                    mVertical
+                            ? new Rect(leading, start, leading + breadth, start + length)
+                            : new Rect(start, leading, start + length, leading + breadth);
+            for (int i = 0; i < mHost.getChildCount(); i++) {
+                final TextView child = (TextView) mHost.getChildAt(i);
+                final int global =
+                        mRecycler
+                                ? ((RecyclerView) mHost).getChildAdapterPosition(child)
+                                : ((GridPatternView<?>) mHost).getPositionForView(child);
+                if (global != position) continue;
+                assertEquals(Integer.toString(id), child.getText().toString());
+                final Rect actual = new Rect();
+                child.getHitRect(actual);
+                assertEquals("Bounds for section item " + id, expected, actual);
+                return child;
+            }
+            throw new AssertionError("Missing section item " + id + " at " + position);
+        }
+    }
+
+    private static final class Layouts<A> implements SectionLayoutLookup<A> {
+        private final A mGrid;
+        private final A mHighlights;
+        private final SectionLayout mMosaic;
+        private final SectionLayout mRows = SectionLayout.rows();
+        private final SectionLayout mPair = SectionLayout.grid(2);
+
+        Layouts(final A grid, final A highlights, final boolean vertical) {
+            mGrid = grid;
+            mHighlights = highlights;
+            final GridPatternItemDefinition large = new GridPatternItemDefinition(0, 0, 2, 2);
+            final GridPatternItemDefinition next =
+                    vertical
+                            ? new GridPatternItemDefinition(0, 2, 1, 1)
+                            : new GridPatternItemDefinition(2, 0, 1, 1);
+            final GridPatternItemDefinition last =
+                    vertical
+                            ? new GridPatternItemDefinition(1, 2, 1, 1)
+                            : new GridPatternItemDefinition(2, 1, 1, 1);
+            mMosaic =
+                    SectionLayout.mosaic(
+                            new GridPatternGroupDefinition(
+                                    vertical, Arrays.asList(large, next, last)));
+        }
+
+        @Override
+        public SectionLayout layoutFor(final A child) {
+            if (child == mGrid) return mPair;
+            if (child == mHighlights) return mMosaic;
+            return mRows;
+        }
     }
 
     private static final class EditChapter implements ActivityAction<HarnessActivity> {

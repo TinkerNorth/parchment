@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityEvent;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -27,14 +28,22 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private final boolean mVertical;
     private final int mSpacing;
     private final float mRatio;
-    private final List<GridPatternGroupDefinition> mDefinitions;
-    private final PatternGeometry[] mGeometry;
     private final PatternChapterIndex.Template mTemplate;
     private int[] mChapterStarts = {};
-    private int[] mLaidOutStarts;
+    private long mLayoutVersion = -1;
+    private long mRequestedVersion;
+    private WeakReference<RecyclerView> mHost = new WeakReference<>(null);
+    private RecyclerView.Adapter<?> mAdapter;
+    private SectionLayoutLookup<? super RecyclerView.Adapter<?>> mLookup;
+    private final RecyclerSections.Watch mSectionWatch = new RecyclerSections.Watch();
+    private RecyclerSections mRequestedSections;
+    private RecyclerSections mLayoutSections;
+    private int mAnchorSection;
+    private long mAnchorId = RecyclerView.NO_ID;
+    private int mAnchorLocal;
+    private boolean mRecoverSectionAnchor;
     private PatternChapterIndex mRequestedIndex;
     private PatternChapterIndex mLayoutIndex;
-    private PatternChapterIndex.MeasuredTemplate mMeasuredTemplate;
     private PatternChapterIndex.Pixels mPixels;
     private int mBreadth = -1;
     private final BitSet mVisible = new BitSet();
@@ -67,16 +76,15 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         mSpacing = spacing;
         mRatio = ratio;
-        mDefinitions = new ArrayList<>(groups.size());
+        final List<GridPatternGroupDefinition> definitions = new ArrayList<>(groups.size());
         for (final GridPatternGroupDefinition group : groups) {
             final GridPatternGroupDefinition snapshot =
                     new GridPatternGroupDefinition(group, mVertical);
             if (snapshot.getNumberOfItems() == 0)
                 throw new IllegalArgumentException("Pattern groups must contain drawable tiles");
-            mDefinitions.add(snapshot);
+            definitions.add(snapshot);
         }
-        mGeometry = new PatternGeometry[mDefinitions.size()];
-        mTemplate = new PatternChapterIndex.Template(mVertical, mDefinitions);
+        mTemplate = new PatternChapterIndex.Template(mVertical, definitions);
     }
 
     /**
@@ -89,42 +97,117 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int[] snapshot = PatternChapterIndex.copyStarts(starts);
         if (Arrays.equals(mChapterStarts, snapshot)) return;
         mChapterStarts = snapshot;
-        mRequestedIndex = null;
+        if (mLookup == null) {
+            invalidateIndex();
+            requestLayout();
+        }
+    }
+
+    /**
+     * Selects a layout for each immediate ConcatAdapter child, or for the single adapter of a
+     * regular RecyclerView. A null descriptor uses the constructor's groups. Call again to refresh
+     * the lookup, or pass null to restore the configured chapter starts.
+     */
+    public void setSectionLayoutLookup(
+            final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup) {
+        mLookup = lookup;
+        if (lookup == null) mSectionWatch.observe(null);
+        invalidateIndex();
         requestLayout();
     }
 
+    private void invalidateIndex() {
+        mRequestedVersion++;
+        mRequestedIndex = null;
+        mRequestedSections = null;
+    }
+
+    private boolean sectionDataPending() {
+        if (isAttachedToWindow()) return !mSectionWatch.observes(mAdapter);
+        // AndroidX can remove a manager from a detached host without a lifecycle callback.
+        final RecyclerView host = mHost.get();
+        return host == null || host.hasPendingAdapterUpdates();
+    }
+
     private PatternChapterIndex requestedIndex(final int count) {
-        if (mLayoutIndex != null
-                && mLaidOutStarts == mChapterStarts
-                && mLayoutIndex.itemCount() == count) return mLayoutIndex;
-        if (mRequestedIndex == null || mRequestedIndex.itemCount() != count) {
-            mRequestedIndex = new PatternChapterIndex(mTemplate, mChapterStarts, count);
+        if (mLookup != null && mAdapter != null && sectionDataPending()) {
+            invalidateIndex();
+            if (isAttachedToWindow()) mSectionWatch.observe(mAdapter);
+        }
+        if (mLayoutVersion == mRequestedVersion
+                && mLayoutIndex != null
+                && mLayoutIndex.itemCount() == count) {
+            mRequestedSections = mLayoutSections;
+            mRequestedIndex = mLayoutIndex;
+        } else if (mRequestedIndex == null || mRequestedIndex.itemCount() != count) {
+            mRequestedSections =
+                    mLookup != null && mAdapter != null && mAdapter.getItemCount() == count
+                            ? new RecyclerSections(mAdapter, mLookup, mTemplate)
+                            : null;
+            mRequestedIndex =
+                    mRequestedSections == null
+                            ? new PatternChapterIndex(mTemplate, mChapterStarts, count)
+                            : mRequestedSections.mIndex;
         }
         return mRequestedIndex;
     }
 
     private void measurePattern(final int breadth) {
         final PatternChapterIndex index = requestedIndex(mCount);
-        if (mLayoutIndex == index && mBreadth == breadth) return;
-        if (mBreadth != breadth) {
-            mBreadth = breadth;
-            for (int i = 0; i < mDefinitions.size(); i++) {
-                mGeometry[i] = mDefinitions.get(i).geometry(breadth, mSpacing, mRatio);
-            }
-            mMeasuredTemplate = mTemplate.measure(mGeometry, mSpacing);
+        if (mRecoverSectionAnchor && mLayoutSections != null && mRequestedSections != null) {
+            mAnchor =
+                    mRequestedSections.restore(
+                            mLayoutSections.child(mAnchorSection),
+                            mAnchorLocal,
+                            mAnchorId,
+                            mAnchor);
         }
+        mRecoverSectionAnchor = false;
+        if (mLayoutIndex == index && mBreadth == breadth) return;
+        mBreadth = breadth;
+        mLayoutVersion = mRequestedVersion;
+        mLayoutSections = mRequestedSections;
         mLayoutIndex = index;
-        mLaidOutStarts = mChapterStarts;
-        mPixels = index.measure(mMeasuredTemplate);
-    }
-
-    private GridPatternGroupDefinition definition(
-            final PatternChapterIndex index, final int group) {
-        return mDefinitions.get(index.definitionIndex(group));
+        mPixels = index.measure(breadth, mSpacing, mRatio);
     }
 
     private PatternGeometry geometry(final int group) {
-        return mGeometry[mLayoutIndex.definitionIndex(group)];
+        return mPixels.geometry(group);
+    }
+
+    @Override
+    public void onAttachedToWindow(final RecyclerView host) {
+        super.onAttachedToWindow(host);
+        rememberHost(host);
+        updateAdapter(host.getAdapter());
+    }
+
+    private void rememberHost(final RecyclerView host) {
+        if (mHost.get() != host) mHost = new WeakReference<>(host);
+    }
+
+    @Override
+    public void onDetachedFromWindow(
+            final RecyclerView host, final RecyclerView.Recycler recycler) {
+        super.onDetachedFromWindow(host, recycler);
+        mSectionWatch.observe(null);
+    }
+
+    @Override
+    @SuppressWarnings("rawtypes") // AndroidX declares both callback parameters as raw Adapter.
+    public void onAdapterChanged(
+            final RecyclerView.Adapter previous, final RecyclerView.Adapter next) {
+        updateAdapter(next);
+    }
+
+    private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
+        if (mAdapter == adapter) return;
+        mSectionWatch.observe(null);
+        mAdapter = adapter;
+        if (mLookup != null) {
+            invalidateIndex();
+            mRecoverSectionAnchor = true;
+        }
     }
 
     private long tileStart(final int position) {
@@ -160,12 +243,28 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onLayoutChildren(
             final RecyclerView.Recycler recycler, final RecyclerView.State state) {
-        detachAndScrapAttachedViews(recycler);
         mCount = state.getItemCount();
+        final RecyclerView previousHost = mHost.get();
+        if (previousHost != null && previousHost.getLayoutManager() != this) {
+            mHost.clear();
+            updateAdapter(null);
+        }
+        if (mLookup != null && mCount > 0 && (mHost.get() == null || mAdapter == null)) {
+            // A detached host may install its adapter before this manager. AndroidX supplies
+            // neither an attach nor an adapter-change callback in that order.
+            final View first = recycler.getViewForPosition(Math.min(mCount - 1, mAnchor));
+            addView(first);
+            final RecyclerView host = (RecyclerView) first.getParent();
+            rememberHost(host);
+            updateAdapter(host.getAdapter());
+        }
+        detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
             mLayoutIndex = null;
             mRequestedIndex = null;
-            mLaidOutStarts = null;
+            mRequestedSections = null;
+            mLayoutSections = null;
+            mRecoverSectionAnchor = false;
             mPixels = null;
             mContent = 0;
             mOffset = 0;
@@ -202,6 +301,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int group = currentGroup();
         mAnchor = mLayoutIndex.first(group);
         mRemainder = mOffset - mPixels.start(group);
+        if (mLayoutSections != null) {
+            mAnchorSection = mLayoutSections.sectionAt(mAnchor);
+            mAnchorLocal = mAnchor - mLayoutSections.start(mAnchorSection);
+            final RecyclerView.Adapter<?> child = mLayoutSections.child(mAnchorSection);
+            mAnchorId = child.hasStableIds() ? child.getItemId(mAnchorLocal) : RecyclerView.NO_ID;
+        }
     }
 
     @Override
@@ -244,10 +349,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             registry.addPosition(Math.min(itemCount - 1, target), 0);
             return;
         }
+        if (mLookup != null && (mAdapter == null || mAdapter.getItemCount() != itemCount)) return;
         final PatternChapterIndex index = requestedIndex(itemCount);
         final int group = index.groupForPosition(Math.min(itemCount - 1, mAnchor));
         final int first = index.first(group);
-        final GridPatternGroupDefinition definition = definition(index, group);
+        final GridPatternGroupDefinition definition = index.definition(group);
         final int leading = definition.getFirstGridGroupPosition(index.count(group));
         final int previous = definition.getFirstGridGroupPosition(leading);
         if (previous >= 0
@@ -273,7 +379,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || mCount == 0
                 || state.isPreLayout()
                 || state.getItemCount() != mCount
-                || mLaidOutStarts != mChapterStarts
+                || mLayoutVersion != mRequestedVersion
+                || (mLookup != null && sectionDataPending())
                 || mPendingPosition != RecyclerView.NO_POSITION) return;
         final int size = viewport();
         final boolean forward = distance > 0;
@@ -453,23 +560,43 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     @Override
     public void onItemsAdded(final RecyclerView host, final int position, final int count) {
+        onSectionStructureChanged(host);
         if (position <= mAnchor) mAnchor += count;
     }
 
     @Override
     public void onItemsRemoved(final RecyclerView host, final int position, final int count) {
+        onSectionStructureChanged(host);
+        if (mLayoutSections != null
+                && position <= mAnchor - mAnchorLocal
+                && (long) position + count
+                        >= (long) mAnchor - mAnchorLocal + mLayoutSections.count(mAnchorSection)) {
+            mRecoverSectionAnchor = true;
+        }
         if (position <= mAnchor) mAnchor = Math.max(position, mAnchor - count);
     }
 
     @Override
     public void onItemsMoved(
             final RecyclerView host, final int from, final int to, final int count) {
+        onSectionStructureChanged(host);
         if (mAnchor >= from && mAnchor - from < count) {
             mAnchor = to + (mAnchor - from);
         } else {
             if (mAnchor >= from + count) mAnchor -= count;
             if (mAnchor >= to) mAnchor += count;
         }
+    }
+
+    @Override
+    public void onItemsChanged(final RecyclerView host) {
+        onSectionStructureChanged(host);
+        mRecoverSectionAnchor = true;
+    }
+
+    private void onSectionStructureChanged(final RecyclerView host) {
+        rememberHost(host);
+        if (mLookup != null && !isAttachedToWindow()) invalidateIndex();
     }
 
     @Override
@@ -536,7 +663,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int group = index.groupForPosition(position);
         final long line = index.line(group);
         final GridPatternItemDefinition tile =
-                definition(index, group).itemAt(position - index.first(group));
+                index.definition(group).itemAt(position - index.first(group));
         final int row = bounded((mVertical ? line : 0L) + tile.getTop());
         final int column = bounded((mVertical ? 0L : line) + tile.getLeft());
         info.setCollectionItemInfo(

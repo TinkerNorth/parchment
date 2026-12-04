@@ -31,6 +31,8 @@ In a masonry gallery, a tall photo can remain on screen while several later phot
 
 The justified layout builds rows from consecutive aspect ratios and the available width. Deciding where to end a row can require the first photo of the next row. An edit to that photo can therefore change the previous row. Both photo galleries share view recycling and viewport placement. [Justified photo rows](USAGE.md#justified-photo-rows)
 
+For section-specific patterns, the index records the first adapter position, logical group and pixel start for each occupied section. It can find a distant item from those boundaries and the section’s repeating groups. An unfinished group uses the extent of its occupied tiles. Empty sections contribute neither groups nor spacing. [Section layouts](USAGE.md#different-layouts-in-one-collection)
+
 ## Paired parallax layouts
 
 `ParallaxView` is a frame with two collection children. It measures its foreground first so a decorative adapter cannot enlarge a wrapping host. The foreground keeps ownership of input, recycling, selection, saved scroll state and the existing animator. Once the foreground commits its actual position, the parent projects the background in that same traversal. After an ordinary parent layout it waits until both children have their final bounds. An idle adapter notification also requests a new projection.
