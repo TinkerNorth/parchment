@@ -79,3 +79,7 @@ For a row containing a pooling-aware child, such as a `ComposeView`, return a `m
 ### Pinned section headings
 
 Return a layout such as `SectionLayout.grid(2).withPinnedHeader(titleHeightPx)` for the immediate chapter adapter. Its first RecyclerView holder draws across the full content breadth and stays at the leading padded edge until the chapter pushes it away. The body begins at child position one. The same title holder receives touch, focus and accessibility actions while pinned. [Heading setup and sizing](../docs/USAGE.md#pin-a-section-heading)
+
+### Nested Parchment shelves
+
+When an outer RecyclerView row contains a horizontal Parchment collection, keep a `ShelfStateStore` with the screen. In `onBindViewHolder`, pass the row’s stable shelf key, its Parchment view and its current inner adapter to `store.bind`. The store captures the outgoing shelf when the holder detaches or changes keys. The screen can save the store’s Bundle and restore it before binding its rows. [Usage and lifecycle example](../docs/USAGE.md#remember-an-independently-scrolling-shelf)

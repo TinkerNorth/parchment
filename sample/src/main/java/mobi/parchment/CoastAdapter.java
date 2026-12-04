@@ -77,6 +77,10 @@ final class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
         return mPlates[position].mTitle;
     }
 
+    String noteAt(final int position) {
+        return mPlates[position].mNote;
+    }
+
     @Override
     public long getItemId(final int position) {
         return position;

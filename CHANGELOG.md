@@ -11,6 +11,7 @@ All notable changes to Parchment, newest first. The format follows
 
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
 
+- A screen can use `ShelfStateStore` to remember each horizontal shelf’s scroll offset, selection and focused control across row reuse and Activity recreation. The **Coastal shelves** example uses one store for six locations.
 - Patterned collections can mix full-width items, regular grids and repeating mosaics in one viewport with `setSectionLayoutLookup`. The native host uses the children of a `SectionAdapter`, and the RecyclerView bridge uses a `ConcatAdapter`. The **Gallery sections** example shows the three layouts together.
 - `JustifiedGridView` groups photos into full-width rows using adapter-provided aspect ratios and a preferred row height. The **Justified prints** sample shows how the rows regroup when the gallery resizes.
 - `MasonryGridView` lays out a vertical gallery in fixed columns. Each photo takes its height from the adapter’s aspect ratio and starts in the shortest column. The sample catalog includes **Masonry prints**.

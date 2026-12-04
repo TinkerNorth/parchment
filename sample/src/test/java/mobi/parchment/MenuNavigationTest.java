@@ -400,6 +400,47 @@ public class MenuNavigationTest {
 
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void coastalShelvesRememberThePrintWhenTheGalleryReopens() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Coastal shelves").performClick();
+        final ActivityController<DemoActivity> screen =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup();
+        final ListView<?> outer = screen.get().findViewById(R.id.parchment_view);
+        assertThat(outer.getWidth()).isPositive();
+        final ListView<?> first = innerShelf(outer.getChildAt(0));
+        final ListView<?> second = innerShelf(outer.getChildAt(1));
+        final View firstNote = first.getChildAt(0).findViewById(R.id.coastal_note);
+        assertThat(firstNote.getContentDescription().toString())
+                .isEqualTo("Field note for Signal Point");
+        firstNote.performClick();
+        assertThat(screen.get().<TextView>findViewById(R.id.demo_status).getText().toString())
+                .isEqualTo("A light above the breakers.");
+        first.smoothScrollToPosition(first.getCount() - 1);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertThat(second.getFirstVisiblePosition()).isZero();
+        final View savedNote = first.getChildAt(0).findViewById(R.id.coastal_note);
+        assertThat(savedNote.requestFocusFromTouch()).isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        final int leading = first.getFirstVisiblePosition();
+        final int left = first.getChildAt(0).getLeft();
+        assertThat(leading).isGreaterThan(0);
+        screen.recreate();
+        final ListView<?> restored = screen.get().findViewById(R.id.parchment_view);
+        assertThat(restored.getWidth()).isEqualTo(outer.getWidth());
+        final ListView<?> returning = innerShelf(restored.getChildAt(0));
+        assertThat(returning.getFirstVisiblePosition()).isEqualTo(leading);
+        assertThat(returning.getChildAt(0).getLeft()).isEqualTo(left);
+        final View restoredNote = returning.getChildAt(0).findViewById(R.id.coastal_note);
+        assertThat(returning.requestFocus(View.FOCUS_FORWARD)).isTrue();
+        assertThat(returning.findFocus()).isSameAs(restoredNote);
+        assertThat(innerShelf(restored.getChildAt(1)).getFirstVisiblePosition()).isZero();
+        assertThat(showXml(screen.get())).contains("ShelfStateStore");
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void aPinnedGalleryTitleOpensTheCurrentChaptersFieldNotes() {
         final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
         cardWithTitle(menu, "Pinned gallery titles").performClick();
@@ -438,6 +479,15 @@ public class MenuNavigationTest {
         assertThat(demo.<TextView>findViewById(R.id.demo_status).getText().toString())
                 .isEqualTo("A closer view of the shoreline.");
         assertThat(showXml(demo)).contains("withPinnedHeader");
+    }
+
+    private static ListView<?> innerShelf(final View row) {
+        final ViewGroup group = (ViewGroup) row;
+        for (int index = 0; index < group.getChildCount(); index++) {
+            final View child = group.getChildAt(index);
+            if (child instanceof ListView) return (ListView<?>) child;
+        }
+        throw new AssertionError("Missing horizontal print shelf");
     }
 
     private static View sectionPrint(final GridPatternView<?> gallery, final int position) {

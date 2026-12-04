@@ -68,6 +68,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private UpdateTarget mUpdateAnchor;
     private StableLayoutManagerState mPendingRestore;
     private UpdateTarget mFocusTarget;
+    private UpdateTarget mShelfFocus;
+    private int mShelfDescendantId = View.NO_ID;
+    private boolean mRestoreShelfFocus;
     private int mFocusedDescendantId;
 
     private int mWidthMeasureSpec;
@@ -1021,7 +1024,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private void finishWindowLayout(final boolean restoreFocus) {
         mAdapterViewManager.finishJump();
         mAdapterViewManager.finishUpdateLayout();
-        if (restoreFocus) restoreFocusAfterUpdate();
+        if (restoreFocus) {
+            restoreFocusAfterUpdate();
+            commitShelfFocus();
+        }
         updateDrawnSelection();
         mSelectedPositionManager.onViewsDrawn(mPositions);
     }
@@ -2282,6 +2288,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
         if (regroup) cancelGridMotion();
+        if (update.changesStructure()) remapShelfFocus(update);
         if (mItemTransitions != null) mItemTransitions.beforeUpdate(update);
         final int generation = mAdapterViewManager.updateBoundViews(update);
         if (generation != mAdapterViewManager.bindingGeneration()) return;
@@ -2535,6 +2542,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mFocusTarget == null) return;
         final int position = mFocusTarget.getPosition();
         mFocusTarget = null;
+        if (isBoundShelf() && !((AbstractAdapterView<?, ?>) mViewGroup).canRestoreShelfFocus())
+            return;
         final View row = getDrawnView(position);
         if (row == null) return;
         final View target = row.findViewById(mFocusedDescendantId);
@@ -2554,6 +2563,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     protected void onDataSetChanged() {
+        remapShelfFocus(null);
         invalidatePixelIndex();
         if (isPassive()) clearScene();
         mAdapterViewManager.invalidateBoundViews();
@@ -2802,12 +2812,24 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (!mAdapterViewManager.hasStableIds() && !savesItemPositionAnchor()) {
             return new LayoutManagerState<>(parcelable, mOffset, mStartCellPosition);
         }
+        return savedItemState(parcelable, false);
+    }
+
+    final StableLayoutManagerState captureShelfState() {
+        final Parcelable empty = View.BaseSavedState.EMPTY_STATE;
+        if (mPendingRestore != null) return mPendingRestore.withSuperState(empty);
+        return savedItemState(empty, true);
+    }
+
+    private StableLayoutManagerState savedItemState(
+            final Parcelable parcelable, final boolean shelf) {
         final boolean drawn = !mCells.isEmpty();
         final Cell first = drawn ? mCells.get(0) : null;
         final boolean adaptiveAnchor = drawn && savesItemPositionAnchor();
         final UpdateTarget visibleFocus = adaptiveAnchor ? visibleGridFocus() : null;
         final UpdateTarget focus;
-        if (adaptiveAnchor) focus = focusToRestore(visibleFocus);
+        if (shelf) focus = mShelfFocus;
+        else if (adaptiveAnchor) focus = focusToRestore(visibleFocus);
         else
             focus =
                     drawn
@@ -2822,9 +2844,90 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         ? getPlacedSceneStart(anchorCell)
                         : drawn ? getCellStart(anchorCell) : mOffset;
         final UpdateTarget selection = new UpdateTarget(getSelectedPosition(), mSelectedId);
-        final int descendantId = drawn ? focusedDescendantId() : mFocusedDescendantId;
+        final int descendantId =
+                shelf ? mShelfDescendantId : drawn ? focusedDescendantId() : mFocusedDescendantId;
         return new StableLayoutManagerState(
                 parcelable, offset, mStartCellPosition, anchor, selection, focus, descendantId);
+    }
+
+    final void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
+        clearShelfFocus();
+        mRestoreShelfFocus = restoreFocus;
+        mHeldCell = null;
+        mAStopIsOwedToAJump = false;
+        mAnimationDisplacement = 0;
+        mFrameDisplacement = 0;
+        mDrawnSelection = INVALID_POSITION;
+        selectPosition(INVALID_POSITION);
+        if (state == null) {
+            releaseDrawnCells();
+            clearUpdateTargets();
+            mPendingRestore = null;
+            mStartCellPosition = 0;
+            mOffset = 0;
+            mIsFirstLayout = true;
+        } else {
+            onRestoreInstanceState(state);
+        }
+        mViewGroup.requestLayout();
+    }
+
+    final void retireShelfState() {
+        mPendingRestore = null;
+        mFocusTarget = null;
+        clearShelfFocus();
+    }
+
+    final void restoreShelfFocus() {
+        mRestoreShelfFocus = true;
+        commitShelfFocus();
+    }
+
+    private void commitShelfFocus() {
+        if (!mRestoreShelfFocus || mPendingRestore != null || mCells.isEmpty()) return;
+        mRestoreShelfFocus = false;
+        if (((AbstractAdapterView<?, ?>) mViewGroup).canRestoreShelfFocus()) {
+            requestShelfFocus(View.FOCUS_FORWARD, null);
+        }
+    }
+
+    private void clearShelfFocus() {
+        mShelfFocus = null;
+        mShelfDescendantId = View.NO_ID;
+        mRestoreShelfFocus = false;
+    }
+
+    final void rememberShelfFocus(final View row, final View focused) {
+        mShelfFocus = UpdateTarget.forDrawnView(row, this);
+        mShelfDescendantId = focused.getId();
+    }
+
+    final boolean requestShelfFocus(final int direction, final Rect previous) {
+        if (mShelfFocus == null || mPendingRestore != null) return false;
+        final View row = getDrawnView(mShelfFocus.getPosition());
+        if (row == null) return false;
+        final View target = row.findViewById(mShelfDescendantId);
+        if (target != null && target.requestFocus(direction, previous)) return true;
+        return row.requestFocus(direction, previous);
+    }
+
+    private boolean isBoundShelf() {
+        return mViewGroup instanceof AbstractAdapterView
+                && ((AbstractAdapterView<?, ?>) mViewGroup).shelfBinding() != null;
+    }
+
+    private void remapShelfFocus(final AdapterUpdate update) {
+        if (mPendingRestore != null) return;
+        if (isBoundShelf() && !mCells.isEmpty() && mAdapterViewManager.isEmpty()) {
+            mPendingRestore = captureShelfState();
+            mRestoreShelfFocus = ((AbstractAdapterView<?, ?>) mViewGroup).canRestoreShelfFocus();
+            return;
+        }
+        if (mShelfFocus == null) return;
+        final boolean positional =
+                update == null
+                        && (mShelfFocus.getId() == null || !mAdapterViewManager.hasStableIds());
+        mShelfFocus.apply(update, mAdapterViewManager, positional);
     }
 
     public void onRestoreInstanceState(final Parcelable parcelable) {
@@ -2851,6 +2954,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mUpdateAnchor = state.anchor();
         mFocusTarget = state.focus();
         mFocusedDescendantId = state.descendantId();
+        if (isBoundShelf()) {
+            mShelfFocus = state.focus();
+            mShelfDescendantId = state.descendantId();
+            remapShelfFocus(null);
+            mFocusTarget = null;
+        }
         final boolean positional = mUpdateAnchor != null && mUpdateAnchor.getId() == null;
         if (positional) {
             final int last = getAdapterCount() - 1;

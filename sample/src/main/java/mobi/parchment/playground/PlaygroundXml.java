@@ -45,7 +45,11 @@ public final class PlaygroundXml {
                     "\n"
                             + "<!-- Each section uses"
                             + " SectionLayout.grid(2).withPinnedHeader(titleHeightPx). -->");
-        if (preset == Preset.gallerySections) {
+        if (preset == Preset.coastalShelves) {
+            xml.append(
+                    "\n<!-- Each row contains a horizontal ListView. CoastalShelves binds it"
+                            + " to a stable shelf ID with ShelfStateStore.bind. -->");
+        } else if (preset == Preset.gallerySections) {
             xml.append(
                     "\n"
                         + "<!-- GallerySections installs full-width rows, a two-column grid and a"

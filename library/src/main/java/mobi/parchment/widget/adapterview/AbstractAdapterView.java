@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,6 +41,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private OnItemSelectedListener mOnItemSelectedListener;
     private ADAPTER mAdapter;
+    private ShelfStateStore.Binding mShelfBinding;
+    private ShelfStateStore.Binding mInstallingShelfBinding;
+    private ADAPTER mInstallingShelfAdapter;
     private AdapterViewInitializer<Cell> mAdapterViewInitializer;
 
     private final AnimationFrameRunnable mAnimationFrameRunnable = new AnimationFrameRunnable(this);
@@ -149,6 +153,67 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     protected abstract AdapterViewInitializer<Cell> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet);
+
+    final ShelfStateStore.Binding shelfBinding() {
+        return mShelfBinding;
+    }
+
+    final void setShelfBinding(final ShelfStateStore.Binding binding) {
+        mShelfBinding = binding;
+        sceneLayout().retireShelfState();
+    }
+
+    final void installShelfAdapter(final ShelfStateStore.Binding binding, final ADAPTER adapter) {
+        final ShelfStateStore.Binding previousBinding = mInstallingShelfBinding;
+        final ADAPTER previousAdapter = mInstallingShelfAdapter;
+        mInstallingShelfBinding = binding;
+        mInstallingShelfAdapter = adapter;
+        try {
+            setAdapter(adapter);
+        } finally {
+            mInstallingShelfBinding = previousBinding;
+            mInstallingShelfAdapter = previousAdapter;
+        }
+    }
+
+    final void restoreShelfFocus() {
+        sceneLayout().restoreShelfFocus();
+    }
+
+    final StableLayoutManagerState captureShelfState() {
+        return sceneLayout().captureShelfState();
+    }
+
+    final void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
+        cancelForGridReflow();
+        sceneLayout().restoreShelfState(state, restoreFocus);
+    }
+
+    final boolean canRestoreShelfFocus() {
+        if (mShelfBinding == null || !mShelfBinding.store().ownsFocus(this)) return false;
+        return hasFocus() || getRootView().findFocus() == null;
+    }
+
+    @Override
+    public void requestChildFocus(final View child, final View focused) {
+        super.requestChildFocus(child, focused);
+        final ShelfStateStore.Binding binding = mShelfBinding;
+        if (binding == null || focused == null || !focused.isFocused()) return;
+        final LayoutManager<Cell> layout = sceneLayout();
+        if (layout.getPosition(child) == LayoutManager.INVALID_POSITION) return;
+        binding.store().focused(this);
+        if (binding.store().ownsFocus(this)) {
+            layout.rememberShelfFocus(child, focused);
+        }
+    }
+
+    @Override
+    public boolean requestFocus(final int direction, final Rect previous) {
+        if (mShelfBinding != null
+                && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS
+                && sceneLayout().requestShelfFocus(direction, previous)) return true;
+        return super.requestFocus(direction, previous);
+    }
 
     protected final LayoutManager<Cell> sceneLayout() {
         return mAdapterViewInitializer.getLayoutManager();
@@ -288,12 +353,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         adapterViewManager.registerDataSetObserver(mDataSetObserver);
         layoutManager.listenForDataSetChanges();
+        if (mShelfBinding != null) mShelfBinding.store().attaching(this);
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        if (mShelfBinding != null) mShelfBinding.store().detaching(this);
         mNestedDrag.stopFling();
         cancelItemInteractions();
         super.onDetachedFromWindow();
@@ -406,6 +473,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
+        final ShelfStateStore.Binding install = mInstallingShelfBinding;
+        if (install != null && adapter == mInstallingShelfAdapter) {
+            mInstallingShelfBinding = null;
+            mInstallingShelfAdapter = null;
+            if (mShelfBinding != install) return;
+        } else if (mShelfBinding != null) {
+            final ShelfStateStore.Binding outgoing = mShelfBinding;
+            outgoing.store().detaching(this);
+            if (mShelfBinding != outgoing) return;
+            setShelfBinding(null);
+        }
         mNestedDrag.stopFling();
         cancelPrefetch();
         cancelItemInteractions();
