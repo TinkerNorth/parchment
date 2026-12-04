@@ -305,6 +305,21 @@ An empty child contributes no space. Insertions and removals adjust section boun
 
 The RecyclerView `PatternLayoutManager` accepts the same lookup for children of an AndroidX `ConcatAdapter`. [RecyclerView guide](../recyclerview/README.md)
 
+### Pin a section heading
+
+Use `withPinnedHeader(extentPx)` on the section’s layout. The section’s first adapter item becomes its full-width heading in a vertical collection or its full-height leading column in a horizontal collection. The body starts at the first tile of the section’s grid or mosaic.
+
+```java
+final int titleHeight = resources.getDimensionPixelSize(R.dimen.gallery_title_height);
+final SectionLayout chapter = SectionLayout.grid(2).withPinnedHeader(titleHeight);
+```
+
+Return `chapter` from the section lookup. Supply the heading and photos from one adapter, or place a one-item title adapter and the photo adapter inside one child `SectionAdapter`. The RecyclerView host accepts the same policy on an immediate child of a `ConcatAdapter`.
+
+The title stays at the padded leading edge while its section scrolls past. Its own last occupied edge pushes it out, including when the following section has no title. An empty section occupies no space. A section with just a title occupies one heading band. The title keeps its adapter position, view type, focusable controls and click listeners. Accessibility services can identify it as a heading.
+
+Choose the scroll-axis extent in pixels for the current orientation and font size. **Pinned gallery titles** measures its styled button, places it above a two-column chapter and opens the chapter’s field notes when it is pressed. Native circular collections pin the heading for the current occurrence at the seam. Native negative spacing permits overlapping bands and keeps headings at their natural position.
+
 ### Masonry photo grids
 
 Use `mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView` for a finite vertical gallery. The columns have a fixed count (two by default). Items arrive in adapter order. Each goes in the column with the smallest occupied height, with ties going to the leftmost column. The configured spacing separates columns and consecutive items in the same column.

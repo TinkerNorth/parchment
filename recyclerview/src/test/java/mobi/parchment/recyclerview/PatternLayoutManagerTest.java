@@ -7,13 +7,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
 import android.os.Looper;
 import android.os.Parcelable;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.ConcatAdapter;
+import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.RecyclerView;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -33,6 +42,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
@@ -41,6 +51,373 @@ public final class PatternLayoutManagerTest {
     private final Rows mRows = new Rows();
     private final RecyclerView mView = new RecyclerView(mActivity);
     private PatternLayoutManager mLayout;
+
+    @Test
+    public void verticalSectionPinsTheRealHeadingThroughPushOffAndReverse() {
+        verifyPinnedHeader(true);
+    }
+
+    @Test
+    public void horizontalSectionPinsTheRealHeadingThroughPushOffAndReverse() {
+        verifyPinnedHeader(false);
+    }
+
+    @Test
+    public void coldJumpBindsOnlyTheOwningHeadingAndUpdatesItsRealHolder() {
+        final HeadingRows first = new HeadingRows(60_000_001);
+        final HeadingRows skipped = new HeadingRows(501);
+        final HeadingRows active = new HeadingRows(1000);
+        final Rows plain = new Rows();
+        plain.mCount = 8;
+        final ConcatAdapter collection = new ConcatAdapter(first, skipped, active, plain);
+        final RecordingLookup lookup = new RecordingLookup(SectionLayout.rows());
+        final SectionLayout grid = SectionLayout.grid(2).withPinnedHeader(48);
+        lookup.mLayouts.put(first, grid);
+        lookup.mLayouts.put(skipped, grid);
+        lookup.mLayouts.put(active, grid);
+        mountPinned(true, collection, lookup);
+        final int start = first.getItemCount() + skipped.getItemCount();
+        mView.scrollToPosition(start + 401);
+        layout(196, 172);
+        final View header = mLayout.findViewByPosition(start);
+        assertThat(header.getTop()).isEqualTo(7);
+        assertThat(mLayout.findViewByPosition(start + 401).getTop()).isEqualTo(7);
+        assertThat(mView.getChildCount()).isLessThanOrEqualTo(7);
+        assertThat(first.mHeaderBinds).isOne();
+        assertThat(skipped.mHeaderBinds).isZero();
+        assertThat(active.mHeaderBinds).isOne();
+
+        final Button button = header.findViewById(android.R.id.button1);
+        active.mLabel = "Updated";
+        active.notifyItemChanged(0, "label");
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(start)).isSameAs(header);
+        assertThat(button.getText().toString()).isEqualTo("Updated");
+        final Rows leading = new Rows();
+        leading.mCount = 3;
+        collection.addAdapter(0, leading);
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(start + 3)).isSameAs(header);
+        assertThat(mLayout.findViewByPosition(start + 404).getTop()).isEqualTo(7);
+        assertThat(button.createAccessibilityNodeInfo().isHeading()).isFalse();
+
+        lookup.mLayouts.put(active, SectionLayout.rows());
+        mLayout.setSectionLayoutLookup(lookup);
+        final AccessibilityNodeInfoCompat displayed =
+                AccessibilityNodeInfoCompat.wrap(new AccessibilityNodeInfo());
+        mLayout.onInitializeAccessibilityNodeInfoForItem(
+                null, new ItemState(collection.getItemCount()), header, displayed);
+        assertThat(displayed.isHeading()).isTrue();
+        collection.removeAdapter(active);
+        layout(196, 172);
+        assertThat(mView.findContainingViewHolder(button)).isNull();
+        assertThat(mLayout.findViewByPosition(start + 3).createAccessibilityNodeInfo().isHeading())
+                .isFalse();
+    }
+
+    @Test
+    public void anElevatedBodyCardDoesNotReceiveTouchesInsideThePinnedButton() {
+        final HeadingRows section = new HeadingRows(30);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, section, lookup);
+        final Clicks bodyClicks = new Clicks();
+        final Clicks headingClicks = new Clicks();
+        final View header = mLayout.findViewByPosition(0);
+        header.setElevation(1f);
+        header.setTranslationZ(0.5f);
+        final View action = header.findViewById(android.R.id.button1);
+        action.setOnClickListener(headingClicks);
+        assertThat(action.requestFocus()).isTrue();
+        scrollAlong(true, 176);
+        for (int i = 0; i < mView.getChildCount(); i++) {
+            final View child = mView.getChildAt(i);
+            if (child != header) {
+                child.setOnClickListener(bodyClicks);
+                child.setElevation(4f);
+            }
+        }
+        scrollAlong(true, 1);
+        tap(24, 24);
+        assertThat(headingClicks.mCount).isOne();
+        assertThat(bodyClicks.mCount).isZero();
+        assertThat(header.getTranslationZ()).isEqualTo(0.5f);
+        header.setElevation(2f);
+        mView.getViewTreeObserver().dispatchOnPreDraw();
+        tap(24, 24);
+        assertThat(headingClicks.mCount).isEqualTo(2);
+        scrollAlong(true, -177);
+        assertThat(header.getElevation()).isEqualTo(2f);
+        assertThat(header.getTranslationZ()).isEqualTo(0.5f);
+    }
+
+    private void tap(final float x, final float y) {
+        final long down = SystemClock.uptimeMillis();
+        for (final int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            final MotionEvent event = MotionEvent.obtain(down, down + action, action, x, y, 0);
+            try {
+                mView.dispatchTouchEvent(event);
+            } finally {
+                event.recycle();
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+    }
+
+    private static final class Clicks implements View.OnClickListener {
+        int mCount;
+
+        @Override
+        public void onClick(final View view) {
+            mCount++;
+        }
+    }
+
+    @Test
+    public void aHeaderLeavingThePinReturnsToItsOwnNaturalSlotOnReverse() {
+        final HeadingRows first = new HeadingRows(5);
+        final HeadingRows next = new HeadingRows(8);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, next), lookup);
+        scrollAlong(true, 240);
+        final View second = mLayout.findViewByPosition(5);
+        assertThat(second.getTop()).isEqualTo(7);
+        second.setTranslationX(2f);
+        scrollAlong(true, -40);
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(second);
+        assertThat(second.getTop()).isEqualTo(47);
+        assertThat(second.getTranslationX()).isEqualTo(2f);
+        assertHeader(mLayout.findViewByPosition(0), true, -9);
+        assertThat(next.mHeaderBinds).isOne();
+
+        mView.scrollToPosition(6);
+        layout(244, 172);
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(second);
+        assertThat(second.getWidth()).isEqualTo(224);
+        assertThat(second.getHeight()).isEqualTo(48);
+        assertThat(second.getTop()).isEqualTo(7);
+
+        final DefaultItemAnimator animator = new DefaultItemAnimator();
+        mView.setItemAnimator(animator);
+        mView.addItemDecoration(new Insets());
+        final RecyclerView.LayoutParams params =
+                (RecyclerView.LayoutParams) second.getLayoutParams();
+        params.setMargins(2, 2, 2, 2);
+        layout(244, 172);
+        scrollAlong(true, 12);
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(second);
+        assertThat(second.getTop()).isEqualTo(7 + 4 + 2);
+        assertThat(second.getHeight()).isEqualTo(48 - 4 - 6 - 4);
+        assertThat(second.getTranslationX()).isEqualTo(2f);
+        assertThat(mView.getItemAnimator()).isSameAs(animator);
+    }
+
+    @Test
+    public void pinnedSectionRestoresItsFocusedButtonAcrossActivityRecreation() {
+        recreateFocusedHeading(true);
+    }
+
+    @Test
+    public void ordinarySectionRestoresItsFocusedButtonAcrossActivityRecreation() {
+        recreateFocusedHeading(false);
+    }
+
+    private void recreateFocusedHeading(final boolean pin) {
+        final Intent intent = new Intent(mActivity, FocusScreen.class).putExtra("pin", pin);
+        try (ActivityController<FocusScreen> screen =
+                Robolectric.buildActivity(FocusScreen.class, intent).setup()) {
+            screen.get().size();
+            final RecyclerView initial = screen.get().mCollection;
+            initial.scrollBy(0, pin ? 176 : 16);
+            final Button button =
+                    initial.getLayoutManager()
+                            .findViewByPosition(0)
+                            .findViewById(android.R.id.button1);
+            assertThat(button.requestFocus()).isTrue();
+            assertThat(initial.findFocus()).isSameAs(button);
+            assertThat(initial.getChildCount()).isGreaterThan(2);
+            final int offset = initial.computeVerticalScrollOffset();
+            assertThat(offset).isEqualTo(pin ? 176 : 16);
+            screen.recreate();
+            screen.get().size();
+            final RecyclerView restored = screen.get().mCollection;
+            assertThat(restored).isNotSameAs(initial);
+            if (pin) assertThat(restored.computeVerticalScrollOffset()).isEqualTo(offset);
+            final View header = restored.getLayoutManager().findViewByPosition(0);
+            assertThat(restored.findFocus()).isNotSameAs(button);
+            assertThat(restored.findFocus()).isSameAs(header.findViewById(android.R.id.button1));
+            assertThat(restored.getChildViewHolder(header).getItemId()).isZero();
+        }
+    }
+
+    public static final class FocusScreen extends Activity {
+        RecyclerView mCollection;
+
+        @Override
+        protected void onCreate(final Bundle state) {
+            super.onCreate(state);
+            final boolean pin = getIntent().getBooleanExtra("pin", false);
+            final FocusRows cards = new FocusRows();
+            cards.setHasStableIds(true);
+            mCollection = new RecyclerView(this);
+            mCollection.setId(android.R.id.list);
+            mCollection.setPadding(9, 7, 11, 13);
+            mCollection.setItemAnimator(null);
+            final PatternLayoutManager manager = manager(true);
+            final SectionLayout grid = SectionLayout.grid(2);
+            manager.setSectionLayoutLookup(
+                    new RecordingLookup(pin ? grid.withPinnedHeader(48) : grid));
+            mCollection.setLayoutManager(manager);
+            mCollection.setAdapter(cards);
+            setContentView(mCollection, new ViewGroup.LayoutParams(196, 172));
+        }
+
+        void size() {
+            mCollection.measure(
+                    View.MeasureSpec.makeMeasureSpec(196, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(172, View.MeasureSpec.EXACTLY));
+            mCollection.layout(0, 0, 196, 172);
+        }
+    }
+
+    private void verifyPinnedHeader(final boolean vertical) {
+        final HeadingRows first = new HeadingRows(5);
+        final Rows ordinary = new Rows();
+        ordinary.mCount = 8;
+        final RecordingLookup lookup = new RecordingLookup(SectionLayout.rows());
+        lookup.mLayouts.put(first, SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(vertical, new ConcatAdapter(first, ordinary), lookup);
+        final View header = mLayout.findViewByPosition(0);
+        final Button button = header.findViewById(android.R.id.button1);
+        assertThat(button.requestFocus()).isTrue();
+        final int pad = vertical ? 7 : 9;
+        assertHeader(header, vertical, pad);
+        scrollAlong(vertical, 16);
+        assertHeader(header, vertical, pad);
+        scrollAlong(vertical, 160);
+        assertHeader(header, vertical, pad);
+        scrollAlong(vertical, 24);
+        assertHeader(header, vertical, pad - 16);
+        assertThat(mView.findFocus()).isSameAs(button);
+        assertThat(first.mHeaderBinds).isOne();
+        final float x = vertical ? 15 : 10;
+        final float y = vertical ? 8 : 15;
+        assertThat(mView.findChildViewUnder(x, y)).isSameAs(header);
+        assertThat(mView.getChildViewHolder(header).getBindingAdapter()).isSameAs(first);
+        final AccessibilityNodeInfo heading = header.createAccessibilityNodeInfo();
+        assertThat(heading.isHeading()).isTrue();
+        assertThat(heading.getCollectionItemInfo().getRowIndex()).isZero();
+        assertThat(heading.getCollectionItemInfo().getColumnIndex()).isZero();
+        assertThat(heading.getCollectionItemInfo().getColumnSpan()).isEqualTo(vertical ? 2 : 1);
+        assertThat(heading.getCollectionItemInfo().getRowSpan()).isEqualTo(vertical ? 1 : 2);
+        final AccessibilityEvent pinned = new AccessibilityEvent();
+        mLayout.onInitializeAccessibilityEvent(pinned);
+        assertThat(pinned.getFromIndex()).isZero();
+        assertThat(pinned.getToIndex()).isGreaterThanOrEqualTo(5);
+        scrollAlong(vertical, 32);
+        assertThat(mLayout.findViewByPosition(0)).isNull();
+        final View next = mLayout.findViewByPosition(5);
+        assertThat(vertical ? next.getTop() : next.getLeft()).isEqualTo(pad + 8);
+        final AccessibilityEvent departed = new AccessibilityEvent();
+        mLayout.onInitializeAccessibilityEvent(departed);
+        assertThat(departed.getFromIndex()).isEqualTo(5);
+        scrollAlong(vertical, -32);
+        assertHeader(mLayout.findViewByPosition(0), vertical, pad - 16);
+        scrollAlong(vertical, -200);
+        assertHeader(mLayout.findViewByPosition(0), vertical, pad);
+    }
+
+    private void assertHeader(final View header, final boolean vertical, final int leading) {
+        assertThat(mLayout.findViewByPosition(0)).isSameAs(header).isNotNull();
+        assertThat(vertical ? header.getTop() : header.getLeft()).isEqualTo(leading);
+        assertThat(vertical ? header.getHeight() : header.getWidth()).isEqualTo(48);
+        assertThat(vertical ? header.getWidth() : header.getHeight()).isEqualTo(176);
+    }
+
+    private void scrollAlong(final boolean vertical, final int delta) {
+        mView.scrollBy(vertical ? 0 : delta, vertical ? delta : 0);
+    }
+
+    private void mountPinned(
+            final boolean vertical,
+            final RecyclerView.Adapter<?> adapter,
+            final RecordingLookup lookup) {
+        final android.view.accessibility.AccessibilityManager accessibility =
+                (android.view.accessibility.AccessibilityManager)
+                        mActivity.getSystemService(Activity.ACCESSIBILITY_SERVICE);
+        shadowOf(accessibility).setEnabled(true);
+        final GridPatternGroupDefinition group =
+                new GridPatternGroupDefinition(
+                        vertical,
+                        Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        mLayout =
+                new PatternLayoutManager(
+                        vertical ? RecyclerView.VERTICAL : RecyclerView.HORIZONTAL,
+                        8,
+                        1f,
+                        Collections.singletonList(group));
+        mLayout.setSectionLayoutLookup(lookup);
+        final int width = vertical ? 196 : 172;
+        final int height = vertical ? 172 : 196;
+        mActivity.setContentView(mView, new ViewGroup.LayoutParams(width, height));
+        mView.setItemAnimator(null);
+        mView.setLayoutManager(mLayout);
+        mView.setAdapter(adapter);
+        mView.setPadding(9, 7, 11, 13);
+        layout(width, height);
+    }
+
+    private static final class FocusRows extends HeadingRows {
+        FocusRows() {
+            super(50);
+        }
+
+        @Override
+        public int getItemViewType(final int position) {
+            return 1;
+        }
+    }
+
+    private static class HeadingRows extends Rows {
+        int mHeaderBinds;
+        String mLabel = "More";
+
+        HeadingRows(final int count) {
+            mCount = count;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public int getItemViewType(final int position) {
+            return position == 0 ? 1 : 0;
+        }
+
+        @Override
+        public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
+            if (type == 0) return super.onCreateViewHolder(parent, type);
+            final FrameLayout header = new FrameLayout(parent.getContext());
+            final Button button = new Button(parent.getContext());
+            button.setId(android.R.id.button1);
+            button.setFocusableInTouchMode(true);
+            header.addView(button);
+            return new Holder(header);
+        }
+
+        @Override
+        public void onBindViewHolder(final Holder holder, final int position) {
+            super.onBindViewHolder(holder, position);
+            if (position == 0) {
+                mHeaderBinds++;
+                final Button button = holder.itemView.findViewById(android.R.id.button1);
+                button.setText(mLabel);
+            }
+        }
+    }
 
     @Test
     public void concatSectionsKeepLocalTypesAndBindingsWhenAnInsertShiftsTheirTiles() {
@@ -911,7 +1288,7 @@ public final class PatternLayoutManagerTest {
     }
 
     private static class Rows extends RecyclerView.Adapter<Holder> {
-        private int mCount = 3000;
+        int mCount = 3000;
         private int mBinds;
         private int mCreates;
         private int mMargin;

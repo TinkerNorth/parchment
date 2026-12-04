@@ -1142,6 +1142,8 @@ identities of the anchor, selection and focused row, along with the focused
 descendant's view ID. Restoration waits until the adapter has rows and can
 resolve those identities. Existing positional parcels remain readable.
 
+A header-bearing pattern section starts with a fixed one-item band. The shared chapter index gives each measured section its occupied end before the inter-section gap. Both hosts use that end to place the active heading as the last body items scroll away. They keep the original adapter child available for input and report heading semantics from the same position. The native circular host maps the current occurrence to its position within one finite cycle. [Pinned section headings](USAGE.md#pin-a-section-heading)
+
 ## Where to look
 
 | Question | File |

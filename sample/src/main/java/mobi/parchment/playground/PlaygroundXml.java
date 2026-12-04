@@ -40,6 +40,11 @@ public final class PlaygroundXml {
         appendGridAttributes(xml, options, resources);
         appendGridPatternAttributes(xml, options, resources);
         xml.append(CLOSING_TAG);
+        if (preset == Preset.pinnedGalleryTitles)
+            xml.append(
+                    "\n"
+                            + "<!-- Each section uses"
+                            + " SectionLayout.grid(2).withPinnedHeader(titleHeightPx). -->");
         if (preset == Preset.gallerySections) {
             xml.append(
                     "\n"
