@@ -4,13 +4,16 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
+import java.time.Duration;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -24,6 +27,34 @@ public final class GridSpanUpdatesTest {
     private static final int WIDTH = 300;
     private static final int HEIGHT = 120;
     private final Activity mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+
+    @Test
+    public void prependingBeforeAWideCardAnimatesItsNeighborAcrossBothAxes() {
+        final Cards cards = new Cards(12, true);
+        cards.mFeature = 0;
+        final GridView<Cards> grid = grid(cards);
+        grid.setItemAnimationsEnabled(true);
+        final View before = child(grid, 1);
+        final int oldLeft = before.getLeft();
+        final int oldTop = before.getTop();
+        assertThat(oldLeft).isEqualTo(200);
+
+        cards.mInserted = 1;
+        cards.notifyItemRangeInserted(0, 1);
+        size(grid);
+        final View moved = child(grid, 2);
+        assertThat(grid.getItemIdAtPosition(2)).isEqualTo(1);
+        assertThat(moved.getLeft()).isZero();
+        assertThat(moved.getTop()).isEqualTo(oldTop + before.getHeight());
+        assertThat(moved.getX()).isEqualTo((float) oldLeft);
+        assertThat(moved.getY()).isEqualTo((float) oldTop);
+        assertThat(child(grid, 0).getAlpha()).isZero();
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        assertThat(moved.getTranslationX()).isZero();
+        assertThat(moved.getTranslationY()).isZero();
+        assertThat(child(grid, 0).getAlpha()).isEqualTo(1f);
+    }
 
     @Test
     public void spanChangeReflowsTheDrawnWindowAndInsertionCarriesItsSelection() {
