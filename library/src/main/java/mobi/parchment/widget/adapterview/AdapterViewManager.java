@@ -257,12 +257,11 @@ public class AdapterViewManager {
     boolean rebind(
             final ViewGroup parent, final View view, final int position, final Object payload) {
         if (!hasCompatibleType(view, position)) return false;
-        final IncrementalAdapter adapter = (IncrementalAdapter) mAdapter;
         final View bound;
         if (payload == null) {
-            bound = adapter.getView(position, view, parent);
+            bound = mAdapter.getView(position, view, parent);
         } else {
-            bound = adapter.getView(position, view, parent, payload);
+            bound = ((IncrementalAdapter) mAdapter).getView(position, view, parent, payload);
         }
         if (bound == view) return true;
         releaseBound(bound);
@@ -401,6 +400,30 @@ public class AdapterViewManager {
             }
         }
         return generation;
+    }
+
+    int reflowPosition(
+            final ViewGroup parent,
+            final View row,
+            final AdapterUpdate update,
+            final boolean refresh) {
+        final Entry entry = mAttached.get(row);
+        if (entry == null) return LayoutManager.INVALID_POSITION;
+        final int generation = bindingGeneration();
+        if (update != null) {
+            return remapUnchanged(entry, update, generation)
+                    ? entry.mPosition
+                    : LayoutManager.INVALID_POSITION;
+        }
+        if (!refresh) return entry.mPosition;
+        final int previous = entry.mPosition;
+        final int next = entry.mId == null ? previous : findStableId(entry.mId, previous);
+        if (next < 0 || next >= getAdapterCount() || generation != bindingGeneration())
+            return LayoutManager.INVALID_POSITION;
+        if (!rebind(parent, row, next, null) || generation != bindingGeneration())
+            return LayoutManager.INVALID_POSITION;
+        entry.mPosition = next;
+        return next;
     }
 
     void scrapForUpdate(final View view, final AdapterUpdate update) {

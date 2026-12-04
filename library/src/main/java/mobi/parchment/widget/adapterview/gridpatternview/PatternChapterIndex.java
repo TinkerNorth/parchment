@@ -543,6 +543,18 @@ final class PatternChapterIndex {
             return mChapterStarts[chapter] + beforeGroup(measured(chapter).mStarts, local);
         }
 
+        long scrollForTile(
+                final int position, final int edgeFromPadding, final int viewportExtent) {
+            if (mIndex.itemCount() == 0) return 0;
+            final int bounded = Math.max(0, Math.min(position, mIndex.itemCount() - 1));
+            final int group = mIndex.groupForPosition(bounded);
+            final int tile = bounded - mIndex.first(group);
+            final long tileStart = start(group) + geometry(group).tile(tile).mStart;
+            final long content = start(mIndex.groupCount()) - mMeasured[0].mSpacing;
+            final long maximum = Math.max(0, content - Math.max(0, viewportExtent));
+            return Math.max(0, Math.min(maximum, tileStart - edgeFromPadding));
+        }
+
         /**
          * Returns the owner at the leading edge of a monotone pixel index, excluding section gaps.
          */

@@ -47,7 +47,9 @@
         <item quantity="other">%d shelves</item>
     </plurals>
     <string name="preset_coastal_shelves_description">Browse prints from each place sideways. Return to a shelf to pick up where you left off.</string>
-    <string name="preset_gallery_sections_description">Scroll from a full-width opening print into a two-column contact sheet, then a mosaic of coastal details.</string>
+    <string name="preset_gallery_sections_description">Switch between chapter layouts and a four-column contact sheet as you browse the coastal prints.</string>
+    <string name="gallery_use_contact_sheet">Use contact sheet</string>
+    <string name="gallery_use_chapters">Use chapter layouts</string>
     <string name="preset_justified_prints_description">Prints share a height in each row. Resize the gallery to see which prints fit together.</string>
     <string name="preset_masonry_prints_description">Browse coastal prints at their original proportions. Each print joins the shorter column.</string>
     <string name="preset_adaptive_grid">Adaptive grid</string>

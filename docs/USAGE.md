@@ -313,6 +313,12 @@ An empty child contributes no space. Insertions and removals adjust section boun
 
 The RecyclerView `PatternLayoutManager` accepts the same lookup for children of an AndroidX `ConcatAdapter`. [RecyclerView guide](../recyclerview/README.md)
 
+### Switch layouts while reading
+
+Change the result of `setSectionLayoutLookup` to switch a patterned collection between rows, a grid and a mosaic. Keep the adapter installed. Parchment preserves the working tile’s distance from the padded leading edge when the new content can scroll to that point. It first looks for a visible tile with keyboard focus, then accessibility focus, then selection, and finally the first visible tile. The tile can change breadth or move to another lane. A shorter contact sheet may reach a content edge before recovering the old offset. The native minimum-reveal setting keeps its existing centering behavior when the whole sheet fits in the host.
+
+Use stable IDs for photos that can move during the switch. An explicit pending position request takes precedence. In **Gallery sections**, tap **Use contact sheet** to change all chapters to four columns or **Use chapter layouts** to restore their original shapes. The screen remembers its layout when recreated.
+
 ### Pin a section heading
 
 Use `withPinnedHeader(extentPx)` on the section’s layout. The section’s first adapter item becomes its full-width heading in a vertical collection or its full-height leading column in a horizontal collection. The body starts at the first tile of the section’s grid or mosaic.
