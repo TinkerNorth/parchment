@@ -44,6 +44,8 @@ public final class DemoActivity extends Activity {
 
     private static final String STATE_EXTRA_AUTUMN_PRINT = "extraAutumnPrint";
     private static final String STATE_SHELVES = "coastalShelves";
+    private static final String STATE_CONTACT_SHEET = "galleryContactSheet";
+    private GallerySections mGallerySections;
     private ChapterPrints mChapterPrints;
     private CoastalShelves mCoastalShelves;
     private Dialog mXmlDialog;
@@ -142,6 +144,8 @@ public final class DemoActivity extends Activity {
     @Override
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (mGallerySections != null)
+            outState.putBoolean(STATE_CONTACT_SHEET, mGallerySections.usesContactSheet());
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
             outState.putBoolean(STATE_EXTRA_AUTUMN_PRINT, mChapterPrints.hasExtraPrint());
@@ -216,7 +220,13 @@ public final class DemoActivity extends Activity {
                     findViewById(R.id.demo_status));
         }
         if (preset == Preset.gallerySections) {
-            return GallerySections.attach(prints, findViewById(R.id.parchment_view));
+            mGallerySections =
+                    new GallerySections(
+                            prints,
+                            findViewById(R.id.parchment_view),
+                            findViewById(R.id.demo_edit_chapter),
+                            state != null && state.getBoolean(STATE_CONTACT_SHEET));
+            return mGallerySections.adapter();
         }
         if (preset == Preset.chapterMosaics) {
             final GridPatternView<?> grid = findViewById(R.id.parchment_view);
