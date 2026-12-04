@@ -1498,6 +1498,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCollectionBreadth();
     }
 
+    protected void drawSectionDecorations(final Canvas canvas, final boolean overlay) {}
+
     protected View getPinnedHeading() {
         return null;
     }

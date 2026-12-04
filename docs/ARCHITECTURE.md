@@ -1146,6 +1146,8 @@ resolve those identities. Existing positional parcels remain readable.
 
 A header-bearing pattern section starts with a fixed one-item band. The shared chapter index gives each measured section its occupied end before the inter-section gap. Both hosts use that end to place the active heading as the last body items scroll away. They keep the original adapter child available for input and report heading semantics from the same position. The native circular host maps the current occurrence to its position within one finite cycle. [Pinned section headings](USAGE.md#pin-a-section-heading)
 
+Headers and footers each occupy a dedicated band. Each measured section carries its first position, item count and occupied pixel range. Drawing locates the first visible range in the index, intersects subsequent visible ranges with the padded viewport, and passes immutable bounds to the background and overlay callbacks. Native drawing surrounds child rendering. The RecyclerView manager installs and removes its own item decoration with the host. The overlay clips out the active heading’s transformed footprint. [Sizing and drawing](USAGE.md#give-a-chapter-a-header-footer-and-background)
+
 ## Where to look
 
 | Question | File |

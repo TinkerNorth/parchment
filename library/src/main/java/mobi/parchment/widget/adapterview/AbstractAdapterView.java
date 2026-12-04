@@ -788,12 +788,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected void dispatchDraw(final Canvas canvas) {
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
-        final int save = mPassive ? canvas.save() : 0;
-        if (mPassive) layoutManager.clipPassiveScene(canvas);
-        super.dispatchDraw(canvas);
-        cellDivider.draw(canvas, layoutManager);
-        if (mPassive) canvas.restoreToCount(save);
-        else mEdges.draw(canvas);
+        final boolean passive = mPassive;
+        final int save = passive ? canvas.save() : 0;
+        try {
+            if (passive) layoutManager.clipPassiveScene(canvas);
+            layoutManager.drawSectionDecorations(canvas, false);
+            super.dispatchDraw(canvas);
+            cellDivider.draw(canvas, layoutManager);
+            layoutManager.drawSectionDecorations(canvas, true);
+        } finally {
+            if (passive) canvas.restoreToCount(save);
+        }
+        if (!mPassive) mEdges.draw(canvas);
     }
 
     @Override
