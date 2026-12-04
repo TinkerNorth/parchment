@@ -54,6 +54,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mBreadth = -1;
     private final BitSet mVisible = new BitSet();
     private final Rect mDecor = new Rect();
+    private final Rect mLaidOutViewport = new Rect();
+    private RecyclerPolicyAnchor mPolicyAnchor;
     private long mOffset;
     private long mContent;
     private int mCount;
@@ -116,6 +118,13 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
      */
     public void setSectionLayoutLookup(
             final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup) {
+        if (mPolicyAnchor == null
+                && mPendingPosition == RecyclerView.NO_POSITION
+                && !isSmoothScrolling()) {
+            mPolicyAnchor =
+                    RecyclerPolicyAnchor.capture(
+                            mHost.get(), this, mLaidOutViewport, mPinnedHeader);
+        }
         mLookup = lookup;
         if (lookup == null) mSectionWatch.observe(null);
         invalidateIndex();
@@ -227,12 +236,19 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void rememberHost(final RecyclerView host) {
-        if (mHost.get() != host) mHost = new WeakReference<>(host);
+        final RecyclerView previous = mHost.get();
+        if (previous == host) return;
+        if (previous != null) {
+            mPolicyAnchor = null;
+            mLaidOutViewport.setEmpty();
+        }
+        mHost = new WeakReference<>(host);
     }
 
     @Override
     public void onDetachedFromWindow(
             final RecyclerView host, final RecyclerView.Recycler recycler) {
+        if (mPolicyAnchor != null) mPolicyAnchor = RecyclerPolicyAnchor.read(mPolicyAnchor.save());
         mHeadingZ.clear();
         mSectionDrawing.detach(host);
         super.onDetachedFromWindow(host, recycler);
@@ -249,6 +265,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
         if (mAdapter == adapter) return;
+        if (mAdapter != null) mPolicyAnchor = null;
         mHeadingZ.clear();
         mSectionWatch.observe(null);
         mAdapter = adapter;
@@ -297,7 +314,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mHost.clear();
             updateAdapter(null);
         }
-        if (mLookup != null && mCount > 0 && (mHost.get() == null || mAdapter == null)) {
+        if ((mLookup != null || mPolicyAnchor != null)
+                && mCount > 0
+                && (mHost.get() == null || mAdapter == null)) {
             // A detached host may install its adapter before this manager. AndroidX supplies
             // neither an attach nor an adapter-change callback in that order.
             final View first = recycler.getViewForPosition(Math.min(mCount - 1, mAnchor));
@@ -306,9 +325,13 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             rememberHost(host);
             updateAdapter(host.getAdapter());
         }
+        final RecyclerView host = mHost.get();
+        final boolean ownedKeyboard = host != null && host.hasFocus();
         mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
+            mPolicyAnchor = null;
+            mLaidOutViewport.setEmpty();
             mSectionDrawing.clear();
             mLayoutIndex = null;
             mRequestedIndex = null;
@@ -328,15 +351,30 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         measurePattern(Math.max(0, breadth));
         mContent = mPixels.start(mLayoutIndex.groupCount()) - mSpacing;
         final int last = mCount - 1;
+        final RecyclerPolicyAnchor policy =
+                mLayoutVersion == mRequestedVersion ? mPolicyAnchor : null;
+        final int policyPosition =
+                policy == null ? RecyclerView.NO_POSITION : policy.resolve(mAdapter, mCount);
         if (mPendingPosition != RecyclerView.NO_POSITION) {
             mOffset = clamp(tileStart(Math.min(last, mPendingPosition)));
             mPendingPosition = RecyclerView.NO_POSITION;
         } else {
             final int anchor = Math.min(last, mAnchor);
             mOffset = clamp(mPixels.start(mLayoutIndex.groupForPosition(anchor)) + mRemainder);
+            if (policy != null)
+                mOffset = policy.offset(policyPosition, mPixels, viewport(), mOffset);
         }
         mPinnedHeader = mPixels.pinnedHeaderAt(mOffset);
         fill(recycler, mOffset, mOffset + viewport());
+        mLaidOutViewport.set(
+                getPaddingLeft(),
+                getPaddingTop(),
+                getWidth() - getPaddingRight(),
+                getHeight() - getPaddingBottom());
+        if (policy != null && policy == mPolicyAnchor && mLayoutVersion == mRequestedVersion) {
+            mPolicyAnchor = null;
+            policy.restoreFocus(host, this, mLaidOutViewport, ownedKeyboard, policyPosition);
+        }
         rememberAnchor();
         mRestoredTile = RecyclerView.NO_POSITION;
     }
@@ -627,6 +665,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     @Override
     public void scrollToPosition(final int position) {
+        mPolicyAnchor = null;
         mPendingPosition = Math.max(0, position);
         requestLayout();
     }
@@ -635,6 +674,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void smoothScrollToPosition(
             final RecyclerView host, final RecyclerView.State state, final int position) {
         if (state.getItemCount() == 0) return;
+        mPolicyAnchor = null;
         final LinearSmoothScroller scroller = new LinearSmoothScroller(host.getContext());
         scroller.setTargetPosition(Math.max(0, Math.min(position, state.getItemCount() - 1)));
         startSmoothScroll(scroller);
@@ -663,6 +703,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             }
         }
         state.putInt("tile", tile);
+        if (mLookup != null && mPendingPosition == RecyclerView.NO_POSITION) {
+            final RecyclerPolicyAnchor policy =
+                    mPolicyAnchor != null
+                            ? mPolicyAnchor
+                            : RecyclerPolicyAnchor.capture(
+                                    mHost.get(), this, mLaidOutViewport, mPinnedHeader);
+            if (policy != null) state.putBundle("policyAnchor", policy.save());
+        }
         return state;
     }
 
@@ -672,7 +720,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final Bundle state = (Bundle) saved;
         mAnchor = Math.max(0, state.getInt(POSITION));
         mRemainder = Math.max(0L, state.getLong(REMAINDER));
-        mPendingPosition = state.getInt("pending", RecyclerView.NO_POSITION);
+        if (mPendingPosition == RecyclerView.NO_POSITION) {
+            mPendingPosition = state.getInt("pending", RecyclerView.NO_POSITION);
+            if (mPendingPosition == RecyclerView.NO_POSITION) {
+                mPolicyAnchor = RecyclerPolicyAnchor.read(state.getBundle("policyAnchor"));
+            }
+        }
         mRestoredTile = state.getInt("tile", RecyclerView.NO_POSITION);
         requestLayout();
     }
