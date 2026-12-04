@@ -39,6 +39,7 @@ public final class PlaygroundXml {
         final StringBuilder xml = new StringBuilder();
         appendOpeningTag(xml, options.getViewKind().getXmlTag());
         appendSharedAttributes(xml, options, resources);
+        if (preset == Preset.circularScroll) flag(xml, "alignCircularItems", true);
         appendGridAttributes(xml, options, resources);
         appendGridPatternAttributes(xml, options, resources);
         xml.append(CLOSING_TAG);

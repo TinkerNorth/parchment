@@ -63,6 +63,10 @@
         <item name="playground_scrollWithinContent">true</item>
     </style>
 
+    <style name="Playground_AlignedLoop">
+        <item name="parchment_alignCircularItems">true</item>
+    </style>
+
     <style name="Playground_CircularScroll">
         <item name="playground_isCircularScroll">true</item>
     </style>
