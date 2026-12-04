@@ -60,8 +60,9 @@ different license: the project is Apache-2.0 end-to-end.
   named for the behaviour; a comment is the last resort for a constraint
   that cannot be tested (a platform quirk, a build-tool limitation), states
   why in one or two lines, and never narrates what the next line does.
-- Public API is the three custom views, their XML attributes, and the
-  `GridPatternItemDefinition` types, and the adapters documented in [Adapter updates](docs/ADAPTER_UPDATES.md). Anything else in `mobi.parchment.widget.adapterview`
+- Public API includes the standalone collection views and their XML attributes,
+  `GridPatternItemDefinition`, `MasonryItemAspectRatios`, and the adapters
+  documented in [Adapter updates](docs/ADAPTER_UPDATES.md). Anything else in `mobi.parchment.widget.adapterview`
   is an implementation detail even when it is `public` for historical
   reasons; don't widen it without a reason.
 

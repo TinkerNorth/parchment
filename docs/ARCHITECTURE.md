@@ -14,7 +14,8 @@ Adapter (any android.widget.Adapter)
   LayoutManager<Cell>       owns the visible cells, offset, snap, circular wrap
    ├── ListLayoutManager        Cell = View
    ├── GridLayoutManager        Cell = Group (a wrapping row or column)
-   └── GridPatternLayoutManager Cell = GridPatternGroup (one repeat of the pattern)
+   ├── GridPatternLayoutManager Cell = GridPatternGroup (one repeat of the pattern)
+   └── MasonryLayoutManager     Cell = View (one item in the shortest column)
         │  add/remove views, position them
         ▼
   AbstractAdapterView       the ViewGroup: onMeasure/onLayout, touch, saved state
@@ -24,6 +25,8 @@ Adapter (any android.widget.Adapter)
 ```
 
 On the built-in patterned layout, a logical group can touch the viewport while none of its tiles do. The group supplies the bounds for snap, clamp, focus navigation and divider geometry. The layout binds intersecting tiles and retains the Views that own focus, selection or visible transformed pixels. Disappearing Views finish their Android animation before recycling can reuse them. A large displacement can locate a group by pixel offset across the repeating definitions. Variable-size list rows follow their measured layout unless the adapter supplies a fixed extent. Regular Android measure, layout and draw passes continue during settling.
+
+In a masonry gallery, a tall photo can remain on screen while several later photos enter and leave the next column. The manager asks the placement index which positions intersect the padded viewport. The adapter supplies width-to-height ratios independently of binding, so finding the bounds of a distant photo can read earlier ratios without creating earlier views. [Masonry photo grids](USAGE.md#masonry-photo-grids)
 
 ## Paired parallax layouts
 

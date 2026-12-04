@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/parchment_view"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="6px"
+    parchment:parchment_cellSpacing="4px"
+    parchment:parchment_numberOfViewsPerCell="3" />

@@ -77,6 +77,10 @@ public final class ParallaxView extends FrameLayout {
             throw new IllegalArgumentException(
                     "Each parallax plane must be a Parchment collection");
         }
+        if (((AbstractAdapterView<?, ?>) child).sceneLayout() instanceof SpatialLayout) {
+            throw new IllegalArgumentException(
+                    "Masonry items do not form sequential parallax scenes");
+        }
         if (getChildCount() == 2) {
             throw new IllegalStateException("ParallaxView accepts a background and a foreground");
         }

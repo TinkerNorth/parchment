@@ -1,6 +1,6 @@
 # Adapter updates
 
-`ListView`, `GridView` and `GridPatternView` accept platform `Adapter` implementations. For row-level notifications, extend `mobi.parchment.widget.adapterview.IncrementalAdapter`. Change the backing data on the UI thread, then report the edit.
+`ListView`, `GridView`, `GridPatternView` and `MasonryGridView` accept platform `Adapter` implementations. For row-level notifications, extend `mobi.parchment.widget.adapterview.IncrementalAdapter`. Change the backing data on the UI thread, then report the edit.
 
 | Edit | Notification |
 | --- | --- |
@@ -20,6 +20,8 @@ In a regular grid with a span lookup, a content edit can also change which items
 A patterned gallery can keep its chapter-opening tiles when a data edit moves the boundaries. After editing the backing data, call `setPatternChapterStarts` with the new adapter positions before the range or data-set notification. An edit inside a chapter that leaves the starts in place needs only its usual notification. [Chapter boundaries](USAGE.md#restarting-a-mosaic-at-chapter-boundaries)
 
 Stable-ID adapters also save the scroll anchor’s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable. Adapters with their own index can implement `StableIdLookup.positionForStableId(long)`. Return the position in the current snapshot, or `-1` for an absent ID. Parchment checks a positive hint against the adapter and falls back to a scan if it refers to a different row or is outside the adapter.
+
+In a masonry gallery, changing one photo’s ratio can change which column later photos enter. Publish the new dimensions before sending the item change. [Masonry photo grids](USAGE.md#masonry-photo-grids)
 
 ## Asynchronous snapshots
 

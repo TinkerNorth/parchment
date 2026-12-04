@@ -42,6 +42,11 @@
         </attr>
     </declare-styleable>
 
+    <declare-styleable name="MasonryGridView">
+        <attr name="parchment_numberOfViewsPerCell" />
+        <attr name="parchment_cellSpacing" />
+    </declare-styleable>
+
     <declare-styleable name="GridPatternView">
         <attr name="parchment_ratio" format="float"/>
     </declare-styleable>

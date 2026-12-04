@@ -37,6 +37,20 @@ public class AdapterViewManager {
     private int mPrefetchCount;
     private BindingGeneration mBindings = new BindingGeneration(0);
     private int mSceneBindingDepth;
+    private final boolean mExactItemDimensions;
+
+    public AdapterViewManager() {
+        this(false);
+    }
+
+    private AdapterViewManager(final boolean exactItemDimensions) {
+        mExactItemDimensions = exactItemDimensions;
+    }
+
+    /** Creates a recycler for layouts that assign both dimensions of each item. */
+    public static AdapterViewManager withExactItemDimensions() {
+        return new AdapterViewManager(true);
+    }
 
     private static final class BindingGeneration {
         private final int mNumber;
@@ -748,9 +762,13 @@ public class AdapterViewManager {
         }
 
         final int childWidthMeasureSpec =
-                ViewGroup.getChildMeasureSpec(widthMeasureSpec, 0, layoutParams.width);
+                mExactItemDimensions
+                        ? widthMeasureSpec
+                        : ViewGroup.getChildMeasureSpec(widthMeasureSpec, 0, layoutParams.width);
         final int childHeightMeasureSpec =
-                ViewGroup.getChildMeasureSpec(heightMeasureSpec, 0, layoutParams.height);
+                mExactItemDimensions
+                        ? heightMeasureSpec
+                        : ViewGroup.getChildMeasureSpec(heightMeasureSpec, 0, layoutParams.height);
 
         view.measure(childWidthMeasureSpec, childHeightMeasureSpec);
 

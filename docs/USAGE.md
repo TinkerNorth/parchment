@@ -111,7 +111,8 @@ the result never exceeds it. Along the scroll axis `wrap_content` still fills
 the parent, because wrapping there would mean measuring every item in the
 adapter. `GridPatternView` sizes its cells from the view (`parchment_ratio`
 and the pattern), so it has nothing to wrap to and fills the parent on both
-axes whatever it is asked for.
+axes whatever it is asked for. `MasonryGridView` also takes the width offered
+by the parent. Its column widths determine each photo’s height.
 
 The wrapped size comes from the cells present when the view is measured: the
 cells already laid out, or, before the first layout, the cells that fill the
@@ -273,11 +274,43 @@ Calling `setPatternChapterStarts()` or passing zero alone restores the continuou
 sequence. Supply the same configuration when creating a replacement view. The
 [RecyclerView bridge](../recyclerview/README.md) accepts the same method.
 
+### Masonry photo grids
+
+Use `mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView` for a finite vertical gallery. The columns have a fixed count (two by default). Items arrive in adapter order. Each goes in the column with the smallest occupied height, with ties going to the leftmost column. The configured spacing separates columns and consecutive items in the same column.
+
+```xml
+<mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/prints"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp"
+    p:parchment_numberOfViewsPerCell="2"
+    p:parchment_cellSpacing="8dp" />
+```
+
+Attach a normal Android adapter with `setAdapter`. Items default to square. For different sizes, implement `MasonryItemAspectRatios` on the adapter and return the photo’s width divided by its height. A ratio of 2 gives a landscape card half as tall as its column is wide. The value must be positive and finite. The layout can ask for a ratio before binding the view, so read existing metadata in this callback.
+
+```java
+@Override
+public float getItemAspectRatio(final int position) {
+    final Photo photo = photos.get(position);
+    return (float) photo.width / photo.height;
+}
+```
+
+Use `setFixedLaneCount(count)` to change the number of columns and `getLaneCount()` to read the configured count. When an item’s aspect ratio changes, notify the adapter of the change so the grid can place the affected items again. If a card includes a caption, the ratio describes the entire card.
+
+The first jump to a distant item can read the ratios of every intervening photo. Keep this callback inexpensive. The grid caches placement information for the portion it has reached and binds views for the destination viewport.
+
 ### Exploring the sample app
 
-The catalog includes examples for all three layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
+The catalog includes examples for all four standalone layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
+
+**Masonry prints** displays the coastal artwork in two columns with its original aspect ratios. Follow the third print into the shorter column. Its top falls alongside the first print.
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
@@ -561,7 +594,9 @@ detach; a platform `ListView` keeps its children and keeps reporting them
 
 ## XML attributes
 
-All views:
+The following attributes apply to `ListView`, `GridView` and `GridPatternView`.
+For `MasonryGridView`, use `parchment_numberOfViewsPerCell` for the fixed column
+count and `parchment_cellSpacing` for the gaps. [Masonry photo grids](#masonry-photo-grids)
 
 | Attribute | Type | Description |
 |-----------|------|-------------|

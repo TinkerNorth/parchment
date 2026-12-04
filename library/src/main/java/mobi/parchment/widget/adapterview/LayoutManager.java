@@ -885,6 +885,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
         final int displacement = getDisplacementToApply(animation);
+        if (this instanceof SpatialLayout) {
+            layoutSpatialWindow(adapterViewHandler, (SpatialLayout) this, size, displacement);
+            return;
+        }
 
         if (mIsFirstLayout) {
             final boolean hasViews = getAdapterCount() != 0;
@@ -956,9 +960,61 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         checkSelectWhileScrollingAttribute(newSize);
         synchronizeViewportChildren(viewportEnd);
+        finishWindowLayout(true);
+    }
+
+    private void layoutSpatialWindow(
+            final AdapterViewHandler host,
+            final SpatialLayout layout,
+            final int size,
+            final int displacement) {
+        if (!placeSpatialWindow(layout, size, displacement)) {
+            mCellHost = host;
+            mStartCellPosition = getStartCellPositionToDraw();
+            if (!placeSpatialWindow(layout, size, 0)) {
+                mFrameDisplacement = 0;
+                mViewGroup.post(mRequestLayoutRunnable);
+                return;
+            }
+        }
+        if (!mCells.isEmpty()) {
+            final Cell first = mCells.get(0);
+            mStartCellPosition = getFirstPositionInDrawnCell(first);
+            mOffset = getCellStart(first);
+            mIsFirstLayout = false;
+        } else if (layout.gapAnchorPosition() != INVALID_POSITION) {
+            mStartCellPosition = layout.gapAnchorPosition();
+            mOffset = layout.gapAnchorOffset();
+            mIsFirstLayout = false;
+            if (mUpdateAnchor == null || mUpdateAnchor.getPosition() != mStartCellPosition) {
+                mUpdateAnchor =
+                        new UpdateTarget(mStartCellPosition, stableIdAt(mStartCellPosition));
+            }
+        }
+        stopWhenAJumpIsOwed();
+        if (mFrameDisplacement != displacement && !isAFingerDown()) onAnimationStopped();
+        finishWindowLayout(!mCells.isEmpty());
+    }
+
+    private boolean placeSpatialWindow(
+            final SpatialLayout layout, final int size, final int displacement) {
+        final int generation = bindingGeneration();
+        final int offset = mIsFirstLayout ? getStartSizePadding() : mOffset;
+        mAdapterViewManager.beginSceneBindings();
+        try {
+            mFrameDisplacement = layout.placeWindow(mStartCellPosition, offset, displacement, size);
+            return generation == bindingGeneration();
+        } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            return false;
+        } finally {
+            mAdapterViewManager.endSceneBindings();
+        }
+    }
+
+    private void finishWindowLayout(final boolean restoreFocus) {
         mAdapterViewManager.finishJump();
         mAdapterViewManager.finishUpdateLayout();
-        restoreFocusAfterUpdate();
+        if (restoreFocus) restoreFocusAfterUpdate();
         updateDrawnSelection();
         mSelectedPositionManager.onViewsDrawn(mPositions);
     }
@@ -1402,7 +1458,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mLayoutManagerAttributes.isCircularScroll();
     }
 
-    final boolean canScrollForInput(final int direction) {
+    boolean canScrollForInput(final int direction) {
         if (direction == 0 || !hasAScrollTarget()) return false;
         final int size = getSizeInsidePadding(mViewGroup);
         if (size <= 0) return false;
@@ -2556,6 +2612,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int adapterCount = getAdapterCount();
         if (adapterCount == 0) return;
         final int position = getSelectionPosition(requestedPosition, adapterCount);
+        if (this instanceof SpatialLayout) {
+            selectPosition(position);
+            if (!isPositionDrawn(position)) {
+                bringCellIntoLayout(position);
+                mUpdateAnchor = new UpdateTarget(position, stableIdAt(position));
+                mFocusTarget = null;
+                mIsFirstLayout = false;
+                mAStopIsOwedToAJump = true;
+            }
+            return;
+        }
         final boolean isViewOnScreen =
                 usesViewportTiles()
                         ? isPositionDrawn(position)
