@@ -67,6 +67,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mAlignmentTarget = INVALID_POSITION;
     private int mAlignmentSize = -1;
     private int mAlignmentStartPadding;
+    private int mAlignmentBreadth;
     private final PageIntervalInterface<Cell> mPageIntervalInterface;
     private View mPressedView;
     private Long mSelectedId;
@@ -950,13 +951,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
 
+        final int breadth = mScrollDirectionManager.getDrawBreadth(left, top, right, bottom);
         final int newSize = size - getStartSizePadding() - getEndSizePadding();
         if (mAlignment != null) {
+            final int paddedBreadth = breadth - getStartBreadthPadding() - getEndBreadthPadding();
             if (mAlignmentSize >= 0
                     && (mAlignmentSize != newSize
+                            || mAlignmentBreadth != paddedBreadth
                             || mAlignmentStartPadding != getStartSizePadding()))
                 rememberAlignmentTarget(mAlignmentSize);
             mAlignmentSize = newSize;
+            mAlignmentBreadth = paddedBreadth;
             mAlignmentStartPadding = getStartSizePadding();
         }
         if (mIsFirstLayout) {
@@ -991,7 +996,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         mFrameDisplacement = displacement + adjust;
 
-        final int breadth = mScrollDirectionManager.getDrawBreadth(left, top, right, bottom);
         final int viewportEnd = size;
         final long movedStart = (long) previousOffset + mFrameDisplacement;
         final int sourceCell = mStartCellPosition;
