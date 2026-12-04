@@ -10,6 +10,8 @@ import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
+import android.widget.TextView;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -32,6 +34,64 @@ public final class PatternLayoutManagerTest {
     private final Rows mRows = new Rows();
     private final RecyclerView mView = new RecyclerView(mActivity);
     private PatternLayoutManager mLayout;
+
+    @Test
+    public void concatSectionsKeepLocalTypesAndBindingsWhenAnInsertShiftsTheirTiles() {
+        mRows.mCount = 1;
+        final Captions captions = new Captions();
+        mLayout = manager(false);
+        mount(false, new ConcatAdapter(mRows, captions));
+        assertCaption(1, 0);
+        assertBounds(1, 5, 55, 53, 103);
+        assertCaption(2, 1);
+
+        mRows.mCount++;
+        mRows.notifyItemInserted(1);
+        layout(false);
+        assertThat(mView.findViewHolderForAdapterPosition(1)).isInstanceOf(Holder.class);
+        assertCaption(2, 0);
+        assertBounds(2, 57, 3, 261, 103);
+
+        mView.scrollBy(5000, 0);
+        mView.scrollBy(-5000, 0);
+        mRows.mCount--;
+        mRows.notifyItemRemoved(1);
+        layout(false);
+        assertThat(mView.findViewHolderForAdapterPosition(0)).isInstanceOf(Holder.class);
+        assertCaption(1, 0);
+        assertBounds(1, 5, 55, 53, 103);
+        assertCaption(2, 1);
+    }
+
+    private void assertCaption(final int global, final int local) {
+        final RecyclerView.ViewHolder holder = mView.findViewHolderForAdapterPosition(global);
+        assertThat(holder).isInstanceOf(Caption.class);
+        assertThat(holder.getBindingAdapterPosition()).isEqualTo(local);
+        assertThat(((TextView) holder.itemView).getText().toString()).isEqualTo("Caption " + local);
+    }
+
+    private static final class Caption extends RecyclerView.ViewHolder {
+        Caption(final TextView label) {
+            super(label);
+        }
+    }
+
+    private static final class Captions extends RecyclerView.Adapter<Caption> {
+        @Override
+        public int getItemCount() {
+            return 8;
+        }
+
+        @Override
+        public Caption onCreateViewHolder(final ViewGroup parent, final int type) {
+            return new Caption(new TextView(parent.getContext()));
+        }
+
+        @Override
+        public void onBindViewHolder(final Caption caption, final int position) {
+            ((TextView) caption.itemView).setText("Caption " + position);
+        }
+    }
 
     @Test
     public void horizontalGroupsUseCoreTileBoundsPaddingAndARealRecycler() {
@@ -384,11 +444,15 @@ public final class PatternLayoutManagerTest {
     }
 
     private void mount(final boolean vertical) {
+        mount(vertical, mRows);
+    }
+
+    private void mount(final boolean vertical, final RecyclerView.Adapter<?> adapter) {
         mActivity.setContentView(mView);
         mView.setPadding(5, 3, 7, 9);
         mView.setItemAnimator(null);
         mView.setLayoutManager(mLayout);
-        mView.setAdapter(mRows);
+        mView.setAdapter(adapter);
         layout(vertical);
     }
 
