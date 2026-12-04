@@ -61,13 +61,14 @@ final class NestedDrag {
     }
 
     int afterPreScroll(final int distance) {
+        final Touch touch = mTouch;
         mConsumed[0] = 0;
         mConsumed[1] = 0;
         mOffset[0] = 0;
         mOffset[1] = 0;
         mView.dispatchNestedPreScroll(
                 mVertical ? 0 : distance, mVertical ? distance : 0, mConsumed, mOffset);
-        accumulateOffset();
+        accumulateOffset(touch);
         return distance - mConsumed[mVertical ? 1 : 0];
     }
 
@@ -85,10 +86,11 @@ final class NestedDrag {
                 mVertical ? 0 : remainder,
                 mVertical ? remainder : 0,
                 mOffset);
-        accumulateOffset();
+        accumulateOffset(touch);
     }
 
-    private void accumulateOffset() {
+    private void accumulateOffset(final Touch touch) {
+        if (touch.mEnded) return;
         mWindowX += mOffset[0];
         mWindowY += mOffset[1];
     }

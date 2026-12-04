@@ -279,7 +279,35 @@ public class AnimationFrameSchedulingTest {
                 final AbstractAdapterView<?, ?> view, final ScrollState state) {}
     }
 
+    @Test
+    public void oldPreScrollWindowOffsetLeavesReplacementMovesInTheirOwnCoordinates() {
+        assertRestartedCoordinates(true);
+    }
+
+    @Test
+    public void oldPostScrollWindowOffsetLeavesReplacementMovesInTheirOwnCoordinates() {
+        assertRestartedCoordinates(false);
+    }
+
+    private void assertRestartedCoordinates(final boolean duringPreScroll) {
+        final TouchParent parent = new TouchParent(mListView.getContext());
+        mContent.removeView(mListView);
+        mContent.addView(parent, VIEW_SIZE, VIEW_SIZE);
+        parent.addView(mListView, VIEW_SIZE, VIEW_SIZE);
+        measureAndLayout();
+        parent.mOffsetBeforeRestart = duringPreScroll;
+        parent.mOffsetAfterRestart = !duringPreScroll;
+        touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, 150, 150);
+        parent.mOffered.clear();
+        touch(mListView, MotionEvent.ACTION_MOVE, 240, 150);
+        assertThat(parent.mOffered).containsExactly(10);
+    }
+
     private static final class TouchParent extends FrameLayout {
+        private boolean mOffsetBeforeRestart;
+        private boolean mOffsetAfterRestart;
+
         private boolean mCancelDuringPre;
         private boolean mRestartDuringPre;
         final List<Integer> mOffered = new ArrayList<>();
@@ -288,6 +316,14 @@ public class AnimationFrameSchedulingTest {
 
         TouchParent(final Context context) {
             super(context);
+        }
+
+        private void moveThenRestart(final View target) {
+            target.offsetLeftAndRight(35);
+            final CountingListView list = (CountingListView) target;
+            touch(list, MotionEvent.ACTION_CANCEL, 150, 150);
+            touch(list, MotionEvent.ACTION_DOWN, 280, 150);
+            touch(list, MotionEvent.ACTION_MOVE, 250, 150);
         }
 
         @Override
@@ -299,6 +335,10 @@ public class AnimationFrameSchedulingTest {
         public void onNestedPreScroll(
                 final View target, final int dx, final int dy, final int[] consumed) {
             mOffered.add(dx);
+            if (mOffsetBeforeRestart) {
+                mOffsetBeforeRestart = false;
+                moveThenRestart(target);
+            }
             if (mRestartDuringPre) {
                 mRestartDuringPre = false;
                 final CountingListView list = (CountingListView) target;
@@ -319,6 +359,10 @@ public class AnimationFrameSchedulingTest {
                 final int remainingX,
                 final int remainingY) {
             mChild.add(dx);
+            if (mOffsetAfterRestart) {
+                mOffsetAfterRestart = false;
+                moveThenRestart(target);
+            }
             mRemainders.add(remainingX);
         }
     }
