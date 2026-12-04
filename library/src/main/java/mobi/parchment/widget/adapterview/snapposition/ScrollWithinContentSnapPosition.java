@@ -124,8 +124,11 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
 
     private int getContentStartLimit(
             final LayoutManager<Cell> layoutManager, final int size, final int fittedSize) {
-        if (fittedSize == NO_FITTED_CONTENT) return layoutManager.getStartSizePadding();
-        return mSnapPosition.getAbsoluteSnapPosition(layoutManager, size, fittedSize, Move.none);
+        final int leading = layoutManager.getStartSizePadding();
+        if (fittedSize == NO_FITTED_CONTENT) return leading;
+        final int aligned =
+                mSnapPosition.getAbsoluteSnapPosition(layoutManager, size, fittedSize, Move.none);
+        return clamp(aligned, leading, leading + size - fittedSize);
     }
 
     private int getContentEndLimit(

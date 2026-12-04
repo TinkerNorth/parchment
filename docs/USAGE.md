@@ -856,6 +856,34 @@ there: the nearest of the cells the bound holds short of their snap point.
 `onScreen` already keeps the content inside the view and circular scrolling has
 no ends, so the attribute changes nothing under either.
 
+Finite native `ListView`, `GridView` and `GridPatternView` accept a reading line
+through `setSnapAlignment`. Installing a line enables snapping, including on a
+free-scrolling host. This places a cell's center six pixels
+past the first quarter of the padded viewport.
+
+```java
+gallery.setSnapAlignment(new SnapAlignment(0.25, 0.5, 6));
+```
+
+Import `mobi.parchment.widget.adapterview.SnapAlignment`. The first fraction
+selects a point in the viewport and the second selects a point in the cell.
+Both accept values from 0 through 1. The optional signed offset is in physical
+pixels. Positive moves the cell toward the bottom or right in either layout
+direction. Placement truncates the difference between the two fractional
+distances toward zero, then adds the leading padding and the offset.
+For a 340 px vertical viewport with 12/28 px padding and an 80 px cell, the
+example places the top at 53 px. A resized viewport resolves the fractions again.
+
+A grid aligns the whole row or column. A patterned grid aligns the full group,
+including when the tapped or selected tile starts inside that group. An extreme
+offset leaves at least one pixel of a nonempty target in the padded viewport.
+`parchment_scrollWithinContent` also applies the content bounds and keeps an
+underfilled strip wholly inside the viewport. Pass `null` to return to the configured snap
+rule. Circular hosts keep their circular behavior. A paired foreground with
+`ParallaxOptions.Alignment.SNAP` projects these fractions into each plane's own
+viewport. The explicit paired alignments use their own reading lines.
+
+
 `parchment_selectOnSnap` selects the cell a snap lands on. Under `onScreen`, which
 circular scrolling forces, every cell fully inside the view is at the snap
 position, so a stop selects only when one cell alone is there: the cell pushed

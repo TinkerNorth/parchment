@@ -340,6 +340,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return adapter.getItemId(selectedPosition);
     }
 
+    protected final void setCellSnapAlignment(final SnapAlignment alignment) {
+        if (sceneLayout().setCellSnapAlignment(alignment)) requestLayout();
+    }
+
     public void smoothScrollToPosition(final int position) {
         if (mPassive) return;
         mNestedDrag.stopFling();
