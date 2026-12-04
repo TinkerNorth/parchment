@@ -58,6 +58,63 @@ public final class AuthoredMosaicInstrumentedTest {
         verifyMosaic(true);
     }
 
+    @Test
+    public void standaloneSparseMosaicRetainsHolesAndClampsAtTheOccupiedTail() {
+        verifySparseTail(false);
+    }
+
+    @Test
+    public void recyclerSparseMosaicRetainsHolesAndClampsAtTheOccupiedTail() {
+        verifySparseTail(true);
+    }
+
+    private void verifySparseTail(final boolean recycler) {
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.getUiAutomation();
+        instrumentation.waitForIdleSync();
+        mActivity.getScenario().onActivity(new ScrollSparseTail(recycler));
+    }
+
+    private static final class ScrollSparseTail implements ActivityAction<HarnessActivity> {
+        private final boolean mRecycler;
+
+        ScrollSparseTail(final boolean recycler) {
+            mRecycler = recycler;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final List<GridPatternItemDefinition> tiles =
+                    Arrays.asList(
+                            new GridPatternItemDefinition(1, 0, 1, 1),
+                            new GridPatternItemDefinition(1, 2, 1, 1),
+                            new GridPatternItemDefinition(3, 1, 1, 1));
+            final ViewGroup host = mount(activity, tiles, 5, mRecycler);
+            assertSparsePair(host, 0, 1);
+            scroll(host, HEIGHT);
+            assertSparseCenter(host);
+            scroll(host, 10 * HEIGHT);
+            assertSparsePair(host, 3, 5);
+            scroll(host, HEIGHT);
+            assertSparsePair(host, 3, 5);
+            scroll(host, -HEIGHT);
+            assertSparseCenter(host);
+            scroll(host, -10 * HEIGHT);
+            assertSparsePair(host, 0, 1);
+        }
+
+        private static void assertSparsePair(final ViewGroup host, final int first, final int row) {
+            assertEquals(2, visibleTiles(host));
+            assertTile(host, first, new Rect(0, UNIT, UNIT, HEIGHT), row, 0, 1, 1);
+            assertTile(host, first + 1, new Rect(2 * UNIT, UNIT, WIDTH, HEIGHT), row, 2, 1, 1);
+        }
+
+        private static void assertSparseCenter(final ViewGroup host) {
+            assertEquals(1, visibleTiles(host));
+            assertTile(host, 2, new Rect(UNIT, UNIT, 2 * UNIT, HEIGHT), 3, 1, 1, 1);
+        }
+    }
+
     private void verifyMosaic(final boolean recycler) {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.getUiAutomation();
@@ -83,14 +140,7 @@ public final class AuthoredMosaicInstrumentedTest {
                             new GridPatternItemDefinition(0, 0, 2, 2),
                             new GridPatternItemDefinition(0, 2, 1, 1),
                             new GridPatternItemDefinition(1, 2, 1, 1));
-            final ViewGroup host =
-                    mRecycler ? recycler(activity, tiles) : standalone(activity, tiles);
-            host.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-            activity.content().addView(host, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
-            host.measure(
-                    View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
-            host.layout(0, 0, WIDTH, HEIGHT);
+            final ViewGroup host = mount(activity, tiles, COUNT, mRecycler);
             final CollectionInfo collection =
                     host.createAccessibilityNodeInfo().getCollectionInfo();
             assertNotNull(collection);
@@ -108,8 +158,26 @@ public final class AuthoredMosaicInstrumentedTest {
         }
     }
 
+    private static ViewGroup mount(
+            final HarnessActivity activity,
+            final List<GridPatternItemDefinition> tiles,
+            final int count,
+            final boolean useRecycler) {
+        final ViewGroup host =
+                useRecycler ? recycler(activity, tiles, count) : standalone(activity, tiles, count);
+        host.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        activity.content().addView(host, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        host.measure(
+                View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+        host.layout(0, 0, WIDTH, HEIGHT);
+        return host;
+    }
+
     private static GridPatternView<BaseAdapter> standalone(
-            final HarnessActivity activity, final List<GridPatternItemDefinition> tiles) {
+            final HarnessActivity activity,
+            final List<GridPatternItemDefinition> tiles,
+            final int count) {
         final View root =
                 activity.getLayoutInflater()
                         .inflate(
@@ -119,18 +187,20 @@ public final class AuthoredMosaicInstrumentedTest {
         final GridPatternView<BaseAdapter> grid = root.findViewById(R.id.parchment_view);
         grid.addGridPatternGroupDefinition(tiles);
         final int fill = ViewGroup.LayoutParams.MATCH_PARENT;
-        grid.setAdapter(new FixedSizeAdapter(activity, COUNT, fill, fill));
+        grid.setAdapter(new FixedSizeAdapter(activity, count, fill, fill));
         return grid;
     }
 
     private static RecyclerView recycler(
-            final HarnessActivity activity, final List<GridPatternItemDefinition> tiles) {
+            final HarnessActivity activity,
+            final List<GridPatternItemDefinition> tiles,
+            final int count) {
         final RecyclerView view = new RecyclerView(activity);
         final GridPatternGroupDefinition group = new GridPatternGroupDefinition(true, tiles);
         view.setLayoutManager(
                 new PatternLayoutManager(
                         RecyclerView.VERTICAL, 0, 1f, Collections.singletonList(group)));
-        view.setAdapter(new Photos());
+        view.setAdapter(new Photos(count));
         return view;
     }
 
@@ -142,15 +212,19 @@ public final class AuthoredMosaicInstrumentedTest {
     private static void assertGroup(final ViewGroup host, final int group) {
         final int first = group * 3;
         final int row = group * 2;
+        assertEquals("Visible tile count in group " + group, 3, visibleTiles(host));
+        assertTile(host, first, new Rect(0, 0, 2 * UNIT, HEIGHT), row, 0, 2, 2);
+        assertTile(host, first + 1, new Rect(2 * UNIT, 0, WIDTH, UNIT), row, 2, 1, 1);
+        assertTile(host, first + 2, new Rect(2 * UNIT, UNIT, WIDTH, HEIGHT), row + 1, 2, 1, 1);
+    }
+
+    private static int visibleTiles(final ViewGroup host) {
         int visible = 0;
         for (int index = 0; index < host.getChildCount(); index++) {
             final View child = host.getChildAt(index);
             if (child.getBottom() > 0 && child.getTop() < HEIGHT) visible++;
         }
-        assertEquals("Visible tile count in group " + group, 3, visible);
-        assertTile(host, first, new Rect(0, 0, 2 * UNIT, HEIGHT), row, 0, 2, 2);
-        assertTile(host, first + 1, new Rect(2 * UNIT, 0, WIDTH, UNIT), row, 2, 1, 1);
-        assertTile(host, first + 2, new Rect(2 * UNIT, UNIT, WIDTH, HEIGHT), row + 1, 2, 1, 1);
+        return visible;
     }
 
     private static void assertTile(
@@ -209,6 +283,12 @@ public final class AuthoredMosaicInstrumentedTest {
     }
 
     private static final class Photos extends RecyclerView.Adapter<Photo> {
+        private final int mCount;
+
+        Photos(final int count) {
+            mCount = count;
+        }
+
         @Override
         public Photo onCreateViewHolder(final ViewGroup parent, final int type) {
             return new Photo(new TextView(parent.getContext()));
@@ -221,7 +301,7 @@ public final class AuthoredMosaicInstrumentedTest {
 
         @Override
         public int getItemCount() {
-            return COUNT;
+            return mCount;
         }
     }
 }
