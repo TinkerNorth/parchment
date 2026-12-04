@@ -634,6 +634,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return contentBreadth + breadthPadding;
     }
 
+    /** Requests a fresh traversal after the current measure or layout has returned. */
+    protected final void postRequestLayout() {
+        mViewGroup.post(mRequestLayoutRunnable);
+    }
+
     private void requestLayoutWhenADrawnCellOutgrowsTheMeasure() {
         final boolean isWrapping = mMeasuredContentBreadth != NOT_WRAPPING;
         if (!isWrapping) return;
@@ -644,7 +649,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (!aDrawnCellOutgrewTheMeasure) return;
 
         mMeasuredContentBreadth = largestDrawnCellBreadth;
-        mViewGroup.post(mRequestLayoutRunnable);
+        postRequestLayout();
     }
 
     private int getContentBreadth(final ViewGroup viewGroup) {
@@ -973,7 +978,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mStartCellPosition = getStartCellPositionToDraw();
             if (!placeSpatialWindow(layout, size, 0)) {
                 mFrameDisplacement = 0;
-                mViewGroup.post(mRequestLayoutRunnable);
+                postRequestLayout();
                 return;
             }
         }

@@ -111,6 +111,60 @@ public final class SectionPatternLayoutManagerTest {
     }
 
     @Test
+    public void childRemovedByItsCountCallbackNeverReachesTheLayoutLookup() {
+        mSections.removeSection(1);
+        final RemovingPhoto removed = new RemovingPhoto(mSections);
+        mSections.insertSection(1, removed);
+        final ArmRemoval lookup = new ArmRemoval(mLead, removed);
+        mGrid.setSectionLayoutLookup(lookup);
+        layout(120, 540);
+        assertThat(lookup.mVisited).containsExactly(mLead, mLead, mGallery, mTail);
+        tile(1, 0, 120, 120, 120);
+    }
+
+    @Test
+    public void sameCountRefreshDuringLookupDiscardsThePreviousLayout() {
+        mGrid.setAdapter(mGallery);
+        mGrid.setSectionLayoutLookup(new RefreshingLayouts(mGallery, 1));
+        layout(120, 540);
+        tile(1, 60, 0, 60, 60);
+    }
+
+    @Test
+    public void changingTheLookupDuringResolutionStopsTheOldLookupBeforeTheNextChild() {
+        final SwitchingLayouts previous = new SwitchingLayouts(mGrid, mLayouts);
+        mGrid.setSectionLayoutLookup(previous);
+        layout(120, 540);
+        layout(120, 540);
+        assertThat(previous.mVisited).containsExactly(mLead);
+        assertThat(mLayouts.mVisited).containsExactly(mLead, mGallery, mTail);
+        tile(2, 60, 120, 60, 60);
+    }
+
+    @Test
+    public void clearingTheLookupDuringResolutionResumesManualChapters() {
+        mGrid.setPatternChapterStarts(1);
+        final SwitchingLayouts previous = new SwitchingLayouts(mGrid, null);
+        mGrid.setSectionLayoutLookup(previous);
+        layout(120, 540);
+        layout(120, 540);
+        assertThat(previous.mVisited).containsExactly(mLead);
+        tile(2, 60, 120, 60, 60);
+    }
+
+    @Test
+    public void repeatedEditsUseTheUpdatedCountUntilTheLayoutCanSettle() {
+        mGrid.setAdapter(mGallery);
+        final RefreshingLayouts lookup = new RefreshingLayouts(mGallery, 2);
+        mGrid.setSectionLayoutLookup(lookup);
+        layout(120, 540);
+        assertThat(lookup.mRemaining).isZero();
+        tile(4, 0, 240, 60, 60);
+        layout(120, 540);
+        tile(4, 0, 120, 60, 60);
+    }
+
+    @Test
     public void removingAnEmptyChildDuringLookupDoesNotChangeLaterChildren() {
         mGrid.setSectionLayoutLookup(new RemovingEmpty(mSections, mLayouts));
         layout(120, 540);
@@ -232,7 +286,84 @@ public final class SectionPatternLayoutManagerTest {
         }
     }
 
-    private static final class Photos extends IncrementalAdapter {
+    private static final class RemovingPhoto extends Photos {
+        final SectionAdapter mParent;
+        boolean mArmed;
+
+        RemovingPhoto(final SectionAdapter parent) {
+            super(1, 400);
+            mParent = parent;
+        }
+
+        @Override
+        public int getCount() {
+            if (mArmed) {
+                mArmed = false;
+                mParent.removeSection(1);
+            }
+            return super.getCount();
+        }
+    }
+
+    private static final class ArmRemoval implements SectionLayoutLookup<Adapter> {
+        final Adapter mLead;
+        final RemovingPhoto mRemoved;
+        final List<Adapter> mVisited = new ArrayList<>();
+
+        ArmRemoval(final Adapter lead, final RemovingPhoto removed) {
+            mLead = lead;
+            mRemoved = removed;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            if (child == mLead) mRemoved.mArmed = true;
+            mVisited.add(child);
+            return SectionLayout.rows();
+        }
+    }
+
+    private static final class SwitchingLayouts implements SectionLayoutLookup<Adapter> {
+        final GridPatternView<Adapter> mGrid;
+        final SectionLayoutLookup<Adapter> mNext;
+        final List<Adapter> mVisited = new ArrayList<>();
+
+        SwitchingLayouts(
+                final GridPatternView<Adapter> grid, final SectionLayoutLookup<Adapter> next) {
+            mGrid = grid;
+            mNext = next;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            mVisited.add(child);
+            mGrid.setSectionLayoutLookup(mNext);
+            return SectionLayout.rows();
+        }
+    }
+
+    private static final class RefreshingLayouts implements SectionLayoutLookup<Adapter> {
+        final Photos mGallery;
+        final boolean mGrow;
+        int mRemaining;
+
+        RefreshingLayouts(final Photos gallery, final int refreshes) {
+            mGallery = gallery;
+            mRemaining = refreshes;
+            mGrow = refreshes > 1;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            if (mRemaining == 0) return SectionLayout.grid(2);
+            mRemaining--;
+            if (mGrow) mGallery.mCount++;
+            mGallery.notifyDataSetChanged();
+            return SectionLayout.rows();
+        }
+    }
+
+    private static class Photos extends IncrementalAdapter {
         int mCount;
         final int mBase;
         int mBinds;

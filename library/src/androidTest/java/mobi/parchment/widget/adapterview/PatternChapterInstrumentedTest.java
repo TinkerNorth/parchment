@@ -13,8 +13,10 @@ import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
+import android.widget.Adapter;
 import android.widget.TextView;
 import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -25,6 +27,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
@@ -105,6 +109,81 @@ public final class PatternChapterInstrumentedTest {
         verifySections(true, false);
     }
 
+    @Test
+    public void replacingLookupOnFirstChildUsesOnlyTheReplacementForTheRemainingSections()
+            throws InterruptedException {
+        final ReplaceLookup replacement = new ReplaceLookup();
+        mActivity.getScenario().onActivity(replacement);
+        final boolean laidOut = replacement.mPair.mLaidOut.await(5, TimeUnit.SECONDS);
+        mActivity.getScenario().onActivity(new CheckReplacement(replacement, laidOut));
+    }
+
+    private static final class ReplaceLookup
+            implements ActivityAction<HarnessActivity>, SectionLayoutLookup<Adapter> {
+        private final EditSections mFixture = new EditSections(false, true);
+        private final List<Adapter> mOldCalls = new ArrayList<>();
+        private final PairAfterTraversal mPair = new PairAfterTraversal();
+        private GridPatternView<?> mGrid;
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mFixture.mount(activity);
+            mGrid = (GridPatternView<?>) mFixture.mHost;
+            mGrid.getLayoutParams().width = 128;
+            mPair.mGrid = mGrid;
+            mGrid.setSectionLayoutLookup(this);
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            mOldCalls.add(child);
+            if (mOldCalls.size() == 1) mGrid.setSectionLayoutLookup(mPair);
+            return SectionLayout.rows();
+        }
+    }
+
+    private static final class PairAfterTraversal
+            implements SectionLayoutLookup<Adapter>, ViewTreeObserver.OnGlobalLayoutListener {
+        private final CountDownLatch mLaidOut = new CountDownLatch(1);
+        private final SectionLayout mLayout = SectionLayout.grid(2);
+        private GridPatternView<?> mGrid;
+        private boolean mRegistered;
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            if (!mRegistered) {
+                mRegistered = true;
+                mGrid.getViewTreeObserver().addOnGlobalLayoutListener(this);
+            }
+            return mLayout;
+        }
+
+        @Override
+        public void onGlobalLayout() {
+            mGrid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            mLaidOut.countDown();
+        }
+    }
+
+    private static final class CheckReplacement implements ActivityAction<HarnessActivity> {
+        private final ReplaceLookup mReplacement;
+        private final boolean mLaidOut;
+
+        CheckReplacement(final ReplaceLookup replacement, final boolean laidOut) {
+            mReplacement = replacement;
+            mLaidOut = laidOut;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final SectionAdapter sections = (SectionAdapter) mReplacement.mGrid.getAdapter();
+            assertEquals(Arrays.asList(sections.getSectionAdapter(0)), mReplacement.mOldCalls);
+            assertTrue("Framework laid out the replacement", mLaidOut);
+            mReplacement.mFixture.assertTile(0, 10, 0, 0, 62, 62);
+            mReplacement.mFixture.assertTile(2, 21, 66, 66, 62, 62);
+        }
+    }
+
     private void verifySections(final boolean recycler, final boolean vertical) {
         enableAccessibility(recycler);
         mActivity.getScenario().onActivity(new EditSections(recycler, vertical));
@@ -124,8 +203,7 @@ public final class PatternChapterInstrumentedTest {
             mVertical = vertical;
         }
 
-        @Override
-        public void perform(final HarnessActivity activity) {
+        private void mount(final HarnessActivity activity) {
             final List<Integer> intro = Arrays.asList(10);
             final List<Integer> mosaic = Arrays.asList(30, 31, 32);
             if (mRecycler) {
@@ -172,6 +250,11 @@ public final class PatternChapterInstrumentedTest {
                 mHost = host;
             }
             activity.content().addView(mHost);
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mount(activity);
             layout(128);
             assertTile(0, 10, 0, 0, 128, 128);
             assertTile(1, 20, 132, 0, 62, 62);

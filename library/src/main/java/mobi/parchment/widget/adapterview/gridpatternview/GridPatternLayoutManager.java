@@ -47,9 +47,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private SectionLayoutLookup<? super Adapter> mRequestedSectionLookup;
     private SectionLayoutLookup<? super Adapter> mSectionLookup;
     private boolean mSectionLookupChanged;
-    private boolean mReadingSections;
+    private SectionRead mSectionRead;
     private boolean mRetrySections;
-    private int mChapterGeneration;
     private boolean mMeasuredWithChapters;
     private PatternChapterIndex.Template mChapterTemplate;
     private int mChapterBreadth;
@@ -103,6 +102,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (lookup == null && mRequestedSectionLookup == null) return;
         mRequestedSectionLookup = lookup;
         mSectionLookupChanged = true;
+        cancelSectionRead();
         getViewGroup().requestLayout();
     }
 
@@ -157,7 +157,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected void invalidatePixelIndex() {
-        mChapterGeneration++;
+        cancelSectionRead();
         mChapters = null;
         mChapterPixels = null;
     }
@@ -198,42 +198,51 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     private PatternChapterIndex sectionChapters(final int count) {
-        if (mReadingSections) {
+        if (mSectionRead != null) {
             return new PatternChapterIndex(chapterTemplate(), NO_CHAPTER_STARTS, count);
         }
-        mReadingSections = true;
+        mSectionRead = new SectionRead();
         try {
             for (int attempt = 0; attempt < SECTION_READ_ATTEMPTS; attempt++) {
+                if (mSectionLookupChanged) break;
                 if (mSectionLookup == null) {
                     return new PatternChapterIndex(
                             chapterTemplate(), mChapterStarts, getAdapterCount());
                 }
-                final PatternChapterIndex index = readSections();
+                mSectionRead.mCancelled = false;
+                final PatternChapterIndex index =
+                        mSectionRead.read(chapterTemplate(), sectionAdapters(), mSectionLookup);
                 if (index != null) return index;
             }
-            // A lookup that repeatedly edits its own data yields to the next framework traversal.
+            // Android may consume a request made during measure in the current traversal.
             mRetrySections = true;
-            getViewGroup().requestLayout();
+            postRequestLayout();
             return new PatternChapterIndex(chapterTemplate(), NO_CHAPTER_STARTS, getAdapterCount());
         } finally {
-            mReadingSections = false;
+            mSectionRead = null;
         }
     }
 
-    private PatternChapterIndex readSections() {
-        final int revision = mChapterGeneration;
-        final Adapter[] children = sectionAdapters();
-        final int[] counts = new int[children.length];
-        final SectionLayout[] layouts = new SectionLayout[children.length];
-        for (int i = 0; i < children.length; i++) {
-            final Adapter child = children[i];
-            counts[i] = child.getCount();
-            if (revision != mChapterGeneration) return null;
-            if (counts[i] == 0) continue;
-            layouts[i] = mSectionLookup.layoutFor(child);
-            if (revision != mChapterGeneration) return null;
+    private void cancelSectionRead() {
+        if (mSectionRead != null) mSectionRead.mCancelled = true;
+    }
+
+    private static final class SectionRead {
+        boolean mCancelled;
+
+        PatternChapterIndex read(
+                final PatternChapterIndex.Template template,
+                final Adapter[] children,
+                final SectionLayoutLookup<? super Adapter> lookup) {
+            final int[] counts = new int[children.length];
+            final SectionLayout[] layouts = new SectionLayout[children.length];
+            for (int i = 0; i < children.length && !mCancelled; i++) {
+                final Adapter child = children[i];
+                counts[i] = child.getCount();
+                if (!mCancelled && counts[i] > 0) layouts[i] = lookup.layoutFor(child);
+            }
+            return mCancelled ? null : PatternChapterIndex.sections(template, counts, layouts);
         }
-        return PatternChapterIndex.sections(chapterTemplate(), counts, layouts);
     }
 
     private Adapter[] sectionAdapters() {
