@@ -192,6 +192,8 @@ public class HorizontalListViewTest {
                 .containsExactlyInAnyOrder(
                         "parchment_orientation",
                         "parchment_cellSpacing",
+                        "parchment_carouselPreset",
+                        "parchment_preferredCardWidth",
                         "parchment_isCircularScroll",
                         "parchment_snapToPosition",
                         "parchment_selectOnSnap",

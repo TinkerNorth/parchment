@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.MaskedCarouselView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    android:id="@id/parchment_view"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="@dimen/suite_space_lg"
+    android:descendantFocusability="afterDescendants"
+    parchment:parchment_carouselPreset="hero"
+    parchment:parchment_preferredCardWidth="@dimen/carousel_preferred_width"
+    parchment:parchment_cellSpacing="?attr/playground_cellSpacing" />

@@ -15,6 +15,11 @@
     <string name="preset_chapter_mosaics">Chapter mosaics</string>
     <string name="preset_chapter_mosaics_description">Add a print to Autumn. Winter still opens with its featured Spruce Reach photograph.</string>
     <string name="preset_masonry_prints">Masonry prints</string>
+    <string name="preset_coastal_carousel">Coastal carousel</string>
+    <string name="preset_coastal_carousel_description">Swipe to open the next print. Tap its information button to read the field note.</string>
+    <string name="carousel_use_multi">Use multi-browse</string>
+    <string name="carousel_use_hero">Use hero</string>
+    <dimen name="carousel_preferred_width">132dp</dimen>
     <string name="preset_justified_prints">Justified prints</string>
     <string name="preset_pinned_gallery_titles">Pinned gallery titles</string>
     <string name="preset_pinned_gallery_description">Tap a chapter title for its field notes as you scroll through the prints.</string>
