@@ -15,12 +15,12 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Parcel;
-import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import java.util.Arrays;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -236,39 +236,92 @@ public final class ShelfStateStoreTest {
     @Test
     @Config(sdk = {24, 33, 36})
     public void malformedOrMissingSavedStatePreservesBothDrawnAndOffscreenShelves() {
+        final View outside = new View(mScreen.getContext());
+        outside.setFocusableInTouchMode(true);
+        mScreen.addView(outside, new FrameLayout.LayoutParams(8, 8));
+        assertTrue(outside.requestFocus());
+        final Cards cards = new ButtonCards();
         final ListView<Cards> holder = newShelf();
+        holder.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         attach(holder);
-        mStore.bind(1, holder, mCards);
+        mStore.bind(1, holder, cards);
         size(holder);
         move(holder, 4, 13);
         final Snapshot first = new Snapshot(holder);
-        mStore.bind(2, holder, mCards);
+        mStore.bind(2, holder, cards);
         size(holder);
         move(holder, 10, 25);
         final Snapshot second = new Snapshot(holder);
+        assertTrue(buttonAt(holder, 10).requestFocus());
+        assertTrue(outside.requestFocus());
+        assertTrue(mStore.ownsFocus(holder));
         final Bundle saved = mStore.saveState();
+        // A partial restore of even the first record would move the offscreen shelf.
+        saved.getIntArray("fields")[0] = 47;
+        saved.putInt("focus", 0);
         final Bundle wrongCount = new Bundle(saved);
         wrongCount.putLongArray("keys", new long[] {1});
         final Bundle wrongValues = new Bundle(saved);
-        final AbstractAdapterView<?, ?> host = holder;
-        wrongValues.putParcelableArray(
-                "states", new Parcelable[] {host.captureShelfState(), new Bundle()});
-        final Bundle missingValue = new Bundle(saved);
-        missingValue.putParcelableArray(
-                "states", new Parcelable[] {host.captureShelfState(), null});
+        wrongValues.putString("fields", "wrong type");
+        final Bundle truncated = new Bundle(saved);
+        final int[] fields = saved.getIntArray("fields");
+        truncated.putIntArray("fields", Arrays.copyOf(fields, fields.length - 1));
+        final Bundle missingIds = new Bundle(saved);
+        missingIds.remove("ids");
+        final Bundle truncatedIds = new Bundle(saved);
+        final long[] ids = saved.getLongArray("ids");
+        truncatedIds.putLongArray("ids", Arrays.copyOf(ids, ids.length - 1));
+        final Bundle duplicateKeys = new Bundle(saved);
+        duplicateKeys.putLongArray("keys", new long[] {1, 1});
+        final Bundle unorderedKeys = new Bundle(saved);
+        unorderedKeys.putLongArray("keys", new long[] {2, 1});
         final Bundle wrongKeys = new Bundle(saved);
         wrongKeys.putStringArray("keys", new String[] {"1", "2"});
         final Bundle wrongFocus = new Bundle(saved);
-        wrongFocus.putString("focus", "not a key");
+        wrongFocus.putString("focus", "not an ordinal");
+        final Bundle outsideFocus = new Bundle(saved);
+        outsideFocus.putInt("focus", 2);
+        final Bundle unknownVersion = new Bundle(saved);
+        unknownVersion.putInt("version", 2);
+        final Bundle badFlags = new Bundle(saved);
+        final int[] unknownFlag = fields.clone();
+        unknownFlag[unknownFlag.length - 4] = 8;
+        badFlags.putIntArray("fields", unknownFlag);
+        final Bundle missingTargetWithId = new Bundle(saved);
+        final int[] absentFocus = fields.clone();
+        absentFocus[absentFocus.length - 4] = 4;
+        absentFocus[absentFocus.length - 1] = -1;
+        missingTargetWithId.putIntArray("fields", absentFocus);
+        final Bundle invalidPosition = new Bundle(saved);
+        final int[] negativePosition = fields.clone();
+        negativePosition[negativePosition.length - 1] = -2;
+        invalidPosition.putIntArray("fields", negativePosition);
         for (final Bundle malformed :
-                new Bundle[] {null, wrongCount, wrongValues, missingValue, wrongKeys, wrongFocus}) {
-            mStore.restoreState(malformed);
+                new Bundle[] {
+                    null,
+                    wrongCount,
+                    wrongValues,
+                    truncated,
+                    missingIds,
+                    truncatedIds,
+                    duplicateKeys,
+                    unorderedKeys,
+                    wrongKeys,
+                    wrongFocus,
+                    outsideFocus,
+                    unknownVersion,
+                    badFlags,
+                    missingTargetWithId,
+                    invalidPosition
+                }) {
+            mStore.restoreState(malformed == null ? null : roundTrip(malformed));
+            assertTrue(mStore.ownsFocus(holder));
             size(holder);
             second.check(holder);
-            mStore.bind(1, holder, mCards);
+            mStore.bind(1, holder, cards);
             size(holder);
             first.check(holder);
-            mStore.bind(2, holder, mCards);
+            mStore.bind(2, holder, cards);
             size(holder);
         }
     }
@@ -418,6 +471,120 @@ public final class ShelfStateStoreTest {
         retained.check(next);
     }
 
+    @Test
+    @Config(sdk = {24, 33, 36})
+    public void aPrimitiveSnapshotPreservesEveryTargetFormAndOwnsItsDecodedValues() {
+        final ListView<Cards> shelf = newShelf();
+        attach(shelf);
+        mCards.mCount = 0;
+        final AbstractAdapterView<?, ?> host = shelf;
+        final StableLayoutManagerState a =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        Integer.MIN_VALUE,
+                        13,
+                        new UpdateTarget(0, Long.MIN_VALUE),
+                        new UpdateTarget(8, null),
+                        new UpdateTarget(Integer.MAX_VALUE, Long.MAX_VALUE),
+                        Integer.MAX_VALUE);
+        final StableLayoutManagerState b =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        Integer.MAX_VALUE,
+                        0,
+                        null,
+                        new UpdateTarget(0, -1L),
+                        new UpdateTarget(4, 0L),
+                        View.NO_ID);
+        mStore.bind(-1, shelf, mCards);
+        host.restoreShelfState(a, false);
+        mStore.bind(0, shelf, mCards);
+        host.restoreShelfState(b, false);
+
+        final Bundle saved = roundTrip(mStore.saveState());
+        saved.setClassLoader(null);
+        final long[] keys = saved.getLongArray("keys");
+        final int[] fields = saved.getIntArray("fields");
+        final long[] ids = saved.getLongArray("ids");
+        final int[] originalFields = fields.clone();
+        final long[] originalIds = ids.clone();
+        final ShelfStateStore restored = new ShelfStateStore();
+        restored.restoreState(saved);
+        assertNull(saved.getClassLoader());
+        assertArrayEquals(new long[] {-1, 0}, keys);
+        assertArrayEquals(originalFields, fields);
+        assertArrayEquals(originalIds, ids);
+        Arrays.fill(keys, 71);
+        Arrays.fill(fields, 71);
+        Arrays.fill(ids, 71);
+        final ListView<Cards> next = newShelf();
+        attach(next);
+        final AbstractAdapterView<?, ?> nextHost = next;
+        restored.bind(-1, next, mCards);
+        assertState(a, nextHost.captureShelfState());
+        restored.bind(0, next, mCards);
+        assertState(b, nextHost.captureShelfState());
+    }
+
+    private static void assertState(
+            final StableLayoutManagerState expected, final StableLayoutManagerState actual) {
+        assertEquals(expected.getOffset(), actual.getOffset());
+        assertEquals(expected.getStartCellPosition(), actual.getStartCellPosition());
+        assertEquals(expected.descendantId(), actual.descendantId());
+        assertTarget(expected.anchor(), actual.anchor());
+        assertTarget(expected.selection(), actual.selection());
+        assertTarget(expected.focus(), actual.focus());
+    }
+
+    private static void assertTarget(final UpdateTarget expected, final UpdateTarget actual) {
+        if (expected == null) {
+            assertNull(actual);
+        } else {
+            assertNotNull(actual);
+            assertEquals(expected.getPosition(), actual.getPosition());
+            assertEquals(expected.getId(), actual.getId());
+        }
+    }
+
+    @Test
+    public void aThousandVisitedShelvesUseBoundedParcelSpaceAndPrefetchAddsNoBytes() {
+        final int count = 1000;
+        final ListView<Cards> shelf = newShelf();
+        final int emptyBytes = parcelBytes(mStore.saveState());
+        mStore.bind(0, shelf, mCards);
+        assertEquals(emptyBytes, parcelBytes(mStore.saveState()));
+        for (int i = 1; i < count; i++) mStore.bind(i, shelf, mCards);
+        final int prefetchedBytes = parcelBytes(mStore.saveState());
+        assertEquals(emptyBytes, prefetchedBytes);
+        attach(shelf);
+        size(shelf);
+        final int oneVisited = parcelBytes(mStore.saveState());
+        for (int i = count - 2; i >= 0; i--) mStore.bind(i, shelf, mCards);
+        final Bundle saved = mStore.saveState();
+        assertEquals(count, saved.getLongArray("keys").length);
+        final int allVisited = parcelBytes(saved);
+        assertTrue(
+                "Empty "
+                        + emptyBytes
+                        + ", prefetched "
+                        + prefetchedBytes
+                        + ", one visited "
+                        + oneVisited
+                        + ", all visited "
+                        + allVisited,
+                allVisited <= oneVisited + 64 * (count - 1));
+    }
+
+    private static int parcelBytes(final Bundle state) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeBundle(state);
+            return parcel.dataSize();
+        } finally {
+            parcel.recycle();
+        }
+    }
+
     private ListView<Cards> newShelf() {
         final View inflated = View.inflate(mScreen.getContext(), R.layout.surface_list_view, null);
         return inflated.findViewById(R.id.surface_list_view);
@@ -460,7 +627,7 @@ public final class ShelfStateStoreTest {
         try {
             incoming.unmarshall(bytes, 0, bytes.length);
             incoming.setDataPosition(0);
-            final Bundle copied = incoming.readBundle(ShelfStateStore.class.getClassLoader());
+            final Bundle copied = incoming.readBundle(null);
             final Bundle saved = copied.getBundle("shelves");
             assertNotSame(state, saved);
             assertEquals(0, saved.describeContents());

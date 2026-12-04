@@ -3,9 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.os.Build;
 import android.os.Bundle;
-import android.os.Parcelable;
 import android.util.LongSparseArray;
 import android.widget.Adapter;
 import androidx.annotation.MainThread;
@@ -17,9 +15,6 @@ import java.lang.ref.WeakReference;
  */
 @MainThread
 public final class ShelfStateStore {
-    private static final String KEYS = "keys";
-    private static final String STATES = "states";
-    private static final String FOCUS = "focus";
     private final LongSparseArray<Entry> mEntries = new LongSparseArray<>();
     private Long mFocusedKey;
 
@@ -62,40 +57,24 @@ public final class ShelfStateStore {
         for (int i = 0; i < mEntries.size(); i++) {
             if (mEntries.valueAt(i).mState != null) count++;
         }
-        final long[] keys = new long[count];
-        final Parcelable[] states = new Parcelable[count];
+        final ShelfStateSnapshot snapshot = new ShelfStateSnapshot(count);
         int saved = 0;
         for (int i = 0; i < mEntries.size(); i++) {
             final Entry entry = mEntries.valueAt(i);
-            if (entry.mState == null) continue;
-            keys[saved] = entry.mKey;
-            states[saved++] = entry.mState;
+            if (entry.mState != null) snapshot.put(saved++, entry.mKey, entry.mState);
         }
-        final Bundle result = new Bundle();
-        result.putLongArray(KEYS, keys);
-        result.putParcelableArray(STATES, states);
-        if (mFocusedKey != null) result.putLongArray(FOCUS, new long[] {mFocusedKey});
-        return result;
+        return snapshot.toBundle(mFocusedKey);
     }
 
     /** Restores an earlier snapshot, including shelves already bound to this screen. */
     public void restoreState(final Bundle source) {
-        if (source == null) return;
-        final Bundle saved = new Bundle(source);
-        saved.setClassLoader(StableLayoutManagerState.class.getClassLoader());
-        final long[] keys = saved.getLongArray(KEYS);
-        final Parcelable[] states = savedStates(saved);
-        if (keys == null || states == null || keys.length != states.length) return;
-        for (final Parcelable state : states) {
-            if (!(state instanceof StableLayoutManagerState)) return;
-        }
-        final long[] focus = saved.getLongArray(FOCUS);
-        if (saved.containsKey(FOCUS) && (focus == null || focus.length != 1)) return;
+        final ShelfStateSnapshot snapshot = ShelfStateSnapshot.fromBundle(source);
+        if (snapshot == null) return;
         for (int i = 0; i < mEntries.size(); i++) mEntries.valueAt(i).mState = null;
-        for (int i = 0; i < keys.length; i++) {
-            entry(keys[i]).mState = (StableLayoutManagerState) states[i];
+        for (int i = 0; i < snapshot.size(); i++) {
+            entry(snapshot.keyAt(i)).mState = snapshot.stateAt(i);
         }
-        mFocusedKey = focus == null ? null : focus[0];
+        mFocusedKey = snapshot.focusedKey();
         final LongSparseArray<Entry> live = mEntries.clone();
         for (int i = 0; i < live.size(); i++) {
             final Entry entry = live.valueAt(i);
@@ -104,14 +83,6 @@ public final class ShelfStateStore {
                 owner.restoreShelfState(entry.mState, ownsFocus(owner));
             }
         }
-    }
-
-    @SuppressWarnings("deprecation") // API 33 and below use the legacy array reader.
-    private static Parcelable[] savedStates(final Bundle saved) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return saved.getParcelableArray(STATES, Parcelable.class);
-        }
-        return saved.getParcelableArray(STATES);
     }
 
     /** Discards a removed shelf's history, including any holder waiting to detach or attach. */
