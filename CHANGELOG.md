@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Patterned collections can restart their tile sequence at chapter boundaries with `setPatternChapterStarts` on `GridPatternView` and the RecyclerView `PatternLayoutManager`. The **Chapter mosaics** sample shows Winter’s opening tile staying featured as Autumn gains or loses a print.
 - Regular grids support per-item spans through `GridView.setSpanSizeLookup`. A section heading can fill the current row or column and a featured card can reserve several lanes in fixed or adaptive grids. The sample catalog includes **Featured prints**.
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
 

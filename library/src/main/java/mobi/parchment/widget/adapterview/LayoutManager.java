@@ -506,11 +506,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void rememberGridTargets() {
-        mFocusTarget = visibleGridFocus();
+        final UpdateTarget visibleFocus = visibleGridFocus();
+        mFocusTarget = focusToRestore(visibleFocus);
         mFocusedDescendantId = focusedDescendantId();
-        final Cell anchor = gridAnchorCell(mFocusTarget);
-        mUpdateAnchor = gridAnchorOf(anchor, mFocusTarget);
+        final Cell anchor = gridAnchorCell(visibleFocus);
+        mUpdateAnchor = gridAnchorOf(anchor, visibleFocus);
         mOffset = getPlacedSceneStart(anchor);
+    }
+
+    private UpdateTarget focusToRestore(final UpdateTarget visibleFocus) {
+        if (visibleFocus != null || !hasPinnedChildren()) return visibleFocus;
+        return UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this);
     }
 
     private void cancelGridMotion() {
@@ -2379,6 +2385,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int generation = mAdapterViewManager.bindingGeneration();
         mAdapterViewManager.finishJump();
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
+        if (hasPinnedChildren()) {
+            releasePinnedChildren();
+            if (generation != mAdapterViewManager.bindingGeneration()) return false;
+        }
         for (final Cell cell : mCells) {
             final int count = getCellViewCount(cell);
             for (int index = 0; index < count; index++) {
@@ -2697,16 +2707,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final boolean drawn = !mCells.isEmpty();
         final Cell first = drawn ? mCells.get(0) : null;
         final boolean adaptiveAnchor = drawn && savesItemPositionAnchor();
+        final UpdateTarget visibleFocus = adaptiveAnchor ? visibleGridFocus() : null;
         final UpdateTarget focus;
-        if (adaptiveAnchor) focus = visibleGridFocus();
+        if (adaptiveAnchor) focus = focusToRestore(visibleFocus);
         else
             focus =
                     drawn
                             ? UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this)
                             : mFocusTarget;
-        final Cell anchorCell = adaptiveAnchor ? gridAnchorCell(focus) : first;
+        final Cell anchorCell = adaptiveAnchor ? gridAnchorCell(visibleFocus) : first;
         final UpdateTarget anchor;
-        if (adaptiveAnchor) anchor = gridAnchorOf(anchorCell, focus);
+        if (adaptiveAnchor) anchor = gridAnchorOf(anchorCell, visibleFocus);
         else anchor = drawn ? anchorOf(anchorCell) : mUpdateAnchor;
         final int offset =
                 adaptiveAnchor

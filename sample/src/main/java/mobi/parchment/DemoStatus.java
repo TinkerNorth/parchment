@@ -19,7 +19,7 @@ final class DemoStatus
 
     private final TextView mSelection;
     private final TextView mMotion;
-    private final int mCount;
+    private int mCount;
     private ScrollState mScrollState = ScrollState.idle;
     private int mLastDisplacement;
     private long mTotalDisplacement;
@@ -70,6 +70,13 @@ final class DemoStatus
     public void onItemClick(
             final AdapterView<?> parent, final View view, final int position, final long id) {
         mTappedPosition = position;
+        renderSelection();
+    }
+
+    void refreshAfterEdit(final int count, final int selectedPosition) {
+        mCount = count;
+        mSelectedPosition = selectedPosition;
+        mTappedPosition = AdapterView.INVALID_POSITION;
         renderSelection();
     }
 

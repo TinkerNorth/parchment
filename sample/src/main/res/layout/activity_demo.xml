@@ -15,6 +15,18 @@
         android:paddingTop="@dimen/suite_space_sm"
         android:textColor="@color/suite_muted" />
 
+    <Button
+        android:id="@+id/demo_edit_chapter"
+        style="?android:attr/borderlessButtonStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/suite_space_sm"
+        android:minHeight="48dp"
+        android:text="@string/chapter_add_print"
+        android:textAllCaps="false"
+        android:textColor="@color/suite_accent"
+        android:visibility="gone" />
+
     <FrameLayout
         android:id="@+id/demo_container"
         android:layout_width="match_parent"

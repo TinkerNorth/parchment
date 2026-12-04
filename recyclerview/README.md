@@ -44,6 +44,17 @@ finite content edges bound the final scroll distance. Standard RecyclerView
 state restoration retains the group anchor and its offset when data arrive
 after the first layout.
 
+Use `layoutManager.setPatternChapterStarts(4, 12)` to restart the first group at
+adapter positions 4 and 12. Position 0 is implicit. A chapter can end midway
+through any group. The next chapter follows the occupied tile edges and one
+inter-group gap. The manager copies the strictly increasing, nonnegative
+positions, including any beyond the current dataset. When an edit changes a
+boundary, supply the replacement starts on the UI thread before dispatching
+the adapter update. For example, inserting a print at the end of the first
+chapter moves those starts to 5 and 13. Call `setPatternChapterStarts()` to
+resume continuous repetition. Reapply the chapter configuration when creating
+a new manager for saved data. [Standalone example](../docs/USAGE.md#restarting-a-mosaic-at-chapter-boundaries)
+
 During scrolling, the layout manager reports up to two tiles at the next
 entering edge within one viewport of travel, with their pixel distance from
 the padded viewport. For a nested RecyclerView, it reports a pending target,

@@ -42,6 +42,8 @@ public final class DemoActivity extends Activity {
     private static final String STATE_IS_SCROLL_TO_SHOWN = "isScrollToShown";
     private static final String STATE_SCROLL_TO_POSITION = "scrollToPosition";
 
+    private static final String STATE_EXTRA_AUTUMN_PRINT = "extraAutumnPrint";
+    private ChapterPrints mChapterPrints;
     private Dialog mXmlDialog;
     private Dialog mScrollToDialog;
     private EditText mScrollToPositionView;
@@ -81,7 +83,7 @@ public final class DemoActivity extends Activity {
         }
 
         final AbstractAdapterView<BaseAdapter, ?> view = inflate(options);
-        final BaseAdapter adapter = createAdapter(options, preset);
+        final BaseAdapter adapter = createAdapter(options, preset, savedInstanceState);
         final boolean showMotion = preset == null || preset == Preset.scrollListener;
         final DemoStatus status =
                 new DemoStatus(
@@ -93,6 +95,9 @@ public final class DemoActivity extends Activity {
         view.setOnItemSelectedListener(status);
         view.setOnItemClickListener(status);
         view.setAdapter(adapter);
+        if (mChapterPrints != null) {
+            mChapterPrints.bindEditor(findViewById(R.id.demo_edit_chapter), status);
+        }
 
         mXmlDialog = createXmlDialog(options, preset);
         findViewById(R.id.demo_show_xml).setOnClickListener(new ShowDialog(mXmlDialog));
@@ -105,10 +110,7 @@ public final class DemoActivity extends Activity {
                 getLayoutInflater().inflate(R.layout.dialog_scroll_to, contentRoot, false);
         mScrollToPositionView = scrollToContent.findViewById(R.id.demo_scroll_to_position);
         final int lastPosition = adapter.getCount() - 1;
-        final TextView range = scrollToContent.findViewById(R.id.demo_position_range);
-        range.setText(getString(R.string.demo_position_range, lastPosition));
-        mScrollToDialog =
-                createScrollToDialog(view, scrollToContent, mScrollToPositionView, lastPosition);
+        mScrollToDialog = createScrollToDialog(view, scrollToContent, mScrollToPositionView);
         final String offeredPosition = savedScrollToPosition(savedInstanceState, lastPosition);
         mScrollToPositionView.setText(offeredPosition);
         if (wasShown(savedInstanceState, STATE_IS_SCROLL_TO_SHOWN)) {
@@ -125,6 +127,9 @@ public final class DemoActivity extends Activity {
     @Override
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (mChapterPrints != null) {
+            outState.putBoolean(STATE_EXTRA_AUTUMN_PRINT, mChapterPrints.hasExtraPrint());
+        }
         outState.putBoolean(STATE_IS_XML_SHOWN, mXmlDialog.isShowing());
         outState.putBoolean(STATE_IS_SCROLL_TO_SHOWN, mScrollToDialog.isShowing());
         outState.putString(STATE_SCROLL_TO_POSITION, offeredScrollToPosition());
@@ -168,10 +173,20 @@ public final class DemoActivity extends Activity {
         pattern.addTo(gridPatternView);
     }
 
-    private BaseAdapter createAdapter(final PlaygroundOptions options, final Preset preset) {
+    private BaseAdapter createAdapter(
+            final PlaygroundOptions options, final Preset preset, final Bundle state) {
         final int layout =
                 options.getViewKind().getCell(options.getOrientation()).getLayoutResourceId();
         final CoastAdapter prints = new CoastAdapter(getResources(), layout);
+        if (preset == Preset.chapterMosaics) {
+            final GridPatternView<?> grid = findViewById(R.id.parchment_view);
+            mChapterPrints =
+                    new ChapterPrints(
+                            prints,
+                            grid,
+                            state != null && state.getBoolean(STATE_EXTRA_AUTUMN_PRINT));
+            return mChapterPrints;
+        }
         if (preset != Preset.featuredPrints) return prints;
         final FeaturedPrints featured =
                 new FeaturedPrints(prints, getText(R.string.featured_prints_heading));
@@ -182,13 +197,19 @@ public final class DemoActivity extends Activity {
 
     private Dialog createXmlDialog(final PlaygroundOptions options, final Preset preset) {
         final String layout = PlaygroundXml.of(options, getResources());
-        final String xml =
+        String xml =
                 preset == Preset.featuredPrints
                         ? layout
                                 + "\n"
                                 + "<!-- DemoActivity installs FeaturedPrints with"
                                 + " grid.setSpanSizeLookup(featured). -->"
                         : layout;
+        if (preset == Preset.chapterMosaics) {
+            xml +=
+                    "\n"
+                        + "<!-- grid.setPatternChapterStarts(firstWinterPrint) restarts the mosaic"
+                        + " at Winter. -->";
+        }
         final CharSequence title = getTitle();
         final ViewGroup contentRoot = findViewById(android.R.id.content);
         final View content = getLayoutInflater().inflate(R.layout.dialog_xml, contentRoot, false);
@@ -205,8 +226,7 @@ public final class DemoActivity extends Activity {
     private Dialog createScrollToDialog(
             final AbstractAdapterView<BaseAdapter, ?> view,
             final View content,
-            final EditText positionView,
-            final int lastPosition) {
+            final EditText positionView) {
         final AlertDialog dialog =
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.demo_scroll_to)
@@ -214,7 +234,7 @@ public final class DemoActivity extends Activity {
                         .setPositiveButton(R.string.demo_scroll, null)
                         .setNegativeButton(R.string.demo_close, null)
                         .create();
-        dialog.setOnShowListener(new GoToPlate(dialog, view, positionView, lastPosition));
+        dialog.setOnShowListener(new GoToPlate(dialog, view, positionView));
         return dialog;
     }
 
@@ -257,31 +277,33 @@ public final class DemoActivity extends Activity {
         private final AlertDialog mDialog;
         private final AbstractAdapterView<BaseAdapter, ?> mView;
         private final EditText mInput;
-        private final int mLastPosition;
 
         private GoToPlate(
                 final AlertDialog dialog,
                 final AbstractAdapterView<BaseAdapter, ?> view,
-                final EditText input,
-                final int lastPosition) {
+                final EditText input) {
             mDialog = dialog;
             mView = view;
             mInput = input;
-            mLastPosition = lastPosition;
         }
 
         @Override
         public void onShow(final DialogInterface shown) {
+            final TextView range = mDialog.findViewById(R.id.demo_position_range);
+            range.setText(
+                    mInput.getResources()
+                            .getString(R.string.demo_position_range, mView.getCount() - 1));
             mDialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(this);
         }
 
         @Override
         public void onClick(final View button) {
             final int position = parsedPosition();
-            if (position < 0 || position > mLastPosition) {
+            final int lastPosition = mView.getCount() - 1;
+            if (position < 0 || position > lastPosition) {
                 mInput.setError(
                         mInput.getResources()
-                                .getString(R.string.demo_position_range, mLastPosition));
+                                .getString(R.string.demo_position_range, lastPosition));
                 return;
             }
             mView.smoothScrollToPosition(position);

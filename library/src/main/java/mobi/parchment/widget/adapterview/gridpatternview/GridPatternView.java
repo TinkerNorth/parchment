@@ -100,6 +100,16 @@ public class GridPatternView<ADAPTER extends Adapter>
         addGridPatternGroupDefinition(gridPatternItemDefinitions);
     }
 
+    /**
+     * Restarts the configured pattern sequence at each supplied adapter position. Position zero is
+     * implicit. Positions must be nonnegative and strictly increasing. Replace these positions with
+     * your adapter data when edits move a chapter. Passing no positions restores the global
+     * sequence.
+     */
+    public void setPatternChapterStarts(final int... starts) {
+        mGridPatternLayoutManager.setPatternChapterStarts(starts);
+    }
+
     public void clear() {
         mGridPatternLayoutManager.clearGridPatternGroupDefinition();
     }

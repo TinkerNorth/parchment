@@ -7,7 +7,9 @@ import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
@@ -35,6 +37,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private final BitSet mVisibleTiles = new BitSet();
     private long[] mPixelStarts;
     private int mIndexedBreadth;
+    private int[] mChapterStarts = new int[0];
+    private int[] mRequestedChapterStarts = mChapterStarts;
+    private boolean mMeasuredWithChapters;
+    private PatternChapterIndex.Template mChapterTemplate;
+    private int mChapterBreadth;
+    private PatternChapterIndex.MeasuredTemplate mMeasuredChapterTemplate;
+    private PatternChapterIndex mChapters;
+    private PatternChapterIndex.Pixels mChapterPixels;
     private final GridPatternLayoutManagerAttributes mGridPatternLayoutManagerAttributes;
 
     public GridPatternLayoutManager(
@@ -72,6 +82,84 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         admitGridPatternGroupDefinition(gridPatternGroupDefinition);
     }
 
+    void setPatternChapterStarts(final int... starts) {
+        final int[] requested = PatternChapterIndex.copyStarts(starts);
+        if (Arrays.equals(mRequestedChapterStarts, requested)) return;
+        mRequestedChapterStarts = requested;
+        getViewGroup().requestLayout();
+    }
+
+    @Override
+    public void measure(
+            final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
+        if (mRequestedChapterStarts != mChapterStarts) {
+            final boolean regroup = activeStartsChanged();
+            if (regroup) beginGridReflow();
+            mChapterStarts = mRequestedChapterStarts;
+            invalidatePixelIndex();
+            if (regroup) endGridReflow();
+        }
+        mMeasuredWithChapters = hasActiveChapters();
+        super.measure(viewGroup, widthMeasureSpec, heightMeasureSpec);
+    }
+
+    private boolean activeStartsChanged() {
+        final int count = getAdapterCount();
+        final int shared = Math.min(mChapterStarts.length, mRequestedChapterStarts.length);
+        int i = 0;
+        while (i < shared && mChapterStarts[i] == mRequestedChapterStarts[i]) i++;
+        return (i < mChapterStarts.length && mChapterStarts[i] < count)
+                || (i < mRequestedChapterStarts.length && mRequestedChapterStarts[i] < count);
+    }
+
+    private boolean hasActiveChapters() {
+        return mChapterStarts.length != 0 && mChapterStarts[0] < getAdapterCount();
+    }
+
+    @Override
+    protected boolean hasVariableCellMembership() {
+        // Drawn cells can still belong to a chapter whose lead was just removed.
+        return mMeasuredWithChapters || hasActiveChapters();
+    }
+
+    @Override
+    protected boolean savesItemPositionAnchor() {
+        return hasActiveChapters();
+    }
+
+    @Override
+    protected void invalidatePixelIndex() {
+        mChapters = null;
+        mChapterPixels = null;
+    }
+
+    @Override
+    protected boolean invalidateItemGeometry(
+            final int firstPosition, final int endPosition, final boolean structureChanged) {
+        if (!structureChanged || !hasVariableCellMembership()) return false;
+        invalidatePixelIndex();
+        return true;
+    }
+
+    private List<GridPatternGroupDefinition> chapterDefinitions() {
+        return hasNoGridPatternGroupDefinition()
+                ? Collections.singletonList(mFallbackGridPatternGroupDefinition)
+                : mGridPatternGroupDefinitions;
+    }
+
+    private PatternChapterIndex chapters() {
+        final int count = getAdapterCount();
+        if (mChapters == null || mChapters.itemCount() != count) {
+            if (mChapterTemplate == null) {
+                mChapterTemplate =
+                        new PatternChapterIndex.Template(isVerticalScroll(), chapterDefinitions());
+            }
+            mChapters = new PatternChapterIndex(mChapterTemplate, mChapterStarts, count);
+            mChapterPixels = null;
+        }
+        return mChapters;
+    }
+
     public void setGridPatternGroupDefinitions(
             final List<GridPatternGroupDefinition> gridPatternGroupDefinitions) {
         removeAllGridPatternGroupDefinitions();
@@ -96,10 +184,17 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (hasNoItems) {
             return;
         }
-        mPixelStarts = null;
+        invalidateDefinitions();
         mGridPatternGroupDefinitions.add(admittedGridPatternGroupDefinition);
         mNumberOfGridItemsPerRepetition += numberOfItems;
         mGroupEnds.add(mNumberOfGridItemsPerRepetition);
+    }
+
+    private void invalidateDefinitions() {
+        mPixelStarts = null;
+        mChapterTemplate = null;
+        mMeasuredChapterTemplate = null;
+        invalidatePixelIndex();
     }
 
     private boolean hasNoGridPatternGroupDefinition() {
@@ -184,11 +279,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final GridPatternGroup gridPatternGroup = newGroup(adapterPosition);
         final GridPatternGroupDefinition gridPatternGroupDefinition =
                 gridPatternGroup.getGridPatternGroupDefinition();
-        final AdapterViewManager adapterViewManager = getAdapterViewManager();
-        final int adapterCount = adapterViewManager.getAdapterCount();
-        final int numberOfItems = gridPatternGroupDefinition.getNumberOfItems();
-        final int remaining = adapterCount - adapterPosition;
-        final int positionLimit = adapterPosition + Math.min(numberOfItems, remaining);
+        final int positionLimit =
+                adapterPosition + presentItemCount(adapterPosition, gridPatternGroupDefinition);
         final PatternGeometry geometry = gridPatternGroup.geometry();
         for (int position = adapterPosition; position < positionLimit; position++) {
             final int gridPatternItemDefinitionPosition = position - adapterPosition;
@@ -211,14 +303,20 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 getCellSpacing());
     }
 
+    private int presentItemCount(final int first, final GridPatternGroupDefinition definition) {
+        if (hasActiveChapters()) {
+            final PatternChapterIndex index = chapters();
+            if (first >= index.itemCount()) return 0;
+            return index.first(index.groupForPosition(first) + 1) - first;
+        }
+        return Math.min(definition.getNumberOfItems(), getAdapterCount() - first);
+    }
+
     @Override
     protected GridPatternGroup getLayoutCell(final int position) {
         if (!usesViewportTiles()) return super.getLayoutCell(position);
         final GridPatternGroup group = newGroup(position);
-        final int limit =
-                Math.min(
-                        group.getGridPatternGroupDefinition().getNumberOfItems(),
-                        getAdapterCount() - position);
+        final int limit = presentItemCount(position, group.getGridPatternGroupDefinition());
         group.virtualize(position, limit);
         group.mAnchorId = stableIdAt(position);
         return group;
@@ -288,8 +386,29 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 isVerticalScroll()
                         ? ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup)
                         : ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup);
-        final int groups = Math.max(1, mGridPatternGroupDefinitions.size());
         final int spacing = getCellSpacing();
+        if (hasActiveChapters()) {
+            final PatternChapterIndex index = chapters();
+            if (mMeasuredChapterTemplate == null || mChapterBreadth != breadth) {
+                final List<GridPatternGroupDefinition> definitions = chapterDefinitions();
+                final PatternGeometry[] geometries = new PatternGeometry[definitions.size()];
+                for (int i = 0; i < geometries.length; i++) {
+                    geometries[i] =
+                            definitions
+                                    .get(i)
+                                    .geometry(
+                                            mViewGroup,
+                                            spacing,
+                                            mGridPatternLayoutManagerAttributes.getRatio());
+                }
+                mMeasuredChapterTemplate = mChapterTemplate.measure(geometries, spacing);
+                mChapterBreadth = breadth;
+                mChapterPixels = null;
+            }
+            if (mChapterPixels == null) mChapterPixels = index.measure(mMeasuredChapterTemplate);
+            return mChapterPixels.start(cell);
+        }
+        final int groups = Math.max(1, mGridPatternGroupDefinitions.size());
         if (mPixelStarts == null || mIndexedBreadth != breadth) {
             mPixelStarts = new long[groups + 1];
             for (int index = 0; index < groups; index++) {
@@ -428,7 +547,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (first == INVALID_POSITION) return INVALID_POSITION;
         final GridPatternGroupDefinition definition =
                 getGridPatternGroupDefinitionForCellPosition(getCellPosition(first));
-        final int count = Math.min(definition.getNumberOfItems(), getAdapterCount() - first);
+        final int count = presentItemCount(first, definition);
         final PatternGeometry geometry =
                 definition.geometry(
                         mViewGroup,
@@ -747,6 +866,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected int getCollectionBreadth() {
+        if (hasActiveChapters()) return chapters().breadth();
         int maximum = 1;
         final int used = Math.min(getCellCount(), mGridPatternGroupDefinitions.size());
         for (int index = 0; index < used; index++) {
@@ -757,6 +877,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected long getCollectionLine(final int cell) {
+        if (hasActiveChapters()) return chapters().line(cell);
         if (hasNoGridPatternGroupDefinition()) return cell;
         final int groups = mGridPatternGroupDefinitions.size();
         final int cycles = cell / groups;
@@ -786,6 +907,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int cellPosition) {
         if (hasNoGridPatternGroupDefinition()) {
             return mFallbackGridPatternGroupDefinition;
+        }
+        if (hasActiveChapters()) {
+            return mGridPatternGroupDefinitions.get(chapters().definitionIndex(cellPosition));
         }
         final int gridPatternGroupDefinitionCount = mGridPatternGroupDefinitions.size();
         final int gridPatternGroupDefinitionPosition =
@@ -841,6 +965,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected int getFirstAdapterPositionInCell(final int cellPosition) {
+        if (hasActiveChapters()) {
+            final PatternChapterIndex index = chapters();
+            return index.first(Math.min(cellPosition, index.groupCount()));
+        }
         if (hasNoGridPatternGroupDefinition()) {
             return cellPosition;
         }
@@ -879,6 +1007,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected int getLastAdapterPositionInCell(final int cellPosition) {
+        if (hasActiveChapters()) return getFirstAdapterPositionInCell(cellPosition + 1) - 1;
         if (hasNoGridPatternGroupDefinition()) {
             return cellPosition;
         }
@@ -899,6 +1028,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected int getCellCount() {
+        if (hasActiveChapters()) {
+            final int groups = chapters().groupCount();
+            return groups == 0 ? -1 : groups;
+        }
         final AdapterViewManager adapterViewManager = getAdapterViewManager();
         final int adapterCount = adapterViewManager.getAdapterCount();
         if (adapterCount <= 0) {
@@ -911,6 +1044,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     public int getCellPosition(final int adapterPosition) {
+        if (hasActiveChapters()) return Math.max(0, chapters().groupForPosition(adapterPosition));
         if (hasNoGridPatternGroupDefinition()) {
             return adapterPosition;
         }
@@ -940,7 +1074,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     private void removeAllGridPatternGroupDefinitions() {
-        mPixelStarts = null;
+        invalidateDefinitions();
         mGroupEnds.clear();
         mGridPatternGroupDefinitions.clear();
         mNumberOfGridItemsPerRepetition = NO_ITEMS;

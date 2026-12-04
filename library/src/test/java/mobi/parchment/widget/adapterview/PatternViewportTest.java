@@ -47,6 +47,49 @@ public final class PatternViewportTest {
     }
 
     @Test
+    public void aDormantChapterPreservesTheDefaultCollectionDimensionsUntilItsLeadItemExists() {
+        mGrid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 1, 1),
+                        new GridPatternItemDefinition(4, 5, 1, 1)));
+        mTiles.mCount = 1;
+        start();
+        assertCollectionDimensions(5, 6);
+        final View first = mGrid.mLayoutManager.getViewForPosition(0);
+        mGrid.setPatternChapterStarts(100);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(0)).isSameAs(first);
+        assertCollectionDimensions(5, 6);
+
+        mTiles.mCount = 0;
+        mTiles.notifyItemRangeRemoved(0, 1);
+        mGrid.setPatternChapterStarts(1, 100);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertCollectionDimensions(0, 0);
+        mTiles.mCount = 1;
+        mTiles.notifyItemRangeInserted(0, 1);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertCollectionDimensions(5, 6);
+
+        mTiles.mCount = 2;
+        mTiles.notifyItemRangeInserted(1, 1);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertCollectionDimensions(1, 2);
+        assertThat(mGrid.mLayoutManager.getViewForPosition(1).getTop()).isZero();
+        mTiles.mCount = 1;
+        mTiles.notifyItemRangeRemoved(1, 1);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertCollectionDimensions(5, 6);
+    }
+
+    private void assertCollectionDimensions(final int rows, final int columns) {
+        final android.view.accessibility.AccessibilityNodeInfo.CollectionInfo collection =
+                mGrid.createAccessibilityNodeInfo().getCollectionInfo();
+        assertThat(collection.getRowCount()).isEqualTo(rows);
+        assertThat(collection.getColumnCount()).isEqualTo(columns);
+    }
+
+    @Test
     public void onlyIntersectingPanoramaTilesAreBoundOnFirstLayoutAndReversal() {
         final List<GridPatternItemDefinition> tiles = new ArrayList<>();
         for (int index = 0; index < 64; index++) {
@@ -385,6 +428,32 @@ public final class PatternViewportTest {
     }
 
     @Test
+    public void circularJumpsUseTheOccupiedPrefixAtEachChapterEnd() {
+        final SettleGridPatternView grid =
+                (SettleGridPatternView)
+                        View.inflate(mActivity, R.layout.settle_grid_pattern_circular, null);
+        grid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 1, 1),
+                        new GridPatternItemDefinition(3, 0, 1, 1)));
+        grid.setPatternChapterStarts(1, 4);
+        mTiles.mCount = 8;
+        grid.setAdapter(mTiles);
+        layout(grid, WIDTH, HEIGHT);
+
+        // The three chapters occupy 1, 5 and 8 rows. Each row advances 96px plus a 10px gap.
+        final int travel = (100 * 14 + 13) * 106 + 3;
+        final AbstractAdapterView<?, ?> host = grid;
+        mTiles.mBinds = 0;
+        host.scrollForInput(-travel);
+        assertThat(grid.getLayoutManager().getViewForPosition(7).getTop()).isEqualTo(-3);
+        assertThat(mTiles.mBinds).isOne();
+        host.scrollForInput(travel);
+        assertThat(grid.getLayoutManager().getViewForPosition(0).getTop()).isZero();
+        assertThat(mTiles.mBinds).isEqualTo(2);
+    }
+
+    @Test
     public void prefetchCrossesAnUnfilledGapAtBothEndsOfAPartialCircularGroup() {
         final SettleGridPatternView grid =
                 (SettleGridPatternView)
@@ -448,6 +517,20 @@ public final class PatternViewportTest {
 
     @Test
     public void aPinnedStableRowIsRemappedAndReboundWhenItsPositionChanges() {
+        checkPinnedStableRow(false);
+    }
+
+    @Test
+    public void chapterReplacementDuringAnInsertionPreservesTheOffscreenFocusedRow() {
+        mGrid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 1, 1),
+                        new GridPatternItemDefinition(0, 1, 1, 1)));
+        mGrid.setPatternChapterStarts(5);
+        checkPinnedStableRow(true);
+    }
+
+    private void checkPinnedStableRow(final boolean updateChapter) {
         final StableTiles stable = new StableTiles();
         final FrameLayout root = new FrameLayout(mActivity);
         mActivity.setContentView(root);
@@ -459,7 +542,14 @@ public final class PatternViewportTest {
         original.setFocusableInTouchMode(true);
         assertThat(original.requestFocus()).isTrue();
         scroll(-64000);
+        final StableLayoutManagerState saved =
+                (StableLayoutManagerState)
+                        mGrid.mLayoutManager.onSaveInstanceState(View.BaseSavedState.EMPTY_STATE);
+        assertThat(saved.anchor().getPosition()).isGreaterThan(1);
+        assertThat(saved.focus()).isNotNull();
+        assertThat(saved.focus().getId()).isEqualTo(1L);
         stable.mInserted = true;
+        if (updateChapter) mGrid.setPatternChapterStarts(6);
         stable.notifyItemRangeInserted(0, 1);
         layout(mGrid, WIDTH, HEIGHT);
         final View restored = mGrid.findFocus();

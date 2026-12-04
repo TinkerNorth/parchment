@@ -12,6 +12,8 @@
     <string name="preset_list_view_description">Swipe sideways through a single row of prints.</string>
     <string name="preset_grid_view">Column grid</string>
     <string name="preset_grid_view_description">Scroll through two prints in each row.</string>
+    <string name="preset_chapter_mosaics">Chapter mosaics</string>
+    <string name="preset_chapter_mosaics_description">Add a print to Autumn. Winter still opens with its featured Spruce Reach photograph.</string>
     <string name="preset_adaptive_grid">Adaptive grid</string>
     <string name="preset_adaptive_grid_description">Resize the gallery to fit more or fewer columns of prints.</string>
     <string name="preset_featured_prints">Featured prints</string>
