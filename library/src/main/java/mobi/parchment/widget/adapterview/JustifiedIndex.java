@@ -15,7 +15,7 @@ final class JustifiedIndex extends SpatialIndex {
     private static final int INITIAL_CAPACITY = 8;
 
     private final int mWidth;
-    private final int mTarget;
+    private final double mTarget;
     private final int mGap;
     private final int mMaxItemsPerRow;
 
