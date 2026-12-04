@@ -104,6 +104,11 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
     }
 
     @Override
+    public SnapAlignment snapAlignment() {
+        return mLayout.sceneSnapAlignment();
+    }
+
+    @Override
     public SnapPosition boundAlignment(final SnapPosition fallback) {
         return mLayout.getEffectiveSnapPosition();
     }

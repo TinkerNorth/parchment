@@ -15,6 +15,7 @@ import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
 public class GridPatternView<ADAPTER extends Adapter>
@@ -34,6 +35,11 @@ public class GridPatternView<ADAPTER extends Adapter>
 
     public GridPatternView(Context context, AttributeSet attributeSet, int defStyle) {
         super(context, attributeSet, defStyle);
+    }
+
+    /** Installs a finite cell reading line. Pass null to restore the configured snap rule. */
+    public final void setSnapAlignment(final SnapAlignment alignment) {
+        setCellSnapAlignment(alignment);
     }
 
     @Override
