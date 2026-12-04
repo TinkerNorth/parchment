@@ -210,6 +210,32 @@ public class WrapContentCrossAxisTest {
     }
 
     @Test
+    public void resizingTheSameVisibleCardMovesTheWrappedShelfAndItsSibling() {
+        final AttachedRoot root =
+                attachAndLayOut(
+                        R.layout.wrap_content_horizontal_probe_list,
+                        new BreadthsAdapter(
+                                HORIZONTAL,
+                                new int[] {SHORT_CELL, ViewGroup.LayoutParams.WRAP_CONTENT}));
+        final View card = root.mView.getChildAt(1);
+        assertThat(root.mView.getHeight()).isEqualTo(SHORT_CELL);
+
+        card.setMinimumHeight(TALL_CELL);
+        root.layOut();
+        assertThat(card.getHeight()).isEqualTo(TALL_CELL);
+        assertThat(root.mView.getHeight()).isEqualTo(TALL_CELL);
+        assertThat(root.mSibling.getTop()).isEqualTo(TALL_CELL);
+
+        card.setMinimumHeight(SHORT_CELL / 2);
+        root.layOut();
+        assertThat(root.mView.getChildAt(1)).isSameAs(card);
+        assertThat(root.mView.getPositionForView(card)).isEqualTo(1);
+        assertThat(card.getHeight()).isEqualTo(SHORT_CELL / 2);
+        assertThat(root.mView.getHeight()).isEqualTo(SHORT_CELL);
+        assertThat(root.mSibling.getTop()).isEqualTo(SHORT_CELL);
+    }
+
+    @Test
     public void
             horizontalListWithWrapContentHeight_aScrollThatRevealsATallerCell_asksForOneLayoutAndGrowsToIt() {
         final AttachedRoot root =
