@@ -471,7 +471,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     protected final void beginGridReflow() {
         if (mCells.isEmpty()) {
-            if (mCellHost != null && mUpdateAnchor == null && mAStopIsOwedToAJump) {
+            if (mCellHost == null || !mAStopIsOwedToAJump || isPassive()) return;
+            if (mUpdateAnchor == null) {
                 final int selected = getSelectedPosition();
                 final int position =
                         selected != INVALID_POSITION
@@ -480,6 +481,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                                 : getFirstDrawnAdapterPosition();
                 mUpdateAnchor = new UpdateTarget(position, stableIdAt(position));
             }
+            cancelGridMotion();
             return;
         }
         if (isPassive()) {
@@ -493,15 +495,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final Cell anchor = gridAnchorCell(mFocusTarget);
         mUpdateAnchor = gridAnchorOf(anchor, mFocusTarget);
         mOffset = getPlacedSceneStart(anchor);
+        cancelGridMotion();
+        if (!scrapDrawnRowsForUpdate(null)) releaseDrawnCells();
+        if (focused != null && focusedRow != null && focusedRow.getParent() == null) {
+            focused.requestLayout();
+        }
+    }
+
+    private void cancelGridMotion() {
         if (mViewGroup instanceof AbstractAdapterView) {
             ((AbstractAdapterView<?, ?>) mViewGroup).cancelForGridReflow();
         }
         mAStopIsOwedToAJump = true;
         mHeldCell = null;
-        if (!scrapDrawnRowsForUpdate(null)) releaseDrawnCells();
-        if (focused != null && focusedRow != null && focusedRow.getParent() == null) {
-            focused.requestLayout();
-        }
     }
 
     protected final void endGridReflow() {

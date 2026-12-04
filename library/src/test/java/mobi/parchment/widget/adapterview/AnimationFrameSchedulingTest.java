@@ -999,6 +999,22 @@ public class AnimationFrameSchedulingTest {
         dragEvent(grid, nextDown, 32, MotionEvent.ACTION_CANCEL, 210);
     }
 
+    @Test
+    public void aPendingSelectionBeforeResizeAlsoCancelsTheHeldPointer() {
+        final CountingGridView grid = adaptivePager();
+        final long firstDown = SystemClock.uptimeMillis();
+        dragEvent(grid, firstDown, 0, MotionEvent.ACTION_DOWN, 250);
+        dragEvent(grid, firstDown, 16, MotionEvent.ACTION_MOVE, 200);
+        grid.setSelection(3);
+        resizePager(grid, 3 * CELL_SIZE);
+        assertThat(grid.getSelectedItemPosition()).isEqualTo(3);
+        final View tracked = grid.getSelectedView();
+        assertThat(tracked).isNotNull();
+        final int oldLeft = tracked.getLeft();
+        dragEvent(grid, firstDown, 32, MotionEvent.ACTION_MOVE, 140);
+        assertThat(tracked.getLeft()).isEqualTo(oldLeft);
+    }
+
     private static void dragEvent(
             final View grid,
             final long downTime,
