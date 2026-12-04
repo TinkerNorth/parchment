@@ -7,7 +7,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -118,6 +120,52 @@ public final class SnapSettleInstrumentedTest {
         gallery.apply(new ListReadingLine(null));
         assertEquals(122, gallery.settle().topOfAdapterPosition(63));
         assertEquals(63, gallery.selectedItemPosition());
+    }
+
+    @Test
+    public void resizingThePaddedViewportRetainsSelectionWithoutAnIntermediateCallback() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> gallery =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_select_on_snap,
+                        300,
+                        300);
+        gallery.apply(new ListReadingLine(new SnapAlignment(.25, .5, 6)));
+        gallery.setAdapter(new FixedSizeAdapter(context, 80, MATCH_PARENT, 40));
+        gallery.setSelection(6);
+        assertEquals(63, gallery.settle().topOfAdapterPosition(6));
+        final ResizeSelection resize = new ResizeSelection();
+        gallery.apply(resize);
+        assertEquals(93, gallery.settle().topOfAdapterPosition(6));
+        assertEquals(6, gallery.selectedItemPosition());
+        assertEquals(0, resize.mCallbacks);
+    }
+
+    private static final class ResizeSelection
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>>,
+                    AdapterView.OnItemSelectedListener {
+        private int mCallbacks;
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setOnItemSelectedListener(this);
+            view.setPadding(0, 26, 0, 10);
+            final ViewGroup.LayoutParams params = view.getLayoutParams();
+            params.height = 360;
+            view.setLayoutParams(params);
+        }
+
+        @Override
+        public void onItemSelected(
+                final AdapterView<?> parent, final View item, final int position, final long id) {
+            mCallbacks++;
+        }
+
+        @Override
+        public void onNothingSelected(final AdapterView<?> parent) {
+            mCallbacks++;
+        }
     }
 
     @Test
