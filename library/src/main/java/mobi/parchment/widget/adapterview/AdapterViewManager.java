@@ -43,7 +43,7 @@ public class AdapterViewManager {
         this(false);
     }
 
-    private AdapterViewManager(final boolean exactItemDimensions) {
+    AdapterViewManager(final boolean exactItemDimensions) {
         mExactItemDimensions = exactItemDimensions;
     }
 
@@ -52,7 +52,7 @@ public class AdapterViewManager {
         return new AdapterViewManager(true);
     }
 
-    private static final class BindingGeneration {
+    static final class BindingGeneration {
         private final int mNumber;
         private boolean mCurrent = true;
 
@@ -257,16 +257,20 @@ public class AdapterViewManager {
     boolean rebind(
             final ViewGroup parent, final View view, final int position, final Object payload) {
         if (!hasCompatibleType(view, position)) return false;
-        final IncrementalAdapter adapter = (IncrementalAdapter) mAdapter;
+        final View content = adapterContent(view);
         final View bound;
         if (payload == null) {
-            bound = adapter.getView(position, view, parent);
+            bound = mAdapter.getView(position, content, parent);
         } else {
-            bound = adapter.getView(position, view, parent, payload);
+            bound = ((IncrementalAdapter) mAdapter).getView(position, content, parent, payload);
         }
-        if (bound == view) return true;
+        if (bound == content) return true;
         releaseBound(bound);
         return false;
+    }
+
+    View adapterContent(final View view) {
+        return view;
     }
 
     private int capacity() {
@@ -718,7 +722,7 @@ public class AdapterViewManager {
         return view;
     }
 
-    private View bindView(
+    View bindView(
             final int position,
             final View convert,
             final ViewGroup parent,

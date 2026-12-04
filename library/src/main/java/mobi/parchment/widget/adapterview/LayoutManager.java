@@ -990,7 +990,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (!mCells.isEmpty()) {
             final Cell first = mCells.get(0);
             mStartCellPosition = getFirstPositionInDrawnCell(first);
-            mOffset = getCellStart(first);
+            mOffset = getPlacedSceneStart(first);
             mIsFirstLayout = false;
         } else if (layout.gapAnchorPosition() != INVALID_POSITION) {
             mStartCellPosition = layout.gapAnchorPosition();
@@ -1469,6 +1469,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final boolean isCircular() {
         return mLayoutManagerAttributes.isCircularScroll();
+    }
+
+    int accessibilityForwardDirection() {
+        return 1;
     }
 
     boolean canScrollForInput(final int direction) {

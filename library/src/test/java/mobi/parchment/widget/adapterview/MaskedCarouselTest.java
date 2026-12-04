@@ -1,0 +1,515 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.os.Looper;
+import android.os.Parcel;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.AdapterView;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import java.time.Duration;
+import java.util.ArrayList;
+import mobi.parchment.test.R;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(qualifiers = "mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public final class MaskedCarouselTest {
+    private static final int SOURCE = 0x19007;
+    private final Cards mCards = new Cards();
+    private MaskedCarouselView<Cards> mCarousel;
+    private FrameLayout mScreen;
+
+    @Test
+    public void stripsOpenByCroppingTheSameSourcePixelsWithoutRescalingOrRebinding() {
+        mount(false);
+        final Stripe card = source(1);
+        assertEquals(242, card.getMeasuredWidth());
+        assertEquals(242, card.getWidth());
+        assertEquals(48, tile(1).getWidth());
+        assertEquals(259, tile(1).getLeft());
+        assertPixel(1, 1);
+        assertPixel(1, tile(1).getWidth() - 3);
+        final int binds = mCards.mBinds;
+        final int measures = card.mMeasures;
+        assertEquals(-126, host().scrollForInput(-126));
+        assertSame(card, source(1));
+        assertEquals(145, tile(1).getWidth());
+        assertEquals(242, card.getWidth());
+        assertEquals(measures, card.mMeasures);
+        assertTrue(mCards.mBinds <= binds + 1);
+        assertPixel(1, 1);
+        assertPixel(1, tile(1).getWidth() - 3);
+        host().scrollForInput(-126);
+        assertEquals(242, tile(1).getWidth());
+        assertPixel(1, 1);
+        assertPixel(1, tile(1).getWidth() - 3);
+        host().scrollForInput(-30000);
+        assertEquals(242, tile(79).getWidth());
+        assertEquals(307, tile(79).getRight());
+        assertPixel(79, 1);
+    }
+
+    @Test
+    public void realHitAndAccessibilityBoundsAgreeWithTheExposedPreviewAndGap() {
+        mount(false);
+        tap(264);
+        assertEquals(1, mCards.mClicked);
+        mCards.mClicked = -1;
+        tap(254);
+        assertEquals(-1, mCards.mClicked);
+        final Stripe source = source(1);
+        final Rect bounds = new Rect();
+        source.createAccessibilityNodeInfo().getBoundsInScreen(bounds);
+        final int[] origin = new int[2];
+        mCarousel.getLocationOnScreen(origin);
+        assertEquals(origin[0] + 259, bounds.left);
+        assertEquals(origin[0] + 307, bounds.right);
+        assertTrue(source.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+        assertEquals(1, mCards.mClicked);
+    }
+
+    @Test
+    public void rtlPutsThePreviewAtThePhysicalLeftAndMovesToLaterItemsWithRightwardDrag() {
+        mount(true);
+        assertEquals(View.LAYOUT_DIRECTION_RTL, mCarousel.getLayoutDirection());
+        assertEquals(7, tile(1).getLeft());
+        assertEquals(48, tile(1).getWidth());
+        tap(11);
+        assertEquals(1, mCards.mClicked);
+        host().scrollForInput(252);
+        assertEquals(242, tile(1).getWidth());
+        source(1).setFocusableInTouchMode(true);
+        source(2).setFocusableInTouchMode(true);
+        assertTrue(source(1).requestFocus());
+        assertTrue(
+                mCarousel.dispatchKeyEvent(
+                        new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)));
+        assertEquals(2, mCarousel.getPositionForView(mCarousel.findFocus()));
+    }
+
+    @Test
+    public void aFocusedStableCardSurvivesTheThresholdAndAnInsertBeforeIt() {
+        mCards.mTouchFocusable = true;
+        mount(false);
+        mCarousel.setPreferredCardWidth(100);
+        mCarousel.setPreset(MaskedCarouselView.Preset.MULTI_BROWSE);
+        layout(400);
+        host().scrollForInput(-1100);
+        final int pos = host().getFirstVisiblePosition() + 1;
+        assertTrue(source(pos).requestFocus());
+        final long id = mCards.getItemId(pos);
+        layout(250);
+        final int after = mCarousel.getPositionForView(mCarousel.findFocus());
+        assertEquals(id, mCards.getItemId(after));
+        assertTrue(tile(after).getWidth() > 0);
+        mCards.mBase--;
+        mCards.mCount++;
+        mCards.notifyItemRangeInserted(0, 1);
+        layout(250);
+        assertEquals(id, mCards.getItemId(mCarousel.getPositionForView(mCarousel.findFocus())));
+        host().scrollForInput(-1000000);
+        assertTrue(mCards.mBinds < 35);
+        mCards.mCount = 1;
+        mCards.notifyDataSetChanged();
+        layout(250);
+        assertEquals(230, tile(0).getWidth());
+        assertEquals(230, source(0).getMeasuredWidth());
+    }
+
+    @Test
+    public void continuousDragMovesMaskEdgesWithoutRebindingOrRelayingOutTheSameContent() {
+        mount(false);
+        final Stripe photo = source(1);
+        final int layouts = photo.mLayouts;
+        final int measures = photo.mMeasures;
+        final int binds = mCards.mBinds;
+        final Rect authored = new Rect(4, 0, 238, 80);
+        photo.setClipBounds(authored);
+        for (int i = 0; i < 120; i++) host().scrollForInput(-2);
+        assertSame(photo, source(1));
+        assertEquals(layouts, photo.mLayouts);
+        assertEquals(measures, photo.mMeasures);
+        assertTrue(mCards.mBinds <= binds + 1);
+        assertEquals(authored, photo.getClipBounds());
+        host().scrollForInput(-20000);
+        assertEquals(authored, photo.getClipBounds());
+        assertTrue(mCards.mReused > 0);
+    }
+
+    @Test
+    public void semanticAccessibilityForwardUsesTheNextAdapterCardsInRtl() {
+        mount(true);
+        final AccessibilityNodeInfo node = mCarousel.createAccessibilityNodeInfo();
+        assertTrue(
+                node.getActionList()
+                        .contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD));
+        assertFalse(
+                node.getActionList()
+                        .contains(
+                                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD));
+        assertTrue(
+                node.getActionList()
+                        .contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT));
+        assertTrue(
+                mCarousel.performAccessibilityAction(
+                        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null));
+        assertTrue(host().getFirstVisiblePosition() > 0);
+        assertTrue(
+                mCarousel.performAccessibilityAction(
+                        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null));
+        assertEquals(0, host().getFirstVisiblePosition());
+    }
+
+    @Test
+    public void partiallyMaskedCardOffersOnlyExposedKeyboardTargets() {
+        mCards.mControls = true;
+        mount(false);
+        final View preview = tile(1);
+        final Controls controls = (Controls) CarouselWindow.contentOf(preview);
+        final ArrayList<View> candidates = preview.getFocusables(View.FOCUS_FORWARD);
+        assertFalse(
+                "leading control is entirely outside the preview",
+                candidates.contains(controls.mLeading));
+        assertTrue(candidates.contains(controls.mCenter));
+        assertTrue(preview.requestFocus(View.FOCUS_FORWARD));
+        assertSame(controls.mCenter, mCarousel.findFocus());
+        host().scrollForInput(-252);
+        assertTrue(preview.getFocusables(View.FOCUS_FORWARD).contains(controls.mLeading));
+    }
+
+    @Test
+    public void largerSystemTextKeepsItsFullLayoutAndReducedMotionTracksTheDrag() {
+        RuntimeEnvironment.setFontScale(1.8f);
+        Settings.Global.putFloat(
+                RuntimeEnvironment.getApplication().getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                0f);
+        mCards.mControls = true;
+        mount(false);
+        final Controls controls = (Controls) CarouselWindow.contentOf(tile(1));
+        assertTrue(controls.mLabel.getTextSize() > 20f);
+        final int labelWidth = controls.mLabel.getWidth();
+        final int lineCount = controls.mLabel.getLineCount();
+        assertEquals(242, labelWidth);
+        host().scrollForInput(-126);
+        assertEquals(145, tile(1).getWidth());
+        assertEquals(labelWidth, controls.mLabel.getWidth());
+        assertEquals(lineCount, controls.mLabel.getLineCount());
+        host().scrollForInput(-126);
+        assertEquals(242, tile(1).getWidth());
+        assertSame(controls, CarouselWindow.contentOf(tile(1)));
+    }
+
+    @Test
+    public void itemListenersAndSelectionExposeTheSourceRow() {
+        mount(false);
+        final Callbacks listeners = new Callbacks();
+        mCarousel.setOnItemClickListener(listeners);
+        mCarousel.setOnItemLongClickListener(listeners);
+        mCarousel.setOnItemSelectedListener(listeners);
+        mCarousel.setSelection(1);
+        layout(320);
+        final Stripe card = source(1);
+        assertSame(card, mCarousel.getSelectedView());
+        assertSame(card, listeners.mSelected);
+        assertTrue(mCarousel.performItemClick(tile(1), 1, mCards.getItemId(1)));
+        assertSame(card, listeners.mClicked);
+        assertTrue(mCarousel.onLongClick(tile(1)));
+        assertSame(card, listeners.mHeld);
+    }
+
+    @Test
+    public void parcelledStableSelectionAndHalfOpenCropSurviveInsertionAndRecreation() {
+        mount(true);
+        mCarousel.setSelection(16);
+        layout(320);
+        host().scrollForInput(93);
+        final int first = host().getFirstVisiblePosition();
+        final Rect before = new Rect();
+        tile(first).getHitRect(before);
+        final StableLayoutManagerState saved =
+                (StableLayoutManagerState) host().onSaveInstanceState();
+        final Parcel parcel = Parcel.obtain();
+        final StableLayoutManagerState copy;
+        try {
+            saved.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            copy = StableLayoutManagerState.CREATOR.createFromParcel(parcel);
+        } finally {
+            parcel.recycle();
+        }
+        final long selection = mCarousel.getSelectedItemId();
+        mScreen.removeView(mCarousel);
+        mCards.mBase--;
+        mCards.mCount++;
+        mount(true);
+        host().onRestoreInstanceState(copy);
+        layout(320);
+        final Rect restored = new Rect();
+        tile(first + 1).getHitRect(restored);
+        assertEquals(selection, mCarousel.getSelectedItemId());
+        assertEquals(before, restored);
+    }
+
+    @Test
+    public void publicConfigurationReadsStyledAttributesAndDocumentsFiniteDefaults() {
+        final Context context = RuntimeEnvironment.getApplication();
+        final MaskedCarouselView<Cards> defaults = new MaskedCarouselView<>(context);
+        assertEquals(MaskedCarouselView.Preset.HERO, defaults.getPreset());
+        assertEquals(180, defaults.getPreferredCardWidth());
+        final View inflated =
+                LayoutInflater.from(context)
+                        .inflate(R.layout.masked_carousel_multi, new FrameLayout(context), false);
+        final MaskedCarouselView<Cards> carousel = inflated.findViewById(R.id.masked_carousel);
+        assertEquals(MaskedCarouselView.Preset.MULTI_BROWSE, carousel.getPreset());
+        assertEquals(99, carousel.getPreferredCardWidth());
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, new BadWidth(carousel));
+    }
+
+    private static final class BadWidth implements org.junit.function.ThrowingRunnable {
+        private final MaskedCarouselView<?> mView;
+
+        BadWidth(final MaskedCarouselView<?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void run() {
+            mView.setPreferredCardWidth(0);
+        }
+    }
+
+    private static final class Callbacks
+            implements AdapterView.OnItemSelectedListener,
+                    AdapterView.OnItemClickListener,
+                    AdapterView.OnItemLongClickListener {
+        View mSelected;
+        View mClicked;
+        View mHeld;
+
+        @Override
+        public void onNothingSelected(final AdapterView<?> parent) {
+            mSelected = null;
+        }
+
+        @Override
+        public void onItemSelected(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mSelected = row;
+        }
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mClicked = row;
+        }
+
+        @Override
+        public boolean onItemLongClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mHeld = row;
+            return true;
+        }
+    }
+
+    private void assertPixel(final int pos, final int local) {
+        final View row = tile(pos);
+        final Bitmap bitmap =
+                Bitmap.createBitmap(
+                        mCarousel.getWidth(), mCarousel.getHeight(), Bitmap.Config.ARGB_8888);
+        mCarousel.draw(new Canvas(bitmap));
+        final int sourcePixel = (source(pos).getWidth() - row.getWidth()) / 2 + local;
+        assertEquals(Stripe.color(sourcePixel), bitmap.getPixel(row.getLeft() + local, 30));
+    }
+
+    private void mount(final boolean rtl) {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        mScreen = new FrameLayout(activity);
+        activity.setContentView(mScreen);
+        final View inflated =
+                activity.getLayoutInflater().inflate(R.layout.masked_carousel, mScreen, false);
+        mCarousel = inflated.findViewById(R.id.masked_carousel);
+        mCarousel.setPadding(7, 3, 13, 5);
+        mCarousel.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        mCarousel.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        mScreen.addView(mCarousel, new FrameLayout.LayoutParams(320, 88));
+        mCarousel.setAdapter(mCards);
+        shadowOf(Looper.getMainLooper()).idle();
+        layout(320);
+    }
+
+    private void layout(final int width) {
+        mCarousel.forceLayout();
+        mCarousel.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(88, View.MeasureSpec.EXACTLY));
+        mCarousel.layout(0, 0, width, 88);
+    }
+
+    private AbstractAdapterView<?, ?> host() {
+        return mCarousel;
+    }
+
+    private View tile(final int pos) {
+        final View tile = host().sceneLayout().getViewForPosition(pos);
+        assertNotNull("tile " + pos, tile);
+        return tile;
+    }
+
+    private Stripe source(final int pos) {
+        return tile(pos).findViewById(SOURCE);
+    }
+
+    private void tap(final int x) {
+        for (final int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            final MotionEvent e = MotionEvent.obtain(1, 2 + action, action, x, 30, 0);
+            mCarousel.dispatchTouchEvent(e);
+            e.recycle();
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
+    }
+
+    private static final class Cards extends IncrementalAdapter {
+        int mCount = 80, mBase = 100, mBinds, mClicked = -1, mReused;
+        boolean mTouchFocusable, mControls;
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Long getItem(final int pos) {
+            return getItemId(pos);
+        }
+
+        @Override
+        public long getItemId(final int pos) {
+            return mBase + (long) pos;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public View getView(final int pos, final View convert, final ViewGroup parent) {
+            mBinds++;
+            if (convert != null) {
+                assertNull(convert.getParent());
+                mReused++;
+            }
+            if (mControls) return convert == null ? new Controls(parent.getContext()) : convert;
+            final Stripe row =
+                    convert == null ? new Stripe(parent.getContext(), this) : (Stripe) convert;
+            row.mPosition = pos;
+            return row;
+        }
+    }
+
+    private static final class Controls extends FrameLayout {
+        final View mLeading;
+        final View mCenter;
+        final TextView mLabel;
+
+        Controls(final Context context) {
+            super(context);
+            mLeading = new View(context);
+            mCenter = new View(context);
+            mLabel = new TextView(context);
+            mLabel.setTextSize(20);
+            mLabel.setText("Coastal photographs");
+            addView(mLabel, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            mLeading.setFocusableInTouchMode(true);
+            mCenter.setFocusableInTouchMode(true);
+            addView(mLeading, new LayoutParams(15, 30, Gravity.LEFT | Gravity.BOTTOM));
+            addView(mCenter, new LayoutParams(15, 30, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
+        }
+    }
+
+    private static final class Stripe extends View implements View.OnClickListener {
+        private final Cards mCards;
+        private final Paint mPaint = new Paint();
+        int mPosition, mMeasures, mLayouts;
+
+        @Override
+        protected void onLayout(
+                final boolean changed,
+                final int left,
+                final int top,
+                final int right,
+                final int bottom) {
+            mLayouts++;
+            super.onLayout(changed, left, top, right, bottom);
+        }
+
+        Stripe(final Context context, final Cards cards) {
+            super(context);
+            mCards = cards;
+            setId(SOURCE);
+            setFocusable(true);
+            setFocusableInTouchMode(cards.mTouchFocusable);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            setOnClickListener(this);
+            setLayoutParams(new ViewGroup.LayoutParams(242, 80));
+        }
+
+        @Override
+        protected void onMeasure(final int w, final int h) {
+            mMeasures++;
+            super.onMeasure(w, h);
+        }
+
+        @Override
+        protected void onDraw(final Canvas canvas) {
+            for (int x = 0; x < getWidth(); x++) {
+                mPaint.setColor(color(x));
+                canvas.drawRect(x, 0, x + 1, getHeight(), mPaint);
+            }
+        }
+
+        static int color(final int x) {
+            return Color.rgb(x & 255, (x * 3) & 255, 17);
+        }
+
+        @Override
+        public void onClick(final View view) {
+            mCards.mClicked = mPosition;
+        }
+    }
+}
