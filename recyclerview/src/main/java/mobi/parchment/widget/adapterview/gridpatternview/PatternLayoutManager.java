@@ -145,7 +145,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mRequestedSections = mLayoutSections;
             mRequestedIndex = mLayoutIndex;
         } else if (mRequestedIndex == null || mRequestedIndex.itemCount() != count) {
-            mRequestedSections = readSections(count);
+            mRequestedSections = mLookup == null ? null : readSections(count);
             final PatternChapterIndex index =
                     mRequestedSections == null
                             ? new PatternChapterIndex(mTemplate, mChapterStarts, count)
@@ -158,14 +158,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private RecyclerSections readSections(final int count) {
-        if (mLookup == null || mAdapter == null) return null;
         mSectionRead = new RecyclerSections.Read();
         try {
             for (int attempt = 0; attempt < SECTION_READ_ATTEMPTS; attempt++) {
                 final RecyclerSections sections =
                         mSectionRead.read(mAdapter, mLookup, mTemplate, count);
-                if (!mSectionRead.mCancelled || mLookup == null || mAdapter == null)
-                    return sections;
+                if (!mSectionRead.mCancelled) return sections;
             }
             // RecyclerView intercepts immediate layout requests during onLayoutChildren.
             if (mRetrySections == null) mRetrySections = new RetrySections(this);
@@ -392,8 +390,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             registry.addPosition(Math.min(itemCount - 1, target), 0);
             return;
         }
-        if (mLookup != null && (mAdapter == null || mAdapter.getItemCount() != itemCount)) return;
         final PatternChapterIndex index = requestedIndex(itemCount);
+        if (index != mRequestedIndex) return;
         final int group = index.groupForPosition(Math.min(itemCount - 1, mAnchor));
         final int first = index.first(group);
         final GridPatternGroupDefinition definition = index.definition(group);

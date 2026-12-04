@@ -33,6 +33,7 @@ final class RecyclerSections {
                 final PatternChapterIndex.Template fallback,
                 final int count) {
             mCancelled = false;
+            if (adapter == null || lookup == null) return null;
             if (adapter.getItemCount() != count || mCancelled) return null;
             final List<? extends RecyclerView.Adapter<?>> children =
                     adapter instanceof ConcatAdapter

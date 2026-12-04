@@ -214,6 +214,32 @@ public final class PatternLayoutManagerTest {
         }
     }
 
+    @Test
+    public void removingTheAdapterDuringNestedPrefetchRegistersNoPositions() {
+        mLayout = manager(true);
+        mount(true);
+        final Registry initial = new Registry();
+        mLayout.setSectionLayoutLookup(new RemovingAdapter(mView));
+        mLayout.collectInitialPrefetchPositions(mRows.getItemCount(), initial);
+        assertThat(mView.getAdapter()).isNull();
+        assertThat(initial.mPositions).isEmpty();
+    }
+
+    private static final class RemovingAdapter
+            implements SectionLayoutLookup<RecyclerView.Adapter<?>> {
+        private final RecyclerView mView;
+
+        RemovingAdapter(final RecyclerView view) {
+            mView = view;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final RecyclerView.Adapter<?> child) {
+            mView.setAdapter(null);
+            return SectionLayout.rows();
+        }
+    }
+
     private static final class RefreshingLookup
             implements SectionLayoutLookup<RecyclerView.Adapter<?>> {
         final PatternLayoutManager mManager;
