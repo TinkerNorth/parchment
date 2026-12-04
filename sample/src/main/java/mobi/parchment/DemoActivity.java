@@ -225,6 +225,7 @@ public final class DemoActivity extends Activity {
             final PlaygroundOptions options, final Preset preset) {
         final ViewGroup container = findViewById(R.id.demo_container);
         final Context themedContext = PlaygroundTheme.contextFor(this, options);
+        if (preset == Preset.circularScroll) themedContext.getTheme().applyStyle(R.style.Playground_AlignedLoop, true);
         final LayoutInflater inflater = LayoutInflater.from(themedContext);
         final ViewKind viewKind = options.getViewKind();
         final int layout =
