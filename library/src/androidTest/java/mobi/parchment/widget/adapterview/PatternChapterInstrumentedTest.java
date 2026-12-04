@@ -5,10 +5,15 @@ package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
+import android.app.Instrumentation;
+import android.content.Context;
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -56,8 +61,20 @@ public final class PatternChapterInstrumentedTest {
     }
 
     private void verify(final boolean recycler, final boolean vertical) {
-        InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        if (recycler) {
+            final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+            instrumentation.getUiAutomation();
+            final AccessibilityManager accessibility =
+                    (AccessibilityManager)
+                            instrumentation
+                                    .getTargetContext()
+                                    .getSystemService(Context.ACCESSIBILITY_SERVICE);
+            final long deadline = SystemClock.uptimeMillis() + 5000;
+            while (!accessibility.isEnabled() && SystemClock.uptimeMillis() < deadline) {
+                SystemClock.sleep(10);
+            }
+            assertTrue("Enable accessibility before RecyclerView binds", accessibility.isEnabled());
+        }
         mActivity.getScenario().onActivity(new EditChapter(recycler, vertical));
     }
 
