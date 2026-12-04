@@ -451,11 +451,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     @Override
     protected int getJumpCellOffset(final int position, final GridPatternGroup outgoing) {
         if (outgoing.firstPosition() < 0) return super.getJumpCellOffset(position, outgoing);
-        final SnapPosition snap = mGridPatternLayoutManagerAttributes.getSnapPosition();
+        final SnapPosition snap = getEffectiveSnapPosition();
         final int start = getCellStart(outgoing);
-        if (mGridPatternLayoutManagerAttributes.isCircularScroll()
-                || snap == SnapPosition.start
-                || snap == SnapPosition.onScreen) return start;
+        if (snap == SnapPosition.start || snap == SnapPosition.onScreen) return start;
         final int representative = getRepresentativePosition(outgoing) - outgoing.firstPosition();
         final PatternGeometry.Tile from = outgoing.geometry().tile(representative);
         final int outgoingSize = isVerticalScroll() ? from.mHeight : from.mWidth;

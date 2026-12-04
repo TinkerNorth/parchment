@@ -114,7 +114,11 @@ public enum Preset {
             R.string.preset_circular_scroll,
             R.string.preset_circular_scroll_description,
             R.drawable.menu_loop,
-            example(ViewKind.listView, OrientationOption.horizontal).isCircularScroll(true)),
+            example(ViewKind.listView, OrientationOption.horizontal)
+                    .isCircularScroll(true)
+                    .snapToPosition(true)
+                    .snapPosition(SnapPositionOption.center)
+                    .selectOnSnap(true)),
     dividers(
             Group.features,
             R.string.preset_dividers,
