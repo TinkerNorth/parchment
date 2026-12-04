@@ -14,6 +14,9 @@
     <string name="preset_grid_view_description">Scroll through two prints in each row.</string>
     <string name="preset_adaptive_grid">Adaptive grid</string>
     <string name="preset_adaptive_grid_description">Resize the gallery to fit more or fewer columns of prints.</string>
+    <string name="preset_featured_prints">Featured prints</string>
+    <string name="preset_featured_prints_description">Browse a full-width heading, a featured print, and smaller prints in the same grid.</string>
+    <string name="featured_prints_heading">New arrivals</string>
     <string name="preset_grid_pattern_view">Pattern grid</string>
     <string name="preset_grid_pattern_view_description">Swipe through staggered columns, wide bands, and tall portraits.</string>
     <string name="preset_view_pager">Paging</string>

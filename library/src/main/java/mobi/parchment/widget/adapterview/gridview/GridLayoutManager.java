@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.gridview;
 
+import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.List;
@@ -12,9 +13,14 @@ import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 public class GridLayoutManager extends LayoutManager<Group> {
+    private static final int MAX_MEASURE_SPEC_SIZE = (1 << 30) - 1;
+
     private final GridLayoutManagerAttributes mGridLayoutManagerAttributes;
     private GridLaneSizing mLaneSizing;
     private int mLaneCount;
+    private GridSpanSizeLookup mRequestedSpanLookup;
+    private GridSpanSizeLookup mSpanLookup;
+    private GridSpanIndex mSpans;
 
     public GridLayoutManager(
             final ViewGroup viewGroup,
@@ -41,6 +47,32 @@ public class GridLayoutManager extends LayoutManager<Group> {
         mGridLayoutManagerAttributes = gridLayoutManagerAttributes;
     }
 
+    void setSpanSizeLookup(final GridSpanSizeLookup lookup) {
+        if (mRequestedSpanLookup == lookup) return;
+        mRequestedSpanLookup = lookup;
+        getViewGroup().requestLayout();
+    }
+
+    @Override
+    protected void invalidatePixelIndex() {
+        mSpans = mSpanLookup == null ? null : new GridSpanIndex(mSpanLookup, mLaneCount);
+    }
+
+    @Override
+    protected boolean invalidateItemGeometry(
+            final int firstPosition, final int endPosition, final boolean structureChanged) {
+        if (mSpans == null)
+            return super.invalidateItemGeometry(firstPosition, endPosition, structureChanged);
+        if (!structureChanged) return mSpans.invalidateChanges(firstPosition, endPosition);
+        mSpans.invalidateFrom(firstPosition);
+        return true;
+    }
+
+    @Override
+    protected boolean hasVariableCellMembership() {
+        return mSpanLookup != null;
+    }
+
     void setMinLaneSize(final int minimumSize) {
         final GridLaneSizing sizing = GridLaneSizing.adaptive(minimumSize, getCellSpacing());
         if (mLaneSizing.mMinimumSize == minimumSize) return;
@@ -57,7 +89,7 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected boolean savesItemPositionAnchor() {
-        return mLaneSizing.isAdaptive();
+        return mLaneSizing.isAdaptive() || mSpanLookup != null;
     }
 
     @Override
@@ -68,9 +100,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
                         .getBreadthMeasureSpec(widthMeasureSpec, heightMeasureSpec);
         final int nextCount =
                 mLaneSizing.resolve(breadthSpec, paddedBreadth(breadthSpec), getCellSpacing());
-        if (nextCount != mLaneCount) {
+        if (nextCount != mLaneCount || mRequestedSpanLookup != mSpanLookup) {
             beginGridReflow();
             mLaneCount = nextCount;
+            mSpanLookup = mRequestedSpanLookup;
+            invalidatePixelIndex();
             endGridReflow();
         }
         super.measure(viewGroup, widthMeasureSpec, heightMeasureSpec);
@@ -119,23 +153,66 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return (int) (Math.max(0L, available) / count);
     }
 
-    @Override
-    protected int getChildHeightMeasureSpecSize(int position) {
-        return getMaxMeasureHeight();
+    private int breadthSpec() {
+        return getScrollDirectionManager()
+                .getBreadthMeasureSpec(getWidthMeasureSpec(), getHeightMeasureSpec());
+    }
+
+    private long slotBoundary(final int lane, final long breadth) {
+        final long gridPitch = Math.max(0L, breadth + getCellSpacing());
+        return gridPitch * lane / mLaneCount;
+    }
+
+    private int reservedBreadth(final int position, final long breadth) {
+        final int lane = mSpans.lane(position);
+        final int end = lane + mSpans.span(position);
+        final long size =
+                slotBoundary(end, breadth) - slotBoundary(lane, breadth) - getCellSpacing();
+        return (int) Math.min(MAX_MEASURE_SPEC_SIZE, Math.max(0L, size));
+    }
+
+    private int measuredSlotBreadth(final int position) {
+        return reservedBreadth(position, paddedBreadth(breadthSpec()));
+    }
+
+    private int slotMeasureMode() {
+        final int mode = View.MeasureSpec.getMode(breadthSpec());
+        return mode == View.MeasureSpec.UNSPECIFIED ? mode : View.MeasureSpec.EXACTLY;
     }
 
     @Override
-    protected int getChildWidthMeasureSpecSize(int position) {
-        return getMaxMeasureWidth();
+    protected int getChildHeightMeasureSpecSize(final int position) {
+        if (mSpans == null) return getMaxMeasureHeight();
+        return isVerticalScroll() ? 0 : measuredSlotBreadth(position);
+    }
+
+    @Override
+    protected int getChildWidthMeasureSpecSize(final int position) {
+        if (mSpans == null) return getMaxMeasureWidth();
+        return isVerticalScroll() ? measuredSlotBreadth(position) : 0;
     }
 
     @Override
     public void measure(final Group group, final ViewGroup viewGroup) {
+        if (mSpans != null) {
+            measureSpanningGroup(group);
+            return;
+        }
         final int verticalMeasureSpec = getChildHeightMeasureSpec();
         final int horizontalMeasureSpec = getChildWidthMeasureSpec();
         final List<View> views = group.getViews();
         for (final View view : views) {
             mAdapterViewManager.measureView(view, horizontalMeasureSpec, verticalMeasureSpec);
+        }
+    }
+
+    private void measureSpanningGroup(final Group group) {
+        final int count = group.getNumberOfItems();
+        for (int index = 0; index < count; index++) {
+            final int position = group.firstPosition() + index;
+            final int width = getChildWidthMeasureSpec(position);
+            final int height = getChildHeightMeasureSpec(position);
+            mAdapterViewManager.measureView(group.getView(index), width, height);
         }
     }
 
@@ -150,14 +227,22 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
-    protected int getFirstAdapterPositionInCell(int cellPosition) {
+    protected int getFirstAdapterPositionInCell(final int cellPosition) {
+        if (mSpans != null) return mSpans.first(cellPosition, getAdapterCount());
         final int numberOfItemsPerCell = getNumberOfViewsPerCell();
         final int adapterPosition = numberOfItemsPerCell * cellPosition;
         return adapterPosition;
     }
 
     @Override
-    protected int getDrawPosition(List<Group> groups, int drawCellPosition) {
+    protected int getDrawPosition(final List<Group> groups, final int drawCellPosition) {
+        if (mSpans != null) {
+            int children = 0;
+            for (int index = 0; index < drawCellPosition; index++) {
+                children += groups.get(index).getNumberOfItems();
+            }
+            return children;
+        }
         final int numberOfItemsPerCell = getNumberOfViewsPerCell();
         final int drawPosition = numberOfItemsPerCell * drawCellPosition;
         return drawPosition;
@@ -165,18 +250,23 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected int getChildWidthMeasureSpecMode() {
+        if (mSpans != null)
+            return isVerticalScroll() ? slotMeasureMode() : View.MeasureSpec.UNSPECIFIED;
         final int widthMeasureSpec = getWidthMeasureSpec();
         return View.MeasureSpec.getMode(widthMeasureSpec);
     }
 
     @Override
     protected int getChildHeightMeasureSpecMode() {
+        if (mSpans != null)
+            return isVerticalScroll() ? View.MeasureSpec.UNSPECIFIED : slotMeasureMode();
         final int heightMeasureSpec = getHeightMeasureSpec();
         return View.MeasureSpec.getMode(heightMeasureSpec);
     }
 
     @Override
     protected int getLastAdapterPositionInCell(final int cellPosition) {
+        if (mSpans != null) return mSpans.first(cellPosition + 1, getAdapterCount()) - 1;
         final int numberOfItemsPerCell = getNumberOfViewsPerCell();
         final long last = numberOfItemsPerCell * ((long) cellPosition + 1) - 1;
         return (int) Math.min(Integer.MAX_VALUE, last);
@@ -184,6 +274,7 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected int getCellCount() {
+        if (mSpans != null) return mSpans.bandCount(getAdapterCount());
         final AdapterViewManager adapterViewManager = getAdapterViewManager();
         final int adapterCount = adapterViewManager.getAdapterCount();
         final int numberOfViewsPerCell = getNumberOfViewsPerCell();
@@ -199,7 +290,9 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
-    protected int getCellPosition(int adapterPosition) {
+    protected int getCellPosition(final int adapterPosition) {
+        if (mSpans != null)
+            return adapterPosition < 0 || getAdapterCount() == 0 ? 0 : mSpans.band(adapterPosition);
         final int numberOfItemsPerCell = getNumberOfViewsPerCell();
         final int cellPosition = adapterPosition / numberOfItemsPerCell;
         return cellPosition;
@@ -237,6 +330,16 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return getNumberOfViewsPerCell();
     }
 
+    @Override
+    protected void getItemBoundsInCell(final int position, final Rect bounds) {
+        if (mSpans == null) {
+            super.getItemBoundsInCell(position, bounds);
+            return;
+        }
+        final int lane = mSpans.lane(position);
+        getScrollDirectionManager().setDrawBounds(bounds, 0, 1, lane, lane + mSpans.span(position));
+    }
+
     public int getNumberOfViewsPerCell() {
         return mLaneCount;
     }
@@ -263,6 +366,23 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected Group getCell(final int adapterPosition) {
+        if (mSpans != null) return getSpanningGroup(adapterPosition);
+        return getUniformGroup(adapterPosition);
+    }
+
+    private Group getSpanningGroup(final int first) {
+        final Group group = new Group(isVerticalScroll(), first);
+        final int end = mSpans.first(mSpans.band(first) + 1, getAdapterCount());
+        for (int position = first; position < end; position++) {
+            final int width = getChildWidthMeasureSpec(position);
+            final int height = getChildHeightMeasureSpec(position);
+            final View child = mAdapterViewManager.getView(mViewGroup, position, width, height);
+            group.addView(child);
+        }
+        return group;
+    }
+
+    private Group getUniformGroup(final int adapterPosition) {
         final int heightMeasureSpec = getChildHeightMeasureSpec();
         final int widthMeasureSpec = getChildWidthMeasureSpec();
         final int adapterCount = getAdapterCount();
@@ -288,33 +408,79 @@ public class GridLayoutManager extends LayoutManager<Group> {
             final int firstAdapterPositionInCell,
             final int breadth,
             final int cellSpacing) {
-        final int count = group.getNumberOfItems();
-        final int groupBreadth = group.getBreadth(cellSpacing);
-        int viewBreadthOffset = getBreadthOffset(breadth, groupBreadth);
-        int adapterPosition = firstAdapterPositionInCell;
-        for (int index = 0; index < count; index++) {
-            final View view = group.getView(index);
-            final boolean isSelected = isViewSelected(adapterPosition++);
-            view.setSelected(isSelected);
-
-            final int groupSize = cellEnd - cellStart;
-            final int viewSize = getViewSize(view);
-            final int viewStartOffset = getSizeOffset(groupSize, viewSize, cellSpacing);
-            final int viewStart = cellStart + viewStartOffset;
-            final int viewEnd = viewStart + viewSize;
-
-            final int viewBreadth = getViewBreadth(view);
-            final int viewBreadthStart = viewBreadthOffset;
-            final int viewBreadthEnd = viewBreadthStart + viewBreadth;
-
-            viewBreadthOffset = viewBreadthEnd + cellSpacing;
-
-            if (isVerticalScroll()) {
-                view.layout(viewBreadthStart, viewStart, viewBreadthEnd, viewEnd);
-            } else {
-                view.layout(viewStart, viewBreadthStart, viewEnd, viewBreadthEnd);
-            }
+        final int size = cellEnd - cellStart;
+        if (mSpans == null) {
+            layoutUniformGroup(
+                    group, cellStart, size, firstAdapterPositionInCell, breadth, cellSpacing);
+        } else {
+            layoutSpanningGroup(
+                    group, cellStart, size, firstAdapterPositionInCell, breadth, cellSpacing);
         }
+    }
+
+    private void layoutUniformGroup(
+            final Group group,
+            final int start,
+            final int size,
+            final int first,
+            final int breadth,
+            final int spacing) {
+        int offset = getBreadthOffset(breadth, group.getBreadth(spacing));
+        for (int index = 0; index < group.getNumberOfItems(); index++) {
+            final View view = group.getView(index);
+            final int end = offset + getViewBreadth(view);
+            layoutChild(view, first + index, start, size, offset, end, spacing);
+            offset = end + spacing;
+        }
+    }
+
+    private void layoutSpanningGroup(
+            final Group group,
+            final int start,
+            final int size,
+            final int first,
+            final int breadth,
+            final int spacing) {
+        final long gridBreadth = layoutBreadth(breadth);
+        for (int index = 0; index < group.getNumberOfItems(); index++) {
+            final int position = first + index;
+            final View view = group.getView(index);
+            final int childBreadth = getViewBreadth(view);
+            final int offset = spanStart(position, gridBreadth, childBreadth);
+            layoutChild(view, position, start, size, offset, offset + childBreadth, spacing);
+        }
+    }
+
+    private void layoutChild(
+            final View view,
+            final int position,
+            final int groupStart,
+            final int groupSize,
+            final int breadthStart,
+            final int breadthEnd,
+            final int spacing) {
+        view.setSelected(isViewSelected(position));
+        final int size = getViewSize(view);
+        final int start = groupStart + getSizeOffset(groupSize, size, spacing);
+        final int end = start + size;
+        if (isVerticalScroll()) {
+            view.layout(breadthStart, start, breadthEnd, end);
+        } else {
+            view.layout(start, breadthStart, end, breadthEnd);
+        }
+    }
+
+    private long layoutBreadth(final int breadth) {
+        final int spec = breadthSpec();
+        if (View.MeasureSpec.getMode(spec) != View.MeasureSpec.UNSPECIFIED)
+            return paddedBreadth(spec);
+        return Math.max(0L, (long) breadth - getStartBreadthPadding() - getEndBreadthPadding());
+    }
+
+    private int spanStart(final int position, final long breadth, final int viewBreadth) {
+        final long slot = slotBoundary(mSpans.lane(position), breadth);
+        final int aligned = getBreadthOffset(reservedBreadth(position, breadth), viewBreadth);
+        return (int) (getStartBreadthPadding() + slot + aligned);
     }
 
     private int getSizeOffset(final int parentSize, final int childSize, final int cellSpacing) {
@@ -391,8 +557,31 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     public int getCellBreadth(final Group group) {
+        if (mSpans != null && !group.isEmpty()) return spanningGroupBreadth(group);
         final int cellSpacing = getCellSpacing();
         return group.getBreadth(cellSpacing);
+    }
+
+    private int spanningGroupBreadth(final Group group) {
+        final int spec = breadthSpec();
+        if (View.MeasureSpec.getMode(spec) == View.MeasureSpec.UNSPECIFIED) {
+            return intrinsicGridBreadth(group);
+        }
+        final int last = group.firstPosition() + group.getNumberOfItems() - 1;
+        final int endLane = mSpans.lane(last) + mSpans.span(last);
+        final long end = slotBoundary(endLane, paddedBreadth(spec)) - getCellSpacing();
+        return (int) Math.max(0L, end);
+    }
+
+    private int intrinsicGridBreadth(final Group group) {
+        final int spacing = getCellSpacing();
+        long pitch = 0;
+        for (int index = 0; index < group.getNumberOfItems(); index++) {
+            final int span = mSpans.span(group.firstPosition() + index);
+            final long breadth = (long) getViewBreadth(group.getView(index)) + spacing;
+            pitch = Math.max(pitch, (breadth + span - 1) / span);
+        }
+        return (int) Math.min(MAX_MEASURE_SPEC_SIZE, Math.max(0L, pitch * mLaneCount - spacing));
     }
 
     private View getRepresentative(final Group group) {

@@ -223,6 +223,31 @@ public class MenuNavigationTest {
         gallery.layout(0, 0, width, height);
     }
 
+    @Test
+    @Config(qualifiers = "mdpi")
+    public void featuredPrintsKeepsItsHeadingFullWidthAndMovesTheNextPrintAsThePaneNarrows() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Featured prints").performClick();
+        final Intent example = shadowOf(menu).getNextStartedActivity();
+        final DemoActivity demo =
+                Robolectric.buildActivity(DemoActivity.class, example).setup().get();
+        final ViewGroup grid = demo.findViewById(R.id.parchment_view);
+        final int padding = grid.getPaddingLeft() + grid.getPaddingRight();
+        final int threeColumns = padding + 3 * 120 + 2 * 8;
+        resizeGallery(grid, threeColumns);
+        final TextView heading = (TextView) grid.getChildAt(0);
+        assertThat(heading.getText().toString()).isEqualTo("New arrivals");
+        assertThat(heading.getWidth()).isEqualTo(threeColumns - padding);
+        final View featured = grid.getChildAt(1);
+        final View ordinary = grid.getChildAt(2);
+        assertThat(featured.getTop()).isEqualTo(ordinary.getTop());
+        assertThat(featured.getWidth()).isEqualTo(2 * ordinary.getWidth() + 8);
+
+        resizeGallery(grid, threeColumns - 1);
+        assertThat(grid.getChildAt(2).getTop()).isGreaterThan(grid.getChildAt(1).getTop());
+        assertThat(showXml(demo)).contains("setSpanSizeLookup");
+    }
+
     private static String showXml(final DemoActivity demo) {
         demo.findViewById(R.id.demo_show_xml).performClick();
         final Dialog dialog = ShadowDialog.getLatestDialog();

@@ -28,6 +28,7 @@ import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.gridview.Group;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -978,6 +979,51 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void pagingAdvancesFromTheHeaderToTheFeaturedBandAndThenToTheNextThreeCards() {
+        final CountingGridView grid = adaptivePager();
+        grid.setSpanSizeLookup(GallerySpans.INSTANCE);
+        resizePager(grid, 3 * CELL_SIZE);
+        flingPage(grid);
+        idleMainLooper();
+        assertThat(grid.getFirstVisiblePosition()).isEqualTo(1);
+        assertThat(grid.mLayoutManager.getViewForPosition(2).getLeft()).isZero();
+
+        flingPage(grid);
+        idleMainLooper();
+        assertThat(grid.getFirstVisiblePosition()).isEqualTo(3);
+        assertThat(grid.mLayoutManager.getViewForPosition(5).getLeft()).isZero();
+    }
+
+    @Test
+    public void circularGridPlacesTheHeaderAfterThePartiallyFilledLastBand() {
+        final Context context = mContent.getContext();
+        final View inflated = View.inflate(context, R.layout.adaptive_grid_circular, null);
+        final GridView<BaseAdapter> grid = inflated.findViewById(R.id.surface_grid_view);
+        grid.setFixedLaneCount(3);
+        grid.setSpanSizeLookup(GallerySpans.INSTANCE);
+        grid.setAdapter(new FixedSizeAdapter(context));
+        mContent.addView(grid, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+        layOut(grid);
+        final AbstractAdapterView<?, ?> host = grid;
+        for (int band = 0; band < 4; band++) host.scrollForInput(-CELL_SIZE);
+        host.scrollForInput(-9);
+        assertThat(grid.getFirstVisiblePosition()).isEqualTo(LAST_CELL);
+        assertThat(host.sceneLayout().getViewForPosition(LAST_CELL).getLeft()).isEqualTo(-9);
+        assertThat(host.sceneLayout().getViewForPosition(0).getLeft()).isEqualTo(CELL_SIZE - 9);
+    }
+
+    private enum GallerySpans implements GridSpanSizeLookup {
+        INSTANCE;
+
+        @Override
+        public int getSpanSize(final int position, final int laneCount) {
+            if (position == 0) return laneCount;
+            if (position == 1) return Math.min(2, laneCount);
+            return 1;
+        }
+    }
+
+    @Test
     public void aResizeDuringDragDiscardsTheOldPointerUntilTheNextDown() {
         final CountingGridView grid = adaptivePager();
         final long firstDown = SystemClock.uptimeMillis();
@@ -1013,6 +1059,81 @@ public class AnimationFrameSchedulingTest {
         final int oldLeft = tracked.getLeft();
         dragEvent(grid, firstDown, 32, MotionEvent.ACTION_MOVE, 140);
         assertThat(tracked.getLeft()).isEqualTo(oldLeft);
+    }
+
+    @Test
+    public void changingAnOccupiedSpanDuringADragDiscardsTheHeldPointer() {
+        final CountingGridView grid = adaptivePager();
+        final MutableSpans spans = new MutableSpans();
+        grid.setSpanSizeLookup(spans);
+        resizePager(grid, 2 * CELL_SIZE);
+        final long downTime = SystemClock.uptimeMillis();
+        dragEvent(grid, downTime, 0, MotionEvent.ACTION_DOWN, 250);
+        dragEvent(grid, downTime, 16, MotionEvent.ACTION_MOVE, 200);
+        spans.mFirst = 2;
+        grid.getAdapter().notifyDataSetChanged();
+        resizePager(grid, 2 * CELL_SIZE);
+        final int before = grid.getChildAt(0).getLeft();
+        dragEvent(grid, downTime, 32, MotionEvent.ACTION_MOVE, 140);
+        assertThat(grid.getChildAt(0).getLeft()).isEqualTo(before);
+    }
+
+    @Test
+    public void payloadWithUnchangedSpanContinuesThePageFlingAndAResizedSpanCancelsIt() {
+        final CountingGridView grid = adaptivePager();
+        final MutableSpans spans = new MutableSpans();
+        final PagerRows rows = new PagerRows();
+        grid.setAdapter(rows);
+        grid.setSpanSizeLookup(spans);
+        resizePager(grid, 2 * CELL_SIZE);
+        flingPage(grid);
+        rows.notifyItemRangeChanged(0, 1, "label");
+        resizePager(grid, 2 * CELL_SIZE);
+        idleMainLooper();
+        assertThat(grid.getFirstVisiblePosition()).isEqualTo(2);
+
+        flingPage(grid);
+        spans.mFirst = 2;
+        rows.notifyItemRangeChanged(0, 1, "wide");
+        assertThat(grid.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+        resizePager(grid, 2 * CELL_SIZE);
+        final int afterReflow = grid.getFirstVisiblePosition();
+        idleMainLooper();
+        assertThat(grid.getFirstVisiblePosition()).isEqualTo(afterReflow);
+    }
+
+    private static final class MutableSpans implements GridSpanSizeLookup {
+        private int mFirst = 1;
+
+        @Override
+        public int getSpanSize(final int position, final int laneCount) {
+            return position == 0 ? Math.min(mFirst, laneCount) : 1;
+        }
+    }
+
+    private static final class PagerRows extends IncrementalAdapter {
+        @Override
+        public int getCount() {
+            return ADAPTER_SIZE;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            if (recycled != null) return recycled;
+            final View row = new View(parent.getContext());
+            row.setLayoutParams(new ViewGroup.LayoutParams(CELL_SIZE, CELL_SIZE));
+            return row;
+        }
     }
 
     private static void dragEvent(

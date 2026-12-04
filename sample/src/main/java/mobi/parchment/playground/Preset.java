@@ -37,6 +37,12 @@ public enum Preset {
             R.string.preset_adaptive_grid_description,
             R.drawable.atlas_pool,
             example(ViewKind.gridView, OrientationOption.vertical).adaptiveLanes(true)),
+    featuredPrints(
+            Group.views,
+            R.string.preset_featured_prints,
+            R.string.preset_featured_prints_description,
+            R.drawable.atlas_arch,
+            example(ViewKind.gridView, OrientationOption.vertical).adaptiveLanes(true)),
     viewPager(
             Group.features,
             R.string.preset_view_pager,
