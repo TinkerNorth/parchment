@@ -240,11 +240,46 @@ A unit along the scrolling direction takes at least one pixel. Rows and columns
 must fit in an `int`, including the item's span. Parchment skips an item whose
 bottom or right edge exceeds that grid limit.
 
+### Restarting a mosaic at chapter boundaries
+
+Every group normally repeats across the whole adapter. A gallery can give
+each chapter the same opening composition with `setPatternChapterStarts`.
+For example, if Autumn has four prints, Winter starts at adapter position 4.
+
+```java
+view.setPatternChapterStarts(4);
+view.setAdapter(prints);
+
+// Insert a new print at the end of Autumn on the UI thread.
+prints.insertAutumnPrint(4, newPrint);
+view.setPatternChapterStarts(5);
+prints.notifyItemRangeInserted(4, 1);
+```
+
+Here `insertAutumnPrint` edits the app's backing data. Publish the new starts
+before notifying observers. Winter's opening print moves to position 5 and
+keeps the first tile of the first group. A chapter ending partway through a
+group takes up the space through its last occupied tile edge, including any
+authored gaps before that edge. The configured spacing separates the chapters.
+The same rules apply when scrolling horizontally. If the edit also needs to
+scroll to a chapter, call `smoothScrollToPosition` after the next layout,
+when the regrouped tiles are available. The sample registers a one-time
+global layout listener for that purpose.
+
+Pass all chapter starts together in strictly increasing adapter order. Position
+zero is implicit and may be supplied once. Parchment copies the positions.
+A start at or beyond the current item count takes effect when items arrive.
+Calling `setPatternChapterStarts()` or passing zero alone restores the continuous
+sequence. Supply the same configuration when creating a replacement view. The
+[RecyclerView bridge](../recyclerview/README.md) accepts the same method.
+
 ### Exploring the sample app
 
 The catalog includes examples for all three layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
+
+**Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
 **Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. The gallery respects Android’s reduced-motion setting.
 

@@ -10,11 +10,13 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import java.time.Duration;
 import mobi.parchment.playground.PatternOption;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
@@ -213,6 +215,68 @@ public class MenuNavigationTest {
         assertThat(showXml(demo))
                 .contains("parchment_minLaneSize=\"120dp\"")
                 .doesNotContain("parchment_numberOfViewsPerCell");
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void editingAutumnKeepsTheWinterLeadThroughRecreationAndUpdatesThePrintRange() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Chapter mosaics").performClick();
+        final ActivityController<DemoActivity> controller =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup();
+        final DemoActivity demo = controller.get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final long winter = gallery.getItemIdAtPosition(4);
+        assertWinterLead(gallery, 4, winter);
+        final TextView edit = demo.findViewById(R.id.demo_edit_chapter);
+        assertThat(edit.getText().toString()).isEqualTo("Add Autumn print");
+        edit.performClick();
+        assertThat(gallery.getCount()).isEqualTo(9);
+        assertFullyVisible(assertWinterLead(gallery, 5, winter));
+        shadowOf(demo).clickMenuItem(R.id.demo_scroll_to);
+        shadowOf(Looper.getMainLooper()).idle();
+        final Dialog jump = ShadowDialog.getLatestDialog();
+        final TextView range = jump.findViewById(R.id.demo_position_range);
+        assertThat(range.getText().toString()).isEqualTo("Enter a position from 0 to 8");
+        jump.dismiss();
+
+        controller.recreate();
+        final DemoActivity restored = controller.get();
+        final GridPatternView<?> restoredGallery = restored.findViewById(R.id.parchment_view);
+        final TextView remove = restored.findViewById(R.id.demo_edit_chapter);
+        assertThat(remove.getText().toString()).isEqualTo("Remove Autumn print");
+        assertWinterLead(restoredGallery, 5, winter);
+        remove.performClick();
+        assertThat(restoredGallery.getCount()).isEqualTo(8);
+        assertFullyVisible(assertWinterLead(restoredGallery, 4, winter));
+        assertThat(showXml(restored)).contains("setPatternChapterStarts");
+    }
+
+    private static View assertWinterLead(
+            final GridPatternView<?> gallery, final int position, final long stableId) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        assertThat(gallery.getItemIdAtPosition(position)).isEqualTo(stableId);
+        for (int index = 0; index < gallery.getChildCount(); index++) {
+            final View print = gallery.getChildAt(index);
+            if (gallery.getPositionForView(print) != position) continue;
+            assertThat(print.getContentDescription().toString())
+                    .isEqualTo("Winter, print 1, Spruce Reach");
+            final AccessibilityNodeInfo.CollectionItemInfo item =
+                    print.createAccessibilityNodeInfo().getCollectionItemInfo();
+            assertThat(item.getColumnIndex()).isZero();
+            assertThat(item.getColumnSpan()).isEqualTo(3);
+            assertThat(item.getRowSpan()).isEqualTo(4);
+            return print;
+        }
+        throw new AssertionError("Winter lead missing at adapter position " + position);
+    }
+
+    private static void assertFullyVisible(final View print) {
+        final Rect visible = new Rect();
+        assertThat(print.getLocalVisibleRect(visible)).isTrue();
+        assertThat(visible).isEqualTo(new Rect(0, 0, print.getWidth(), print.getHeight()));
     }
 
     private static void resizeGallery(final ViewGroup gallery, final int width) {

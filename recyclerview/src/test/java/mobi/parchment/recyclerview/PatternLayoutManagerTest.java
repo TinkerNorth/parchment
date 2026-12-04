@@ -143,6 +143,7 @@ public final class PatternLayoutManagerTest {
         mLayout.collectAdjacentPrefetchPositions(0, 3, state, registry);
         assertThat(registry.mPositions).isEmpty();
         state.mPreLayout = false;
+        mLayout.collectInitialPrefetchPositions(6, new Registry());
         mLayout.collectAdjacentPrefetchPositions(0, 3, state, registry);
         assertThat(registry.mPositions).containsExactly(3);
         assertThat(registry.mDistances).containsExactly(60);
@@ -280,6 +281,84 @@ public final class PatternLayoutManagerTest {
         public boolean isPreLayout() {
             return mPreLayout;
         }
+    }
+
+    @Test
+    public void aChapterLimitsUnmeasuredPrefetchAndBecomesTheNextFlingTarget() {
+        mLayout = manager(true);
+        final int[] starts = {0, 1};
+        mLayout.setPatternChapterStarts(starts);
+        starts[1] = 2;
+        final Registry registry = new Registry();
+        mLayout.collectInitialPrefetchPositions(6, registry);
+        assertThat(registry.mPositions).containsExactly(0);
+        assertThat(mRows.mBinds).isZero();
+
+        mount(true);
+        assertBounds(1, 5, 55, 53, 103);
+        assertBounds(2, 57, 55, 105, 103);
+        final PatternSnapHelper snap = new PatternSnapHelper();
+        snap.attachToRecyclerView(mView);
+        assertThat(snap.findTargetSnapPosition(mLayout, 0, 900)).isEqualTo(1);
+        mView.scrollBy(0, 52);
+        assertThat(snap.findTargetSnapPosition(mLayout, 0, -900)).isZero();
+
+        mView.scrollBy(0, -52);
+        mLayout.setPatternChapterStarts();
+        layout(true);
+        assertBounds(1, 57, 3, 105, 51);
+        assertThat(snap.findTargetSnapPosition(mLayout, 0, 900)).isEqualTo(2);
+    }
+
+    @Test
+    public void returningDataUsesNewChapterDimensionsAfterAnEmptyLayout() {
+        mRows.mCount = 4;
+        setup(true);
+        final ItemState state = new ItemState(4);
+        assertThat(mLayout.getRowCountForAccessibility(null, state)).isEqualTo(4);
+        mRows.mCount = 0;
+        mRows.notifyDataSetChanged();
+        layout(true);
+
+        mRows.mCount = 4;
+        mLayout.setPatternChapterStarts(2);
+        mRows.notifyDataSetChanged();
+        assertThat(mLayout.getRowCountForAccessibility(null, state)).isEqualTo(2);
+        layout(true);
+        assertThat(mLayout.getRowCountForAccessibility(null, state)).isEqualTo(2);
+    }
+
+    @Test
+    public void aDistantHorizontalChapterRestoresItsPixelOffsetAfterAnEarlierInsertion() {
+        final int chapter = 1_000_001;
+        mRows.mCount = 0;
+        mLayout = manager(false);
+        mLayout.setPatternChapterStarts(1, chapter);
+        mount(false);
+        assertThat(mView.getChildCount()).isZero();
+        mRows.mCount = chapter + 100;
+        mRows.notifyDataSetChanged();
+        mView.scrollToPosition(chapter);
+        layout(false);
+        assertBounds(chapter, 5, 3, 53, 51);
+        assertThat(mRows.mBinds).isLessThanOrEqualTo(5);
+        mView.scrollBy(17, 0);
+        mRows.mCount++;
+        mLayout.setPatternChapterStarts(2, chapter + 1);
+        mRows.notifyItemInserted(0);
+        layout(false);
+        assertBounds(chapter + 1, -12, 3, 36, 51);
+        final Parcelable saved = mLayout.onSaveInstanceState();
+
+        mLayout = manager(false);
+        mLayout.setPatternChapterStarts(2, chapter + 1);
+        mView.setLayoutManager(mLayout);
+        mLayout.onRestoreInstanceState(saved);
+        layout(212, 212);
+        assertBounds(chapter + 1, -12, 3, 86, 101);
+        mView.scrollBy(-100, 0);
+        assertBounds(chapter, -14, 3, 84, 101);
+        assertBounds(chapter + 1, 88, 3, 186, 101);
     }
 
     @Test
@@ -474,8 +553,10 @@ public final class PatternLayoutManagerTest {
     }
 
     private void layout(final boolean vertical) {
-        final int width = vertical ? 112 : 212;
-        final int height = vertical ? 212 : 112;
+        layout(vertical ? 112 : 212, vertical ? 212 : 112);
+    }
+
+    private void layout(final int width, final int height) {
         mView.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));

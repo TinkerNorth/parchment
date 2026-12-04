@@ -5,6 +5,12 @@
     <string name="demo_swipe_sideways">%1$s · Swipe horizontally</string>
     <string name="demo_pool_note">Sea stars shelter beneath the kelp.</string>
     <string name="demo_pool">The tide pool</string>
+    <string name="chapter_autumn">Autumn</string>
+    <string name="chapter_winter">Winter</string>
+    <string name="chapter_add_print">Add Autumn print</string>
+    <string name="chapter_remove_print">Remove Autumn print</string>
+    <string name="chapter_print_badge">%1$s · %2$02d</string>
+    <string name="chapter_print_description">%1$s, print %2$d, %3$s</string>
     <string name="demo_index">%1$02d</string>
     <string name="demo_plate_description">Print %1$d. %2$s</string>
     <plurals name="demo_plates">

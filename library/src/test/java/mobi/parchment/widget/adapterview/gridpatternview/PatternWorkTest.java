@@ -32,6 +32,10 @@ public final class PatternWorkTest {
     private final AdapterViewManager mRecycler = new AdapterViewManager();
 
     private GridPatternLayoutManager manager(final int count) {
+        return manager(count, 0);
+    }
+
+    private GridPatternLayoutManager manager(final int count, final int spacing) {
         final GridPatternLayoutManagerAttributes attributes =
                 new GridPatternLayoutManagerAttributes(
                         false,
@@ -40,7 +44,7 @@ public final class PatternWorkTest {
                         0,
                         SnapPosition.start,
                         false,
-                        0,
+                        spacing,
                         false,
                         false,
                         true,
@@ -48,6 +52,87 @@ public final class PatternWorkTest {
         mRecycler.setAdapter(new PatternFixture.ResizableAdapter(mContext, count));
         mViewport.resize(BREADTH);
         return new GridPatternLayoutManager(mViewport, null, mRecycler, attributes);
+    }
+
+    @Test
+    public void chapterEndsClipEagerAndVirtualGroupsAndTheirPixelAndCollectionOffsets() {
+        final GridPatternLayoutManager manager = manager(7);
+        manager.addGridPatternGroupDefinition(
+                new GridPatternGroupDefinition(
+                        true,
+                        Arrays.asList(
+                                TILE,
+                                new GridPatternItemDefinition(3, 1, 1, 1),
+                                new GridPatternItemDefinition(8, 0, 1, 1))));
+        manager.addGridPatternGroupDefinition(
+                new GridPatternGroupDefinition(
+                        true,
+                        Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 2))));
+        manager.setPatternChapterStarts(2, 3);
+        final int exact = View.MeasureSpec.makeMeasureSpec(BREADTH, View.MeasureSpec.EXACTLY);
+        manager.measure(mViewport, exact, exact);
+
+        assertThat(manager.getCellCount()).isEqualTo(4);
+        assertThat(manager.getCell(0).getNumberOfItems()).isEqualTo(2);
+        assertThat(manager.getLayoutCell(0).getLogicalItemCount()).isEqualTo(2);
+        assertThat(manager.getCell(2).getNumberOfItems()).isOne();
+        assertThat(manager.getLastAdapterPositionInCell(1)).isEqualTo(2);
+        assertThat(manager.getFirstAdapterPositionInCell(2)).isEqualTo(3);
+        assertThat(manager.getIndexedCellStart(1)).isEqualTo(600);
+        assertThat(manager.getCollectionLine(1)).isEqualTo(4);
+        assertThat(manager.getIndexedCellStart(2)).isEqualTo(750);
+        assertThat(manager.getCollectionLine(2)).isEqualTo(5);
+        assertThat(manager.getCollectionLine(manager.getCellCount())).isEqualTo(15);
+        assertThat(manager.getIndexedCellStart(manager.getCellCount())).isEqualTo(2250);
+    }
+
+    @Test
+    public void aSignedSpacingChapterUsesTheEagerPathAndCanReturnToTheFallbackPattern() {
+        final GridPatternLayoutManager manager = manager(5, -4);
+        final GridPatternGroupDefinition pair =
+                new GridPatternGroupDefinition(
+                        true, Arrays.asList(TILE, new GridPatternItemDefinition(1, 0, 1, 1)));
+        manager.addGridPatternGroupDefinition(pair);
+        manager.setPatternChapterStarts(1);
+        final int exact = View.MeasureSpec.makeMeasureSpec(BREADTH, View.MeasureSpec.EXACTLY);
+        manager.measure(mViewport, exact, exact);
+        final GridPatternGroup prefix = manager.getLayoutCell(0);
+        assertThat(prefix.getNumberOfItems()).isOne();
+        assertThat(prefix.getHeight()).isEqualTo(BREADTH);
+        assertThat(manager.getLayoutCell(1).getNumberOfItems()).isEqualTo(2);
+
+        manager.setGridPatternGroupDefinitions(Collections.emptyList());
+        assertThat(manager.getCellCount()).isEqualTo(5);
+        assertThat(manager.getCollectionLine(5)).isEqualTo(5);
+        assertThat(manager.getLayoutCell(1).getNumberOfItems()).isOne();
+        manager.addGridPatternGroupDefinition(pair);
+        assertThat(manager.getCellCount()).isEqualTo(3);
+        assertThat(manager.getLayoutCell(1).getNumberOfItems()).isEqualTo(2);
+    }
+
+    @Test
+    public void adapterGrowthReusesTheMeasuredChapterTemplatesUntilTheBreadthChanges() {
+        final GridPatternLayoutManager manager = manager(LAST);
+        final PatternFixture.ResizableAdapter rows =
+                new PatternFixture.ResizableAdapter(mContext, LAST);
+        mRecycler.setAdapter(rows);
+        final GridPatternGroupDefinition single =
+                new GridPatternGroupDefinition(true, Collections.singletonList(TILE));
+        for (int i = 0; i < 32; i++) manager.addGridPatternGroupDefinition(single);
+        manager.setPatternChapterStarts(17, 100_000);
+        final int exact = View.MeasureSpec.makeMeasureSpec(BREADTH, View.MeasureSpec.EXACTLY);
+        manager.measure(mViewport, exact, exact);
+        assertThat(manager.getIndexedCellStart(manager.getCellCount()))
+                .isEqualTo((long) LAST * BREADTH);
+
+        mViewport.mBreadthReads = 0;
+        rows.setCount(100_005);
+        assertThat(manager.getIndexedCellStart(manager.getCellCount()))
+                .isEqualTo(100_005L * BREADTH);
+        assertThat(mViewport.mBreadthReads).isOne();
+        mViewport.resize(2 * BREADTH);
+        assertThat(manager.getIndexedCellStart(manager.getCellCount()))
+                .isEqualTo(100_005L * 2 * BREADTH);
     }
 
     @Test

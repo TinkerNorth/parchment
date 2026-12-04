@@ -31,6 +31,17 @@ public enum Preset {
             example(ViewKind.gridPatternView, OrientationOption.horizontal)
                     .ratio(RatioOption.inverseGolden)
                     .pattern(PatternOption.mosaic)),
+    chapterMosaics(
+            Group.views,
+            R.string.preset_chapter_mosaics,
+            R.string.preset_chapter_mosaics_description,
+            R.drawable.atlas_spruce,
+            example(ViewKind.gridPatternView, OrientationOption.vertical)
+                    .ratio(RatioOption.inverseGolden)
+                    .snapToPosition(true)
+                    .snapPosition(SnapPositionOption.start)
+                    .scrollWithinContent(true)
+                    .pattern(PatternOption.mosaic)),
     adaptiveGrid(
             Group.views,
             R.string.preset_adaptive_grid,

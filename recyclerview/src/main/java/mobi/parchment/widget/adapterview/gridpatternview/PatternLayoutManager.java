@@ -14,6 +14,8 @@ import android.view.accessibility.AccessibilityEvent;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -23,7 +25,18 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
     private final boolean mVertical;
-    private final PatternSequence mPattern;
+    private final int mSpacing;
+    private final float mRatio;
+    private final List<GridPatternGroupDefinition> mDefinitions;
+    private final PatternGeometry[] mGeometry;
+    private final PatternChapterIndex.Template mTemplate;
+    private int[] mChapterStarts = {};
+    private int[] mLaidOutStarts;
+    private PatternChapterIndex mRequestedIndex;
+    private PatternChapterIndex mLayoutIndex;
+    private PatternChapterIndex.MeasuredTemplate mMeasuredTemplate;
+    private PatternChapterIndex.Pixels mPixels;
+    private int mBreadth = -1;
     private final BitSet mVisible = new BitSet();
     private final Rect mDecor = new Rect();
     private long mOffset;
@@ -44,7 +57,80 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             throw new IllegalArgumentException("Unknown scroll orientation");
         }
         mVertical = orientation == RecyclerView.VERTICAL;
-        mPattern = new PatternSequence(mVertical, spacing, ratio, groups);
+        if (spacing < 0
+                || Float.isNaN(ratio)
+                || Float.isInfinite(ratio)
+                || ratio <= 0
+                || groups.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Supply a pattern, nonnegative spacing and a positive finite ratio");
+        }
+        mSpacing = spacing;
+        mRatio = ratio;
+        mDefinitions = new ArrayList<>(groups.size());
+        for (final GridPatternGroupDefinition group : groups) {
+            final GridPatternGroupDefinition snapshot =
+                    new GridPatternGroupDefinition(group, mVertical);
+            if (snapshot.getNumberOfItems() == 0)
+                throw new IllegalArgumentException("Pattern groups must contain drawable tiles");
+            mDefinitions.add(snapshot);
+        }
+        mGeometry = new PatternGeometry[mDefinitions.size()];
+        mTemplate = new PatternChapterIndex.Template(mVertical, mDefinitions);
+    }
+
+    /**
+     * Restarts the pattern at each supplied adapter position. Position zero is implicit. Supply
+     * increasing nonnegative positions, or no positions to restore one continuous pattern.
+     * Positions beyond the current data become active as the adapter grows. Publish the new starts
+     * with the adapter's data before notifying RecyclerView of an edit.
+     */
+    public void setPatternChapterStarts(final int... starts) {
+        final int[] snapshot = PatternChapterIndex.copyStarts(starts);
+        if (Arrays.equals(mChapterStarts, snapshot)) return;
+        mChapterStarts = snapshot;
+        mRequestedIndex = null;
+        requestLayout();
+    }
+
+    private PatternChapterIndex requestedIndex(final int count) {
+        if (mLayoutIndex != null
+                && mLaidOutStarts == mChapterStarts
+                && mLayoutIndex.itemCount() == count) return mLayoutIndex;
+        if (mRequestedIndex == null || mRequestedIndex.itemCount() != count) {
+            mRequestedIndex = new PatternChapterIndex(mTemplate, mChapterStarts, count);
+        }
+        return mRequestedIndex;
+    }
+
+    private void measurePattern(final int breadth) {
+        final PatternChapterIndex index = requestedIndex(mCount);
+        if (mLayoutIndex == index && mBreadth == breadth) return;
+        if (mBreadth != breadth) {
+            mBreadth = breadth;
+            for (int i = 0; i < mDefinitions.size(); i++) {
+                mGeometry[i] = mDefinitions.get(i).geometry(breadth, mSpacing, mRatio);
+            }
+            mMeasuredTemplate = mTemplate.measure(mGeometry, mSpacing);
+        }
+        mLayoutIndex = index;
+        mLaidOutStarts = mChapterStarts;
+        mPixels = index.measure(mMeasuredTemplate);
+    }
+
+    private GridPatternGroupDefinition definition(
+            final PatternChapterIndex index, final int group) {
+        return mDefinitions.get(index.definitionIndex(group));
+    }
+
+    private PatternGeometry geometry(final int group) {
+        return mGeometry[mLayoutIndex.definitionIndex(group)];
+    }
+
+    private long tileStart(final int position) {
+        final int group = mLayoutIndex.groupForPosition(position);
+        return mPixels.start(group)
+                + geometry(group).tile(position - mLayoutIndex.first(group)).mStart;
     }
 
     @Override
@@ -77,6 +163,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         detachAndScrapAttachedViews(recycler);
         mCount = state.getItemCount();
         if (mCount == 0) {
+            mLayoutIndex = null;
+            mRequestedIndex = null;
+            mLaidOutStarts = null;
+            mPixels = null;
             mContent = 0;
             mOffset = 0;
             return;
@@ -85,15 +175,15 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 mVertical
                         ? getWidth() - getPaddingLeft() - getPaddingRight()
                         : getHeight() - getPaddingTop() - getPaddingBottom();
-        mPattern.measure(Math.max(0, breadth));
-        mContent = mPattern.size(mCount);
+        measurePattern(Math.max(0, breadth));
+        mContent = mPixels.start(mLayoutIndex.groupCount()) - mSpacing;
         final int last = mCount - 1;
         if (mPendingPosition != RecyclerView.NO_POSITION) {
-            mOffset = clamp(mPattern.tileStart(Math.min(last, mPendingPosition)));
+            mOffset = clamp(tileStart(Math.min(last, mPendingPosition)));
             mPendingPosition = RecyclerView.NO_POSITION;
         } else {
             final int anchor = Math.min(last, mAnchor);
-            mOffset = clamp(mPattern.start(mPattern.groupForPosition(anchor)) + mRemainder);
+            mOffset = clamp(mPixels.start(mLayoutIndex.groupForPosition(anchor)) + mRemainder);
         }
         fill(recycler, mOffset, mOffset + viewport());
         rememberAnchor();
@@ -105,14 +195,13 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private int currentGroup() {
-        final int last = mPattern.groupForPosition(mCount - 1);
-        return mPattern.groupForPixel(mOffset, last);
+        return mPixels.groupForPixel(mOffset);
     }
 
     private void rememberAnchor() {
         final int group = currentGroup();
-        mAnchor = mPattern.first(group);
-        mRemainder = mOffset - mPattern.start(group);
+        mAnchor = mLayoutIndex.first(group);
+        mRemainder = mOffset - mPixels.start(group);
     }
 
     @Override
@@ -155,15 +244,22 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             registry.addPosition(Math.min(itemCount - 1, target), 0);
             return;
         }
-        final int group = mPattern.groupForPosition(Math.min(itemCount - 1, mAnchor));
-        final int first = mPattern.first(group);
-        final int leading = mPattern.leadingTile(group, mPattern.count(group, itemCount));
-        final int previous = mPattern.leadingTile(group, leading);
+        final PatternChapterIndex index = requestedIndex(itemCount);
+        final int group = index.groupForPosition(Math.min(itemCount - 1, mAnchor));
+        final int first = index.first(group);
+        final GridPatternGroupDefinition definition = definition(index, group);
+        final int leading = definition.getFirstGridGroupPosition(index.count(group));
+        final int previous = definition.getFirstGridGroupPosition(leading);
         if (previous >= 0
-                && mPattern.startLine(group, previous) == mPattern.startLine(group, leading)) {
+                && startLine(definition.itemAt(previous))
+                        == startLine(definition.itemAt(leading))) {
             registry.addPosition(first + previous, 0);
         }
         registry.addPosition(first + leading, 0);
+    }
+
+    private int startLine(final GridPatternItemDefinition tile) {
+        return mVertical ? tile.getTop() : tile.getLeft();
     }
 
     @Override
@@ -177,6 +273,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || mCount == 0
                 || state.isPreLayout()
                 || state.getItemCount() != mCount
+                || mLaidOutStarts != mChapterStarts
                 || mPendingPosition != RecyclerView.NO_POSITION) return;
         final int size = viewport();
         final boolean forward = distance > 0;
@@ -184,9 +281,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final long low = forward ? edge : Math.max(0, edge - size);
         final long high = forward ? Math.min(mContent, edge + size) : edge;
         if (low >= high) return;
-        final int last = mPattern.groupForPosition(mCount - 1);
-        final int front = mPattern.groupForPixel(low, last);
-        final int back = mPattern.groupForPixel(high - 1, last);
+        final int front = mPixels.groupForPixel(low);
+        final int back = mPixels.groupForPixel(high - 1);
         for (int group = forward ? front : back;
                 group >= front && group <= back;
                 group += forward ? 1 : -1) {
@@ -200,10 +296,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final long high,
             final boolean forward,
             final LayoutPrefetchRegistry registry) {
-        final long start = mPattern.start(group);
-        final PatternGeometry geometry = mPattern.geometry(group);
-        geometry.intersecting(low - start, high - start, mPattern.count(group, mCount), mVisible);
-        final int first = mPattern.first(group);
+        final long start = mPixels.start(group);
+        final PatternGeometry geometry = geometry(group);
+        geometry.intersecting(low - start, high - start, mLayoutIndex.count(group), mVisible);
+        final int first = mLayoutIndex.first(group);
         long nearest = Long.MAX_VALUE;
         int candidate = RecyclerView.NO_POSITION;
         int neighbor = RecyclerView.NO_POSITION;
@@ -232,10 +328,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     boolean isPositionVisible(final int position) {
         if (position < 0 || position >= mCount) return false;
-        final int group = mPattern.groupForPosition(position);
+        final int group = mLayoutIndex.groupForPosition(position);
         final PatternGeometry.Tile tile =
-                mPattern.geometry(group).tile(position - mPattern.first(group));
-        final long start = mPattern.start(group) - mOffset;
+                geometry(group).tile(position - mLayoutIndex.first(group));
+        final long start = mPixels.start(group) - mOffset;
         return start + tile.mEnd > 0 && start + tile.mStart < viewport();
     }
 
@@ -243,19 +339,19 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final RecyclerView.Recycler recycler, final long windowStart, final long windowEnd) {
         if (viewport() == 0) return;
         int child = 0;
-        final int last = mPattern.groupForPosition(mCount - 1);
-        int group = mPattern.groupForPixel(windowStart, last);
+        final int last = mLayoutIndex.groupCount() - 1;
+        int group = mPixels.groupForPixel(windowStart);
         while (true) {
-            final long groupStart = mPattern.start(group);
+            final long groupStart = mPixels.start(group);
             final long start = groupStart - mOffset;
             if (groupStart >= windowEnd) break;
-            final PatternGeometry geometry = mPattern.geometry(group);
+            final PatternGeometry geometry = geometry(group);
             geometry.intersecting(
                     windowStart - groupStart,
                     windowEnd - groupStart,
-                    mPattern.count(group, mCount),
+                    mLayoutIndex.count(group),
                     mVisible);
-            final int first = mPattern.first(group);
+            final int first = mLayoutIndex.first(group);
             for (int index = mVisible.nextSetBit(0);
                     index >= 0;
                     index = mVisible.nextSetBit(index + 1)) {
@@ -322,7 +418,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public PointF computeScrollVectorForPosition(final int position) {
         if (mCount == 0) return null;
         final int target = Math.max(0, Math.min(mCount - 1, position));
-        final int direction = Long.compare(mPattern.tileStart(target), mOffset);
+        final int direction = Long.compare(tileStart(target), mOffset);
         return new PointF(mVertical ? 0 : direction, mVertical ? direction : 0);
     }
 
@@ -402,13 +498,30 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public int getRowCountForAccessibility(
             final RecyclerView.Recycler recycler, final RecyclerView.State state) {
-        return mPattern.collectionSize(state.getItemCount(), mVertical);
+        return collectionSize(state.getItemCount(), mVertical);
     }
 
     @Override
     public int getColumnCountForAccessibility(
             final RecyclerView.Recycler recycler, final RecyclerView.State state) {
-        return mPattern.collectionSize(state.getItemCount(), !mVertical);
+        return collectionSize(state.getItemCount(), !mVertical);
+    }
+
+    private PatternChapterIndex accessibilityIndex(final int count) {
+        // Attached views still belong to the last layout until RecyclerView applies the update.
+        return mLayoutIndex != null && mLayoutIndex.itemCount() == count
+                ? mLayoutIndex
+                : requestedIndex(count);
+    }
+
+    private int collectionSize(final int count, final boolean along) {
+        if (count == 0) return 0;
+        final PatternChapterIndex index = accessibilityIndex(count);
+        return along ? bounded(index.line(index.groupCount())) : index.breadth();
+    }
+
+    private static int bounded(final long coordinate) {
+        return (int) Math.min(Integer.MAX_VALUE, coordinate);
     }
 
     @Override
@@ -419,11 +532,13 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final AccessibilityNodeInfoCompat info) {
         final int position = getPosition(host);
         if (position < 0 || position >= state.getItemCount()) return;
-        final int group = mPattern.groupForPosition(position);
-        final long line = mPattern.line(group);
-        final GridPatternItemDefinition tile = mPattern.item(group, position);
-        final int row = PatternSequence.bounded((mVertical ? line : 0L) + tile.getTop());
-        final int column = PatternSequence.bounded((mVertical ? 0L : line) + tile.getLeft());
+        final PatternChapterIndex index = accessibilityIndex(state.getItemCount());
+        final int group = index.groupForPosition(position);
+        final long line = index.line(group);
+        final GridPatternItemDefinition tile =
+                definition(index, group).itemAt(position - index.first(group));
+        final int row = bounded((mVertical ? line : 0L) + tile.getTop());
+        final int column = bounded((mVertical ? 0L : line) + tile.getLeft());
         info.setCollectionItemInfo(
                 AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
                         row, tile.getHeight(), column, tile.getWidth(), false, host.isSelected()));
@@ -485,20 +600,20 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     long snapDistance(final int position) {
         if (position < 0 || position >= mCount) return 0;
-        final int group = mPattern.groupForPosition(position);
-        if (group == mPattern.groupForPosition(mCount - 1) && mOffset == clamp(mContent)) return 0;
-        return clamp(mPattern.start(group)) - mOffset;
+        final int group = mLayoutIndex.groupForPosition(position);
+        if (group == mLayoutIndex.groupCount() - 1 && mOffset == clamp(mContent)) return 0;
+        return clamp(mPixels.start(group)) - mOffset;
     }
 
     int flingTarget(final int direction) {
         if (mCount == 0 || direction == 0) return RecyclerView.NO_POSITION;
         final int group = currentGroup();
-        final int last = mPattern.groupForPosition(mCount - 1);
+        final int last = mLayoutIndex.groupCount() - 1;
         if (direction > 0) {
             if (group == last || mOffset == clamp(mContent)) return RecyclerView.NO_POSITION;
-            return mPattern.first(group + 1);
+            return mLayoutIndex.first(group + 1);
         }
-        if (mOffset > mPattern.start(group)) return mPattern.first(group);
-        return group == 0 ? RecyclerView.NO_POSITION : mPattern.first(group - 1);
+        if (mOffset > mPixels.start(group)) return mLayoutIndex.first(group);
+        return group == 0 ? RecyclerView.NO_POSITION : mLayoutIndex.first(group - 1);
     }
 }

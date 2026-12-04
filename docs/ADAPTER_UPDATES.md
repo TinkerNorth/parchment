@@ -17,6 +17,8 @@ When a structural edit preserves every drawn row, its view type and the windowâ€
 
 In a regular grid with a span lookup, a content edit can also change which items share a row or column. For example, when an ordinary card becomes full-width, send a change notification for that card. The grid can reuse the indexed spans before the earliest affected position. If a change influences spans at earlier positions too, include them in the notification or use `notifyDataSetChanged()`. [Per-item grid spans](USAGE.md#xml-attributes)
 
+A patterned gallery can keep its chapter-opening tiles when a data edit moves the boundaries. After editing the backing data, call `setPatternChapterStarts` with the new adapter positions before the range or data-set notification. An edit inside a chapter that leaves the starts in place needs only its usual notification. [Chapter boundaries](USAGE.md#restarting-a-mosaic-at-chapter-boundaries)
+
 Stable-ID adapters also save the scroll anchorâ€™s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable. Adapters with their own index can implement `StableIdLookup.positionForStableId(long)`. Return the position in the current snapshot, or `-1` for an absent ID. Parchment checks a positive hint against the adapter and falls back to a scan if it refers to a different row or is outside the adapter.
 
 ## Asynchronous snapshots
