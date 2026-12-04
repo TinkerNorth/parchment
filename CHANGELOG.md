@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- `JustifiedGridView` groups photos into full-width rows using adapter-provided aspect ratios and a preferred row height. The **Justified prints** sample shows how the rows regroup when the gallery resizes.
 - `MasonryGridView` lays out a vertical gallery in fixed columns. Each photo takes its height from the adapter’s aspect ratio and starts in the shortest column. The sample catalog includes **Masonry prints**.
 - Patterned collections can restart their tile sequence at chapter boundaries with `setPatternChapterStarts` on `GridPatternView` and the RecyclerView `PatternLayoutManager`. The **Chapter mosaics** sample shows Winter’s opening tile staying featured as Autumn gains or loses a print.
 - Regular grids support per-item spans through `GridView.setSpanSizeLookup`. A section heading can fill the current row or column and a featured card can reserve several lanes in fixed or adaptive grids. The sample catalog includes **Featured prints**.

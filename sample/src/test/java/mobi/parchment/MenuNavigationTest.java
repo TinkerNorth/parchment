@@ -336,6 +336,41 @@ public class MenuNavigationTest {
                 .contains("MasonryGridView", "parchment_numberOfViewsPerCell=\"2\"");
     }
 
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void justifiedPrintsFitTheRowAndRegroupWhenTheGalleryNarrows() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Justified prints").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final ViewGroup gallery = demo.findViewById(R.id.parchment_view);
+        resizeGallery(gallery, 430);
+        final int wideCount = checkFirstPhotoRow(gallery);
+        assertThat(wideCount).isGreaterThan(1);
+        resizeGallery(gallery, 225);
+        assertThat(checkFirstPhotoRow(gallery)).isLessThan(wideCount);
+        assertThat(showXml(demo)).contains("JustifiedGridView", "parchment_targetRowHeight=");
+    }
+
+    private static int checkFirstPhotoRow(final ViewGroup gallery) {
+        final View first = gallery.getChildAt(0);
+        int end = gallery.getPaddingLeft();
+        int count = 0;
+        for (int i = 0; i < gallery.getChildCount(); i++) {
+            final View photo = gallery.getChildAt(i);
+            if (photo.getTop() != first.getTop()) break;
+            assertThat(photo.getHeight()).isEqualTo(first.getHeight());
+            assertThat(photo.getLeft()).isEqualTo(count == 0 ? end : end + 8);
+            end = photo.getRight();
+            count++;
+        }
+        assertThat(end).isEqualTo(gallery.getWidth() - gallery.getPaddingRight());
+        return count;
+    }
+
     private static String showXml(final DemoActivity demo) {
         demo.findViewById(R.id.demo_show_xml).performClick();
         final Dialog dialog = ShadowDialog.getLatestDialog();

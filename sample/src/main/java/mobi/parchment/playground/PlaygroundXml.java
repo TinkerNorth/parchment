@@ -7,6 +7,7 @@ import android.content.res.Resources;
 import android.util.TypedValue;
 import java.util.Locale;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
 
 public final class PlaygroundXml {
@@ -36,10 +37,16 @@ public final class PlaygroundXml {
         return xml.toString();
     }
 
-    public static String masonry(final PlaygroundOptions options, final Resources resources) {
+    public static String photoGrid(final Preset preset, final Resources resources) {
+        final PlaygroundOptions options = preset.getOptions();
         final StringBuilder xml = new StringBuilder();
-        appendOpeningTag(xml, MasonryGridView.class.getName());
-        parchment(xml, "numberOfViewsPerCell", options.getViewsPerCell().getXmlValue());
+        if (preset == Preset.justifiedPrints) {
+            appendOpeningTag(xml, JustifiedGridView.class.getName());
+            parchment(xml, "targetRowHeight", dp(resources, R.dimen.justified_print_row_height));
+        } else {
+            appendOpeningTag(xml, MasonryGridView.class.getName());
+            parchment(xml, "numberOfViewsPerCell", options.getViewsPerCell().getXmlValue());
+        }
         parchment(
                 xml,
                 "cellSpacing",

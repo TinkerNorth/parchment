@@ -162,9 +162,7 @@ public final class DemoActivity extends Activity {
         final LayoutInflater inflater = LayoutInflater.from(themedContext);
         final ViewKind viewKind = options.getViewKind();
         final int layout =
-                preset == Preset.masonryPrints
-                        ? R.layout.demo_masonry_grid
-                        : viewKind.getLayoutResourceId();
+                preset == null ? viewKind.getLayoutResourceId() : preset.getLayoutResourceId();
         inflater.inflate(layout, container, true);
         if (viewKind == ViewKind.gridPatternView) {
             addPattern(container, options.getPattern());
@@ -180,7 +178,7 @@ public final class DemoActivity extends Activity {
 
     private BaseAdapter createAdapter(
             final PlaygroundOptions options, final Preset preset, final Bundle state) {
-        if (preset == Preset.masonryPrints) {
+        if (preset != null && preset.usesPhotoRatios()) {
             return new CoastAdapter(getResources(), R.layout.list_item_gridpatternview_picture);
         }
         final int layout =
@@ -205,8 +203,8 @@ public final class DemoActivity extends Activity {
 
     private Dialog createXmlDialog(final PlaygroundOptions options, final Preset preset) {
         final String layout =
-                preset == Preset.masonryPrints
-                        ? PlaygroundXml.masonry(options, getResources())
+                preset != null && preset.usesPhotoRatios()
+                        ? PlaygroundXml.photoGrid(preset, getResources())
                         : PlaygroundXml.of(options, getResources());
         String xml =
                 preset == Preset.featuredPrints
