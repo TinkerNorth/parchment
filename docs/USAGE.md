@@ -66,6 +66,27 @@ gallery.setOptions(new ParallaxOptions.Builder().sceneMap(chapters).build());
 
 A keyed map requires stable IDs on both adapters. Duplicate keys, opposite scroll axes and conflicting landmarks raise configuration errors. A temporarily absent key or unavailable exact distance displays stage fill until a later layout can resolve it.
 
+### AndroidX foreground
+
+The optional `parchment-recyclerview` artifact supplies `mobi.parchment.widget.adapterview.RecyclerParallaxView`. Add a native Parchment collection as the background and an AndroidX RecyclerView with a finite `PatternLayoutManager` on the same axis as the foreground. The foreground keeps its adapter, holders, scrolling, touch, keyboard focus and accessibility actions. Give it a view ID for normal RecyclerView state restoration.
+
+```java
+final RecyclerParallaxView stage = findViewById(R.id.recycler_gallery);
+foreground.setLayoutManager(patternLayoutManager);
+foreground.setAdapter(notes);
+background.setAdapter(prints);
+stage.setPlanes(background, foreground);
+stage.setOptions(new ParallaxOptions.Builder()
+        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+        .alignment(ParallaxOptions.Alignment.START)
+        .sceneMap(new ParallaxSceneMap(noteIds, matchingPrintIds))
+        .build());
+```
+
+For keyed pairing, enable stable IDs on both adapters. Each key is the ID of the first item in its pattern group, band or list row. The parallel arrays match independent adapter orders. In Tidal atlas, **Shoreline field log** opens at Red Wharf, the fourth print in the catalog. The foreground button opens that print’s observation and field marks. Activity recreation restores the RecyclerView’s position and the stage derives the corresponding print again.
+
+The bridge projects from a committed layout in an attached window. `PatternSnapHelper` registers at the padded start. The default for free scrolling is center alignment. Set an explicit alignment when using a custom snap policy. Passing null to `setPlanes` removes that plane. Switching the foreground to an unsupported layout manager leaves the foreground usable and suspends background projection until a compatible layout commits.
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
@@ -432,7 +453,7 @@ The catalog includes examples for the standalone layouts, adaptive grids, per-it
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
-**Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. The gallery respects Android’s reduced-motion setting.
+**Tidal atlas** opens five illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. Shoreline field log pairs an actionable RecyclerView route with a separately ordered print catalog. The gallery respects Android’s reduced-motion setting.
 
 **Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
 

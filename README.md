@@ -72,9 +72,9 @@ or scroll callbacks, see the [usage and XML attribute guide](docs/USAGE.md).
 
 ## Paired parallax
 
-`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. [Usage and configuration](docs/USAGE.md#paired-parallax)
+`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. The optional `RecyclerParallaxView` pairs an AndroidX patterned foreground with a native Parchment background. [Native pairing](docs/USAGE.md#paired-parallax) · [AndroidX foreground](docs/USAGE.md#androidx-foreground)
 
-Open **Tidal atlas** in the sample app and use **Choose a walk** to explore four fixed examples. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time.
+Open **Tidal atlas** in the sample app and use **Choose a walk** to explore five fixed examples. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time. Shoreline field log uses an AndroidX RecyclerView to open field notes and moves the native atlas prints in route order.
 
 ![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
 

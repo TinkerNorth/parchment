@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- `RecyclerParallaxView` pairs a finite patterned RecyclerView foreground with a native Parchment background. **Shoreline field log** in Tidal atlas follows field notes in route order and shows each location’s print from a separate catalog.
 - Changing a native or RecyclerView section layout now preserves the active tile’s viewport edge, selection and focus within the new scroll range. **Gallery sections** switches between the chapter layouts and a contact sheet.
 - Sections can reserve real adapter rows for an in-flow header and footer, and draw a background or overlay across their visible area on both patterned hosts. The **Chapter field guide** sample opens each chapter’s notes from its footer.
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
