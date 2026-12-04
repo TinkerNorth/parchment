@@ -16,6 +16,24 @@ public final class ParallaxProjectionTest {
     private final Plane mArt = new Plane(300, 20, 300, 600, 120, 480, 300);
 
     @Test
+    public void snapProjectionUsesTheSameFractionsAtEachPlanesOwnPaddedSize() {
+        final Plane front = new Plane(300, 0, 80, 80, 80, 80, 80, 80);
+        final Plane back = new Plane(200, 0, 120, 120, 120, 120, 120, 120);
+        front.mCustom = new SnapAlignment(.25, .5, 6);
+        final ParallaxOptions snap =
+                new ParallaxOptions.Builder().edges(ParallaxOptions.Edges.GUTTERS).build();
+        assertEquals(124, scroll(front, back, 39, snap));
+        assertEquals(56, mProjection.mReadingLine);
+        final ParallaxOptions start =
+                new ParallaxOptions.Builder()
+                        .edges(ParallaxOptions.Edges.GUTTERS)
+                        .alignment(ParallaxOptions.Alignment.START)
+                        .build();
+        assertEquals(120, scroll(front, back, 80, start));
+        assertEquals(0, mProjection.mReadingLine);
+    }
+
+    @Test
     public void fiveUnequalScenesMatchIndependentOracleAtEveryPixelInBothDirections() {
         final long[] positions = {0, 260, 520, 760, 1050, 1340};
         final long[] scrolls = {0, 470, 850, 850, 1170, 1580};
@@ -442,6 +460,12 @@ public final class ParallaxProjectionTest {
         int mKeyReads;
         long mGeneration;
         SnapPosition mNativeBound;
+        SnapAlignment mCustom;
+
+        @Override
+        public SnapAlignment snapAlignment() {
+            return mCustom;
+        }
 
         Plane(final int viewport, final int gap, final int... extents) {
             mViewport = viewport;

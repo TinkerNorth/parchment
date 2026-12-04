@@ -25,6 +25,10 @@ final class ParallaxProjection {
         /** Start-to-start distance between two ordered cells in one occurrence. */
         long distance(int first, int last, boolean traverse);
 
+        default SnapAlignment snapAlignment() {
+            return null;
+        }
+
         default SnapPosition boundAlignment(final SnapPosition fallback) {
             return fallback;
         }
@@ -90,6 +94,7 @@ final class ParallaxProjection {
     private Plane mBackground;
     private ParallaxOptions mOptions;
     private SnapPosition mAlignment;
+    private SnapAlignment mCustomAlignment;
     private boolean mReduced;
     private ParallaxSceneMap mMap;
     private Plane mMappedForeground;
@@ -134,7 +139,11 @@ final class ParallaxProjection {
                 reducedMotion || options.mPresentation == ParallaxOptions.Presentation.ONE_SCENE;
         mWrap = foreground.circular() && options.mSeam == ParallaxOptions.Seam.WRAP;
         mAlignment = alignment(options.mAlignment, effectiveAlignment);
-        mReadingLine = (int) -aligned(0, background.viewport(), mAlignment);
+        mCustomAlignment =
+                options.mAlignment == ParallaxOptions.Alignment.SNAP
+                        ? foreground.snapAlignment()
+                        : null;
+        mReadingLine = (int) -aligned(0, background.viewport(), mAlignment, mCustomAlignment);
         mScene = -1;
         if (foregroundCell < 0
                 || foregroundCell >= foreground.count()
@@ -176,7 +185,11 @@ final class ParallaxProjection {
     }
 
     private static long aligned(
-            final long extent, final int viewport, final SnapPosition alignment) {
+            final long extent,
+            final int viewport,
+            final SnapPosition alignment,
+            final SnapAlignment custom) {
+        if (custom != null) return -custom.start(viewport, extent);
         final long difference = extent - viewport;
         switch (alignment) {
             case start:
@@ -279,7 +292,7 @@ final class ParallaxProjection {
         out.mTarget = target(first);
         out.mExtent = distance + lastExtent;
         final int viewport = mForeground.viewport();
-        out.mAligned = start + aligned(out.mExtent, viewport, mAlignment);
+        out.mAligned = start + aligned(out.mExtent, viewport, mAlignment, mCustomAlignment);
         final boolean pan =
                 out.mExtent > viewport && mOptions.mInterior == ParallaxOptions.Interior.PAN;
         out.mEntry = pan ? start : out.mAligned;
@@ -407,13 +420,25 @@ final class ParallaxProjection {
         final boolean bound = mForeground.boundsToContent();
         final SnapPosition nativeSnap = mForeground.boundAlignment(snap);
         final long begin =
-                start - prefix + (bound ? 0 : aligned(firstExtent, viewport, nativeSnap));
+                start
+                        - prefix
+                        + (bound
+                                ? 0
+                                : aligned(
+                                        firstExtent,
+                                        viewport,
+                                        nativeSnap,
+                                        mForeground.snapAlignment()));
         final long end =
                 start
                         + suffix
                         + (bound
                                 ? lastExtent - viewport
-                                : aligned(lastExtent, viewport, nativeSnap));
+                                : aligned(
+                                        lastExtent,
+                                        viewport,
+                                        nativeSnap,
+                                        mForeground.snapAlignment()));
         if (begin >= end) return true;
         registerEndpoint(begin, 0, 0, Pose.CONTENT_START, true);
         registerEndpoint(end, mBackground.count() - 1, last, Pose.CONTENT_END, false);
@@ -447,7 +472,7 @@ final class ParallaxProjection {
             if (pose == Pose.ENTRY) return 0;
             if (pose == Pose.EXIT) return travel;
         }
-        return aligned(extent, mBackground.viewport(), mAlignment);
+        return aligned(extent, mBackground.viewport(), mAlignment, mCustomAlignment);
     }
 
     private boolean hold(final Stop stop) {
