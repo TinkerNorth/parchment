@@ -6,8 +6,10 @@ package mobi.parchment.widget.adapterview;
 import android.os.Parcel;
 import android.os.Parcelable;
 
-/** Saved viewport and selection for an adapter that exposes stable row IDs. */
+/** Saved item anchors and optional stable identities for an adapter viewport. */
 public final class StableLayoutManagerState extends LayoutManagerState<Object> {
+    private static final int POSITION_WITHOUT_ID = -2;
+
     private final UpdateTarget mAnchor;
     private final UpdateTarget mSelection;
     private final UpdateTarget mFocus;
@@ -73,8 +75,13 @@ public final class StableLayoutManagerState extends LayoutManagerState<Object> {
     }
 
     private static void writeTarget(final Parcel parcel, final UpdateTarget target) {
-        if (target == null || target.getId() == null) {
+        if (target == null) {
             parcel.writeInt(LayoutManager.INVALID_POSITION);
+            return;
+        }
+        if (target.getId() == null) {
+            parcel.writeInt(POSITION_WITHOUT_ID);
+            parcel.writeInt(target.getPosition());
             return;
         }
         parcel.writeInt(target.getPosition());
@@ -84,6 +91,7 @@ public final class StableLayoutManagerState extends LayoutManagerState<Object> {
     private static UpdateTarget readTarget(final Parcel parcel) {
         final int position = parcel.readInt();
         if (position == LayoutManager.INVALID_POSITION) return null;
+        if (position == POSITION_WITHOUT_ID) return new UpdateTarget(parcel.readInt(), null);
         return new UpdateTarget(position, parcel.readLong());
     }
 

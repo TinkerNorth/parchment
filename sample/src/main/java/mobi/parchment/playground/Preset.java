@@ -31,6 +31,12 @@ public enum Preset {
             example(ViewKind.gridPatternView, OrientationOption.horizontal)
                     .ratio(RatioOption.inverseGolden)
                     .pattern(PatternOption.mosaic)),
+    adaptiveGrid(
+            Group.views,
+            R.string.preset_adaptive_grid,
+            R.string.preset_adaptive_grid_description,
+            R.drawable.atlas_pool,
+            example(ViewKind.gridView, OrientationOption.vertical).adaptiveLanes(true)),
     viewPager(
             Group.features,
             R.string.preset_view_pager,

@@ -32,6 +32,7 @@
     </declare-styleable>
 
     <declare-styleable name="GridView">
+        <attr name="parchment_minLaneSize" format="dimension" />
         <attr name="parchment_numberOfViewsPerCell" format="integer"/>
         <attr name="parchment_gravity">
             <flag name="left" value="0x02"/>

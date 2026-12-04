@@ -553,7 +553,30 @@ items need to span different numbers of rows or columns.
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `parchment_numberOfViewsPerCell` | integer | Views per row (vertical) or column (horizontal) |
+| `parchment_minLaneSize` | dimension | Choose the lane count from the available width (vertical) or height (horizontal). Takes precedence over the fixed count. |
 | `parchment_gravity` | `left`, `right`, `top`, `bottom` flags | Where shorter views sit inside a wrapping cell |
+
+**Adaptive grids.** Give a regular grid a minimum lane size to fit more columns or rows as its own window or pane grows.
+
+```xml
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp"
+    parchment:parchment_orientation="vertical"
+    parchment:parchment_cellSpacing="12dp"
+    parchment:parchment_minLaneSize="120dp" />
+```
+
+At mdpi, this grid fits two columns at 415 dp wide. At 416 dp it fits exactly three 120 dp lanes, two 12 dp gaps and 32 dp of padding. A horizontal grid applies the same calculation to its height. The minimum controls the number of lanes. Each child still uses its own layout parameters and the grid's gravity, so a card with a fixed width can be narrower than its lane. A short final band uses the same lane capacity as a full band.
+
+The grid uses the cross-axis space offered during measurement, including an `AT_MOST` cap for `wrap_content`. With an unbounded cross axis, or less room than one lane, it uses one lane. Adaptive mode requires a positive minimum and nonnegative cell spacing. To switch policies in code, call `grid.setMinLaneSize(minimumPixels)` or `grid.setFixedLaneCount(count)`. Read `grid.getResolvedLaneCount()` after measurement to get the effective count. If the app chooses its sizing policy at runtime, reapply that choice when recreating the view.
+
+When resizing changes the count, Parchment keeps a visible focused item or the leading visible item anchored within the new grouping, subject to the content bounds and the configured snap. A parallax grid still treats each band as one scene. Resizing can change the first item in a band and therefore its scene key. [Paired layouts](#paired-parallax)
+
+Open **Adaptive grid** in the sample app and resize or rotate it to see the same prints reflow.
 
 GridPatternView:
 

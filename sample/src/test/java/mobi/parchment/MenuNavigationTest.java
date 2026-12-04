@@ -195,6 +195,34 @@ public class MenuNavigationTest {
         throw new AssertionError("Missing catalog entry " + title);
     }
 
+    @Test
+    @Config(qualifiers = "mdpi")
+    public void adaptiveGalleryReflowsAtTheAdvertisedMinimumAndExportsItsXml() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Adaptive grid").performClick();
+        final Intent example = shadowOf(menu).getNextStartedActivity();
+        final DemoActivity demo =
+                Robolectric.buildActivity(DemoActivity.class, example).setup().get();
+        final ViewGroup gallery = demo.findViewById(R.id.parchment_view);
+        final int padding = gallery.getPaddingLeft() + gallery.getPaddingRight();
+        final int threeColumns = padding + 3 * 120 + 2 * 8;
+        resizeGallery(gallery, threeColumns - 1);
+        assertThat(gallery.getChildAt(2).getTop()).isGreaterThan(gallery.getChildAt(0).getTop());
+        resizeGallery(gallery, threeColumns);
+        assertThat(gallery.getChildAt(2).getTop()).isEqualTo(gallery.getChildAt(0).getTop());
+        assertThat(showXml(demo))
+                .contains("parchment_minLaneSize=\"120dp\"")
+                .doesNotContain("parchment_numberOfViewsPerCell");
+    }
+
+    private static void resizeGallery(final ViewGroup gallery, final int width) {
+        final int height = 640;
+        gallery.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        gallery.layout(0, 0, width, height);
+    }
+
     private static String showXml(final DemoActivity demo) {
         demo.findViewById(R.id.demo_show_xml).performClick();
         final Dialog dialog = ShadowDialog.getLatestDialog();

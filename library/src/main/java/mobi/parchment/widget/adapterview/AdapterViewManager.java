@@ -399,7 +399,7 @@ public class AdapterViewManager {
         final boolean retain =
                 generation == bindingGeneration()
                         && canKeepBinding(entry)
-                        && remapUnchanged(entry, update, generation);
+                        && (update == null || remapUnchanged(entry, update, generation));
         if (generation != bindingGeneration()) {
             releaseBound(entry.mView);
             return;

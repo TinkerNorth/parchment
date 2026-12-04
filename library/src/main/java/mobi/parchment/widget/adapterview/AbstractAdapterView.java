@@ -50,6 +50,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private ItemGestures mItemGestures;
     private SceneHost mSceneHost;
     private boolean mPassive;
+    private boolean mDiscardTouchUntilDown;
     private ItemTransitions mItemTransitions;
     private CollectionNavigation mNavigation;
     private CollectionAccessibility mAccessibility;
@@ -149,7 +150,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected abstract AdapterViewInitializer<Cell> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet);
 
-    final LayoutManager<Cell> sceneLayout() {
+    protected final LayoutManager<Cell> sceneLayout() {
         return mAdapterViewInitializer.getLayoutManager();
     }
 
@@ -518,6 +519,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         super.setEnabled(enabled);
     }
 
+    final void cancelForGridReflow() {
+        cancelPrefetch();
+        cancelItemInteractions();
+        mNestedDrag.stopFling();
+        final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
+        listener.discreteScroll(0);
+        final long now = android.os.SystemClock.uptimeMillis();
+        final MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            dispatchCollectionTouch(cancel);
+        } finally {
+            cancel.recycle();
+        }
+        mDiscardTouchUntilDown = true;
+    }
+
     private void cancelItemInteractions() {
         if (mItemGestures != null) mItemGestures.cancel();
         if (mItemTransitions != null) mItemTransitions.cancel();
@@ -770,6 +787,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean dispatchTouchEvent(final MotionEvent event) {
         if (mPassive) return false;
+        if (mDiscardTouchUntilDown) {
+            if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+            mDiscardTouchUntilDown = false;
+        }
         if (mItemGestures != null && mItemGestures.touch(event)) return true;
         return dispatchCollectionTouch(event);
     }

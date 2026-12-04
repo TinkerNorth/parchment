@@ -73,7 +73,12 @@ public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
 
         final AdapterViewManager adapterViewManager = new AdapterViewManager();
         final GridLayoutManager gridLayoutManager =
-                new GridLayoutManager(this, this, adapterViewManager, gridLayoutManagerAttributes);
+                new GridLayoutManager(
+                        this,
+                        this,
+                        adapterViewManager,
+                        gridLayoutManagerAttributes,
+                        gridAttributes.getLaneSizing());
 
         final AdapterViewInitializer<Group> adapterViewAdapterViewInitializer =
                 createAdapterViewInitializer(
@@ -85,5 +90,24 @@ public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
                         divider,
                         dividerSize);
         return adapterViewAdapterViewInitializer;
+    }
+
+    /** Chooses the number of columns or rows from the available breadth at the next measure. */
+    public void setMinLaneSize(final int minimumSizePx) {
+        gridLayout().setMinLaneSize(minimumSizePx);
+    }
+
+    /** Uses a fixed number of columns or rows at the next measure. */
+    public void setFixedLaneCount(final int count) {
+        gridLayout().setFixedLaneCount(count);
+    }
+
+    /** Returns the last measured lane count, initially one in adaptive mode. */
+    public int getResolvedLaneCount() {
+        return gridLayout().getNumberOfViewsPerCell();
+    }
+
+    private GridLayoutManager gridLayout() {
+        return (GridLayoutManager) sceneLayout();
     }
 }

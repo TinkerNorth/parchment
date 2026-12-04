@@ -20,6 +20,7 @@ public final class PlaygroundOptions {
     private static final String SELECT_WHILE_SCROLLING = "selectWhileScrolling";
     private static final String HAS_DIVIDER = "hasDivider";
     private static final String VIEWS_PER_CELL = "viewsPerCell";
+    private static final String ADAPTIVE_LANES = "adaptiveLanes";
     private static final String GRAVITY = "gravity";
     private static final String RATIO = "ratio";
     private static final String PATTERN = "pattern";
@@ -37,6 +38,7 @@ public final class PlaygroundOptions {
     private final boolean mSelectWhileScrolling;
     private final boolean mHasDivider;
     private final ViewsPerCellOption mViewsPerCell;
+    private final boolean mAdaptiveLanes;
     private final GravityOption mGravity;
     private final RatioOption mRatio;
     private final PatternOption mPattern;
@@ -55,6 +57,7 @@ public final class PlaygroundOptions {
         mSelectWhileScrolling = builder.mSelectWhileScrolling;
         mHasDivider = builder.mHasDivider;
         mViewsPerCell = builder.mViewsPerCell;
+        mAdaptiveLanes = builder.mAdaptiveLanes;
         mGravity = builder.mGravity;
         mRatio = builder.mRatio;
         mPattern = builder.mPattern;
@@ -112,6 +115,10 @@ public final class PlaygroundOptions {
         return mViewsPerCell;
     }
 
+    public boolean hasAdaptiveLanes() {
+        return mAdaptiveLanes;
+    }
+
     public GravityOption getGravity() {
         return mGravity;
     }
@@ -139,6 +146,7 @@ public final class PlaygroundOptions {
         bundle.putBoolean(SELECT_WHILE_SCROLLING, mSelectWhileScrolling);
         bundle.putBoolean(HAS_DIVIDER, mHasDivider);
         bundle.putString(VIEWS_PER_CELL, mViewsPerCell.name());
+        bundle.putBoolean(ADAPTIVE_LANES, mAdaptiveLanes);
         bundle.putString(GRAVITY, mGravity.name());
         bundle.putString(RATIO, mRatio.name());
         bundle.putString(PATTERN, mPattern.name());
@@ -160,6 +168,7 @@ public final class PlaygroundOptions {
                 .selectWhileScrolling(bundle.getBoolean(SELECT_WHILE_SCROLLING))
                 .hasDivider(bundle.getBoolean(HAS_DIVIDER))
                 .viewsPerCell(read(bundle, VIEWS_PER_CELL, ViewsPerCellOption.class))
+                .adaptiveLanes(bundle.getBoolean(ADAPTIVE_LANES))
                 .gravity(read(bundle, GRAVITY, GravityOption.class))
                 .ratio(read(bundle, RATIO, RatioOption.class))
                 .pattern(read(bundle, PATTERN, PatternOption.class))
@@ -187,12 +196,18 @@ public final class PlaygroundOptions {
         private boolean mSelectWhileScrolling;
         private boolean mHasDivider;
         private ViewsPerCellOption mViewsPerCell = ViewsPerCellOption.two;
+        private boolean mAdaptiveLanes;
         private GravityOption mGravity = GravityOption.top;
         private RatioOption mRatio = RatioOption.golden;
         private PatternOption mPattern = PatternOption.magazine;
 
         public Builder viewKind(final ViewKind viewKind) {
             mViewKind = viewKind;
+            return this;
+        }
+
+        public Builder adaptiveLanes(final boolean adaptiveLanes) {
+            mAdaptiveLanes = adaptiveLanes;
             return this;
         }
 

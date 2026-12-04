@@ -12,6 +12,7 @@ import mobi.parchment.widget.adapterview.Attributes;
 public class GridAttributes extends Attributes {
 
     private final int mNumberOfViewsPerCell;
+    private final GridLaneSizing mLaneSizing;
     private boolean mIsLeft;
     private boolean mIsRight;
     private boolean mIsTop;
@@ -36,6 +37,8 @@ public class GridAttributes extends Attributes {
                 mNumberOfViewsPerCell =
                         Math.max(numberOfColumns, DefaultValues.NUMBER_OF_VIEWS_PER_CELL);
 
+                mLaneSizing = readLaneSizing(typedArray);
+
                 final int gravity =
                         typedArray.getInt(
                                 R.styleable.GridView_parchment_gravity, DefaultValues.GRAVITY);
@@ -47,7 +50,19 @@ public class GridAttributes extends Attributes {
         } else {
             setGravityValues(DefaultValues.GRAVITY);
             mNumberOfViewsPerCell = DefaultValues.NUMBER_OF_VIEWS_PER_CELL;
+            mLaneSizing = GridLaneSizing.fixed(mNumberOfViewsPerCell);
         }
+    }
+
+    private GridLaneSizing readLaneSizing(final TypedArray attributes) {
+        final int attribute = R.styleable.GridView_parchment_minLaneSize;
+        if (!attributes.hasValue(attribute)) return GridLaneSizing.fixed(mNumberOfViewsPerCell);
+        final int minimumSize = attributes.getDimensionPixelSize(attribute, 0);
+        return GridLaneSizing.adaptive(minimumSize, (int) getCellSpacing());
+    }
+
+    GridLaneSizing getLaneSizing() {
+        return mLaneSizing;
     }
 
     private void setGravityValues(int gravity) {
