@@ -91,7 +91,8 @@ public final class AuthoredMosaicInstrumentedTest {
                     View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
             host.layout(0, 0, WIDTH, HEIGHT);
-            final CollectionInfo collection = host.createAccessibilityNodeInfo().getCollectionInfo();
+            final CollectionInfo collection =
+                    host.createAccessibilityNodeInfo().getCollectionInfo();
             assertNotNull(collection);
             assertEquals(20, collection.getRowCount());
             assertEquals(3, collection.getColumnCount());
