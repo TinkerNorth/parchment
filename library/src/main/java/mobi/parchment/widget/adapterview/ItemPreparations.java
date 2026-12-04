@@ -17,7 +17,7 @@ final class ItemPreparations<K, V> {
     private final ArrayList<Job<K, V>> mItems = new ArrayList<>(CAPACITY);
     private final Worker mWorker = new Worker(this);
     private boolean mScheduled;
-    private int mGeneration;
+    private long mRevision;
 
     ItemPreparations(final ItemContentAdapter<K, V> adapter) {
         mAdapter = adapter;
@@ -26,24 +26,29 @@ final class ItemPreparations<K, V> {
     // All snapshot access and view binding take place on the host thread. Only the worker
     // chooses an unstarted job under the same lock, then computes outside it.
     boolean readyForView(final int position, final int width, final int height) {
-        final int generation = mGeneration;
+        final long revision = mRevision;
+        final Job<K, V> previous = jobAt(position);
         final K key = mAdapter.getItemPreparationKey(position, width, height);
-        if (generation != mGeneration) return false;
+        if (!isCurrent(revision, previous)) return false;
         if (key == null) return true;
+        if (previous != null) {
+            final boolean matches = previous.matches(key, width, height);
+            if (!mItems.contains(previous)) return false;
+            if (matches) return previous.mDone;
+        }
         final Job<K, V> job;
         final Job<K, V> discarded;
         final boolean schedule;
         synchronized (mItems) {
-            final int previous = indexOf(position);
-            if (previous >= 0) {
-                final Job<K, V> cached = mItems.get(previous);
-                if (cached.matches(key, width, height)) return cached.mDone;
-                discarded = mItems.remove(previous);
+            if (previous != null) {
+                mItems.remove(previous);
+                discarded = previous;
             } else if (mItems.size() == CAPACITY) {
                 discarded = mItems.remove(0);
             } else {
                 discarded = null;
             }
+            mRevision++;
             job = new Job<>(position, key, width, height);
             mItems.add(job);
             schedule = !mScheduled;
@@ -61,7 +66,7 @@ final class ItemPreparations<K, V> {
                 return true;
             }
         }
-        return job.mDone;
+        return mItems.contains(job) && job.mDone;
     }
 
     View bindIfReady(
@@ -70,40 +75,55 @@ final class ItemPreparations<K, V> {
             final int height,
             final View convert,
             final ViewGroup parent) {
-        final Job<K, V> job;
-        synchronized (mItems) {
-            final int index = indexOf(position);
-            if (index < 0) return null;
-            job = mItems.remove(index);
-        }
-        if (!job.mDone) {
-            job.mStop.cancel();
+        final Job<K, V> job = jobAt(position);
+        if (job == null || job.mBinding) return null;
+        final boolean done = job.mDone;
+        if (!done || job.mContent == null) {
+            remove(job);
+            if (!done) job.mStop.cancel();
             return null;
         }
-        if (job.mContent == null) return null;
-        final int generation = mGeneration;
-        final K key = mAdapter.getItemPreparationKey(position, width, height);
-        if (generation != mGeneration || !job.matches(key, width, height)) return null;
+        job.mBinding = true;
+        try {
+            final K key = mAdapter.getItemPreparationKey(position, width, height);
+            if (!mItems.contains(job) || key == null) return null;
+            final boolean matches = job.matches(key, width, height);
+            if (!matches || !mItems.contains(job)) return null;
+        } finally {
+            remove(job);
+        }
         return mAdapter.bindPreparedItem(position, convert, parent, job.mContent);
     }
 
-    void clear() {
-        mGeneration++;
-        while (true) {
-            final Job<K, V> removed;
-            synchronized (mItems) {
-                if (mItems.isEmpty()) return;
-                removed = mItems.remove(mItems.size() - 1);
-            }
-            removed.mStop.cancel();
+    private boolean isCurrent(final long revision, final Job<K, V> previous) {
+        return previous == null ? revision == mRevision : mItems.contains(previous);
+    }
+
+    private void remove(final Job<K, V> job) {
+        synchronized (mItems) {
+            if (mItems.remove(job)) mRevision++;
         }
     }
 
-    private int indexOf(final int position) {
-        for (int index = 0; index < mItems.size(); index++) {
-            if (mItems.get(index).mPosition == position) return index;
+    void clear() {
+        final ArrayList<Job<K, V>> retired;
+        synchronized (mItems) {
+            mRevision++;
+            if (mItems.isEmpty()) return;
+            retired = new ArrayList<>(mItems);
+            mItems.clear();
         }
-        return -1;
+        for (int index = retired.size() - 1; index >= 0; index--) {
+            retired.get(index).mStop.cancel();
+        }
+    }
+
+    private Job<K, V> jobAt(final int position) {
+        for (int index = 0; index < mItems.size(); index++) {
+            final Job<K, V> job = mItems.get(index);
+            if (job.mPosition == position) return job;
+        }
+        return null;
     }
 
     private Job<K, V> next() {
@@ -156,6 +176,7 @@ final class ItemPreparations<K, V> {
         private final int mHeight;
         private final CancellationSignal mStop = new CancellationSignal();
         private boolean mStarted;
+        private boolean mBinding;
         private V mContent;
         private volatile boolean mDone;
 

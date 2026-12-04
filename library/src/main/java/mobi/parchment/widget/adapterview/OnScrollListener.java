@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+/** Receives movement and state changes from the collection supplied to each callback. */
 public interface OnScrollListener {
 
     public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement);
