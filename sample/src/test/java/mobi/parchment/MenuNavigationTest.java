@@ -439,6 +439,48 @@ public class MenuNavigationTest {
         assertThat(showXml(screen.get())).contains("ShelfStateStore");
     }
 
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void aPinnedGalleryTitleOpensTheCurrentChaptersFieldNotes() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Pinned gallery titles").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final View heading = sectionPrint(gallery, 0);
+        final int top = heading.getTop();
+        final View firstPrint = sectionPrint(gallery, 1);
+        final int initialPrintTop = firstPrint.getTop();
+        assertThat(heading.getContentDescription().toString())
+                .isEqualTo("Field notes for Coastal survey");
+        gallery.smoothScrollToPosition(5);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertThat(sectionPrint(gallery, 0)).isSameAs(heading);
+        assertThat(heading.getTop()).isEqualTo(top);
+        assertThat(
+                        gallery.getPositionForView(firstPrint) != 1
+                                || firstPrint.getTop() < initialPrintTop)
+                .as("The prints scroll underneath the chapter title")
+                .isTrue();
+        assertFullyVisible(sectionPrint(gallery, 5));
+        assertThat(heading.performClick()).isTrue();
+        assertThat(demo.<TextView>findViewById(R.id.demo_status).getText().toString())
+                .isEqualTo("Six places along the coast.");
+        gallery.smoothScrollToPosition(12);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        final View next = sectionPrint(gallery, 7);
+        assertThat(next.getContentDescription().toString())
+                .isEqualTo("Field notes for Shore details");
+        assertThat(next.getTop()).isEqualTo(top);
+        assertThat(next.performClick()).isTrue();
+        assertThat(demo.<TextView>findViewById(R.id.demo_status).getText().toString())
+                .isEqualTo("A closer view of the shoreline.");
+        assertThat(showXml(demo)).contains("withPinnedHeader");
+    }
+
     private static ListView<?> innerShelf(final View row) {
         final ViewGroup group = (ViewGroup) row;
         for (int index = 0; index < group.getChildCount(); index++) {

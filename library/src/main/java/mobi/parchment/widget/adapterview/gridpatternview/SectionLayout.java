@@ -8,13 +8,16 @@ import java.util.Collections;
 
 /** Immutable layout rules for one adapter section. Each section begins with its first group. */
 public final class SectionLayout {
-    private static final SectionLayout ROWS = new SectionLayout(1, null);
+    private static final SectionLayout ROWS = new SectionLayout(1, null, 0);
     private final int mLanes;
+    final int mPinnedHeaderExtent;
     private final GridPatternGroupDefinition[] mGroups;
     private volatile PatternChapterIndex.Template mVertical;
     private volatile PatternChapterIndex.Template mHorizontal;
 
-    private SectionLayout(final int lanes, final GridPatternGroupDefinition[] groups) {
+    private SectionLayout(
+            final int lanes, final GridPatternGroupDefinition[] groups, final int headerExtent) {
+        mPinnedHeaderExtent = headerExtent;
         mLanes = lanes;
         mGroups = groups;
     }
@@ -28,7 +31,7 @@ public final class SectionLayout {
     public static SectionLayout grid(final int lanes) {
         if (lanes < 1)
             throw new IllegalArgumentException("A section grid needs a positive lane count");
-        return lanes == 1 ? rows() : new SectionLayout(lanes, null);
+        return lanes == 1 ? rows() : new SectionLayout(lanes, null, 0);
     }
 
     /**
@@ -49,7 +52,17 @@ public final class SectionLayout {
             }
             owned[i] = snapshot;
         }
-        return new SectionLayout(0, owned);
+        return new SectionLayout(0, owned, 0);
+    }
+
+    /**
+     * Reserves the first item of each nonempty section for a full-breadth heading. Its extent along
+     * the scrolling axis is in pixels. The following item starts the body pattern.
+     */
+    public SectionLayout withPinnedHeader(final int extentPx) {
+        if (extentPx <= 0)
+            throw new IllegalArgumentException("A pinned header needs a positive extent");
+        return new SectionLayout(mLanes, mGroups, extentPx);
     }
 
     PatternChapterIndex.Template template(final boolean vertical, final int count) {

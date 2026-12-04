@@ -26,6 +26,7 @@ public class GridPatternGroupDefinition {
     private static final int ONE_COLUMN = 1;
 
     private final boolean mIsVerticalScroll;
+    private final int mFixedExtent;
     private boolean mPrivateSnapshot;
     private volatile PatternGeometry mGeometry;
     private final List<GridPatternItemDefinition> mGridPatternItemDefinitions =
@@ -34,6 +35,7 @@ public class GridPatternGroupDefinition {
     public GridPatternGroupDefinition(
             final boolean isVerticalScroll,
             final List<GridPatternItemDefinition> gridPatternItemDefinitions) {
+        mFixedExtent = 0;
         mIsVerticalScroll = isVerticalScroll;
         final boolean hasNoItemList = gridPatternItemDefinitions == null;
         if (hasNoItemList) {
@@ -47,7 +49,23 @@ public class GridPatternGroupDefinition {
         }
     }
 
+    static GridPatternGroupDefinition fullBand(
+            final boolean vertical, final int lanes, final int extent) {
+        final GridPatternItemDefinition item =
+                new GridPatternItemDefinition(0, 0, vertical ? 1 : lanes, vertical ? lanes : 1);
+        return new GridPatternGroupDefinition(vertical, item, extent);
+    }
+
+    private GridPatternGroupDefinition(
+            final boolean vertical, final GridPatternItemDefinition item, final int extent) {
+        mIsVerticalScroll = vertical;
+        mFixedExtent = extent;
+        addGridPatternItemDefinition(item);
+        mPrivateSnapshot = true;
+    }
+
     GridPatternGroupDefinition(final boolean vertical, final int lanes, final int occupied) {
+        mFixedExtent = 0;
         mIsVerticalScroll = vertical;
         mPrivateSnapshot = true;
         for (int lane = 0; lane < occupied; lane++) {
@@ -62,6 +80,7 @@ public class GridPatternGroupDefinition {
     protected GridPatternGroupDefinition(
             final GridPatternGroupDefinition gridPatternGroupDefinition,
             final boolean isVerticalScroll) {
+        mFixedExtent = 0;
         mIsVerticalScroll = isVerticalScroll;
         mPrivateSnapshot = true;
         final boolean hasNoGroup = gridPatternGroupDefinition == null;
@@ -349,6 +368,10 @@ public class GridPatternGroupDefinition {
             final Edge edge) {
         final int units = mIsVerticalScroll ? mWidth : mHeight;
         if (units <= 0 || line == 0) return 0;
+        if (mFixedExtent > 0) {
+            if (!across) return mFixedExtent;
+            if (line == units) return Math.max(0, breadth);
+        }
         final long gapCount = units - 1L;
         final long gaps = gapCount * cellSpacing;
         final long available = breadth - gaps;

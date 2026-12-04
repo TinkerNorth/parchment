@@ -16,6 +16,19 @@
     <string name="preset_chapter_mosaics_description">Add a print to Autumn. Winter still opens with its featured Spruce Reach photograph.</string>
     <string name="preset_masonry_prints">Masonry prints</string>
     <string name="preset_justified_prints">Justified prints</string>
+    <string name="preset_pinned_gallery_titles">Pinned gallery titles</string>
+    <string name="preset_pinned_gallery_description">Tap a chapter title for its field notes as you scroll through the prints.</string>
+    <string-array name="gallery_chapter_titles">
+        <item>Coastal survey</item>
+        <item>Shore details</item>
+        <item>Close studies</item>
+    </string-array>
+    <string-array name="gallery_chapter_notes">
+        <item>Six places along the coast.</item>
+        <item>A closer view of the shoreline.</item>
+        <item>Color and texture at the water’s edge.</item>
+    </string-array>
+    <string name="gallery_chapter_action">Field notes for %1$s</string>
     <string name="preset_gallery_sections">Gallery sections</string>
     <string name="preset_coastal_shelves">Coastal shelves</string>
     <string name="coastal_note">Field note</string>

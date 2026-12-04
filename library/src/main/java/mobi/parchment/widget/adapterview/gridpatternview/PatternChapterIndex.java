@@ -4,13 +4,19 @@
 package mobi.parchment.widget.adapterview.gridpatternview;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Indexes each chapter by its repeated template and the occupied prefix of its last group. */
 final class PatternChapterIndex {
+    private static final int[] NO_HEADER_RUNS = new int[0];
     private final Template[] mTemplates;
     private final int[] mChapterItems;
+    // One-based owner run for the heading and its body. Zero marks an ordinary section.
+    private final int[] mHeaderRuns;
     private final int[] mChapterGroups;
     private final long[] mChapterLines;
     private final int mBreadth;
@@ -29,7 +35,7 @@ final class PatternChapterIndex {
     }
 
     PatternChapterIndex(final Template template, final int[] starts, final int itemCount) {
-        this(new Template[] {template}, chapterItems(starts, itemCount));
+        this(new Template[] {template}, chapterItems(starts, itemCount), NO_HEADER_RUNS);
     }
 
     static PatternChapterIndex sections(
@@ -38,7 +44,8 @@ final class PatternChapterIndex {
             throw new IllegalArgumentException("Supply one layout per section");
         }
         final IdentityHashMap<SectionLayout, Integer> longest = new IdentityHashMap<>();
-        int occupied = 0;
+        int runs = 0;
+        boolean hasHeadings = false;
         long total = 0;
         for (int i = 0; i < counts.length; i++) {
             final int count = counts[i];
@@ -47,31 +54,79 @@ final class PatternChapterIndex {
                 throw new IllegalArgumentException("Invalid combined section item count");
             }
             if (count == 0) continue;
-            occupied++;
             final SectionLayout layout = layouts[i];
+            final boolean hasHeader = layout != null && layout.mPinnedHeaderExtent > 0;
+            if (hasHeader) {
+                hasHeadings = true;
+                runs++;
+            }
+            final int body = hasHeader ? count - 1 : count;
+            if (body == 0) continue;
+            runs++;
             if (layout != null) {
                 final Integer previous = longest.get(layout);
-                if (previous == null || count > previous) longest.put(layout, count);
+                if (previous == null || body > previous) longest.put(layout, body);
             }
         }
-        final Template[] templates = new Template[occupied];
-        final int[] items = new int[occupied + 1];
-        int chapter = 0;
+        final Template[] templates = new Template[runs];
+        final int[] items = new int[runs + 1];
+        final int[] owners = hasHeadings ? new int[runs] : NO_HEADER_RUNS;
+        final int[] extents = hasHeadings ? new int[runs] : NO_HEADER_RUNS;
+        int run = 0;
+        int breadth = 1;
         for (int i = 0; i < counts.length; i++) {
-            final int size = counts[i];
-            if (size == 0) continue;
+            int body = counts[i];
+            if (body == 0) continue;
             final SectionLayout layout = layouts[i];
-            templates[chapter] =
+            int owner = 0;
+            if (layout != null && layout.mPinnedHeaderExtent > 0) {
+                owner = run + 1;
+                owners[run] = owner;
+                extents[run] = layout.mPinnedHeaderExtent;
+                items[run + 1] = items[run] + 1;
+                run++;
+                body--;
+            }
+            if (body == 0) continue;
+            final Template template =
                     layout == null
                             ? fallback
                             : layout.template(fallback.mVertical, longest.get(layout));
-            items[chapter + 1] = items[chapter] + size;
-            chapter++;
+            templates[run] = template;
+            items[run + 1] = items[run] + body;
+            if (hasHeadings) {
+                owners[run] = owner;
+                breadth = Math.max(breadth, template.breadth(body));
+            }
+            run++;
         }
-        return new PatternChapterIndex(templates, items);
+        if (hasHeadings) installHeaders(fallback.mVertical, breadth, templates, extents);
+        return new PatternChapterIndex(templates, items, owners);
     }
 
-    private PatternChapterIndex(final Template[] templates, final int[] items) {
+    private static void installHeaders(
+            final boolean vertical,
+            final int breadth,
+            final Template[] templates,
+            final int[] extents) {
+        final Map<Integer, Template> byExtent = new HashMap<>();
+        for (int run = 0; run < extents.length; run++) {
+            final int extent = extents[run];
+            if (extent == 0) continue;
+            Template header = byExtent.get(extent);
+            if (header == null) {
+                final GridPatternGroupDefinition band =
+                        GridPatternGroupDefinition.fullBand(vertical, breadth, extent);
+                header = new Template(vertical, Collections.singletonList(band));
+                byExtent.put(extent, header);
+            }
+            templates[run] = header;
+        }
+    }
+
+    private PatternChapterIndex(
+            final Template[] templates, final int[] items, final int[] headerRuns) {
+        mHeaderRuns = headerRuns;
         mTemplates = templates;
         mChapterItems = items;
         mChapterGroups = new int[items.length];
@@ -106,6 +161,42 @@ final class PatternChapterIndex {
         System.arraycopy(starts, 0, items, 1, active);
         items[items.length - 1] = itemCount;
         return items;
+    }
+
+    boolean hasPinnedHeaders() {
+        return mHeaderRuns.length != 0;
+    }
+
+    boolean isPinnedHeader(final int group) {
+        if (!hasPinnedHeaders() || group < 0 || group >= groupCount()) return false;
+        final int run = atOrBefore(mChapterGroups, group);
+        return mHeaderRuns[run] == run + 1;
+    }
+
+    /** A heading in the measured snapshot, in content coordinates along the scroll axis. */
+    static final class PinnedHeader {
+        final int mGroup;
+        final int mPosition;
+        final long mNaturalStart;
+        final long mOccupiedEnd;
+        final int mExtent;
+
+        private PinnedHeader(
+                final int group,
+                final int position,
+                final long start,
+                final long end,
+                final int extent) {
+            mGroup = group;
+            mPosition = position;
+            mNaturalStart = start;
+            mOccupiedEnd = end;
+            mExtent = extent;
+        }
+
+        long placedStart(final long leading) {
+            return Math.max(mNaturalStart, Math.min(leading, mOccupiedEnd - mExtent));
+        }
     }
 
     int itemCount() {
@@ -299,6 +390,8 @@ final class PatternChapterIndex {
         private final PatternChapterIndex mIndex;
         private final MeasuredTemplate[] mMeasured;
         private final long[] mChapterStarts;
+        private static final PinnedHeader[] NO_HEADERS = new PinnedHeader[0];
+        private final PinnedHeader[] mHeaders;
 
         private Pixels(final PatternChapterIndex index, final MeasuredTemplate[] measured) {
             mIndex = index;
@@ -319,6 +412,30 @@ final class PatternChapterIndex {
                                 + extent
                                 + template.mSpacing;
             }
+            mHeaders = index.hasPinnedHeaders() ? measureHeaders(index.mHeaderRuns) : NO_HEADERS;
+        }
+
+        private PinnedHeader[] measureHeaders(final int[] owners) {
+            final PinnedHeader[] headers = new PinnedHeader[owners.length];
+            int end = owners.length;
+            while (end > 0) {
+                final int first = owners[end - 1] - 1;
+                if (first < 0) {
+                    end--;
+                    continue;
+                }
+                final MeasuredTemplate template = measured(first);
+                final PinnedHeader header =
+                        new PinnedHeader(
+                                mIndex.mChapterGroups[first],
+                                mIndex.mChapterItems[first],
+                                mChapterStarts[first],
+                                mChapterStarts[end] - template.mSpacing,
+                                template.extent(0, 0));
+                Arrays.fill(headers, first, end, header);
+                end = first;
+            }
+            return headers;
         }
 
         private MeasuredTemplate measured(final int chapter) {
@@ -335,6 +452,17 @@ final class PatternChapterIndex {
             if (group == mIndex.groupCount()) return mChapterStarts[chapter];
             final int local = group - mIndex.mChapterGroups[chapter];
             return mChapterStarts[chapter] + beforeGroup(measured(chapter).mStarts, local);
+        }
+
+        /**
+         * Returns the owner at the leading edge of a monotone pixel index, excluding section gaps.
+         */
+        PinnedHeader pinnedHeaderAt(final long leading) {
+            if (mHeaders.length == 0 || leading < 0) return null;
+            final int run = atOrBefore(mChapterStarts, leading);
+            if (run >= mHeaders.length) return null;
+            final PinnedHeader header = mHeaders[run];
+            return header != null && leading < header.mOccupiedEnd ? header : null;
         }
 
         int groupForPixel(final long pixel) {

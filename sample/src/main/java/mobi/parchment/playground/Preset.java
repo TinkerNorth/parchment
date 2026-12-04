@@ -49,6 +49,12 @@ public enum Preset {
             R.string.preset_coastal_shelves_description,
             R.drawable.atlas_spruce,
             example(ViewKind.listView, OrientationOption.vertical)),
+    pinnedGalleryTitles(
+            Group.views,
+            R.string.preset_pinned_gallery_titles,
+            R.string.preset_pinned_gallery_description,
+            R.drawable.atlas_arch,
+            example(ViewKind.gridPatternView, OrientationOption.vertical)),
     gallerySections(
             Group.views,
             R.string.preset_gallery_sections,

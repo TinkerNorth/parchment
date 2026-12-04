@@ -1144,6 +1144,8 @@ resolve those identities. Existing positional parcels remain readable.
 
 `ShelfStateStore` gives a nested collection a lifetime tied to a stable outer key. It captures the inner layout manager’s anchor, selection and focus before the holder loses its rows. An attached holder owns that key until it detaches or another holder takes over. A measured holder can prepare the same snapshot during outer prefetch. The store keeps a weak reference to the current holder and persists the focused shelf’s key separately because resource IDs can repeat between shelves. [Nested shelf usage](USAGE.md#remember-an-independently-scrolling-shelf)
 
+A header-bearing pattern section starts with a fixed one-item band. The shared chapter index gives each measured section its occupied end before the inter-section gap. Both hosts use that end to place the active heading as the last body items scroll away. They keep the original adapter child available for input and report heading semantics from the same position. The native circular host maps the current occurrence to its position within one finite cycle. [Pinned section headings](USAGE.md#pin-a-section-heading)
+
 ## Where to look
 
 | Question | File |
