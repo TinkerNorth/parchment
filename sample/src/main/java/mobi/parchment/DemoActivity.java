@@ -47,6 +47,8 @@ public final class DemoActivity extends Activity {
     private static final String STATE_FIELD_NOTES = "fieldNotes";
     private FieldNotes mFieldNotes;
     private static final String STATE_CONTACT_SHEET = "galleryContactSheet";
+    private static final String STATE_MULTI_BROWSE = "carouselMultiBrowse";
+    private CoastalCarousel mCoastalCarousel;
     private GallerySections mGallerySections;
     private ChapterPrints mChapterPrints;
     private CoastalShelves mCoastalShelves;
@@ -147,6 +149,8 @@ public final class DemoActivity extends Activity {
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
         if (mFieldNotes != null) outState.putBundle(STATE_FIELD_NOTES, mFieldNotes.saveState());
+        if (mCoastalCarousel != null)
+            outState.putBoolean(STATE_MULTI_BROWSE, mCoastalCarousel.multiBrowse());
         if (mGallerySections != null)
             outState.putBoolean(STATE_CONTACT_SHEET, mGallerySections.usesContactSheet());
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
@@ -207,6 +211,15 @@ public final class DemoActivity extends Activity {
                             getResources(),
                             state == null ? null : state.getBundle(STATE_FIELD_NOTES));
             return mFieldNotes;
+        }
+        if (preset == Preset.coastalCarousel) {
+            mCoastalCarousel =
+                    new CoastalCarousel(
+                            findViewById(R.id.parchment_view),
+                            findViewById(R.id.demo_edit_chapter),
+                            findViewById(R.id.demo_status),
+                            state != null && state.getBoolean(STATE_MULTI_BROWSE));
+            return mCoastalCarousel;
         }
         if (preset == Preset.coastalShelves) {
             mCoastalShelves =
@@ -274,11 +287,12 @@ public final class DemoActivity extends Activity {
         final ViewGroup contentRoot = findViewById(android.R.id.content);
         final View content = getLayoutInflater().inflate(R.layout.dialog_xml, contentRoot, false);
         final TextView xmlView = content.findViewById(R.id.demo_xml);
-        xmlView.setText(xml);
+        if (mCoastalCarousel == null) xmlView.setText(xml);
+        else mCoastalCarousel.bindXml(xmlView);
         return new AlertDialog.Builder(this)
                 .setTitle(R.string.demo_layout_xml)
                 .setView(content)
-                .setPositiveButton(R.string.demo_copy, new CopyXml(this, title, xml))
+                .setPositiveButton(R.string.demo_copy, new CopyXml(this, title, xmlView))
                 .setNegativeButton(R.string.demo_close, null)
                 .create();
     }
@@ -386,9 +400,9 @@ public final class DemoActivity extends Activity {
 
         private final Context mContext;
         private final CharSequence mLabel;
-        private final String mXml;
+        private final TextView mXml;
 
-        private CopyXml(final Context context, final CharSequence label, final String xml) {
+        private CopyXml(final Context context, final CharSequence label, final TextView xml) {
             mContext = context;
             mLabel = label;
             mXml = xml;
@@ -398,7 +412,7 @@ public final class DemoActivity extends Activity {
         public void onClick(final DialogInterface dialog, final int which) {
             final ClipboardManager clipboard =
                     (ClipboardManager) mContext.getSystemService(Context.CLIPBOARD_SERVICE);
-            final ClipData clip = ClipData.newPlainText(mLabel, mXml);
+            final ClipData clip = ClipData.newPlainText(mLabel, mXml.getText());
             clipboard.setPrimaryClip(clip);
             if (!systemConfirmsCopy()) {
                 confirm();

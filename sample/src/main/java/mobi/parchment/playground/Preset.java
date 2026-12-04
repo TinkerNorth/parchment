@@ -43,6 +43,12 @@ public enum Preset {
             R.string.preset_justified_prints_description,
             R.drawable.atlas_wharf,
             example(ViewKind.gridView, OrientationOption.vertical)),
+    coastalCarousel(
+            Group.views,
+            R.string.preset_coastal_carousel,
+            R.string.preset_coastal_carousel_description,
+            R.drawable.atlas_light,
+            example(ViewKind.listView, OrientationOption.horizontal)),
     coastalShelves(
             Group.views,
             R.string.preset_coastal_shelves,
@@ -220,6 +226,7 @@ public enum Preset {
     }
 
     public int getLayoutResourceId() {
+        if (this == coastalCarousel) return R.layout.demo_masked_carousel;
         if (this == justifiedPrints) return R.layout.demo_justified_grid;
         if (this == masonryPrints) return R.layout.demo_masonry_grid;
         return mOptions.getViewKind().getLayoutResourceId();
