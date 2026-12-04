@@ -38,7 +38,7 @@ final class GridSpanIndex {
 
     int lane(final int position) {
         final long bandStart = (long) band(position) * mLanes;
-        final long previous = position == 0 ? 0 : mEnds[position - 1];
+        final long previous = position == 0 ? 0 : end(position - 1);
         return (int) Math.max(0L, previous - bandStart);
     }
 
@@ -63,6 +63,9 @@ final class GridSpanIndex {
 
     private long end(final int position) {
         while (mCount <= position) append();
+        if (position < 0 || position >= mEnds.length) {
+            throw new IllegalArgumentException("Invalid grid span position " + position);
+        }
         return mEnds[position];
     }
 

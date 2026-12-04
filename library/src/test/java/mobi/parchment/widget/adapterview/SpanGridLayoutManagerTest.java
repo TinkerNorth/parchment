@@ -105,6 +105,23 @@ public final class SpanGridLayoutManagerTest {
     }
 
     @Test
+    public void anOutOfRangeSeekUsesTheLastExistingBandWithoutReadingPastTheAdapter()
+            throws Exception {
+        final GridView<BaseAdapter> grid = grid(true);
+        final Gallery spans = new Gallery();
+        grid.setFixedLaneCount(3);
+        grid.setSpanSizeLookup(spans);
+        grid.setAdapter(new Cards(7, true, ViewGroup.LayoutParams.MATCH_PARENT));
+        layout(grid, true, 342);
+        final LayoutManager<?> manager = grid.sceneLayout();
+        final int lastBand = manager.getCellPosition(6);
+        final int reads = spans.mReads;
+        assertThat(manager.getCellPosition(25)).isEqualTo(lastBand);
+        assertThat(manager.getCellPosition(-1)).isZero();
+        assertThat(spans.mReads).isEqualTo(reads);
+    }
+
+    @Test
     public void millionItemGridMeasuresMetadataAndBindingsSeparatelyForColdAndWarmJumps()
             throws Exception {
         final GridView<BaseAdapter> grid = fromXml(R.layout.settle_grid_start_within_content);

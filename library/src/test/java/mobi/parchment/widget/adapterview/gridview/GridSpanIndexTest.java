@@ -81,6 +81,16 @@ public final class GridSpanIndexTest {
     }
 
     @Test(expected = IllegalArgumentException.class)
+    public void negativePositionIsRejectedBeforeReadingAnySpan() {
+        final CountingLookup lookup = new CountingLookup(new int[0]);
+        try {
+            new GridSpanIndex(lookup, 3).band(-1);
+        } finally {
+            assertEquals(0, lookup.mReads);
+        }
+    }
+
+    @Test(expected = IllegalArgumentException.class)
     public void changingACachedItemToAnOversizedSpanFailsWhenTheLookupIsReadAgain() {
         final int[] sizes = {1, 2};
         final GridSpanIndex index = new GridSpanIndex(new CountingLookup(sizes), 3);

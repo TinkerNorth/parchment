@@ -291,8 +291,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected int getCellPosition(final int adapterPosition) {
-        if (mSpans != null)
-            return adapterPosition < 0 || getAdapterCount() == 0 ? 0 : mSpans.band(adapterPosition);
+        if (mSpans != null) {
+            final int count = getAdapterCount();
+            if (adapterPosition < 0 || count == 0) return 0;
+            return mSpans.band(Math.min(adapterPosition, count - 1));
+        }
         final int numberOfItemsPerCell = getNumberOfViewsPerCell();
         final int cellPosition = adapterPosition / numberOfItemsPerCell;
         return cellPosition;
