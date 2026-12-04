@@ -16,6 +16,7 @@ import android.view.animation.LayoutAnimationController;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
 import org.junit.Test;
@@ -109,6 +110,28 @@ public class InheritedAdapterViewMembersTest {
         assertThat(listView.getOnItemClickListener()).isSameAs(listener);
         assertThat(listView.getOnItemLongClickListener()).isSameAs(listener);
         assertThat(listView.getOnItemSelectedListener()).isSameAs(listener);
+    }
+
+    @Test
+    public void tappingARowDeliversItsCurrentPositionAndIdToTheLayoutAndApplication() {
+        final ClickList list = new ClickList(mActivity);
+        final RecordingItemListener listener = new RecordingItemListener();
+        list.setAdapter(new ResizableAdapter(mActivity, 10));
+        list.setOnItemClickListener(listener);
+        attach(list);
+        layOut(list);
+        final View row = list.getChildAt(1);
+        assertThat(row).isNotNull();
+
+        list.onClick(row);
+
+        assertThat(list.mLayout.mClickedView).isSameAs(row);
+        assertThat(list.mLayout.mClickedPosition).isEqualTo(1);
+        assertThat(list.mLayout.mClickedId).isEqualTo(10L);
+        assertThat(listener.mParent).isSameAs(list);
+        assertThat(listener.mClickedView).isSameAs(row);
+        assertThat(listener.mClickedPosition).isEqualTo(1);
+        assertThat(listener.mClickedId).isEqualTo(10L);
     }
 
     @Test
@@ -258,17 +281,74 @@ public class InheritedAdapterViewMembersTest {
         }
     }
 
+    private static final class ClickList extends ListView<BaseAdapter> {
+        private ClickLayout mLayout;
+
+        ClickList(final Context context) {
+            super(context);
+        }
+
+        @Override
+        protected AdapterViewInitializer<View> getAdapterViewInitializer(
+                final Context context, final AttributeSet attributes) {
+            final AdapterViewManager recycler = new AdapterViewManager();
+            mLayout = new ClickLayout(this, recycler);
+            return createAdapterViewInitializer(context, false, recycler, mLayout, true, null, 0);
+        }
+    }
+
+    private static final class ClickLayout extends ListLayoutManager {
+        private View mClickedView;
+        private int mClickedPosition;
+        private long mClickedId;
+
+        ClickLayout(final ClickList list, final AdapterViewManager recycler) {
+            super(
+                    list,
+                    list,
+                    recycler,
+                    new LayoutManagerAttributes(
+                            false,
+                            false,
+                            false,
+                            0,
+                            SnapPosition.onScreen,
+                            false,
+                            0,
+                            false,
+                            false,
+                            true));
+        }
+
+        @Override
+        public void onItemClick(final View view, final int position, final long id) {
+            mClickedView = view;
+            mClickedPosition = position;
+            mClickedId = id;
+        }
+    }
+
     private static final class RecordingItemListener
             implements android.widget.AdapterView.OnItemClickListener,
                     android.widget.AdapterView.OnItemLongClickListener,
                     android.widget.AdapterView.OnItemSelectedListener {
+
+        private android.widget.AdapterView<?> mParent;
+        private View mClickedView;
+        private int mClickedPosition;
+        private long mClickedId;
 
         @Override
         public void onItemClick(
                 final android.widget.AdapterView<?> parent,
                 final View view,
                 final int position,
-                final long id) {}
+                final long id) {
+            mParent = parent;
+            mClickedView = view;
+            mClickedPosition = position;
+            mClickedId = id;
+        }
 
         @Override
         public boolean onItemLongClick(

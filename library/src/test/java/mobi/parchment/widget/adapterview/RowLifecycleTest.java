@@ -72,8 +72,13 @@ public final class RowLifecycleTest {
         final Row row = obtain(0);
         mRecycler.recycle(row);
         mRows.mReject = true;
-        assertThat(obtain(1)).isNotSameAs(row);
+        final Row replacement = obtain(1);
+        assertThat(replacement).isNotSameAs(row);
         assertThat(row.mEvents).containsExactly("bind 0", "unbind", "release");
+        mRecycler.recycle(replacement);
+        mRows.mReject = false;
+        assertThat(obtain(2)).isSameAs(replacement);
+        assertThat(replacement.mEvents).containsExactly("bind 1", "unbind", "bind 2");
     }
 
     @Test

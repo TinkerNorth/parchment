@@ -1956,6 +1956,8 @@ public class AnimationFrameSchedulingTest {
 
         assertThat(mListView.mLayoutManager.getViewForPosition(SEVENTH_CELL).getLeft())
                 .isEqualTo(CENTRED_CELL_START);
+        assertThat(listener.mMovementSources).containsOnly(mListView);
+        assertThat(listener.mStateSources).containsOnly(mListView);
         assertThat(listener.mScrollStates).containsExactly(ScrollState.settling, ScrollState.idle);
     }
 
@@ -2393,11 +2395,14 @@ public class AnimationFrameSchedulingTest {
         final List<ScrollState> mScrollStates = new ArrayList<ScrollState>();
         final List<String> mCalls = new ArrayList<String>();
         final List<Integer> mDisplacements = new ArrayList<Integer>();
+        final List<AbstractAdapterView<?, ?>> mMovementSources = new ArrayList<>();
+        final List<AbstractAdapterView<?, ?>> mStateSources = new ArrayList<>();
         int mDisplacementSum;
         int mFirstChildLeftAtFirstCallback = NOT_RECORDED;
 
         @Override
         public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            mMovementSources.add(view);
             mDisplacementSum += displacement;
             mDisplacements.add(displacement);
             mCalls.add("scrolled:" + displacement);
@@ -2407,6 +2412,7 @@ public class AnimationFrameSchedulingTest {
         @Override
         public void onScrollStateChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {
+            mStateSources.add(view);
             mScrollStates.add(scrollState);
             mCalls.add("state:" + scrollState);
             recordFirstChildLeft(view);
