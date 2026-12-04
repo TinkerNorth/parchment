@@ -91,9 +91,14 @@ public class DemoScrollToTest {
             final View card = view.getSelectedView();
             assertThat(card).isNotNull();
             final int available = view.getWidth() - view.getPaddingLeft() - view.getPaddingRight();
-            assertThat(card.getLeft()).isEqualTo(view.getPaddingLeft() + (available - card.getWidth()) / 2);
+            assertThat(card.getLeft())
+                    .isEqualTo(view.getPaddingLeft() + (available - card.getWidth()) / 2);
         }
-        assertThat(mobi.parchment.playground.PlaygroundXml.of(Preset.circularScroll.getOptions(), activity.getResources(), Preset.circularScroll))
+        assertThat(
+                        mobi.parchment.playground.PlaygroundXml.of(
+                                Preset.circularScroll.getOptions(),
+                                activity.getResources(),
+                                Preset.circularScroll))
                 .contains("parchment:parchment_alignCircularItems=\"true\"");
     }
 

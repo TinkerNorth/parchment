@@ -64,7 +64,8 @@ public final class SnapSettleInstrumentedTest {
     public void aCenteredCircularShelfSettlesAcrossBothSeamsWithRealPositions() {
         final Context context = ApplicationProvider.getApplicationContext();
         final ParchmentViewHarness<ListView<BaseAdapter>> shelf =
-                ParchmentViewHarness.attach(mActivityRule.getScenario(), R.layout.instrumented_centered_loop, 300, 100);
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(), R.layout.instrumented_centered_loop, 300, 100);
         shelf.setAdapter(new FixedSizeAdapter(context, 9, 80, MATCH_PARENT));
         shelf.setSelection(-1);
         assertCenteredCircularRow(shelf, 8);
@@ -78,7 +79,8 @@ public final class SnapSettleInstrumentedTest {
             final ParchmentViewHarness<ListView<BaseAdapter>> shelf, final int expected) {
         final LaidOutChildren children = shelf.settle();
         assertEquals(children.toString(), expected, shelf.selectedItemPosition());
-        assertEquals(children.toString(), 102, children.left(children.indexOfAdapterPosition(expected)));
+        assertEquals(
+                children.toString(), 102, children.left(children.indexOfAdapterPosition(expected)));
         for (int i = 0; i < children.count(); i++) {
             final int position = children.adapterPosition(i);
             assertTrue(children.toString(), position >= 0 && position < 9);
