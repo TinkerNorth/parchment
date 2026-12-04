@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import android.content.Context;
+import android.os.Build;
+import android.util.AttributeSet;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import java.util.ArrayList;
+import java.util.Objects;
+
+/** Shared projection, measurement and input isolation for paired collection hosts. */
+abstract class ParallaxStage extends FrameLayout {
+    private ParallaxProjection mProjection = new ParallaxProjection();
+    private final PlaneEvents mEvents = new PlaneEvents(this);
+    private final ParallaxMotionPreference mMotion;
+    private ParallaxOptions mOptions = ParallaxOptions.DEFAULT;
+    private AbstractAdapterView<?, ?> mBackground;
+    private View mForeground;
+    private Decoration mDecoration;
+    private OnHierarchyChangeListener mHierarchyListener;
+    private long mConfigurationGeneration;
+    private boolean mLayingOut;
+    private boolean mProjecting;
+    private boolean mMotionEnabled = true;
+    private boolean mRetryPosted;
+
+    ParallaxStage(final Context context) {
+        this(context, null);
+    }
+
+    ParallaxStage(final Context context, final AttributeSet attrs) {
+        this(context, attrs, 0);
+    }
+
+    ParallaxStage(final Context context, final AttributeSet attrs, final int defStyle) {
+        super(context, attrs, defStyle);
+        mMotion = new ParallaxMotionPreference(this);
+        super.setOnHierarchyChangeListener(mEvents);
+    }
+
+    /**
+     * Replaces the presentation and scene mapping together, including when the collection is idle.
+     */
+    public void setOptions(final ParallaxOptions options) {
+        if (mOptions == Objects.requireNonNull(options, "options")) return;
+        mOptions = options;
+        resetProjection();
+        dataChanged();
+    }
+
+    /** Returns the current immutable configuration. */
+    public ParallaxOptions getOptions() {
+        return mOptions;
+    }
+
+    /**
+     * Disabling motion holds each scene still and cuts at handoff. System motion settings also
+     * apply.
+     */
+    public void setMotionEnabled(final boolean enabled) {
+        if (mMotionEnabled == enabled) return;
+        mMotionEnabled = enabled;
+        mConfigurationGeneration++;
+        dataChanged();
+    }
+
+    @Override
+    public void addView(final View child, final int index, final ViewGroup.LayoutParams params) {
+        if (child instanceof AbstractAdapterView)
+            validateBackground((AbstractAdapterView<?, ?>) child);
+        else if (!acceptsLoneForeground(child))
+            throw new IllegalArgumentException(
+                    "Each parallax plane must be a Parchment collection");
+        final int count = getChildCount();
+        if (count == 2)
+            throw new IllegalStateException("A pair accepts a background and a foreground");
+        final boolean first = index == 0 || count == 0;
+        final View background = first ? child : getChildAt(0);
+        final View foreground = count == 0 ? null : first ? getChildAt(0) : child;
+        if (!(background instanceof AbstractAdapterView)) {
+            if (count != 0 || !acceptsLoneForeground(background))
+                throw new IllegalArgumentException(
+                        "The background must be a sequential Parchment collection");
+        }
+        if (foreground != null)
+            validateForeground((AbstractAdapterView<?, ?>) background, foreground);
+        super.addView(child, index, params);
+    }
+
+    final void validateBackground(final AbstractAdapterView<?, ?> background) {
+        if (background.sceneLayout() instanceof SpatialLayout)
+            throw new IllegalArgumentException(
+                    background.getClass().getSimpleName()
+                            + " does not form sequential parallax scenes");
+    }
+
+    boolean acceptsLoneForeground(final View view) {
+        return false;
+    }
+
+    void validateForeground(final AbstractAdapterView<?, ?> background, final View foreground) {
+        if (!(foreground instanceof AbstractAdapterView))
+            throw new IllegalArgumentException(
+                    "Each parallax plane must be a Parchment collection");
+        final AbstractAdapterView<?, ?> nativeView = (AbstractAdapterView<?, ?>) foreground;
+        validateBackground(nativeView);
+        if (background.sceneLayout().isVerticalScroll()
+                != nativeView.sceneLayout().isVerticalScroll())
+            throw new IllegalArgumentException(
+                    "Both parallax planes must use the same scroll axis");
+    }
+
+    @Override
+    public void addChildrenForAccessibility(final ArrayList<View> children) {
+        super.addChildrenForAccessibility(children);
+        // Inspector services can request normally unimportant nodes, including the passive plane.
+        if (mBackground != null) children.remove(mBackground);
+    }
+
+    @Override
+    public void setOnHierarchyChangeListener(final OnHierarchyChangeListener listener) {
+        mHierarchyListener = listener;
+    }
+
+    private void updatePlanes() {
+        final View first = getChildAt(0);
+        final AbstractAdapterView<?, ?> background =
+                first instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) first : null;
+        final View foreground = background == null ? first : getChildAt(1);
+        if (background == mBackground && foreground == mForeground) return;
+        resetProjection();
+        if (mForeground != null) disconnectForeground(mForeground);
+        if (mBackground != null && mBackground != background) {
+            mBackground.setSceneHost(null, false);
+            mDecoration.restore(mBackground);
+            mDecoration = null;
+        }
+        mForeground = foreground;
+        mBackground = background;
+        if (background != null && mDecoration == null) {
+            mDecoration = new Decoration(background);
+            background.setSceneHost(mEvents, true);
+        }
+        if (foreground != null) connectForeground(foreground);
+        requestLayout();
+    }
+
+    final boolean matchesBackground(final boolean vertical) {
+        return mBackground == null || mBackground.sceneLayout().isVerticalScroll() == vertical;
+    }
+
+    void disconnectForeground(final View view) {
+        ((AbstractAdapterView<?, ?>) view).setSceneHost(null, false);
+    }
+
+    void connectForeground(final View view) {
+        ((AbstractAdapterView<?, ?>) view).setSceneHost(mEvents, false);
+    }
+
+    Source scenes(final View foreground) {
+        return ((AbstractAdapterView<?, ?>) foreground).sceneLayout().sceneGeometry();
+    }
+
+    interface Source extends ParallaxProjection.Plane {
+        int anchor();
+
+        long anchorStart();
+
+        SnapPosition alignment();
+
+        default boolean isAt(final int group, final long start) {
+            return group == anchor() && start == anchorStart();
+        }
+    }
+
+    @Override
+    protected void onMeasure(final int widthSpec, final int heightSpec) {
+        updatePlanes();
+        int width = getPaddingLeft() + getPaddingRight();
+        int height = getPaddingTop() + getPaddingBottom();
+        int state = 0;
+        final View foreground = mForeground;
+        if (foreground != null && foreground.getVisibility() != GONE) {
+            measureChildWithMargins(foreground, widthSpec, 0, heightSpec, 0);
+            final LayoutParams params = (LayoutParams) foreground.getLayoutParams();
+            width += foreground.getMeasuredWidth() + params.leftMargin + params.rightMargin;
+            height += foreground.getMeasuredHeight() + params.topMargin + params.bottomMargin;
+            state = foreground.getMeasuredState();
+        }
+        final int measuredWidth =
+                resolveSizeAndState(Math.max(width, getSuggestedMinimumWidth()), widthSpec, state);
+        final int measuredHeight =
+                resolveSizeAndState(
+                        Math.max(height, getSuggestedMinimumHeight()),
+                        heightSpec,
+                        state << MEASURED_HEIGHT_STATE_SHIFT);
+        setMeasuredDimension(measuredWidth, measuredHeight);
+        if (mForeground != null && mForeground.getVisibility() != GONE) {
+            fitForegroundToHost(mForeground);
+        }
+        if (mBackground != null && mBackground.getVisibility() != GONE) {
+            final int boundedWidth =
+                    MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY);
+            final int boundedHeight =
+                    MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY);
+            measureChildWithMargins(mBackground, boundedWidth, 0, boundedHeight, 0);
+        }
+    }
+
+    private void fitForegroundToHost(final View foreground) {
+        final LayoutParams params = (LayoutParams) foreground.getLayoutParams();
+        final int width =
+                params.width == LayoutParams.MATCH_PARENT
+                        ? Math.max(
+                                0,
+                                getMeasuredWidth()
+                                        - getPaddingLeft()
+                                        - getPaddingRight()
+                                        - params.leftMargin
+                                        - params.rightMargin)
+                        : foreground.getMeasuredWidth();
+        final int height =
+                params.height == LayoutParams.MATCH_PARENT
+                        ? Math.max(
+                                0,
+                                getMeasuredHeight()
+                                        - getPaddingTop()
+                                        - getPaddingBottom()
+                                        - params.topMargin
+                                        - params.bottomMargin)
+                        : foreground.getMeasuredHeight();
+        if (width != foreground.getMeasuredWidth() || height != foreground.getMeasuredHeight()) {
+            foreground.measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+        }
+    }
+
+    @Override
+    protected void onLayout(
+            final boolean changed,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom) {
+        mLayingOut = true;
+        try {
+            super.onLayout(changed, left, top, right, bottom);
+        } finally {
+            mLayingOut = false;
+        }
+        project();
+    }
+
+    final void project() {
+        if (mLayingOut || mProjecting || mBackground == null) return;
+        final long configuration = mConfigurationGeneration;
+        mProjecting = true;
+        try {
+            if (mForeground == null
+                    || mForeground.getVisibility() != VISIBLE
+                    || mBackground.getVisibility() != VISIBLE) {
+                mProjection.clear();
+                mBackground.clearScene();
+            } else {
+                placeBackground(mForeground, mBackground, configuration);
+            }
+        } finally {
+            mProjecting = false;
+        }
+    }
+
+    private void resetProjection() {
+        mConfigurationGeneration++;
+        if (mProjecting) mProjection = new ParallaxProjection();
+        else mProjection.clear();
+    }
+
+    private void placeBackground(
+            final View foreground,
+            final AbstractAdapterView<?, ?> background,
+            final long configuration) {
+        final Source front = scenes(foreground);
+        if (front == null) {
+            mProjection.clear();
+            background.clearScene();
+            return;
+        }
+        final int anchor = front.anchor();
+        final long start = front.anchorStart();
+        final ParallaxProjection.Plane back = background.sceneLayout().sceneGeometry();
+        final long frontGeneration = front.generation();
+        final long backGeneration = back.generation();
+        final boolean reducedMotion = !mMotionEnabled || !mMotion.isEnabled();
+        final ParallaxProjection projection = mProjection;
+        try {
+            final boolean resolved =
+                    projection.resolve(
+                            front, anchor, start, front.alignment(), back, mOptions, reducedMotion);
+            if (isCurrent(
+                    configuration, front, frontGeneration, anchor, start, back, backGeneration)) {
+                if (!resolved) {
+                    background.clearScene();
+                    return;
+                }
+                background.placeScene(
+                        projection.mScene,
+                        projection.mStart,
+                        projection.mIsolated,
+                        projection.mWrap,
+                        projection.mReadingLine);
+            }
+        } catch (final IllegalStateException
+                | IllegalArgumentException
+                | IndexOutOfBoundsException changed) {
+            if (isCurrent(
+                    configuration, front, frontGeneration, anchor, start, back, backGeneration))
+                throw changed;
+        }
+        if (isCurrent(configuration, front, frontGeneration, anchor, start, back, backGeneration))
+            return;
+        if (mBackground != null) mBackground.clearScene();
+        dataChanged();
+    }
+
+    private boolean isCurrent(
+            final long configuration,
+            final Source front,
+            final long frontGeneration,
+            final int anchor,
+            final long start,
+            final ParallaxProjection.Plane back,
+            final long backGeneration) {
+        return configuration == mConfigurationGeneration
+                && mForeground != null
+                && mForeground.getVisibility() == VISIBLE
+                && mBackground != null
+                && mBackground.getVisibility() == VISIBLE
+                && frontGeneration == front.generation()
+                && front.isAt(anchor, start)
+                && backGeneration == back.generation();
+    }
+
+    final void dataChanged() {
+        if (!mProjecting && !mLayingOut && !isInLayout()) {
+            requestLayout();
+        } else if (!mRetryPosted) {
+            mRetryPosted = true;
+            post(mEvents);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        mMotion.observe();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        mMotion.stop();
+        removeCallbacks(mEvents);
+        mRetryPosted = false;
+        super.onDetachedFromWindow();
+    }
+
+    private static final class PlaneEvents
+            implements SceneHost, OnHierarchyChangeListener, Runnable {
+        private final ParallaxStage mHost;
+
+        PlaneEvents(final ParallaxStage host) {
+            mHost = host;
+        }
+
+        @Override
+        public void onForegroundCommitted() {
+            mHost.project();
+        }
+
+        @Override
+        public void onSceneDataChanged() {
+            mHost.dataChanged();
+        }
+
+        @Override
+        public void onChildViewAdded(final View parent, final View child) {
+            mHost.updatePlanes();
+            if (mHost.mHierarchyListener != null)
+                mHost.mHierarchyListener.onChildViewAdded(parent, child);
+        }
+
+        @Override
+        public void onChildViewRemoved(final View parent, final View child) {
+            mHost.updatePlanes();
+            if (mHost.mHierarchyListener != null)
+                mHost.mHierarchyListener.onChildViewRemoved(parent, child);
+        }
+
+        @Override
+        public void run() {
+            mHost.mRetryPosted = false;
+            mHost.requestLayout();
+        }
+    }
+
+    private static final class Decoration {
+        private final int mAccessibility;
+        private final int mDescendants;
+        private final boolean mFocusable;
+        private final int mFocusMode;
+        private final boolean mTouchFocus;
+
+        Decoration(final ViewGroup plane) {
+            mAccessibility = plane.getImportantForAccessibility();
+            mDescendants = plane.getDescendantFocusability();
+            mTouchFocus = plane.isFocusableInTouchMode();
+            mFocusable = plane.isFocusable();
+            mFocusMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? plane.getFocusable() : 0;
+            plane.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            plane.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+            plane.setFocusable(false);
+            if (plane.hasFocus()) plane.clearFocus();
+        }
+
+        void restore(final ViewGroup plane) {
+            plane.setImportantForAccessibility(mAccessibility);
+            plane.setDescendantFocusability(mDescendants);
+            plane.setFocusableInTouchMode(mTouchFocus);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) plane.setFocusable(mFocusMode);
+            else plane.setFocusable(mFocusable);
+        }
+    }
+}

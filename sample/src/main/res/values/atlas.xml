@@ -75,6 +75,10 @@
     <string name="atlas_field_hint">Swipe up · Pattern over list</string>
     <string name="atlas_contact_hint">Swipe up · List over pattern</string>
     <string name="atlas_soundings_hint">Swipe up · One oversized pair</string>
+    <string name="atlas_field_log">Shoreline field log</string>
+    <string name="atlas_log_hint">Swipe up to follow the route. Open a note to inspect its print.</string>
+    <string name="atlas_read_note">Read note on %1$s</string>
+    <string name="atlas_field_marks">Look for these details in the print.\n\n%1$s\n%2$s\n%3$s\n%4$s</string>
     <string name="atlas_station">FIELD NOTE  /  %1$02d</string>
     <string name="atlas_card_label">%1$s. %2$s</string>
     <string-array name="atlas_places">

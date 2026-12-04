@@ -38,7 +38,15 @@ enum AtlasWalk {
             ParallaxOptions.Presentation.ONE_SCENE,
             ParallaxOptions.Alignment.SNAP,
             AtlasAdapter.Page.DEPTH_NOTES,
-            AtlasAdapter.Page.DEPTH_PRINT);
+            AtlasAdapter.Page.DEPTH_PRINT),
+    FIELD_LOG(
+            R.string.atlas_field_log,
+            R.string.atlas_log_hint,
+            R.layout.atlas_field_log,
+            ParallaxOptions.Presentation.ONE_SCENE,
+            ParallaxOptions.Alignment.START,
+            AtlasAdapter.Page.FIELD_NOTE,
+            AtlasAdapter.Page.PRINT);
 
     final ParallaxOptions.Presentation mPresentation;
     final ParallaxOptions mOptions;
@@ -63,6 +71,7 @@ enum AtlasWalk {
             options.interior(ParallaxOptions.Interior.LANDMARK)
                     .edges(ParallaxOptions.Edges.ENDS_TOGETHER);
         }
+        if (foreground == AtlasAdapter.Page.FIELD_NOTE) options.sceneMap(AtlasFieldLog.scenes());
         mOptions = options.build();
         mTitle = title;
         mHint = hint;

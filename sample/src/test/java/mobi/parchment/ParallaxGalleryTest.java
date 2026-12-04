@@ -24,6 +24,7 @@ import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ParallaxView;
+import mobi.parchment.widget.adapterview.RecyclerParallaxView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 import org.junit.Test;
@@ -218,7 +219,13 @@ public class ParallaxGalleryTest {
         final TextView mode = activity.findViewById(R.id.atlas_mode);
         assertThat(title.getText().toString()).isEqualTo(activity.getString(walk.mTitle));
         assertThat(mode.getText().toString()).isEqualTo(activity.getString(presentation));
-        assertThat(pair(activity).getOptions()).isSameAs(walk.mOptions);
+        if (walk == AtlasWalk.FIELD_LOG) {
+            final FrameLayout stage = activity.findViewById(R.id.atlas_stage);
+            assertThat(((RecyclerParallaxView) stage.getChildAt(0)).getOptions())
+                    .isSameAs(walk.mOptions);
+        } else {
+            assertThat(pair(activity).getOptions()).isSameAs(walk.mOptions);
+        }
     }
 
     private static ParallaxView pair(final ParallaxGalleryActivity activity) {
