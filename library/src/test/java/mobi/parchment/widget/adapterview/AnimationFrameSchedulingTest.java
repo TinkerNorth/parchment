@@ -454,6 +454,22 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void publicStopEndsTheNonTouchParentOnceAndPreventsFurtherMotion() {
+        final SettlingParent parent = new SettlingParent();
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        runFrames(3);
+        final int before = parent.mDistances;
+        assertThat(before).isPositive();
+        mListView.stopScroll();
+        mListView.stopScroll();
+        idleMainLooper();
+        assertThat(parent.mDistances).isEqualTo(before);
+        assertThat(parent.mStops).isOne();
+        assertThat(mListView.getScrollItemState().getScrollState()).isEqualTo(ScrollState.idle);
+    }
+
+    @Test
     public void aNewTouchStopsTheNonTouchSessionImmediately() {
         final SettlingParent parent = new SettlingParent();
         mListView.setNestedFlingConnection(parent);

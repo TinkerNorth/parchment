@@ -544,6 +544,17 @@ open **Go to print** and choose **Reveal now**. A RecyclerView already exposes
 its own `scrollToPosition`; the optional pattern layout manager places the
 requested tile at the leading edge within the available scroll range.
 
+### Pixel movement and exact offsets
+
+On a native collection, `scrollByPixels(distance)` returns the signed distance consumed immediately. Positive values reveal content farther down or to the right. A finite edge can consume part of the request, or zero. A zero request leaves ongoing motion alone. Call `stopScroll()` to stop a drag, fling, animated seek or pending placement at the current viewport. The next gesture or request can start new motion.
+
+`scrollToPositionWithOffset(position, edge)` places the leading edge of a real item relative to the top or left padding on the next layout. For example, `grid.scrollToPositionWithOffset(42, -12)` places tile 42 twelve pixels before the padded start, subject to finite bounds. The pending item follows the same edits and stable IDs as an immediate reveal. A masked carousel positions the exposed edge within its reachable range.
+
+`getScrollOffsetPixels()` returns a signed `long` in physical scroll-axis pixels. Check for `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` before displaying it. Center or end alignment can give the first item a negative offset. The masked carousel’s RTL offsets decrease as it advances through the adapter. Native patterned, masonry and justified layouts know their scroll coordinates. A finite list can use exact adapter extent metadata. A native layout with no prefix index can report its coordinate while its first cell is drawn. Circular collections, passive backgrounds and a viewport awaiting layout report the sentinel.
+
+The **Pixel controls** sample nudges an actual print, reports how far the viewport moved, and places print 6 at a 24 px reading edge. A patterned RecyclerView supports the same offset query and item placement on its layout manager. Use AndroidX `RecyclerView.scrollBy(dx, dy)` and `stopScroll()` for motion, and read the consumed delta in `OnScrollListener.onScrolled`.
+
+
 With
 `parchment_snapToPosition` enabled, `setSelection` jumps to the cell holding
 the requested item at the next layout and selects it without animation. With

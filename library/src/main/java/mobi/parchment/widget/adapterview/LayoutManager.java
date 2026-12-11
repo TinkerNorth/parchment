@@ -37,6 +37,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private ItemTransitions mItemTransitions;
     private boolean mIsFirstLayout = true;
     private UpdateTarget mPendingReveal;
+    private Integer mRevealEdge;
     private long mRevealRequest;
     private boolean mHoldingReveal;
     private boolean mDetached;
@@ -635,7 +636,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     protected int policyCellStart(final int position, final int edgeFromPadding) {
-        return getStartSizePadding() + edgeFromPadding;
+        return drawingCoordinate(cellStartForEdge(position, edgeFromPadding));
+    }
+
+    protected long cellStartForEdge(final int position, final int edgeFromPadding) {
+        return (long) getStartSizePadding() + edgeFromPadding;
+    }
+
+    private static int drawingCoordinate(final long value) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
     protected static boolean hasAccessibilityFocus(final View view) {
@@ -999,7 +1008,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final boolean revealing = mPendingReveal != null;
         final int displacement =
                 revealing ? prepareReveal(size) : getDisplacementToApply(animation);
-        if (!revealing && displacement != 0) mHoldingReveal = false;
+        if (!revealing && displacement != 0 && animation.isAGesture()) mHoldingReveal = false;
         mCellHost = adapterViewHandler;
         mStartCellPosition = getStartCellPositionToDraw();
         if (this instanceof SpatialLayout) {
@@ -1068,7 +1077,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             layoutCells(viewportEnd, breadth);
         }
 
-        if (resetWhenNoCellsAreDrawn(newSize, displacement)) {
+        // An offset placement can pass either finite end without a motion frame.
+        final int endpointDirection =
+                revealing && mRevealEdge != null && !isCircular()
+                        ? Integer.signum(mOffset)
+                        : displacement;
+        if (resetWhenNoCellsAreDrawn(newSize, endpointDirection)) {
             onAnimationStopped();
             mAnimationDisplacement = 0;
             mFrameDisplacement = 0;
@@ -1403,6 +1417,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (cellStart > MAX) return MAX;
         if (cellStart < -MAX) return -MAX;
         return (int) cellStart;
+    }
+
+    final boolean canIndexPixelMovement() {
+        return this instanceof SpatialLayout || preparePixelIndex();
+    }
+
+    long exactScrollOffset() {
+        if (isCircular() || mCells.isEmpty()) return AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
+        final int cell = mStartCellPosition;
+        final int edge = getCellStart(mCells.get(0));
+        final int generation = bindingGeneration();
+        if (cell != 0 && (!preparePixelIndex() || generation != bindingGeneration()))
+            return AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
+        final long start = cell == 0 ? 0L : getIndexedCellStart(cell);
+        return start + getStartSizePadding() - edge;
     }
 
     final int currentScrollItem() {
@@ -2883,7 +2912,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return null;
     }
 
-    final boolean requestReveal(final int requested) {
+    final boolean requestReveal(final int requested, final Integer edge) {
         final long request = ++mRevealRequest;
         final int generation = bindingGeneration();
         final int count = getAdapterCount();
@@ -2892,7 +2921,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final Long id = stableIdAt(position);
         if (request != mRevealRequest || generation != bindingGeneration()) return false;
         mPendingReveal = new UpdateTarget(position, id);
+        mRevealEdge = edge;
         return true;
+    }
+
+    final long viewportRequest() {
+        return mRevealRequest;
+    }
+
+    final void holdViewport() {
+        cancelReveal();
+        mHoldingReveal = true;
+        mHeldCell = null;
+        mAStopIsOwedToAJump = false;
+        mAlignmentTarget = INVALID_POSITION;
     }
 
     final void cancelReveal() {
@@ -2921,7 +2963,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAStopIsOwedToAJump = false;
         mAlignmentTarget = INVALID_POSITION;
         mHoldingReveal = true;
-        if (drawn != null) {
+        final Integer edge = mRevealEdge;
+        if (drawn != null && edge == null) {
             mPendingReveal = null;
             final int itemStart = getViewStart(drawn);
             final int itemEnd = getViewEnd(drawn);
@@ -2938,8 +2981,25 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final UpdateTarget focus =
                 focused == null ? null : UpdateTarget.forDrawnView(focused, this);
         final int descendant = focusedDescendantId();
-        final int cell = getCellPosition(position);
-        final int offset = revealCellStart(position);
+        int cell = getCellPosition(position);
+        long offset = edge == null ? revealCellStart(position) : cellStartForEdge(position, edge);
+        if (edge != null
+                && !(this instanceof SpatialLayout)
+                && (offset < 0 || offset >= size)
+                && preparePixelIndex()
+                && generation == bindingGeneration()) {
+            final int count = getCellCount();
+            final long length = getIndexedCellStart(count);
+            if (length > 0) {
+                final long destination = getIndexedCellStart(cell) + start - offset;
+                final long origin =
+                        isCircular()
+                                ? Math.floorMod(destination, length)
+                                : Math.max(1L - (end - start), Math.min(length - 1, destination));
+                cell = findIndexedCell(origin + 1, count);
+                offset = getIndexedCellStart(cell) + start - origin;
+            }
+        }
         if (generation != bindingGeneration()
                 || mPendingReveal != target
                 || !regroupDrawnRows(null, false)
@@ -2955,7 +3015,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mFocusedDescendantId = descendant;
         }
         mStartCellPosition = cell;
-        mOffset = offset;
+        mOffset = drawingCoordinate(offset);
         mIsFirstLayout = false;
         return 0;
     }
