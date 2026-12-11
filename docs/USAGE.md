@@ -449,6 +449,12 @@ adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity
 
 The USB build requests artwork from `127.0.0.1:8734` on the device. ADB forwards that port to the Mac or PC. Server logs show the first requests, and subsequent visits can use Glide’s cache. If a request fails, the bundled asset supplies the image. Reconnect the forwarding rule after unplugging USB. To return to bundled loading, install a debug build made without the project property. Stop the server with Ctrl-C and remove the mapping with `adb reverse --remove tcp:8734`. Release builds always load the bundled assets.
 
+## Mouse, trackpad and rotary scrolling
+
+Standalone collections accept Android scroll events on their layout axis. A vertical wheel scrolls a vertical collection. A horizontal wheel or Shift + vertical wheel scrolls a horizontal shelf. A shelf leaves an ordinary vertical wheel event available to its parent. On Android 8.0 and later, the focused collection also accepts rotary encoder scroll events.
+
+The scroll distance uses the platform's axis-specific factor, or the theme's preferred list item height on Android 5.0–7.1. Fractional wheel and trackpad deltas accumulate across events from the same device. A collection at its finite edge leaves a further outward event available to its parent.
+
 ## Scrolling programmatically
 
 All three views support programmatic selection and scrolling. With

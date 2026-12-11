@@ -59,6 +59,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private CollectionNavigation mNavigation;
     private CollectionAccessibility mAccessibility;
     private NestedDrag mNestedDrag;
+    private GenericScrollInput mGenericScroll;
     private boolean mKeyboardFocusable;
     private boolean mAutomaticFocus;
     private boolean mTouchFocusable;
@@ -93,6 +94,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mNavigation = new CollectionNavigation(this, layout);
         mAccessibility = new CollectionAccessibility(this, layout);
         mNestedDrag = new NestedDrag(this, layout.isVerticalScroll());
+        mGenericScroll = new GenericScrollInput(this, layout.isVerticalScroll());
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
         final TypedArray input =
                 context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);
@@ -360,6 +362,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected void onDetachedFromWindow() {
+        mGenericScroll.reset();
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
         mNestedDrag.stopFling();
         cancelItemInteractions();
@@ -473,6 +476,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
+        mGenericScroll.reset();
         final ShelfStateStore.Binding install = mInstallingShelfBinding;
         if (install != null && adapter == mInstallingShelfAdapter) {
             mInstallingShelfBinding = null;
@@ -858,6 +862,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public boolean onGenericMotionEvent(final MotionEvent event) {
+        if (!mPassive
+                && mAdapterViewInitializer.getChildTouchListener().getState()
+                        != AdapterAnimator.State.scrolling
+                && mGenericScroll.scroll(event)) return true;
+        return super.onGenericMotionEvent(event);
+    }
+
+    @Override
     public boolean dispatchGenericMotionEvent(final MotionEvent event) {
         return !mPassive && super.dispatchGenericMotionEvent(event);
     }
@@ -865,6 +878,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean dispatchTouchEvent(final MotionEvent event) {
         if (mPassive) return false;
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) mGenericScroll.reset();
         if (mDiscardTouchUntilDown) {
             if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
             mDiscardTouchUntilDown = false;
