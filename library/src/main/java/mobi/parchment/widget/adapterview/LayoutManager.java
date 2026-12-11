@@ -1369,6 +1369,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return (int) cellStart;
     }
 
+    final int currentScrollItem() {
+        if (mCells.isEmpty()) return INVALID_POSITION;
+        if (hasFlingSnapPosition()) {
+            final Cell nearest = getNearestCellToSnapPosition(getSizeInsidePadding(mViewGroup));
+            return getRepresentativePosition(nearest);
+        }
+        for (int index = 0; index < mCells.size(); index++) {
+            final View visible = firstVisibleGridMember(mCells.get(index));
+            if (visible != null) return getPosition(visible);
+        }
+        return INVALID_POSITION;
+    }
+
     private int getNearestCellIndexToSnapPosition(final int size) {
         final int fittedSize = mSnapPositionInterface.getFittedContentSize(this, mCells, size);
         return getNearestCellIndexToSnapPosition(size, fittedSize);
@@ -2137,7 +2150,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     public int getFlingSnapAdjustment(final ViewGroup viewGroup, final int displacement) {
         if (!hasFlingSnapPosition()) return 0;
+        return projectedSnap(viewGroup, displacement, false);
+    }
 
+    final int projectedScrollItem(final ViewGroup host, final int displacement) {
+        if (mCells.isEmpty()) return INVALID_POSITION;
+        if (displacement == 0) return currentScrollItem();
+        return projectedSnap(host, displacement, true);
+    }
+
+    private int projectedSnap(
+            final ViewGroup viewGroup, final int displacement, final boolean item) {
         final int size = getSizeInsidePadding(viewGroup);
         final int cellSpacing = getCellSpacing();
         final int fittedSize = mSnapPositionInterface.getFittedContentSize(this, mCells, size);
@@ -2151,6 +2174,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int steps =
                     getExtrapolationSteps(
                             displacement - firstDistance, step, getCellsBeforeFirst());
+            if (item) return projectedPosition((long) mStartCellPosition - steps);
             return firstDistance + steps * step - displacement;
         }
 
@@ -2158,17 +2182,33 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int step = getCellSize(lastCell) + cellSpacing;
             final int steps =
                     getExtrapolationSteps(lastDistance - displacement, step, getCellsAfterLast());
+            if (item)
+                return projectedPosition((long) mStartCellPosition + mCells.size() - 1 + steps);
             return lastDistance - steps * step - displacement;
         }
 
         int nearestDistance = firstDistance;
+        Cell nearest = firstCell;
         for (final Cell cell : mCells) {
             final int distance = getSnapToPixelDistance(size, cell, fittedSize);
             final boolean isNearer =
                     Math.abs(distance - displacement) < Math.abs(nearestDistance - displacement);
-            if (isNearer) nearestDistance = distance;
+            if (isNearer) {
+                nearest = cell;
+                nearestDistance = distance;
+            }
         }
-        return nearestDistance - displacement;
+        return item ? getRepresentativePosition(nearest) : nearestDistance - displacement;
+    }
+
+    private int projectedPosition(final long cell) {
+        final int count = getCellCount();
+        if (count == 0) return INVALID_POSITION;
+        final int ordinal =
+                isCircular()
+                        ? (int) Math.floorMod(cell, (long) count)
+                        : (int) Math.max(0L, Math.min(count - 1L, cell));
+        return getFirstAdapterPositionInCell(ordinal);
     }
 
     private int getExtrapolationSteps(final int distance, final int step, final int cellLimit) {

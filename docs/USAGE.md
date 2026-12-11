@@ -639,6 +639,16 @@ last state reported on this view, and told nothing if it does not — so setting
 same listener twice mid-gesture does not repeat `dragging`. Setting a listener
 costs no extra animation frames.
 
+### Current, target and settled items
+
+Use `view.getScrollItemState()` for a page indicator or an action that waits for motion to finish. The immutable `ScrollItemState` reports adapter positions independently of selection and keyboard focus.
+
+- `getCurrentPosition()` follows the cell nearest the configured snap alignment. A grid or mosaic reports the representative item in that cell. During free scrolling it follows the first visible body item.
+- `getTargetPosition()` follows an accepted smooth scroll, pager fling or snap. During a drag on a snapping list it reports where releasing at the current position would land. A free fling or a nested fling shared with a parent may have no known target and returns `AdapterView.INVALID_POSITION`. A replacement request changes the target immediately.
+- `getSettledPosition()` retains the last committed idle item throughout a gesture or animation. Once idle, all three positions describe the actual viewport. At a finite edge, the closest reachable alignment can belong to a different item than the requested target.
+
+`getScrollState()` identifies the motion phase. An empty viewport, a pending replacement adapter or a passive parallax background yields `ScrollItemState.EMPTY`. Implement the default `OnScrollListener.onScrollItemsChanged(view, state)` method to receive distinct snapshots after layout or an accepted smooth scroll. The **View pager** sample displays all three positions. On the patterned RecyclerView bridge, query the attached `PatternSnapHelper` from a normal RecyclerView scroll or layout callback.
+
 ## The inherited `AdapterView` surface
 
 The three views extend `android.widget.AdapterView`, so they inherit its whole

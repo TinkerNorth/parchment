@@ -36,6 +36,16 @@ public class LayoutManagerBridge {
         return mLayoutManager.snapTo(viewGroup);
     }
 
+    int projectedScrollItem(final ViewGroup viewGroup, final int displacement) {
+        return mLayoutManager == null
+                ? LayoutManager.INVALID_POSITION
+                : mLayoutManager.projectedScrollItem(viewGroup, displacement);
+    }
+
+    boolean snapsToItem() {
+        return mLayoutManager != null && mLayoutManager.hasFlingSnapPosition();
+    }
+
     boolean hasPatternFlingTarget() {
         return mLayoutManager != null
                 && mLayoutManager.getClass() == GridPatternLayoutManager.class

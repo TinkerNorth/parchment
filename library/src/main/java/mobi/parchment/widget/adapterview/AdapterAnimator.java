@@ -43,6 +43,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private boolean mTouchSlopExceeded = false;
     private boolean mIsInsideAFrame;
 
+    private int mItemTarget = LayoutManager.INVALID_POSITION;
     private int mPreviousDisplacement;
     private int mPendingScrollDisplacement;
     // Re-clamped on every seek frame because the adapter can shrink beneath it.
@@ -93,6 +94,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             final int viewPageDistance =
                     mLayoutManagerBridge.getViewPagerScrollDistance(
                             velocityX, velocityY, mAnimation);
+            mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, viewPageDistance);
             mScrollAnimator.snapTo(viewPageDistance);
         } else {
             mScrollAnimator.flingBy(velocityX, velocityY);
@@ -108,6 +110,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final int finalOffset = mScrollAnimator.getFinalOffset();
         final int adjustment = mLayoutManagerBridge.getFlingSnapAdjustment(mViewGroup, finalOffset);
         final int target = finalOffset + adjustment;
+        if (mLayoutManagerBridge.snapsToItem())
+            mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, target);
         if (mLayoutManagerBridge.hasPatternFlingTarget()) {
             mScrollAnimator.settleFlingAt(target);
         } else if (adjustment != 0) {
@@ -160,6 +164,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final int scrollDistance = mLayoutManagerBridge.onSingleTapUp(mViewGroup, view);
         setState(State.flinging);
 
+        if (mLayoutManagerBridge.snapsToItem())
+            mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, scrollDistance);
         mScrollAnimator.snapTo(scrollDistance);
         mFrameScheduler.requestAnimationFrame();
 
@@ -177,6 +183,15 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (getState() == State.scrolling) {
             setState(State.notMoving);
         }
+    }
+
+    final int itemTarget(final int current) {
+        if (mState == State.notMoving
+                || (mState == State.scrolling && mLayoutManagerBridge.snapsToItem()))
+            return current;
+        return mItemTarget < 0
+                ? LayoutManager.INVALID_POSITION
+                : mLayoutManagerBridge.clampToAdapter(mItemTarget);
     }
 
     public State getState() {
@@ -197,6 +212,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (needsAnAnimationOfItsOwn) mAnimation.newAnimation(state.isAGesture());
 
         mState = state;
+        mItemTarget = LayoutManager.INVALID_POSITION;
         mAnimation.setSeekTarget(getSeekTargetOf(state));
         mPreviousDisplacement = 0;
         if (state != State.scrolling) mPendingScrollDisplacement = 0;
@@ -208,6 +224,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (scrollDistance == 0) return;
 
         moveToState(State.snapingTo);
+        mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
         mScrollAnimator.snapTo(scrollDistance);
         mFrameScheduler.requestAnimationFrame();
     }
@@ -360,6 +377,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
 
         setState(State.animatingTo);
+        mItemTarget = mScrollToPosition;
         mScrollAnimator.landBy(distance);
         mFrameScheduler.requestAnimationFrame();
     }
@@ -374,6 +392,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final int seekDistance =
                 mLayoutManagerBridge.getSeekDistance(mViewGroup, mScrollToPosition);
         setState(State.seekingTo);
+        mItemTarget = mScrollToPosition;
         mScrollAnimator.seekBy(seekDistance);
         mFrameScheduler.requestAnimationFrame();
     }
