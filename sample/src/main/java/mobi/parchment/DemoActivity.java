@@ -33,6 +33,7 @@ import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
+import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -365,7 +366,8 @@ public final class DemoActivity extends Activity {
                         .setNeutralButton(R.string.demo_reveal, null)
                         .setNegativeButton(R.string.demo_close, null)
                         .create();
-        dialog.setOnShowListener(new GoToPlate(dialog, view, positionView));
+        dialog.setOnShowListener(
+                new GoToPlate(dialog, view, positionView, findViewById(R.id.demo_scroll_result)));
         return dialog;
     }
 
@@ -408,11 +410,14 @@ public final class DemoActivity extends Activity {
         private final AlertDialog mDialog;
         private final AbstractAdapterView<BaseAdapter, ?> mView;
         private final EditText mInput;
+        private final TextView mResult;
 
         private GoToPlate(
                 final AlertDialog dialog,
                 final AbstractAdapterView<BaseAdapter, ?> view,
-                final EditText input) {
+                final EditText input,
+                final TextView result) {
+            mResult = result;
             mDialog = dialog;
             mView = view;
             mInput = input;
@@ -441,7 +446,8 @@ public final class DemoActivity extends Activity {
             if (button == mDialog.getButton(DialogInterface.BUTTON_NEUTRAL)) {
                 mView.scrollToPosition(position);
             } else {
-                mView.smoothScrollToPosition(position);
+                final PrintReceipt receipt = new PrintReceipt(mResult, position);
+                if (mView.smoothScrollToPosition(position, receipt)) receipt.started();
             }
             mDialog.dismiss();
         }
@@ -452,6 +458,46 @@ public final class DemoActivity extends Activity {
             } catch (final NumberFormatException invalid) {
                 return -1;
             }
+        }
+    }
+
+    private static final class PrintReceipt implements ScrollCompletion {
+        private final TextView mResult;
+        private final int mPosition;
+
+        PrintReceipt(final TextView result, final int position) {
+            mResult = result;
+            mPosition = position;
+        }
+
+        void started() {
+            mResult.setTag(this);
+            mResult.setVisibility(View.VISIBLE);
+            show(R.string.demo_seek_moving);
+        }
+
+        @Override
+        public void onFinished(final Outcome outcome) {
+            if (mResult.getTag() != this) return;
+            mResult.setTag(null);
+            switch (outcome) {
+                case COMPLETED:
+                    show(R.string.demo_seek_completed);
+                    break;
+                case INTERRUPTED:
+                    show(R.string.demo_seek_interrupted);
+                    break;
+                case REPLACED:
+                    show(R.string.demo_seek_replaced);
+                    break;
+                case TARGET_REMOVED:
+                    show(R.string.demo_seek_removed);
+                    break;
+            }
+        }
+
+        private void show(final int message) {
+            mResult.setText(mResult.getResources().getString(message, mPosition));
         }
     }
 

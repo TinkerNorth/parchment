@@ -15,6 +15,7 @@ import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
@@ -48,6 +49,12 @@ public class GridPatternView<ADAPTER extends Adapter>
      */
     public final boolean smoothScrollToItemId(final long itemId, final SnapAlignment alignment) {
         return seekStableItem(itemId, alignment);
+    }
+
+    /** Reports one outcome for the accepted stable-ID seek. */
+    public final boolean smoothScrollToItemId(
+            final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
+        return seekStableItem(itemId, alignment, completion);
     }
 
     @Override

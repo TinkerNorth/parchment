@@ -17,6 +17,7 @@ import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.Attributes;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
@@ -46,6 +47,12 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
      */
     public final boolean smoothScrollToItemId(final long itemId, final SnapAlignment alignment) {
         return seekStableItem(itemId, alignment);
+    }
+
+    /** Reports one outcome for the accepted stable-ID seek. */
+    public final boolean smoothScrollToItemId(
+            final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
+        return seekStableItem(itemId, alignment, completion);
     }
 
     @Override
