@@ -17,6 +17,7 @@ import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.Attributes;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
 public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPTER, View>
@@ -44,6 +45,11 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
     /** Stops following new items. */
     public void clearFollowTailThreshold() {
         configureTailFollow(-1);
+    }
+
+    /** Installs a finite cell reading line. Pass null to restore the configured snap rule. */
+    public final void setSnapAlignment(final SnapAlignment alignment) {
+        setCellSnapAlignment(alignment);
     }
 
     @Override

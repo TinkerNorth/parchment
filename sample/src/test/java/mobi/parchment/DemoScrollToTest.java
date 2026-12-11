@@ -40,6 +40,41 @@ public class DemoScrollToTest {
     private static final String NO_POSITION = "";
 
     @Test
+    public void centerSnapSwitchesToTheQuarterReadingLineAndRestoresItAfterRecreation() {
+        final ActivityController<DemoActivity> controller = controller(Preset.snapping);
+        showReadingLine(controller.get(), false);
+        controller.get().findViewById(R.id.demo_edit_chapter).performClick();
+        showReadingLine(controller.get(), true);
+        controller.recreate();
+        showReadingLine(controller.get(), true);
+        controller.get().findViewById(R.id.demo_edit_chapter).performClick();
+        showReadingLine(controller.get(), false);
+    }
+
+    private static void showReadingLine(final DemoActivity activity, final boolean quarter) {
+        final android.widget.Button button = activity.findViewById(R.id.demo_edit_chapter);
+        assertThat(button.getText().toString())
+                .isEqualTo(
+                        activity.getString(
+                                quarter ? R.string.snap_use_center : R.string.snap_use_quarter));
+        final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(activity);
+        view.setSelection(6);
+        final int viewWidth = view.getWidth();
+        final int viewHeight = view.getHeight();
+        final int width = View.MeasureSpec.makeMeasureSpec(viewWidth, View.MeasureSpec.EXACTLY);
+        final int height = View.MeasureSpec.makeMeasureSpec(viewHeight, View.MeasureSpec.EXACTLY);
+        view.forceLayout();
+        view.measure(width, height);
+        view.layout(0, 0, viewWidth, viewHeight);
+        final View tile = view.getSelectedView();
+        final int padded = viewWidth - view.getPaddingLeft() - view.getPaddingRight();
+        assertThat(tile.getLeft())
+                .isEqualTo(
+                        view.getPaddingLeft()
+                                + (int) ((quarter ? .25 : .5) * padded - .5 * tile.getWidth()));
+    }
+
+    @Test
     public void theScrollToAction_opensADialogOfferingTheLastPosition() {
         final DemoActivity activity = demo(Preset.listView);
 

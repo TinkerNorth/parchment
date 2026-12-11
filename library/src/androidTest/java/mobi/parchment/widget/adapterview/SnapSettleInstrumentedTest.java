@@ -3,10 +3,13 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -99,6 +102,154 @@ public final class SnapSettleInstrumentedTest {
         final LaidOutChildren after = harness.settle();
 
         assertTrue("no cell is centred: " + after, isAnyCellCentred(after));
+    }
+
+    @Test
+    public void finiteListTracksThePaddedReadingLineAndReturnsToItsXmlCenter() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> gallery =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_settle_list_center,
+                        300,
+                        340);
+        gallery.apply(new ListReadingLine(new SnapAlignment(.25, .5, 6)));
+        gallery.setAdapter(new FixedSizeAdapter(context, 80, MATCH_PARENT, 80));
+        gallery.setSelection(63);
+        assertEquals(53, gallery.settle().topOfAdapterPosition(63));
+        gallery.apply(new ListReadingLine(null));
+        assertEquals(122, gallery.settle().topOfAdapterPosition(63));
+        assertEquals(63, gallery.selectedItemPosition());
+    }
+
+    @Test
+    public void resizingThePaddedViewportRetainsSelectionWithoutAnIntermediateCallback() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> gallery =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_select_on_snap,
+                        300,
+                        300);
+        gallery.apply(new ListReadingLine(new SnapAlignment(.25, .5, 6)));
+        gallery.setAdapter(new FixedSizeAdapter(context, 80, MATCH_PARENT, 40));
+        gallery.setSelection(6);
+        assertEquals(63, gallery.settle().topOfAdapterPosition(6));
+        final ResizeSelection resize = new ResizeSelection();
+        gallery.apply(resize);
+        assertEquals(93, gallery.settle().topOfAdapterPosition(6));
+        assertEquals(6, gallery.selectedItemPosition());
+        assertEquals(0, resize.mCallbacks);
+    }
+
+    private static final class ResizeSelection
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>>,
+                    AdapterView.OnItemSelectedListener {
+        private int mCallbacks;
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setOnItemSelectedListener(this);
+            view.setPadding(0, 26, 0, 10);
+            final ViewGroup.LayoutParams params = view.getLayoutParams();
+            params.height = 360;
+            view.setLayoutParams(params);
+        }
+
+        @Override
+        public void onItemSelected(
+                final AdapterView<?> parent, final View item, final int position, final long id) {
+            mCallbacks++;
+        }
+
+        @Override
+        public void onNothingSelected(final AdapterView<?> parent) {
+            mCallbacks++;
+        }
+    }
+
+    @Test
+    public void aReadingLineCanEnableSnappingOnAFreeScrollingList() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> gallery =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_no_snap_to_position,
+                        300,
+                        340);
+        gallery.setAdapter(new FixedSizeAdapter(context, 80, MATCH_PARENT, 80));
+        gallery.apply(new ListReadingLine(new SnapAlignment(.25, .5, 6)));
+        gallery.setSelection(48);
+        assertEquals(53, gallery.settle().topOfAdapterPosition(48));
+        gallery.apply(new ListReadingLine(null));
+        gallery.setSelection(0);
+        assertEquals(48, gallery.selectedItemPosition());
+        assertEquals(-1, gallery.settle().indexOfAdapterPosition(0));
+    }
+
+    @Test
+    public void anOversizedCellKeepsOnePixelInsideTheViewportAtEitherExtreme() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> gallery = attachList(605);
+        gallery.apply(new ListReadingLine(new SnapAlignment(1, 0, Integer.MAX_VALUE)));
+        gallery.setSelection(6);
+        assertEquals(571, gallery.settle().topOfAdapterPosition(6));
+        gallery.apply(new ListReadingLine(new SnapAlignment(0, 1, Integer.MIN_VALUE)));
+        assertEquals(-592, gallery.settle().topOfAdapterPosition(6));
+    }
+
+    @Test
+    public void aShortBoundedStripAlignsAsAWholeAndStaysPutAfterADrag() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> gallery =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_alignment_bounded,
+                        300,
+                        340);
+        gallery.apply(new ListReadingLine(new SnapAlignment(.25, .5, 6)));
+        gallery.setAdapter(new FixedSizeAdapter(context, 2, MATCH_PARENT, 60));
+        assertEquals(33, gallery.settle().topOfAdapterPosition(0));
+        gallery.dragAndRelease(100, 110, 100, 60, 6);
+        assertEquals(33, gallery.settle().topOfAdapterPosition(0));
+    }
+
+    @Test
+    public void aMultilinePatternAlignsTheEntireGroupWhenSelectingItsTrailingTile() {
+        final ParchmentViewHarness<GridPatternView<BaseAdapter>> gallery =
+                attachPattern(R.layout.instrumented_settle_pattern_center);
+        gallery.apply(new PatternReadingLine());
+        gallery.setSelection(16);
+        final LaidOutChildren cells = gallery.settle();
+        final int first = cells.indexOfAdapterPosition(15);
+        final int last = cells.indexOfAdapterPosition(17);
+        assertTrue(first >= 0);
+        assertTrue(last >= 0);
+        final int extent = cells.bottom(last) - cells.top(first);
+        assertEquals((int) (cells.viewHeight() * .25 - extent * .5) + 6, cells.top(first));
+        assertTrue(cells.top(last) > cells.top(first));
+    }
+
+    private static final class ListReadingLine
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final SnapAlignment mAlignment;
+
+        ListReadingLine(final SnapAlignment alignment) {
+            mAlignment = alignment;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setPadding(0, 12, 0, 28);
+            view.setSnapAlignment(mAlignment);
+        }
+    }
+
+    private static final class PatternReadingLine
+            implements ParchmentViewHarness.ViewSetup<GridPatternView<BaseAdapter>> {
+        @Override
+        public void setUp(final GridPatternView<BaseAdapter> view) {
+            view.setSnapAlignment(new SnapAlignment(.25, .5, 6));
+        }
     }
 
     private static int centredTop(final int viewportHeight, final int cellHeight) {

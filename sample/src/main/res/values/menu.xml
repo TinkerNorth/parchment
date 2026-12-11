@@ -65,7 +65,9 @@
     <string name="preset_view_pager">Paging</string>
     <string name="preset_view_pager_description">Fling up or down to advance one print.</string>
     <string name="preset_snapping">Center snap</string>
-    <string name="preset_snapping_description">Release a print to let it settle in the center.</string>
+    <string name="snap_use_quarter">Use quarter line</string>
+    <string name="snap_use_center">Use center line</string>
+    <string name="preset_snapping_description">Release a print at the center or place it on the quarter line.</string>
     <string name="preset_circular_scroll">Circular scroll</string>
     <string name="preset_circular_scroll_description">Keep swiping past the last print to loop back.</string>
     <string name="preset_dividers">Dividers</string>
