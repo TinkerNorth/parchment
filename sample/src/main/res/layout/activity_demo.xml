@@ -27,6 +27,12 @@
         android:textColor="@color/suite_accent"
         android:visibility="gone" />
 
+    <ViewStub
+        android:id="@+id/demo_pixel_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout="@layout/pixel_scroll_controls" />
+
     <FrameLayout
         android:id="@+id/demo_container"
         android:layout_width="match_parent"

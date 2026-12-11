@@ -144,6 +144,14 @@ public enum Preset {
                     .snapPosition(SnapPositionOption.center)
                     .selectOnSnap(true)
                     .selectWhileScrolling(true)),
+    pixelControls(
+            Group.features,
+            R.string.pixel_controls_title,
+            R.string.pixel_controls_description,
+            R.drawable.menu_listener,
+            example(ViewKind.gridPatternView, OrientationOption.vertical)
+                    .scrollWithinContent(true)
+                    .pattern(PatternOption.mosaic)),
     scrollListener(
             Group.features,
             R.string.preset_scroll_listener,

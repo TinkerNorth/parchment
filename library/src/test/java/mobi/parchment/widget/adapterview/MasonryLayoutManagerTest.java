@@ -219,6 +219,18 @@ public final class MasonryLayoutManagerTest {
     }
 
     @Test
+    public void exactPixelsFollowASpatialViewportThroughItsEmptySpacingGap() {
+        createGap(new Rows());
+        assertThat(mView.scrollByPixels(75)).isEqualTo(75);
+        assertThat(mView.getChildCount()).isZero();
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(75);
+        mView.scrollToPositionWithOffset(3, 12);
+        resize(40, 50);
+        assertThat(row(3).getTop()).isEqualTo(12);
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(3L * (GAP + 40) - 12);
+    }
+
+    @Test
     public void aStableGapAnchorSurvivesAnInsertAFullRefreshAndSavedState() {
         final Rows rows = new Rows();
         createGap(rows);

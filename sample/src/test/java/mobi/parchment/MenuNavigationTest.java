@@ -205,6 +205,32 @@ public class MenuNavigationTest {
         assertThat(indicator.getText().toString()).isEqualTo("Current 6 · Target 6 · Settled 6");
     }
 
+    @Test
+    public void pixelControlsShowTheConsumedNudgeAndPlaceARealPrintAtTheReadingEdge() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Pixel controls").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        demo.findViewById(R.id.pixel_forward).performClick();
+        final TextView readout = demo.findViewById(R.id.demo_motion);
+        assertThat(readout.getText().toString()).contains("Offset 48 px", "Last nudge 48 px");
+        demo.findViewById(R.id.pixel_place).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        final GridPatternView<?> grid = demo.findViewById(R.id.parchment_view);
+        View tile = null;
+        for (int index = 0; index < grid.getChildCount(); index++) {
+            final View drawn = grid.getChildAt(index);
+            if (grid.getPositionForView(drawn) == 6) tile = drawn;
+        }
+        assertThat(tile).isNotNull();
+        assertThat(tile.getTop() - grid.getPaddingTop()).isEqualTo(24);
+        assertThat(readout.getText().toString())
+                .contains("Offset " + grid.getScrollOffsetPixels() + " px");
+    }
+
     private static View cardWithTitle(final MenuActivity menu, final String title) {
         final ViewGroup items = menu.findViewById(R.id.menu_items);
         for (int index = 0; index < items.getChildCount(); index++) {
