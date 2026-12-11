@@ -10,10 +10,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
+import android.widget.EdgeEffect;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.Arrays;
 import mobi.parchment.test.R;
@@ -121,6 +123,44 @@ public final class SectionDecorationPaintTest {
         assertThat(pixel(bitmap, 10, 35)).isEqualTo(Color.GRAY);
         assertThat(pixel(bitmap, 80, 40)).isEqualTo(Color.BLUE);
         assertThat(pixel(bitmap, 130, 90)).isEqualTo(Color.GREEN);
+    }
+
+    @Test
+    public void activeLeadingEdgePaintsOverTheSectionOverlay() {
+        open(true, SectionLayout.grid(2).withDecoration(mTreatment), false);
+        assertThat(pixel(draw(), 105, 4)).isEqualTo(Color.YELLOW);
+        mHost.setClipToPadding(true);
+        mHost.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+        mHost.setEdgeEffectFactory(SectionDecorationPaintTest::leadingEdge);
+        ((AbstractAdapterView<?, ?>) mHost).edges().pull(-32, null);
+        final Bitmap bitmap = draw();
+        assertThat(pixel(bitmap, 105, 4)).isEqualTo(Color.CYAN);
+        assertThat(pixel(bitmap, 105, 6)).isEqualTo(Color.YELLOW);
+    }
+
+    private static EdgeEffect leadingEdge(final AbstractAdapterView<?, ?> host, final int gravity) {
+        assertThat(gravity).isEqualTo(Gravity.TOP);
+        return new PaintedEdge(host.getContext());
+    }
+
+    private static final class PaintedEdge extends EdgeEffect {
+        private final Paint mPaint = new Paint();
+
+        PaintedEdge(final Context context) {
+            super(context);
+            mPaint.setColor(Color.CYAN);
+        }
+
+        @Override
+        public boolean isFinished() {
+            return false;
+        }
+
+        @Override
+        public boolean draw(final Canvas canvas) {
+            canvas.drawRect(3, 0, 6, 120, mPaint);
+            return false;
+        }
     }
 
     @Test
