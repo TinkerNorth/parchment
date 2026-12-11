@@ -115,7 +115,7 @@ jobs:
       - name: Build library and consumer test APKs
         run: |
           ./gradlew :library:assembleDebug :library:assembleDebugAndroidTest
-          ./gradlew -p examples/compose lintDebug assembleDebugAndroidTest
+          ./gradlew --info -p examples/compose lintDebug assembleDebugAndroidTest
 
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
