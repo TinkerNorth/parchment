@@ -2198,6 +2198,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public boolean isPositionDrawn(final int position) {
+        if (mCells.isEmpty()) return false;
         final int cellPosition = getCellPosition(position);
         final long cellIndex = getCellIndexOf(cellPosition);
         return isDrawn(cellIndex);
