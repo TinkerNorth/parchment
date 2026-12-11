@@ -53,6 +53,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private AdjacentPrefetch mPrefetch;
     private ItemGestures mItemGestures;
     private SceneHost mSceneHost;
+    private CheckedItems mCheckedItems;
+    private OnCheckedItemsChangedListener mCheckedListener;
+    private int mClickModifiers;
     private boolean mPassive;
     private boolean mDiscardTouchUntilDown;
     private ItemTransitions mItemTransitions;
@@ -336,6 +339,58 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         childTouchListener.smoothScrollToPosition(position);
     }
 
+    /** Enables checked rows backed by unique stable IDs. Row activation toggles the checked ID. */
+    public void setMultiSelectEnabled(final boolean enabled) {
+        if (enabled == (mCheckedItems != null)) return;
+        if (enabled) {
+            CheckedItems.requireKeys(mAdapter);
+            mCheckedItems = new CheckedItems(this, mAdapterViewInitializer.getAdapterViewManager());
+            mCheckedItems.updated(null);
+        } else {
+            final CheckedItems previous = mCheckedItems;
+            mCheckedItems = null;
+            previous.clear();
+        }
+    }
+
+    /** Returns a snapshot of the checked model IDs in selection order. */
+    public long[] getCheckedItemIds() {
+        return mCheckedItems == null ? new long[0] : mCheckedItems.ids();
+    }
+
+    /** Returns whether the row at the current adapter position is checked. */
+    public boolean isItemChecked(final int position) {
+        return mCheckedItems != null && mCheckedItems.checked(position);
+    }
+
+    /** Changes the checked state of an enabled row in multi-selection mode. */
+    public void setItemChecked(final int position, final boolean checked) {
+        if (mCheckedItems != null) mCheckedItems.set(position, checked);
+    }
+
+    /** Clears the current checked IDs and any pending range. */
+    public void clearChoices() {
+        if (mCheckedItems != null) mCheckedItems.clear();
+    }
+
+    /** Receives membership changes after touch, keyboard, service actions, or removal. */
+    public interface OnCheckedItemsChangedListener {
+        void onCheckedItemsChanged(AbstractAdapterView<?, ?> host);
+    }
+
+    public void setOnCheckedItemsChangedListener(final OnCheckedItemsChangedListener listener) {
+        mCheckedListener = listener;
+    }
+
+    final void checkedItemsChanged() {
+        if (mCheckedListener != null) mCheckedListener.onCheckedItemsChanged(this);
+    }
+
+    /** Returns whether this host owns a checked set. */
+    public boolean isMultiSelectEnabled() {
+        return mCheckedItems != null;
+    }
+
     @Override
     public void setSelection(final int position) {
         if (mPassive) return;
@@ -355,6 +410,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         adapterViewManager.registerDataSetObserver(mDataSetObserver);
         layoutManager.listenForDataSetChanges();
+        if (mCheckedItems != null) mCheckedItems.updated(null);
         if (mShelfBinding != null) mShelfBinding.store().attaching(this);
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
@@ -476,6 +532,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
+        if (mCheckedItems != null) CheckedItems.requireKeys(adapter);
         mGenericScroll.reset();
         final ShelfStateStore.Binding install = mInstallingShelfBinding;
         if (install != null && adapter == mInstallingShelfAdapter) {
@@ -494,6 +551,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.replaceAdapter(adapter);
+        if (mCheckedItems != null) mCheckedItems.updated(null);
         sceneDataChanged();
 
         refreshAdapterFocus();
@@ -502,6 +560,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void onAdapterDataSetChanged() {
+        if (mCheckedItems != null) mCheckedItems.updated(null);
         mNestedDrag.stopFling();
         cancelPrefetch();
         cancelItemInteractions();
@@ -759,6 +818,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean dispatchKeyEvent(final KeyEvent event) {
         if (mPassive) return false;
+        if (mCheckedItems != null && mCheckedItems.key(event, mNavigation)) return true;
         if (super.dispatchKeyEvent(event)) return true;
         if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return false;
         return mNavigation.move(event.getKeyCode());
@@ -766,7 +826,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void describeItem(final View item, final AccessibilityNodeInfo info) {
         mAccessibility.describeItem(item, info);
+        if (mCheckedItems != null) mCheckedItems.describe(getPositionForView(item), info);
         if (mItemGestures != null) mItemGestures.describe(getPositionForView(item), info);
+    }
+
+    final boolean performChoiceAction(final View item, final int action) {
+        return mCheckedItems != null && mCheckedItems.action(getPositionForView(item), action);
     }
 
     final boolean performItemAction(final View item, final int action) {
@@ -884,7 +949,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mDiscardTouchUntilDown = false;
         }
         if (mItemGestures != null && mItemGestures.touch(event)) return true;
-        return dispatchCollectionTouch(event);
+        if (mCheckedItems == null || event.getActionMasked() != MotionEvent.ACTION_UP)
+            return dispatchCollectionTouch(event);
+        mClickModifiers = KeyEvent.normalizeMetaState(event.getMetaState());
+        try {
+            return dispatchCollectionTouch(event);
+        } finally {
+            mClickModifiers = 0;
+        }
     }
 
     final void cancelCollectionTouch(final MotionEvent source) {
@@ -952,6 +1024,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (position == INVALID_POSITION) return;
         final long id = mAdapter.getItemId(position);
         layoutManager.onItemClick(view, position, id);
+        if (mCheckedItems != null) mCheckedItems.click(position, mClickModifiers);
+        mClickModifiers = 0;
         performItemClick(view, position, id);
     }
 
@@ -962,6 +1036,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         ItemAccessibilityDelegate.bind(child);
         final int childCount = getChildCount();
         final int drawPosition = Math.min(index, childCount);
+        if (mCheckedItems != null) mCheckedItems.bind(child);
         final boolean success = addViewInLayout(child, drawPosition, layoutParams, true);
         invalidate();
         return success;
@@ -970,6 +1045,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void removeViewInAdapterView(final View view) {
         if (mItemGestures != null) mItemGestures.removed(view);
+        if (mCheckedItems != null) view.setActivated(false);
         if (mPassive && view.getAnimation() != null) view.clearAnimation();
         removeViewInLayout(view);
         final boolean inOverlay = mItemTransitions != null && mItemTransitions.removed(view);
@@ -1050,16 +1126,33 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected Parcelable onSaveInstanceState() {
         final Parcelable parcelable = super.onSaveInstanceState();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        return layoutManager.onSaveInstanceState(parcelable);
+        final Parcelable layout = layoutManager.onSaveInstanceState(parcelable);
+        if (mCheckedItems == null) return layout;
+        final Bundle state = new Bundle();
+        state.putParcelable("parchment.layout", layout);
+        state.putLongArray("parchment.checked", mCheckedItems.ids());
+        return state;
     }
 
     @Override
+    @SuppressWarnings("deprecation") // Bundle.getParcelable(String) supports Android 21.
     protected void onRestoreInstanceState(final Parcelable parcelable) {
-        final BaseSavedState baseSavedState = (BaseSavedState) parcelable;
+        Parcelable layout = parcelable;
+        if (parcelable instanceof Bundle) {
+            final Bundle state = (Bundle) parcelable;
+            state.setClassLoader(AbstractAdapterView.class.getClassLoader());
+            layout =
+                    Build.VERSION.SDK_INT >= 33
+                            ? state.getParcelable("parchment.layout", BaseSavedState.class)
+                            : state.getParcelable("parchment.layout");
+            setMultiSelectEnabled(true);
+            mCheckedItems.restore(state.getLongArray("parchment.checked"));
+        }
+        final BaseSavedState baseSavedState = (BaseSavedState) layout;
         final Parcelable superState = baseSavedState.getSuperState();
         super.onRestoreInstanceState(superState);
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        layoutManager.onRestoreInstanceState(parcelable);
+        layoutManager.onRestoreInstanceState(layout);
     }
 
     @Override
@@ -1119,6 +1212,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
+            if (mView.mCheckedItems != null) mView.mCheckedItems.updated(update);
             mView.mNestedDrag.stopFling();
             mView.refreshAdapterFocus();
             mView.updateTheEmptyViewVisibility();

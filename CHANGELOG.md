@@ -23,6 +23,8 @@ All notable changes to Parchment, newest first. The format follows
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
 - Native lists use exact child row dimensions through nested `SectionAdapter` instances. Child adapters can also prepare content on their own executors within the host’s two-item prefetch budget.
 
+- Native collections support stable-ID multi-selection, keyboard ranges, and accessibility select and clear actions. [Multi-selection](docs/USAGE.md#check-multiple-rows)
+
 ### Fixed
 
 - A changed row now animates its new content when the same list snapshot also inserts, removes or moves items.

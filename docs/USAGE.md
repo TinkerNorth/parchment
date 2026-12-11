@@ -66,6 +66,23 @@ gallery.setOptions(new ParallaxOptions.Builder().sceneMap(chapters).build());
 
 A keyed map requires stable IDs on both adapters. Duplicate keys, opposite scroll axes and conflicting landmarks raise configuration errors. A temporarily absent key or unavailable exact distance displays stage fill until a later layout can resolve it.
 
+## Check multiple rows
+
+A native collection can keep a set of checked stable model IDs alongside keyboard focus and its primary selected item. Supply an adapter with unique, stable IDs and opt in with `view.setMultiSelectEnabled(true)`. The host sets `state_activated` on checked row roots so an ordinary state-list drawable can show the selection. The application's item-click listener still receives the click.
+
+| Input | Result |
+| --- | --- |
+| Activate a row or press Ctrl+Space on the focused row | Toggle that row. |
+| Shift+arrow | Extend or shrink a range as keyboard focus moves to the physical neighbor. The range contains enabled items between its endpoints in adapter order. |
+| Ctrl+Shift+arrow | Extend a range while keeping the previous checked set. |
+| Ctrl+arrow | Move the keyboard cursor and retain checked rows. |
+| Ctrl+A or Escape | Check every enabled row, or clear all checks. |
+| Shift+click | Select a range from the last toggled row. |
+| Accessibility select or clear selection | Change that row's checked state. Move and swipe actions remain available. |
+
+Call `setItemChecked(position, checked)` to update a row, `clearChoices()` to clear the set, and `getCheckedItemIds()` for a snapshot. A listener registered through `setOnCheckedItemsChangedListener` receives membership changes. Reorders keep the checked model IDs, removal drops the missing ID, and a view with an Android view ID restores the checked set during recreation. Plain arrow navigation moves focus while preserving existing checks. Within a focused text editor, Android handles text-selection shortcuts.
+
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
