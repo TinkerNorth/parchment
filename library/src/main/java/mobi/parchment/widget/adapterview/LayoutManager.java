@@ -2821,6 +2821,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return savedItemState(empty, true);
     }
 
+    final StableLayoutManagerState captureViewportState() {
+        final Parcelable empty = View.BaseSavedState.EMPTY_STATE;
+        if (mPendingRestore != null) return mPendingRestore.withSuperState(empty);
+        return savedItemState(empty, isBoundShelf());
+    }
+
     private StableLayoutManagerState savedItemState(
             final Parcelable parcelable, final boolean shelf) {
         final boolean drawn = !mCells.isEmpty();
