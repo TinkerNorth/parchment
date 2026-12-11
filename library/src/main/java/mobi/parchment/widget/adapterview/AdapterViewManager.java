@@ -794,10 +794,7 @@ public class AdapterViewManager {
         cancelPreparedContent();
         mDataSetObserverManager.setAdapter(adapter);
         mAdapter = adapter;
-        mPreparations =
-                adapter instanceof ItemContentAdapter
-                        ? new ItemPreparations<>((ItemContentAdapter<?, ?>) adapter)
-                        : null;
+        mPreparations = ItemPreparations.forAdapter(adapter);
 
         final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
 

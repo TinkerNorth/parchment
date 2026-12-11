@@ -7,20 +7,34 @@ import android.os.CancellationSignal;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Adapter;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.WeakHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
 final class ItemPreparations<K, V> {
     private static final int CAPACITY = 2;
-    private final ItemContentAdapter<K, V> mAdapter;
+    private final Source<K, V> mSource;
     private final ArrayList<Job<K, V>> mItems = new ArrayList<>(CAPACITY);
-    private final Worker mWorker = new Worker(this);
-    private boolean mScheduled;
+    private final WeakHashMap<Object, Worker> mWorkers = new WeakHashMap<>();
     private long mRevision;
 
     ItemPreparations(final ItemContentAdapter<K, V> adapter) {
-        mAdapter = adapter;
+        this(new Direct<>(adapter));
+    }
+
+    private ItemPreparations(final Source<K, V> source) {
+        mSource = source;
+    }
+
+    static ItemPreparations<?, ?> forAdapter(final Adapter adapter) {
+        if (adapter instanceof SectionAdapter)
+            return new ItemPreparations<>(new SectionPreparations((SectionAdapter) adapter));
+        if (adapter instanceof ItemContentAdapter)
+            return new ItemPreparations<>((ItemContentAdapter<?, ?>) adapter);
+        return null;
     }
 
     // All snapshot access and view binding take place on the host thread. Only the worker
@@ -28,16 +42,17 @@ final class ItemPreparations<K, V> {
     boolean readyForView(final int position, final int width, final int height) {
         final long revision = mRevision;
         final Job<K, V> previous = jobAt(position);
-        final K key = mAdapter.getItemPreparationKey(position, width, height);
+        final K key = mSource.key(position, width, height);
         if (!isCurrent(revision, previous)) return false;
         if (key == null) return true;
         if (previous != null) {
-            final boolean matches = previous.matches(key, width, height);
+            final boolean matches = matches(previous, key, width, height);
             if (!mItems.contains(previous)) return false;
             if (matches) return previous.mDone;
         }
         final Job<K, V> job;
         final Job<K, V> discarded;
+        final Worker worker = workerFor(key);
         final boolean schedule;
         synchronized (mItems) {
             if (previous != null) {
@@ -49,20 +64,17 @@ final class ItemPreparations<K, V> {
                 discarded = null;
             }
             mRevision++;
-            job = new Job<>(position, key, width, height);
+            job = new Job<>(position, key, width, height, worker);
             mItems.add(job);
-            schedule = !mScheduled;
-            mScheduled = true;
+            schedule = !worker.mScheduled;
+            worker.mScheduled = true;
         }
         if (discarded != null) discarded.mStop.cancel();
         if (schedule) {
             try {
-                mAdapter.getItemPreparationExecutor().execute(mWorker);
+                mSource.executor(key).execute(worker);
             } catch (final RejectedExecutionException unavailable) {
-                synchronized (mItems) {
-                    mScheduled = false;
-                }
-                clear();
+                reject(worker);
                 return true;
             }
         }
@@ -85,14 +97,39 @@ final class ItemPreparations<K, V> {
         }
         job.mBinding = true;
         try {
-            final K key = mAdapter.getItemPreparationKey(position, width, height);
+            final K key = mSource.key(position, width, height);
             if (!mItems.contains(job) || key == null) return null;
-            final boolean matches = job.matches(key, width, height);
+            final boolean matches = matches(job, key, width, height);
             if (!matches || !mItems.contains(job)) return null;
+            return mSource.bind(position, key, convert, parent, job.mContent, job.mStop);
         } finally {
             remove(job);
         }
-        return mAdapter.bindPreparedItem(position, convert, parent, job.mContent);
+    }
+
+    private Worker workerFor(final K key) {
+        final Object lane = mSource.lane(key);
+        final Worker existing = mWorkers.get(lane);
+        if (existing != null) return existing;
+        final Worker worker = new Worker(this);
+        mWorkers.put(lane, worker);
+        return worker;
+    }
+
+    private boolean matches(final Job<K, V> job, final K key, final int width, final int height) {
+        return job.mWidth == width && job.mHeight == height && mSource.matches(job.mKey, key);
+    }
+
+    private void reject(final Worker worker) {
+        final ArrayList<Job<K, V>> rejected = new ArrayList<>(CAPACITY);
+        synchronized (mItems) {
+            worker.mScheduled = false;
+            for (int index = mItems.size() - 1; index >= 0; index--) {
+                if (mItems.get(index).mWorker == worker) rejected.add(mItems.remove(index));
+            }
+            mRevision++;
+        }
+        for (final Job<K, V> job : rejected) job.mStop.cancel();
     }
 
     private boolean isCurrent(final long revision, final Job<K, V> previous) {
@@ -126,26 +163,26 @@ final class ItemPreparations<K, V> {
         return null;
     }
 
-    private Job<K, V> next() {
+    private Job<K, V> next(final Worker worker) {
         synchronized (mItems) {
             for (int index = 0; index < mItems.size(); index++) {
                 final Job<K, V> job = mItems.get(index);
-                if (!job.mStarted) {
+                if (job.mWorker == worker && !job.mStarted) {
                     job.mStarted = true;
                     return job;
                 }
             }
-            mScheduled = false;
+            worker.mScheduled = false;
             return null;
         }
     }
 
-    private void drain() {
+    private void drain(final Worker worker) {
         final boolean background = Thread.currentThread() != Looper.getMainLooper().getThread();
-        for (Job<K, V> job = next(); job != null; job = next()) {
+        for (Job<K, V> job = next(worker); job != null; job = next(worker)) {
             try {
                 if (background && !job.mStop.isCanceled()) {
-                    job.mContent = mAdapter.prepareItemContent(job.mKey, job.mStop);
+                    job.mContent = mSource.prepare(job.mKey, job.mStop);
                 }
             } catch (final RuntimeException unavailable) {
                 job.mContent = null;
@@ -158,6 +195,8 @@ final class ItemPreparations<K, V> {
     private static final class Worker implements Runnable {
         private final WeakReference<ItemPreparations<?, ?>> mOwner;
 
+        private boolean mScheduled;
+
         Worker(final ItemPreparations<?, ?> owner) {
             mOwner = new WeakReference<>(owner);
         }
@@ -165,11 +204,12 @@ final class ItemPreparations<K, V> {
         @Override
         public void run() {
             final ItemPreparations<?, ?> owner = mOwner.get();
-            if (owner != null) owner.drain();
+            if (owner != null) owner.drain(this);
         }
     }
 
     private static final class Job<K, V> {
+        private final Worker mWorker;
         private final int mPosition;
         private final K mKey;
         private final int mWidth;
@@ -180,15 +220,81 @@ final class ItemPreparations<K, V> {
         private V mContent;
         private volatile boolean mDone;
 
-        Job(final int position, final K key, final int width, final int height) {
+        Job(
+                final int position,
+                final K key,
+                final int width,
+                final int height,
+                final Worker worker) {
+            mWorker = worker;
             mPosition = position;
             mKey = key;
             mWidth = width;
             mHeight = height;
         }
+    }
 
-        private boolean matches(final K key, final int width, final int height) {
-            return mWidth == width && mHeight == height && mKey.equals(key);
+    interface Source<K, V> {
+        K key(int position, int width, int height);
+
+        Object lane(K key);
+
+        Executor executor(K key);
+
+        boolean matches(K previous, K current);
+
+        V prepare(K key, CancellationSignal cancellation);
+
+        View bind(
+                int position,
+                K key,
+                View convert,
+                ViewGroup parent,
+                V content,
+                CancellationSignal cancellation);
+    }
+
+    private static final class Direct<K, V> implements Source<K, V> {
+        private final ItemContentAdapter<K, V> mAdapter;
+
+        Direct(final ItemContentAdapter<K, V> adapter) {
+            mAdapter = adapter;
+        }
+
+        @Override
+        public K key(final int position, final int width, final int height) {
+            return mAdapter.getItemPreparationKey(position, width, height);
+        }
+
+        @Override
+        public Object lane(final K key) {
+            return this;
+        }
+
+        @Override
+        public Executor executor(final K key) {
+            return mAdapter.getItemPreparationExecutor();
+        }
+
+        @Override
+        public boolean matches(final K previous, final K current) {
+            return previous.equals(current);
+        }
+
+        @Override
+        public V prepare(final K key, final CancellationSignal cancellation) {
+            return mAdapter.prepareItemContent(key, cancellation);
+        }
+
+        @Override
+        public View bind(
+                final int position,
+                final K key,
+                final View convert,
+                final ViewGroup parent,
+                final V content,
+                final CancellationSignal cancellation) {
+            return mAdapter.bindPreparedItem(position, convert, parent, content);
         }
     }
 }

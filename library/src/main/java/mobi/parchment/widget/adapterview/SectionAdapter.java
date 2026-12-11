@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import android.database.DataSetObserver;
+import android.os.CancellationSignal;
 import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,9 +20,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
+import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
+import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 
 /** Presents a sequence of platform adapters as one adapter. */
-public final class SectionAdapter extends IncrementalAdapter implements StableIdLookup {
+public final class SectionAdapter extends IncrementalAdapter
+        implements StableIdLookup, FixedItemExtentProvider, ItemExtentProvider {
     /** Determines how child item IDs identify rows in the composite. */
     public enum StableIdMode {
         /** The composite reports that its IDs are unstable. */
@@ -51,6 +55,8 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
     private WeakReference<SectionAdapter> mOwner = new WeakReference<>(null);
     private boolean mNeedsFullRefresh;
     private boolean mIndexValid;
+    private long mTopology;
+    private long mExtentGeneration;
     private long mIndexedCount;
 
     /**
@@ -320,6 +326,8 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
     }
 
     private void invalidateIndex() {
+        mTopology++;
+        mExtentGeneration++;
         mIndexValid = false;
         final SectionAdapter owner = mOwner.get();
         if (owner != null) owner.invalidateIndex();
@@ -336,15 +344,24 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
     }
 
     private Section sectionAt(final int position) {
-        if (position < 0) throw new IndexOutOfBoundsException();
+        final Section section = findSection(position);
+        if (section == null) throw new IndexOutOfBoundsException();
+        return section;
+    }
+
+    private Section findSection(final int position) {
+        if (position < 0) return null;
         if (mObservers == 0) return liveSectionAt(position);
         return indexedSectionAt(position);
     }
 
     private Section liveSectionAt(final int position) {
+        final long topology = mTopology;
         long start = 0;
-        for (final Section section : mSections) {
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
             final int count = section.mAdapter.getCount();
+            if (topology != mTopology) return null;
             final long end = start + count;
             if (position < end) {
                 section.mStart = start;
@@ -352,12 +369,12 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
             }
             start = end;
         }
-        throw new IndexOutOfBoundsException();
+        return null;
     }
 
     private Section indexedSectionAt(final int position) {
         final long total = indexedRowCountBefore(null);
-        if (position >= total) throw new IndexOutOfBoundsException();
+        if (position >= total) return null;
         int low = 0;
         int high = mSections.size();
         while (low < high) {
@@ -367,6 +384,102 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
             else high = middle;
         }
         return mSections.get(low - 1);
+    }
+
+    @Override
+    public int getFixedItemExtent(final ViewGroup viewport, final boolean vertical) {
+        final long topology = mTopology;
+        int common = 0;
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            final int count = section.mAdapter.getCount();
+            if (topology != mTopology) return 0;
+            if (count == 0) continue;
+            final int extent = section.fixedExtent(viewport, vertical);
+            if (topology != mTopology || extent <= 0 || (common > 0 && extent != common)) return 0;
+            common = extent;
+        }
+        return common;
+    }
+
+    @Override
+    public int getItemExtent(final int position, final ViewGroup viewport, final boolean vertical) {
+        final long topology = mTopology;
+        final Section section = findSection(position);
+        if (section == null) return 0;
+        final int local = section.localPosition(position);
+        final int extent = section.itemExtent(local, viewport, vertical);
+        return topology == mTopology ? Math.max(0, extent) : 0;
+    }
+
+    @Override
+    public long getItemExtentGeneration() {
+        return extentGeneration(null, false);
+    }
+
+    @Override
+    public long getItemExtentGeneration(final ViewGroup viewport, final boolean vertical) {
+        return extentGeneration(viewport, vertical);
+    }
+
+    private long extentGeneration(final ViewGroup viewport, final boolean vertical) {
+        final long topology = mTopology;
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            if (section.refreshExtentGeneration(viewport, vertical)) mExtentGeneration++;
+            if (topology != mTopology) break;
+        }
+        return mExtentGeneration;
+    }
+
+    SectionPreparations.Input<?, ?> preparationInput(
+            final int position, final int width, final int height) {
+        return preparationInput(position, width, height, this, mTopology);
+    }
+
+    boolean hasTopology(final long topology) {
+        return mTopology == topology;
+    }
+
+    private SectionPreparations.Input<?, ?> preparationInput(
+            final int position,
+            final int width,
+            final int height,
+            final SectionAdapter root,
+            final long topology) {
+        final Section section = findSection(position);
+        if (section == null) return null;
+        final int local = section.localPosition(position);
+        final Adapter adapter = section.mAdapter;
+        final SectionPreparations.Input<?, ?> input;
+        if (adapter instanceof SectionAdapter) {
+            input =
+                    ((SectionAdapter) adapter)
+                            .preparationInput(local, width, height, root, topology);
+        } else if (adapter instanceof ItemContentAdapter) {
+            input =
+                    SectionPreparations.Input.capture(
+                            root,
+                            topology,
+                            section,
+                            (ItemContentAdapter<?, ?>) adapter,
+                            local,
+                            width,
+                            height);
+        } else {
+            return null;
+        }
+        return root.hasTopology(topology) ? input : null;
+    }
+
+    View bindPrepared(
+            final int position,
+            final View view,
+            final ViewGroup parent,
+            final SectionPreparations.Input<?, ?> input,
+            final SectionPreparations.Result<?> result,
+            final CancellationSignal cancellation) {
+        return bind(position, view, parent, null, input, result, cancellation);
     }
 
     @Override
@@ -465,7 +578,20 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
     @Override
     public View getView(
             final int position, final View view, final ViewGroup parent, final Object payload) {
-        final Section section = sectionAt(position);
+        return bind(position, view, parent, payload, null, null, null);
+    }
+
+    private View bind(
+            final int position,
+            final View view,
+            final ViewGroup parent,
+            final Object payload,
+            final SectionPreparations.Input<?, ?> input,
+            final SectionPreparations.Result<?> result,
+            final CancellationSignal cancellation) {
+        final long topology = mTopology;
+        final Section section = input == null ? sectionAt(position) : findSection(position);
+        if (section == null) return null;
         final int local = section.localPosition(position);
         final Adapter adapter = section.mAdapter;
         final int localType = adapter.getItemViewType(local);
@@ -479,12 +605,23 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
                         && previous.mIndex == type.mIndex;
         final View recycled = sameOwner || shared ? view : null;
         final View bound;
-        if (payload != null && sameOwner && adapter instanceof IncrementalAdapter) {
+        if (input != null) {
+            if (cancellation.isCanceled() || topology != mTopology) return null;
+            if (adapter instanceof SectionAdapter) {
+                bound =
+                        ((SectionAdapter) adapter)
+                                .bindPrepared(local, recycled, parent, input, result, cancellation);
+            } else if (input.belongsTo(section, local)) {
+                bound = result.bind(local, recycled, parent);
+            } else {
+                return null;
+            }
+        } else if (payload != null && sameOwner && adapter instanceof IncrementalAdapter) {
             bound = ((IncrementalAdapter) adapter).getView(local, recycled, parent, payload);
         } else {
             bound = adapter.getView(local, recycled, parent);
         }
-        mBindings.put(bound, type);
+        if (bound != null) mBindings.put(bound, type);
         return bound;
     }
 
@@ -503,6 +640,9 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
         private final int mKey;
         private int mPreviousCount;
         private long mStart;
+        private int mExtentCount;
+        private long mChildGeneration;
+        private int mFixedExtent;
 
         private Section(
                 final SectionAdapter parent,
@@ -513,6 +653,46 @@ public final class SectionAdapter extends IncrementalAdapter implements StableId
             mAdapter = adapter;
             mTypes = types;
             mKey = key;
+        }
+
+        private int fixedExtent(final ViewGroup viewport, final boolean vertical) {
+            if (!(mAdapter instanceof FixedItemExtentProvider)) return 0;
+            return ((FixedItemExtentProvider) mAdapter).getFixedItemExtent(viewport, vertical);
+        }
+
+        private int itemExtent(final int local, final ViewGroup viewport, final boolean vertical) {
+            if (mAdapter instanceof ItemExtentProvider) {
+                final int extent =
+                        ((ItemExtentProvider) mAdapter).getItemExtent(local, viewport, vertical);
+                if (extent > 0) return extent;
+            }
+            return fixedExtent(viewport, vertical);
+        }
+
+        private boolean refreshExtentGeneration(final ViewGroup viewport, final boolean vertical) {
+            final int count = mAdapter.getCount();
+            final long generation;
+            if (mAdapter instanceof ItemExtentProvider) {
+                final ItemExtentProvider child = (ItemExtentProvider) mAdapter;
+                generation =
+                        viewport == null
+                                ? child.getItemExtentGeneration()
+                                : child.getItemExtentGeneration(viewport, vertical);
+            } else {
+                generation = 0;
+            }
+            final int fixed =
+                    viewport == null || count == 0 || mAdapter instanceof SectionAdapter
+                            ? mFixedExtent
+                            : fixedExtent(viewport, vertical);
+            final boolean changed =
+                    count != mExtentCount
+                            || generation != mChildGeneration
+                            || fixed != mFixedExtent;
+            mExtentCount = count;
+            mChildGeneration = generation;
+            mFixedExtent = fixed;
+            return changed;
         }
 
         private int localPosition(final int position) {

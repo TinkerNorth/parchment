@@ -39,7 +39,7 @@ Enable adjacent prefetch on the view and implement `ItemContentAdapter<K, V>` on
 2. From `prepareItemContent`, compute only from the captured input. Check the cancellation signal when work can be interrupted. Return an immutable result, such as Android's `PrecomputedText` with matching text metrics.
 3. In `bindPreparedItem`, use the supplied result to fully bind the recycled or new view on the UI thread. Set the same visual content, listeners, state and accessibility properties as in `getView`.
 
-Each host retains up to two outstanding inputs or completed results and schedules a single worker at a time. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
+Each host retains up to two outstanding inputs or completed results. Each participating child runs its predictions serially on its own executor. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
 
 ### Reusing expensive text across revisits
 
@@ -84,5 +84,9 @@ With `ViewTypeMode.SHARED`, reserve capacity for the largest child type count. E
 Each adapter instance may appear once in a composition tree. A nested `SectionAdapter` belongs to one parent until removed. Separate top-level compositions may use the same leaf adapter. The composite checks the whole tree before installing a section, including additions made inside an attached child.
 
 The combined row count must fit in a signed Java `int`. A section insertion that exceeds the limit leaves the tree unchanged. If a child’s own data update makes the composite oversized, its notification fails. Reduce the count or remove a section to return to a representable size. Observers receive a full refresh after recovery.
+
+A native list can use exact sizes from child adapters inside a `SectionAdapter`, including nested sections. Implement `FixedItemExtentProvider` for uniform rows or `ItemExtentProvider` for per-row dimensions. The list can jump directly through uniformly sized sections of any supported row count. Mixed sizes use the existing bounded extent index. A child with unknown dimensions uses measured scrolling.
+
+A child that implements `ItemContentAdapter` receives its local position and uses its own executor. Two children can use equal preparation keys independently. Removing a child retires its prepared content. Prepared rows follow the same isolated or shared view-type rules as ordinary rows.
 
 Observed composites index child section offsets. Unobserved composites read live child counts, including changes made while detached.

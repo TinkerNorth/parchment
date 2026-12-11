@@ -30,7 +30,7 @@ final class ItemExtentIndex {
             final ListLayoutManager layout,
             final ViewGroup viewport) {
         mProvider = provider;
-        mGeneration = provider.getItemExtentGeneration();
+        mGeneration = provider.getItemExtentGeneration(viewport, layout.isVerticalScroll());
         mCount = count;
         mWidthSpec = layout.getWidthMeasureSpec();
         mHeightSpec = layout.getHeightMeasureSpec();
@@ -59,7 +59,8 @@ final class ItemExtentIndex {
     boolean matches(
             final ItemExtentProvider provider, final int count, final ListLayoutManager layout) {
         return provider == mProvider
-                && mGeneration == provider.getItemExtentGeneration()
+                && mGeneration
+                        == provider.getItemExtentGeneration(mViewport, layout.isVerticalScroll())
                 && mCount == count
                 && mWidthSpec == layout.getWidthMeasureSpec()
                 && mHeightSpec == layout.getHeightMeasureSpec()

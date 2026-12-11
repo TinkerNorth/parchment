@@ -45,14 +45,39 @@ public final class PreparedTextInstrumentedTest {
     @Test
     public void backgroundShapingProducesTheSameVisibleAndAccessibleMultilineRow()
             throws Exception {
+        comparePreparedText(false);
+    }
+
+    @Test
+    public void nestedSectionUsesItsLocalPreparedTextWithIdenticalPixelsAndServiceText()
+            throws Exception {
+        comparePreparedText(true);
+    }
+
+    private void comparePreparedText(final boolean nested) throws Exception {
         final ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
             final Rows rows = new Rows(worker);
             final AdapterViewManager recycler = new AdapterViewManager();
-            mRule.getScenario().onActivity(new Predict(recycler, rows));
+            final int start;
+            final BaseAdapter adapter;
+            if (nested) {
+                final Rows prefix = new Rows(worker);
+                final SectionAdapter section = new SectionAdapter(1, false);
+                section.insertSection(0, rows);
+                final SectionAdapter chapters = new SectionAdapter(2, false);
+                chapters.insertSection(0, prefix);
+                chapters.insertSection(1, section);
+                start = prefix.getCount();
+                adapter = chapters;
+            } else {
+                start = 0;
+                adapter = rows;
+            }
+            mRule.getScenario().onActivity(new Predict(recycler, adapter, start));
             worker.shutdown();
             assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
-            mRule.getScenario().onActivity(new Compare(recycler, rows));
+            mRule.getScenario().onActivity(new Compare(recycler, rows, start));
         } finally {
             worker.shutdownNow();
         }
@@ -60,19 +85,22 @@ public final class PreparedTextInstrumentedTest {
 
     private static final class Predict implements ActivityAction<HarnessActivity> {
         private final AdapterViewManager mRecycler;
-        private final Rows mRows;
+        private final BaseAdapter mAdapter;
+        private final int mStart;
 
-        Predict(final AdapterViewManager recycler, final Rows rows) {
+        Predict(final AdapterViewManager recycler, final BaseAdapter adapter, final int start) {
             mRecycler = recycler;
-            mRows = rows;
+            mAdapter = adapter;
+            mStart = start;
         }
 
         @Override
         public void perform(final HarnessActivity host) {
-            mRecycler.setAdapter(mRows);
+            mRecycler.setAdapter(mAdapter);
             mRecycler.setItemPrefetchEnabled(true);
-            mRecycler.recycle(mRecycler.getView(host.content(), 0, WIDTH, HEIGHT));
-            assertTrue(mRecycler.prefetch(host.content(), 1, WIDTH, HEIGHT, Long.MAX_VALUE));
+            mRecycler.recycle(mRecycler.getView(host.content(), mStart, WIDTH, HEIGHT));
+            assertTrue(
+                    mRecycler.prefetch(host.content(), mStart + 1, WIDTH, HEIGHT, Long.MAX_VALUE));
         }
     }
 
@@ -80,7 +108,10 @@ public final class PreparedTextInstrumentedTest {
         private final AdapterViewManager mRecycler;
         private final Rows mRows;
 
-        Compare(final AdapterViewManager recycler, final Rows rows) {
+        private final int mStart;
+
+        Compare(final AdapterViewManager recycler, final Rows rows, final int start) {
+            mStart = start;
             mRecycler = recycler;
             mRows = rows;
         }
@@ -88,9 +119,9 @@ public final class PreparedTextInstrumentedTest {
         @Override
         public void perform(final HarnessActivity host) {
             final TextView prepared =
-                    (TextView) mRecycler.getView(host.content(), 1, WIDTH, HEIGHT);
+                    (TextView) mRecycler.getView(host.content(), mStart + 1, WIDTH, HEIGHT);
             final TextView ordinary =
-                    (TextView) mRecycler.getView(host.content(), 2, WIDTH, HEIGHT);
+                    (TextView) mRecycler.getView(host.content(), mStart + 2, WIDTH, HEIGHT);
             assertEquals(1, mRows.mPreparedBinds);
             final Bitmap image = render(prepared);
             assertTrue(image.sameAs(render(ordinary)));
