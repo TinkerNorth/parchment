@@ -100,3 +100,17 @@ A native list can use exact sizes from child adapters inside a `SectionAdapter`,
 A child that implements `ItemContentAdapter` receives its local position and uses its own executor. Two children can use equal preparation keys independently. Removing a child retires its prepared content. Prepared rows follow the same isolated or shared view-type rules as ordinary rows.
 
 Observed composites index child section offsets. Unobserved composites read live child counts, including changes made while detached.
+
+
+## Share compatible rows between shelves
+
+Adapters with interchangeable card layouts can implement `SharedRowPoolProvider`
+and return the same `SharedRowPool` for their compatible view types. Returning null
+keeps that type private to its host. Each pool has a fixed total capacity and only
+offers rows to a host with the same context instance. Each recipient receives an
+unbound convert view and performs its own complete bind and measurement.
+
+Keep the pool with the screen that owns the shelves. Call `clear()` to release its
+current unbound rows, or `close()` when the screen is destroyed. A closed pool also
+releases later offers. The Coastal shelves example shares one pool among the six
+photo adapters, while each shelf keeps its own selection, scroll position and focus.

@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.content.Context;
 import android.database.DataSetObserver;
 import android.util.SparseArray;
 import android.view.View;
@@ -113,6 +114,8 @@ public class AdapterViewManager {
         private int mWidthSpec;
         private int mHeightSpec;
         private boolean mFromUpdateScrap;
+        private SharedRowPool mSharedPool;
+        private Context mHostContext;
 
         private Entry(final View view, final int type) {
             mView = view;
@@ -147,7 +150,7 @@ public class AdapterViewManager {
     }
 
     private static void release(final View row) {
-        if (row instanceof RowLifecycle) ((RowLifecycle) row).onRowReleased();
+        SharedRowPool.release(row);
     }
 
     private static void releaseBound(final View row) {
@@ -169,6 +172,13 @@ public class AdapterViewManager {
         unbind(entry.mView);
         if (generation != bindingGeneration()) {
             release(entry.mView);
+            return;
+        }
+        if (entry.mSharedPool != null
+                && mPriorBindingBudget == NO_BOUND_JUMP
+                && entry.mView.getParent() == null
+                && !entry.mView.isAttachedToWindow()) {
+            entry.mSharedPool.offer(entry.mHostContext, entry.mView);
             return;
         }
         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
@@ -682,8 +692,18 @@ public class AdapterViewManager {
             return takeView(bound, widthMeasureSpec, heightMeasureSpec, false);
         }
         final Pool pool = type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.get(type);
+        final SharedRowPool shared =
+                pool != null && mAdapter instanceof SharedRowPoolProvider
+                        ? ((SharedRowPoolProvider) mAdapter).getSharedRowPool(type)
+                        : null;
+        if (!generation.mCurrent) return null;
         final Entry scrap = pool == null ? null : takeScrap(pool, type);
-        final View convert = scrap == null ? null : scrap.mView;
+        final View convert =
+                scrap != null
+                        ? scrap.mView
+                        : shared == null || !generation.mCurrent
+                                ? null
+                                : shared.take(viewGroup.getContext());
         if (!generation.mCurrent) {
             release(convert);
             return null;
@@ -710,10 +730,13 @@ public class AdapterViewManager {
             return null;
         }
         final boolean reused = view == convert;
-        final Entry entry = reused ? scrap : new Entry(view, type);
+        final boolean localDonor = reused && scrap != null;
+        final Entry entry = localDonor ? scrap : new Entry(view, type);
+        entry.mSharedPool = shared;
+        entry.mHostContext = shared == null ? null : viewGroup.getContext();
         entry.mPosition = position;
         entry.mId = stableIdAt(position);
-        takeView(entry, widthMeasureSpec, heightMeasureSpec, !reused);
+        takeView(entry, widthMeasureSpec, heightMeasureSpec, !localDonor);
         if (mPrefetchCount != 0 && pool != null) pool.record(reused, nanoTime() - start);
         return view;
     }
