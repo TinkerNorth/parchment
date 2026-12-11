@@ -35,6 +35,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mSceneClipStart;
     private int mSceneClipEnd;
     private ItemTransitions mItemTransitions;
+    private TailFollow<Cell> mTailFollow;
     private boolean mIsFirstLayout = true;
     private boolean mDetached;
     public float mLayoutSize;
@@ -156,6 +157,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         super.listenForDataSetChanges();
         if (!mDetached) return;
         mDetached = false;
+        if (mTailFollow != null) mTailFollow.reset();
         if (hasVariableCellMembership()) invalidatePixelIndex();
         remapSelection(null);
         remapUpdateTargets(null);
@@ -166,6 +168,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         clearUpdateTargets();
         releaseDrawnCells();
         mAdapterViewManager.setAdapter(adapter);
+        if (mTailFollow != null) mTailFollow.reset();
         final int selectedPosition = getSelectedPosition();
         mSelectedId = mAdapterViewManager.stableIdAt(selectedPosition);
         if (mAdapterViewManager.isEmpty()) {
@@ -181,6 +184,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (selectedPosition > lastPosition) {
             selectPosition(lastPosition);
         }
+    }
+
+    final void configureTailFollow(final int distancePx) {
+        mTailFollow = distancePx < 0 ? null : new TailFollow<>(this, distancePx);
     }
 
     final SceneGeometry<Cell> sceneGeometry() {
@@ -894,6 +901,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mStartCellPosition = getStartCellPositionToDraw();
 
         final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
+        if (mTailFollow != null
+                && mTailFollow.consume()
+                && !isAFingerDown()
+                && animation.getDisplacement() == 0
+                && animation.getSeekTarget() == Animation.NO_SEEK_TARGET) {
+            placeAppendedTail(adapterViewHandler, size);
+        }
         final int displacement = getDisplacementToApply(animation);
         if (this instanceof SpatialLayout) {
             layoutSpatialWindow(adapterViewHandler, (SpatialLayout) this, size, displacement);
@@ -971,6 +985,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         checkSelectWhileScrollingAttribute(newSize);
         synchronizeViewportChildren(viewportEnd);
         finishWindowLayout(true);
+    }
+
+    private void placeAppendedTail(final AdapterViewHandler host, final int size) {
+        final int last = getAdapterCount() - 1;
+        if (last < 0) return;
+        final int extent = mTailFollow.measure(last);
+        if (extent < 0) return;
+        rememberUpdateTargets();
+        recycleCells(host);
+        mStartCellPosition = last;
+        mOffset = size - getEndSizePadding() - extent;
+        mIsFirstLayout = false;
     }
 
     private void layoutSpatialWindow(
@@ -2278,6 +2304,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
+        if (mTailFollow != null && update.changesStructure()) {
+            mTailFollow.onChanged(update, isAFingerDown());
+        }
         final boolean regroup =
                 invalidateItemGeometry(
                         update.changedStart(), update.changedEnd(), update.changesStructure());
@@ -2563,6 +2592,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     protected void onDataSetChanged() {
+        if (mTailFollow != null) mTailFollow.onChanged(null, isAFingerDown());
         remapShelfFocus(null);
         invalidatePixelIndex();
         if (isPassive()) clearScene();

@@ -492,6 +492,142 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void anAppendAtTheTailFollowsTheNewContentWithoutChangingSelection() {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        mList.setSelection(6);
+        layout();
+        final long selected = mList.getSelectedItemId();
+        assertThat(mList.<View>findViewWithTag(17).getBottom()).isEqualTo(SIZE);
+        append(18, 19);
+        assertThat(mList.getLastVisiblePosition()).isEqualTo(9);
+        assertThat(mList.<View>findViewWithTag(19).getBottom()).isEqualTo(SIZE);
+        assertThat(mList.getSelectedItemId()).isEqualTo(selected);
+    }
+
+    @Test
+    public void onePixelOutsideTheThresholdSuspendsFollowUntilTheReaderReturns() {
+        mList.setFollowTailThreshold(24);
+        browse(-1000);
+        browse(25);
+        final View reader = mList.getChildAt(1);
+        final int edge = reader.getTop();
+        append(18);
+        assertThat(reader.getTop()).isEqualTo(edge);
+        assertThat(mList.getLastVisiblePosition()).isLessThan(8);
+        browse(-1000);
+        browse(24);
+        append(19);
+        assertThat(mList.<View>findViewWithTag(19).getBottom()).isEqualTo(SIZE);
+    }
+
+    @Test
+    public void aTailOutsideTheAttachedWindowCanStillBeWithinThePixelThreshold() {
+        mList.setFollowTailThreshold(120);
+        browse(-1000);
+        browse(110);
+        assertThat(mList.<View>findViewWithTag(17)).isNull();
+        append(18);
+        assertThat(mList.<View>findViewWithTag(18)).isNotNull();
+        assertThat(mList.<View>findViewWithTag(18).getBottom()).isEqualTo(SIZE);
+    }
+
+    @Test
+    public void defaultAndClearedTailFollowingLeaveTheReaderInPlace() {
+        browse(-1000);
+        final View before = mList.findViewWithTag(17);
+        append(18);
+        assertThat(before.getBottom()).isEqualTo(SIZE);
+        mList.setFollowTailThreshold(50);
+        mList.clearFollowTailThreshold();
+        browse(-1000);
+        final View back = mList.findViewWithTag(18);
+        append(19);
+        assertThat(back.getBottom()).isEqualTo(SIZE);
+    }
+
+    @Test
+    public void aStableFullAppendFollowsButPrependingAtTheSameCountBoundaryDoesNot() {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        mRows.mIds.add(18);
+        mRows.notifyDataSetChanged();
+        layout();
+        assertThat(mList.<View>findViewWithTag(18)).isNotNull();
+        assertThat(mList.<View>findViewWithTag(18).getBottom()).isEqualTo(SIZE);
+        browse(40);
+        final int edge = mList.findViewWithTag(17).getTop();
+        mRows.mIds.add(0, 99);
+        mRows.notifyDataSetChanged();
+        layout();
+        assertThat(mList.<View>findViewWithTag(17).getTop()).isEqualTo(edge);
+    }
+
+    @Test
+    public void shortMessagesKeepTheirUsualCenterUntilTheContentCanReachTheEnd() {
+        mRows.mIds.subList(3, mRows.getCount()).clear();
+        mRows.notifyDataSetChanged();
+        layout();
+        mList.setFollowTailThreshold(0);
+        append(18);
+        assertThat(mList.findViewWithTag(10).getTop()).isEqualTo((SIZE - 4 * CARD) / 2);
+        append(19);
+        assertThat(mList.findViewWithTag(19).getBottom()).isEqualTo(SIZE);
+    }
+
+    @Test
+    public void successiveAppendsCoalesceAndKeepAnExistingVisibleFieldFocused() {
+        mRows.mStable = false;
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        final View field = mList.findViewWithTag(17).findViewById(Rows.CHILD);
+        assertThat(field.requestFocusFromTouch()).isTrue();
+        mRows.mIds.add(18);
+        mRows.notifyItemRangeInserted(8, 1);
+        append(19);
+        assertThat(mList.findViewWithTag(19).getBottom()).isEqualTo(SIZE);
+        assertThat(mList.findFocus()).isSameAs(mList.findViewWithTag(17).findViewById(Rows.CHILD));
+    }
+
+    @Test
+    public void navigationAfterAnAppendSupersedesThePendingFollow() {
+        mList.setFollowTailThreshold(40);
+        browse(-1000);
+        mRows.mIds.add(18);
+        mRows.notifyItemRangeInserted(8, 1);
+        browse(48);
+        layout();
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE + 48);
+    }
+
+    @Test
+    public void disablingTheRuleDropsAnAlreadyQueuedAppend() {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        mRows.mIds.add(18);
+        mRows.notifyItemRangeInserted(8, 1);
+        mList.clearFollowTailThreshold();
+        layout();
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE);
+        assertThatIllegalArgumentException().isThrownBy(this::setNegativeThreshold);
+    }
+
+    private void setNegativeThreshold() {
+        mList.setFollowTailThreshold(-1);
+    }
+
+    private void browse(final int distance) {
+        ((AbstractAdapterView<?, ?>) mList).scrollForInput(distance);
+    }
+
+    private void append(final Integer... ids) {
+        final int start = mRows.getCount();
+        mRows.mIds.addAll(Arrays.asList(ids));
+        mRows.notifyItemRangeInserted(start, ids.length);
+        layout();
+    }
+
+    @Test
     public void prependAndRemoveBeforeDrawnWindow_retainEveryCardWithoutBindOrLayout() {
         showPartiallyScrolledWindow();
         mList.setSelection(2);

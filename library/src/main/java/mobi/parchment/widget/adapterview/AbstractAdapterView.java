@@ -215,6 +215,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return super.requestFocus(direction, previous);
     }
 
+    protected final void configureTailFollow(final int distancePx) {
+        sceneLayout().configureTailFollow(distancePx);
+    }
+
+    final boolean hasSceneHost() {
+        return mSceneHost != null;
+    }
+
     protected final LayoutManager<Cell> sceneLayout() {
         return mAdapterViewInitializer.getLayoutManager();
     }
