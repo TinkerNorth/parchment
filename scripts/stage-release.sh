@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repository=$(mktemp -d)
 trap 'rm -rf "$repository"' EXIT
-./gradlew "$@" --console=plain "-Dmaven.repo.local=$repository" :library:publishToMavenLocal :recyclerview:publishToMavenLocal
+scripts/gradle-with-maven-retry.sh "$@" --console=plain "-Dmaven.repo.local=$repository" \
+  :library:publishToMavenLocal :recyclerview:publishToMavenLocal
 
 version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
 destination=build/release-inputs
