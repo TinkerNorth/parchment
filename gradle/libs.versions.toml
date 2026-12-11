@@ -19,6 +19,8 @@ androidxTestCore = "1.7.0"
 androidxTestExtJunit = "1.3.0"
 androidxTestRunner = "1.7.0"
 androidxTestRules = "1.7.0"
+# Paging 3.3 supports the bridge's API 21 minimum.
+paging = "3.3.6"
 espresso = "3.7.0"
 
 # Sample image loader (later Glide releases require API 23)
@@ -42,6 +44,7 @@ androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 androidx-test-rules = { group = "androidx.test", name = "rules", version.ref = "androidxTestRules" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
+paging-runtime = { group = "androidx.paging", name = "paging-runtime", version.ref = "paging" }
 recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 
 [plugins]
