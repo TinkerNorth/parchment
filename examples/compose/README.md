@@ -12,7 +12,7 @@ fun PrintShelf(shelfId: Long, prints: Adapter, modifier: Modifier = Modifier) {
 
 For several shelves on one screen, call `rememberShelfStateStore()` above their lazy list and pass that store to each `ParchmentShelf`. Keep the adapter instance across ordinary recompositions. The native list keeps selection, reading position and focus by shelf ID. The saver includes that history in the Activity's saved state. When AndroidView resets or releases a view, the outgoing adapter detaches and the store captures its state. [Wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt) · [AndroidView lifecycle](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/views-in-compose)
 
-The example resolves the core library from this checkout through a Gradle composite build. Its Compose UI 1.13.1 dependency requires Android API 37.1 to compile. The consumer runs on API 24 or newer. With an attached device, run the consumer test from the repository root.
+The example resolves the core library from this checkout through a Gradle composite build and uses the same JDK 21 daemon as the library. Its Compose UI 1.13.1 dependency requires Android API 37.1 to compile. The consumer runs on API 24 or newer. With an attached device, run the consumer test from the repository root.
 
 ```sh
 ./gradlew -p examples/compose connectedDebugAndroidTest
