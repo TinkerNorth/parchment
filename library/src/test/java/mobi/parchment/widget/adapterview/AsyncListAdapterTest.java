@@ -11,6 +11,7 @@ import android.app.Activity;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,6 +26,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
@@ -206,6 +208,78 @@ public class AsyncListAdapterTest {
         assertThat(recycler.getView(list, 2, spec, spec)).isSameAs(apple);
         assertThat(recycler.getView(list, 0, spec, spec).getTag()).isEqualTo("blueberry");
         assertThat(recycler.getView(list, 1, spec, spec).getTag()).isEqualTo("date");
+    }
+
+    @Test
+    public void oneSnapshotAnimatesTheChangedMovedInsertedAndRemovedRowsTogether() {
+        final Activity activity =
+                Robolectric.buildActivity(Activity.class)
+                        .setup()
+                        .visible()
+                        .windowFocusChanged(true)
+                        .get();
+        final ListView<SnapshotRows> list =
+                View.inflate(activity, R.layout.surface_vertical_list_view, null)
+                        .findViewById(R.id.surface_vertical_list_view);
+        final SnapshotRows rows = new SnapshotRows(mTasks);
+        list.setAdapter(rows);
+        final FrameLayout content = new FrameLayout(activity);
+        activity.setContentView(content);
+        content.addView(list, 240, 240);
+        rows.submitList(Arrays.asList("apple", "banana", "cherry", "date", "elder", "fig"));
+        mTasks.run(0);
+        idle();
+        measureWindow(list);
+        assertThat(list.isShown()).isTrue();
+        assertThat(list.isAttachedToWindow()).isTrue();
+        final View cherry = list.getChildAt(2);
+        final View date = list.getChildAt(3);
+        final int bananaTop = list.getChildAt(1).getTop();
+        final int cherryTop = cherry.getTop();
+        list.setItemAnimationsEnabled(true);
+        rows.registerDataSetObserver(mChanges);
+        rows.submitList(Arrays.asList("apple", "cherry", "blueberry", "grape", "elder", "fig"));
+        mTasks.run(0);
+        final ShadowLooper main = shadowOf(Looper.getMainLooper());
+        while (mChanges.mCount == 0 && !main.isIdle()) main.runOneTask();
+        measureWindow(list);
+        assertThat(mChanges.mCount).isOne();
+        final View changed = list.getChildAt(2);
+        final View inserted = list.getChildAt(3);
+        assertThat(changed.getTag()).isEqualTo("blueberry");
+        assertThat(changed.getTranslationY()).isEqualTo(bananaTop - changed.getTop());
+        assertThat(changed.getAlpha()).isBetween(0.01f, 0.99f);
+        assertThat(list.getChildAt(1)).isSameAs(cherry);
+        assertThat(cherry.getTranslationY()).isEqualTo(cherryTop - cherry.getTop());
+        assertThat(cherry.getAlpha()).isEqualTo(1f);
+        assertThat(inserted.getTag()).isEqualTo("grape");
+        assertThat(inserted.getAlpha()).isZero();
+        assertThat(date.getParent()).isNotNull().isNotSameAs(list);
+        list.setItemAnimationsEnabled(false);
+        assertThat(date.getParent()).isNull();
+        assertThat(changed.getAlpha()).isEqualTo(1f);
+        assertThat(changed.getTranslationY()).isZero();
+        assertThat(inserted.getAlpha()).isEqualTo(1f);
+    }
+
+    private static void measureWindow(final View view) {
+        final int exact = View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY);
+        view.measure(exact, exact);
+        view.layout(0, 0, 240, 240);
+    }
+
+    private static final class SnapshotRows extends DefaultPayloadLabels {
+        SnapshotRows(final Executor executor) {
+            super(executor);
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            final View row = recycled == null ? new View(parent.getContext()) : recycled;
+            row.setLayoutParams(new ViewGroup.LayoutParams(240, 48));
+            row.setTag(getItem(position));
+            return row;
+        }
     }
 
     @Test
