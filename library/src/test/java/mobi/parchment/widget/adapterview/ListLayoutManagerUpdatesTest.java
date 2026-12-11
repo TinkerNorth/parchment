@@ -506,6 +506,21 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void anExplicitRevealBeforeTheAppendLayoutTakesTheReaderAwayFromTheTail() {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        final int count = mRows.getCount();
+        mRows.mIds.add(18);
+        mRows.notifyItemRangeInserted(count, 1);
+        mList.scrollToPosition(0);
+        layout();
+        assertThat(mList.getFirstVisiblePosition()).isZero();
+        assertThat(mList.findViewWithTag(10).getTop()).isEqualTo(mList.getPaddingTop());
+        append(19);
+        assertThat(mList.getFirstVisiblePosition()).isZero();
+    }
+
+    @Test
     public void onePixelOutsideTheThresholdSuspendsFollowUntilTheReaderReturns() {
         mList.setFollowTailThreshold(24);
         browse(-1000);
