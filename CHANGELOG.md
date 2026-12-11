@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native collections and the patterned AndroidX layout manager can report one terminal outcome for each accepted animated scroll. The sample’s **Go to print** action displays the result of its request.
+
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.
 
 - Native lists, grids and patterns can animate to a stable item ID with a per-request `SnapAlignment`. In **Chapter mosaics**, **Return to Winter’s opening print** follows the same print after an Autumn edit.

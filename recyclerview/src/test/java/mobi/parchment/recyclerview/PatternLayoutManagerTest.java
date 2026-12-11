@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
@@ -53,6 +54,100 @@ public final class PatternLayoutManagerTest {
     private final Rows mRows = new Rows();
     private final RecyclerView mView = new RecyclerView(mActivity);
     private PatternLayoutManager mLayout;
+
+    @Test
+    public void twoRecyclerRequestsDeliverIndependentReplacementAndArrival() {
+        mRows.mCount = 80;
+        setup(true);
+        final List<String> receipts = new ArrayList<>();
+        requestCompletion(56, receipts, "old");
+        requestCompletion(18, receipts, "new");
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        assertThat(receipts).containsExactly("old REPLACED", "new COMPLETED");
+        assertThat(mLayout.findViewByPosition(18)).isNotNull();
+    }
+
+    @Test
+    public void stoppingBeforeTheFirstRecyclerFrameAndRemovingTheNextTargetHaveDistinctOutcomes() {
+        mRows.mCount = 80;
+        setup(false);
+        final List<String> receipts = new ArrayList<>();
+        requestCompletion(46, receipts, "stopped");
+        mView.stopScroll();
+        requestCompletion(39, receipts, "removed");
+        mRows.mCount--;
+        mRows.notifyItemRemoved(39);
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        assertThat(receipts).containsExactly("stopped INTERRUPTED", "removed TARGET_REMOVED");
+    }
+
+    @Test
+    public void aStopBetweenAnEditAndTheNextRecyclerFrameCannotRestartTheRequest() {
+        mRows.mCount = 70;
+        setup(true);
+        final List<String> receipts = new ArrayList<>();
+        requestCompletion(15, receipts, "stopped");
+        mRows.mCount++;
+        mRows.notifyItemInserted(0);
+        mView.stopScroll();
+        ShadowLooper.idleMainLooper(4, TimeUnit.SECONDS);
+        assertThat(receipts).containsExactly("stopped INTERRUPTED");
+        assertThat(mLayout.findViewByPosition(16)).isNull();
+    }
+
+    @Test
+    public void aRecyclerRequestFollowsItsMovedItemAndAReplacementCanStartFromItsObserver() {
+        mRows.mCount = 70;
+        setup(false);
+        final List<String> receipts = new ArrayList<>();
+        assertThat(mLayout.smoothScrollToPosition(16, new RestartScroll(mLayout, receipts)))
+                .isTrue();
+        requestCompletion(33, receipts, "second");
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        assertThat(receipts)
+                .containsExactly("first REPLACED", "second REPLACED", "third COMPLETED");
+        requestCompletion(34, receipts, "moved");
+        mRows.notifyItemMoved(34, 48);
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        assertThat(receipts).endsWith("moved COMPLETED");
+        assertThat(mLayout.findViewByPosition(48)).isNotNull();
+    }
+
+    private static final class RestartScroll implements ScrollCompletion {
+        private final PatternLayoutManager mLayout;
+        private final List<String> mReceipts;
+
+        RestartScroll(final PatternLayoutManager layout, final List<String> receipts) {
+            mLayout = layout;
+            mReceipts = receipts;
+        }
+
+        @Override
+        public void onFinished(final Outcome outcome) {
+            mReceipts.add("first " + outcome.name());
+            mLayout.smoothScrollToPosition(42, new Receipt(mReceipts, "third"));
+        }
+    }
+
+    private void requestCompletion(
+            final int position, final List<String> receipts, final String name) {
+        assertThat(mLayout.smoothScrollToPosition(position, new Receipt(receipts, name))).isTrue();
+    }
+
+    private static final class Receipt implements ScrollCompletion {
+        private final List<String> mReceipts;
+        private final String mName;
+
+        Receipt(final List<String> receipts, final String name) {
+            mReceipts = receipts;
+            mName = name;
+        }
+
+        @Override
+        public void onFinished(final Outcome outcome) {
+            mReceipts.add(mName + " " + outcome.name());
+        }
+    }
 
     @Test
     public void verticalIndexedOffsetKeepsExactLongsAndUsesNormalRecyclerViewScrollBy() {
