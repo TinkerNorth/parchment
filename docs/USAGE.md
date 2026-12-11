@@ -107,6 +107,8 @@ A root view returned by any adapter can implement `mobi.parchment.widget.adapter
 
 In `onRowReleased()`, dispose resources owned by the view itself. Parchment releases these rows on final eviction, adapter replacement and host detachment. A disappearing row keeps its resources until its removal animation releases it.
 
+A Compose screen can embed the native collection with a stateful `AndroidView`. The [working Compose consumer](../examples/compose/README.md) keeps a separate reading position and selection for each shelf and restores them after Activity recreation.
+
 The optional `parchment-recyclerview` artifact provides `mobi.parchment.recyclerview.PooledRowLayout`. Return it as the adapter row with a pooling-aware view, such as a `ComposeView`, inside. The wrapper keeps descendant resources through typed reuse and dispatches AndroidX's subtree release when Parchment relinquishes the row.
 
 Choose the cleanup point according to who owns the resource.
