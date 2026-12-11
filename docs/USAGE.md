@@ -148,6 +148,13 @@ excluding cell spacing. The list can then calculate the destination of a large
 pixel move directly. Use the current viewport and configuration if the size
 depends on them. Return zero for variable or unknown sizes to use measured fill.
 
+A list with variable sizes can also use an existing application index. Implement
+`ItemExtentProvider.getItemExtentPrefix(exclusiveEnd, viewport, vertical)` to
+return the sum of the preceding row sizes. The host adds its own spacing. The
+method should query an existing summary and return −1 when unavailable. Change
+the extent generation if that summary changes. The viewport checks the sizes
+of measured rows and falls back to measured scrolling on a discrepancy.
+
 A `GridPatternView` derives its pixel index from the admitted definitions and
 the current breadth. Its groups keep their full logical bounds while individual
 tiles are attached as they intersect the viewport. A selected tile in a drawn

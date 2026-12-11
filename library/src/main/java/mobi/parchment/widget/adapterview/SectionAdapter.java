@@ -414,6 +414,29 @@ public final class SectionAdapter extends IncrementalAdapter
     }
 
     @Override
+    public long getItemExtentPrefix(
+            final int exclusiveEnd, final ViewGroup viewport, final boolean vertical) {
+        if (exclusiveEnd < 0) return -1;
+        final Topology topology = mTopology;
+        int remaining = exclusiveEnd;
+        long total = 0;
+        for (int index = 0; remaining > 0 && index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            final int count = section.mAdapter.getCount();
+            if (!topology.isCurrent()) return -1;
+            final int included = Math.min(count, remaining);
+            if (included == 0) continue;
+            final long size = section.extentPrefix(included, viewport, vertical, topology);
+            if (!topology.isCurrent()
+                    || size < included
+                    || size > (long) included * Integer.MAX_VALUE) return -1;
+            remaining -= included;
+            total += size;
+        }
+        return remaining == 0 ? total : -1;
+    }
+
+    @Override
     public long getItemExtentGeneration() {
         return extentGeneration(null, false);
     }
@@ -696,6 +719,21 @@ public final class SectionAdapter extends IncrementalAdapter
             mChildGeneration = generation;
             mFixedExtent = fixed;
             return changed;
+        }
+
+        private long extentPrefix(
+                final int end,
+                final ViewGroup viewport,
+                final boolean vertical,
+                final Topology topology) {
+            if (mAdapter instanceof ItemExtentProvider) {
+                final long prefix =
+                        ((ItemExtentProvider) mAdapter)
+                                .getItemExtentPrefix(end, viewport, vertical);
+                if (!topology.isCurrent() || prefix >= 0) return prefix;
+            }
+            final int fixed = fixedExtent(viewport, vertical);
+            return fixed > 0 ? (long) end * fixed : -1;
         }
 
         private int localPosition(final int position) {
