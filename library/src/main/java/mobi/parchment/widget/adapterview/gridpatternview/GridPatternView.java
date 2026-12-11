@@ -42,6 +42,14 @@ public class GridPatternView<ADAPTER extends Adapter>
         setCellSnapAlignment(alignment);
     }
 
+    /**
+     * Animates to an existing stable item ID using the supplied reading line for this request. Pass
+     * null to use the configured snap rule. Returns true when the request is accepted.
+     */
+    public final boolean smoothScrollToItemId(final long itemId, final SnapAlignment alignment) {
+        return seekStableItem(itemId, alignment);
+    }
+
     @Override
     protected AdapterViewInitializer<GridPatternGroup> getAdapterViewInitializer(
             Context context, AttributeSet attributeSet) {

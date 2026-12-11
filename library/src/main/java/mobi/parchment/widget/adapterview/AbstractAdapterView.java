@@ -230,6 +230,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void setSceneHost(final SceneHost host, final boolean passive) {
         if (passive != mPassive) {
+            mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
             cancelItemInteractions();
             cancelPrefetch();
             removeCallbacks(mAnimationFrameRunnable);
@@ -392,6 +393,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         else requestLayout();
     }
 
+    protected final boolean seekStableItem(final long itemId, final SnapAlignment alignment) {
+        if (mPassive) return false;
+        final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
+        final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment);
+        if (accepted) {
+            mNestedDrag.stopFling();
+            mScrollListenerDispatcher.dispatchItems(this);
+        }
+        return accepted;
+    }
+
     public void smoothScrollToPosition(final int position) {
         if (mPassive) return;
         mAdapterViewInitializer.getLayoutManager().cancelReveal();
@@ -406,6 +418,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void setSelection(final int position) {
         if (mPassive) return;
         mAdapterViewInitializer.getLayoutManager().cancelReveal();
+        mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mNestedDrag.stopFling();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         cancelPrefetch();
@@ -432,6 +445,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mGenericScroll.reset();
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
         clearScrollItems();
+        mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mNestedDrag.stopFling();
         cancelItemInteractions();
         super.onDetachedFromWindow();
@@ -560,6 +574,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelPrefetch();
         cancelItemInteractions();
         clearScrollItems();
+        mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.replaceAdapter(adapter);
