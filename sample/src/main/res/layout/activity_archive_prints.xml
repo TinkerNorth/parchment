@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:padding="@dimen/suite_space_lg">
+
+    <TextView
+        style="@style/SuiteBody"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/archive_instructions" />
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/parchment_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        app:parchment_orientation="vertical"
+        app:parchment_snapPosition="onScreen" />
+
+    <LinearLayout
+        android:id="@+id/archive_result"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/archive_status"
+            style="@style/SuiteBody"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:accessibilityLiveRegion="polite" />
+
+        <Button
+            android:id="@+id/archive_undo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/archive_undo"
+            android:textAllCaps="false" />
+    </LinearLayout>
+</LinearLayout>

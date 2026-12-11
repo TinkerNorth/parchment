@@ -38,9 +38,18 @@
             android:exported="false" />
 
         <activity
+            android:name="mobi.parchment.ArchivePrintsActivity"
+            android:exported="false"
+            android:label="@string/archive_title" />
+
+        <activity
             android:name="mobi.parchment.CollectionLoadStatesActivity"
             android:exported="false"
             android:label="@string/load_title" />
+
+        <activity
+            android:name="mobi.parchment.FieldNoteActivity"
+            android:exported="false" />
 
         <activity
             android:name="mobi.parchment.DemoActivity"

@@ -11,13 +11,16 @@ All notable changes to Parchment, newest first. The format follows
 
 - The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
 
+- Native freely scrolling lists can follow appended messages within a configurable pixel distance of the previous end.
 - The **Editable field notes** catalog example keeps each field’s draft, cursor and selection when its row is recycled or the screen is recreated. [Editable-row recipe](docs/ADAPTER_UPDATES.md#keep-editable-rows-by-field-id)
 
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
 - Native collections now scroll with a mouse wheel, horizontal trackpad gestures and rotary encoders. Shift + wheel scrolls a horizontal collection.
+- Android 12 and newer can capture long screenshots of finite vertical collections and return the reader to their original position.
 
 - A screen can use `ShelfStateStore` to remember each horizontal shelf’s scroll offset, selection and focused control across row reuse and Activity recreation. The **Coastal shelves** example uses one store for six locations.
 - Patterned collections can mix full-width items, regular grids and repeating mosaics in one viewport with `setSectionLayoutLookup`. The native host uses the children of a `SectionAdapter`, and the RecyclerView bridge uses a `ConcatAdapter`. The **Gallery sections** example shows the three layouts together.
+- `RecyclerParallaxView` pairs a finite patterned RecyclerView foreground with a native Parchment background. **Shoreline field log** in Tidal atlas follows field notes in route order and shows each location’s print from a separate catalog.
 - `JustifiedGridView` groups photos into full-width rows using adapter-provided aspect ratios and a preferred row height. The **Justified prints** sample shows how the rows regroup when the gallery resizes.
 - `MasonryGridView` lays out a vertical gallery in fixed columns. Each photo takes its height from the adapter’s aspect ratio and starts in the shortest column. The sample catalog includes **Masonry prints**.
 - Patterned collections can restart their tile sequence at chapter boundaries with `setPatternChapterStarts` on `GridPatternView` and the RecyclerView `PatternLayoutManager`. The **Chapter mosaics** sample shows Winter’s opening tile staying featured as Autumn gains or loses a print.
@@ -26,6 +29,9 @@ All notable changes to Parchment, newest first. The format follows
 - Section layouts can follow a named section across adapter replacement or reordering. A section key works with shared, isolated, or unstable row IDs.
 - Native lists use exact child row dimensions through nested `SectionAdapter` instances. Child adapters can also prepare content on their own executors within the host’s two-item prefetch budget.
 - Native variable-size lists can seek catalogs beyond 65,536 rows using application-provided cumulative row sizes, including through nested section adapters.
+- Native collections honor Android overscroll modes at finite edges. Apps can supply their own edge effects and tune fling friction.
+
+- Native swipe actions can announce an app-provided label. The **Archive prints** sample reveals keyboard-accessible controls and restores the last archived print with Undo.
 
 ### Fixed
 

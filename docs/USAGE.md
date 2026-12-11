@@ -2,6 +2,12 @@
 
 The examples use Parchment views and a standard Android adapter. This guide follows the source on `main`. See the [release notes](../CHANGELOG.md) for the changes available in each published version.
 
+## Long screenshots
+
+On Android 12 and newer, the system screenshot tool can request successive images from a finite vertical Parchment collection. Each image covers the visible scrolling area inside the view’s padding. Capture stops at either end and restores the original reading position when the session ends. Horizontal shelves, circular collections and passive parallax backgrounds decline capture so Android can choose another target in the window.
+
+Use Android’s `android:scrollCaptureHint="exclude"` to exclude a collection, or install your own `ScrollCaptureCallback` on the view when a screen needs different rendering. [Android scroll capture](https://developer.android.com/reference/android/view/ScrollCaptureCallback)
+
 ## Paired parallax
 
 `mobi.parchment.widget.adapterview.ParallaxView` hosts two Parchment collections. Add the background first and the foreground second. Both scroll on the same axis and each owns its adapter. Keep a portion of the foreground transparent so the background can show through. The following vertical gallery uses a list of chapter cards to move a patterned background.
@@ -65,6 +71,27 @@ gallery.setOptions(new ParallaxOptions.Builder().sceneMap(chapters).build());
 ```
 
 A keyed map requires stable IDs on both adapters. Duplicate keys, opposite scroll axes and conflicting landmarks raise configuration errors. A temporarily absent key or unavailable exact distance displays stage fill until a later layout can resolve it.
+
+### AndroidX foreground
+
+The optional `parchment-recyclerview` artifact supplies `mobi.parchment.widget.adapterview.RecyclerParallaxView`. Add a native Parchment collection as the background and an AndroidX RecyclerView with a finite `PatternLayoutManager` on the same axis as the foreground. The foreground keeps its adapter, holders, scrolling, touch, keyboard focus and accessibility actions. Give it a view ID for normal RecyclerView state restoration.
+
+```java
+final RecyclerParallaxView stage = findViewById(R.id.recycler_gallery);
+foreground.setLayoutManager(patternLayoutManager);
+foreground.setAdapter(notes);
+background.setAdapter(prints);
+stage.setPlanes(background, foreground);
+stage.setOptions(new ParallaxOptions.Builder()
+        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+        .alignment(ParallaxOptions.Alignment.START)
+        .sceneMap(new ParallaxSceneMap(noteIds, matchingPrintIds))
+        .build());
+```
+
+For keyed pairing, enable stable IDs on both adapters. Each key is the ID of the first item in its pattern group, band or list row. The parallel arrays match independent adapter orders. In Tidal atlas, **Shoreline field log** opens at Red Wharf, the fourth print in the catalog. The foreground button opens that print’s observation and field marks. Activity recreation restores the RecyclerView’s position and the stage derives the corresponding print again.
+
+The bridge projects from a committed layout in an attached window. `PatternSnapHelper` registers at the padded start. The default for free scrolling is center alignment. Set an explicit alignment when using a custom snap policy. Passing null to `setPlanes` removes that plane. Switching the foreground to an unsupported layout manager leaves the foreground usable and suspends background projection until a compatible layout commits.
 
 ## Adapter updates and reuse
 
@@ -426,7 +453,7 @@ The catalog includes examples for the standalone layouts, adaptive grids, per-it
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
-**Tidal atlas** opens four illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. The gallery respects Android’s reduced-motion setting.
+**Tidal atlas** opens five illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. Shoreline field log pairs an actionable RecyclerView route with a separately ordered print catalog. The gallery respects Android’s reduced-motion setting.
 
 **Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
 
@@ -461,6 +488,12 @@ The USB build requests artwork from `127.0.0.1:8734` on the device. ADB forwards
 Standalone collections accept Android scroll events on their layout axis. A vertical wheel scrolls a vertical collection. A horizontal wheel or Shift + vertical wheel scrolls a horizontal shelf. A shelf leaves an ordinary vertical wheel event available to its parent. On Android 8.0 and later, the focused collection also accepts rotary encoder scroll events.
 
 The scroll distance uses the platform's axis-specific factor, or the theme's preferred list item height on Android 5.0–7.1. Fractional wheel and trackpad deltas accumulate across events from the same device. A collection at its finite edge leaves a further outward event available to its parent.
+
+## Finite edges and fling friction
+
+Native collections use Android’s `EdgeEffect` when a touch drag or fling reaches a finite edge. Use `android:overScrollMode` or `setOverScrollMode` to select `always`, `ifContentScrolls`, or `never`. A circular collection has no boundary. A nested parent receives remaining drag distance before the child shows feedback, and an accepting fling connection can consume the rest of a fling.
+
+Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical `Gravity` edge, or pass null to restore the platform effect. Android controls the built-in glow or stretch and respects system animation settings. A positive, finite `setFlingFriction` value configures subsequent user flings. Higher friction shortens their travel. The default comes from the platform scroller. Programmatic seeks and release snap timing use their existing curves.
 
 ## Scrolling programmatically
 
@@ -667,6 +700,10 @@ swipe can remove the item, archive it or perform another app action. Return
 true when the action succeeds. Eligible rows also expose accessibility
 actions for moving one position earlier or later and swiping in each
 permitted direction. Pass null to remove the listener and cancel a gesture.
+
+The **Archive prints** catalog example reveals an Archive button when the user swipes a print or activates its Actions button. Only one stable print ID owns the open controls. Reordering keeps those controls on the same print. Archiving removes the model by ID. Undo inserts it before its saved successor, or appends it when the print came from the end. The activity saves the order and pending undo across recreation.
+
+Implement `OnItemGestureListener.getSwipeActionLabel(position, direction)` to give a permitted swipe its localized outcome, such as “Show actions for Lantern glass”. A null or empty label uses the directional default. Accessibility and touch deliver the same `onSwipe` callback. A real, focusable button gives keyboard users a way to perform the action.
 
 **Item animations.** Call `setItemAnimationsEnabled(true)` to animate granular
 adapter updates. Visible survivors move from their former coordinates, new

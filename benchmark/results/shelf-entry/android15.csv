@@ -1,0 +1,17 @@
+trial,order,host,prefetch,shelves,bindsBeforeFirstDraw,bindsWhileDetached,entryFrameBindCpuUs,entryFrameMeasureLayoutCpuUs
+1,1,Parchment,0,8,34,0,396,361526
+1,2,RecyclerView,3,7,28,1,2732,27058
+1,3,RecyclerView,0,10,40,0,936,64945
+1,4,Parchment,2,9,40,0,340,98389
+2,1,Parchment,2,9,40,0,301,54264
+2,2,RecyclerView,0,11,44,0,253,85506
+2,3,RecyclerView,3,10,40,2,14189,148451
+2,4,Parchment,0,8,34,0,154,116424
+3,1,Parchment,2,11,49,0,1894,162900
+3,2,RecyclerView,0,10,40,0,264,132776
+3,3,RecyclerView,3,9,36,1,178,230191
+3,4,Parchment,0,11,49,0,462,145196
+4,1,Parchment,0,9,40,0,305,182511
+4,2,RecyclerView,3,11,44,3,440,192521
+4,3,RecyclerView,0,10,40,0,428,136136
+4,4,Parchment,2,11,49,0,336,39906

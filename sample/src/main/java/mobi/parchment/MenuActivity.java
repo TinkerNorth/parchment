@@ -42,6 +42,13 @@ public final class MenuActivity extends Activity {
                 R.drawable.menu_listener,
                 ImageView.ScaleType.CENTER,
                 new OpenLoadStates());
+        bindCard(
+                findViewById(R.id.open_archive_prints),
+                R.string.archive_title,
+                R.string.archive_description,
+                R.drawable.menu_listener,
+                ImageView.ScaleType.CENTER,
+                new OpenArchivePrints());
         final ViewGroup items = findViewById(R.id.menu_items);
         for (final Preset.Group group : Preset.Group.values()) {
             addGroup(items, group);
@@ -103,6 +110,14 @@ public final class MenuActivity extends Activity {
         public void onClick(final View view) {
             final Context context = view.getContext();
             context.startActivity(ParallaxGalleryActivity.intentFor(context, AtlasWalk.PASSAGE));
+        }
+    }
+
+    private static final class OpenArchivePrints implements View.OnClickListener {
+        @Override
+        public void onClick(final View view) {
+            final Context context = view.getContext();
+            context.startActivity(new Intent(context, ArchivePrintsActivity.class));
         }
     }
 

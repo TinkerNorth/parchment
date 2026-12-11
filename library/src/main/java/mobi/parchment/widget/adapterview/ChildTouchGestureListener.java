@@ -154,10 +154,10 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     }
 
     private void applyTouchDistance(final int distance, final boolean nested) {
-        int remaining = distance;
+        int remaining = mNestedDrag.releaseStretch(distance);
         if (nested) {
             final int gesture = mNestedDrag.touchGeneration();
-            remaining = mNestedDrag.afterPreScroll(distance);
+            remaining = mNestedDrag.afterPreScroll(remaining);
             if (gesture != mNestedDrag.touchGeneration()) return;
         }
         mTouchDragStarted = true;
