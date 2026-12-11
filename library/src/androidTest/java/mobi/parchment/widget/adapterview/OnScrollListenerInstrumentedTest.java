@@ -375,6 +375,66 @@ public final class OnScrollListenerInstrumentedTest {
         assertEquals(listener.toString(), DRAG_SETTLE_REST, listener.states());
     }
 
+    @Test
+    public void exposedItemStatesFollowRealDragFramesAndProgrammaticReplacement() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(ITEM_COUNT);
+        final ItemChanges items = new ItemChanges();
+        harness.apply(new AttachScrollListener<>(items));
+        drag(harness);
+        harness.settle();
+        assertTrue("A drag crossed an item boundary before rest", items.mCrossedDuringDrag);
+        final int rest = items.mLast.getSettledPosition();
+        assertTrue(rest > 0);
+        harness.apply(new ReplaceSeek(items, rest));
+        harness.settle();
+        assertEquals(4, items.mLast.getSettledPosition());
+        assertEquals(4, items.mLast.getCurrentPosition());
+        assertEquals(ScrollState.idle, items.mLast.getScrollState());
+    }
+
+    private static final class ItemChanges implements OnScrollListener {
+        volatile ScrollItemState mLast = ScrollItemState.EMPTY;
+        volatile boolean mCrossedDuringDrag;
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int distance) {}
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
+
+        @Override
+        public void onScrollItemsChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+            if (state.getScrollState() == ScrollState.dragging
+                    && state.getCurrentPosition() != state.getSettledPosition())
+                mCrossedDuringDrag = true;
+            mLast = state;
+        }
+    }
+
+    private static final class ReplaceSeek
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final ItemChanges mItems;
+        private final int mRest;
+
+        ReplaceSeek(final ItemChanges items, final int rest) {
+            mItems = items;
+            mRest = rest;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.smoothScrollToPosition(8);
+            final ScrollItemState original = mItems.mLast;
+            assertEquals(8, original.getTargetPosition());
+            assertEquals(mRest, original.getSettledPosition());
+            view.smoothScrollToPosition(4);
+            assertEquals(4, mItems.mLast.getTargetPosition());
+            assertEquals(8, original.getTargetPosition());
+        }
+    }
+
     private static void drag(final ParchmentViewHarness<?> harness) {
         harness.dragAndRelease(GESTURE_X, DRAG_FROM_Y, GESTURE_X, DRAG_TO_Y, DRAG_STEPS);
     }
