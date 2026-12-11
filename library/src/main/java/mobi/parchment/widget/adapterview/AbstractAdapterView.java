@@ -37,6 +37,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 AdapterViewHandler,
                 AnimationFrameScheduler {
 
+    /** A drawable finite content origin is unavailable. Valid pixel offsets can be negative. */
+    public static final long UNKNOWN_SCROLL_OFFSET = Long.MIN_VALUE;
+
     private static final int NO_ITEMS = 0;
     private static final int FIRST_ADAPTER_POSITION = 0;
 
@@ -395,14 +398,82 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * position and circular collections wrap it. An empty or passive collection ignores it.
      */
     public void scrollToPosition(final int position) {
+        reveal(position, null);
+    }
+
+    /**
+     * Places an item's leading edge at the given signed pixel offset from the padded start on the
+     * next layout. Finite content bounds constrain the result. Selection remains independent.
+     */
+    public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
+        reveal(position, edgeFromPadding);
+    }
+
+    private void reveal(final int position, final Integer edgeFromPadding) {
         if (mPassive) return;
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
-        if (!layout.requestReveal(position)) return;
+        if (!layout.requestReveal(position, edgeFromPadding)) return;
         mNestedDrag.stopFling();
         cancelPrefetch();
         mAdapterViewInitializer.getChildTouchListener().discreteScroll(0);
         if (isInLayout()) layout.postRequestLayout();
         else requestLayout();
+    }
+
+    /** Physical scroll-axis coordinate of the committed viewport, or UNKNOWN_SCROLL_OFFSET. */
+    public long getScrollOffsetPixels() {
+        if (mPassive
+                || !isAttachedToWindow()
+                || !isLaidOut()
+                || isLayoutRequested()
+                || getCount() == 0) return UNKNOWN_SCROLL_OFFSET;
+        return sceneLayout().exactScrollOffset();
+    }
+
+    /**
+     * Scrolls immediately along the active axis and returns the signed pixels consumed. Positive
+     * distances reveal content farther down or to the right. A zero delta leaves motion alone.
+     */
+    public int scrollByPixels(final int distance) {
+        if (distance == 0 || mPassive || !isLaidOut() || isInLayout() || !isAttachedToWindow())
+            return 0;
+        final LayoutManager<Cell> layout = sceneLayout();
+        final long previous = layout.viewportRequest();
+        if (getCount() == 0 || previous != layout.viewportRequest()) return 0;
+        layout.holdViewport();
+        final long request = layout.viewportRequest();
+        if (mAdapterViewInitializer.getChildTouchListener().isAFingerDown()) cancelTouchMotion();
+        final int viewport = Math.max(1, layout.getSizeInsidePadding(this));
+        final int limit =
+                Math.abs((long) distance) > viewport && !layout.canIndexPixelMovement()
+                        ? viewport
+                        : Integer.MAX_VALUE / 4;
+        long remaining = distance;
+        while (remaining != 0 && request == layout.viewportRequest()) {
+            // Leave room for drawing coordinates and endpoint correction in an int-sized frame.
+            final int step = (int) Math.max(-limit, Math.min(limit, remaining));
+            final int consumed = -scrollForInput(-step, true);
+            remaining -= consumed;
+            if (consumed != step) break;
+        }
+        return (int) (distance - remaining);
+    }
+
+    /** Stops the current drag, fling, seek or pending reveal at the committed viewport. */
+    public void stopScroll() {
+        if (mPassive) return;
+        sceneLayout().holdViewport();
+        final ChildTouchGestureListener motion = mAdapterViewInitializer.getChildTouchListener();
+        if (motion.isAFingerDown()) cancelTouchMotion();
+        else {
+            cancelPrefetch();
+            motion.discreteScroll(0);
+            mNestedDrag.stopFling();
+        }
+        final ScrollState state = ScrollState.from(motion.getState());
+        commitScrollItems(state);
+        mScrollListenerDispatcher.dispatch(this, 0, state, state);
+        mScrollListenerDispatcher.dispatchItems(this);
     }
 
     protected final boolean seekStableItem(final long itemId, final SnapAlignment alignment) {
@@ -730,8 +801,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void cancelForGridReflow() {
+        if (mItemTransitions != null) mItemTransitions.cancel();
+        cancelTouchMotion();
+    }
+
+    private void cancelTouchMotion() {
         cancelPrefetch();
-        cancelItemInteractions();
+        if (mItemGestures != null) mItemGestures.cancel();
         mNestedDrag.stopFling();
         final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
         listener.discreteScroll(0);
@@ -980,12 +1056,23 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final int scrollForInput(final int displacement) {
+        sceneLayout().cancelReveal();
+        return scrollForInput(displacement, false);
+    }
+
+    private int scrollForInput(final int displacement, final boolean measurePixels) {
+        final LayoutManager<Cell> layout = sceneLayout();
+        final long request = layout.viewportRequest();
         mNestedDrag.stopFling();
         cancelPrefetch();
+        final int generation = layout.bindingGeneration();
+        final long before = measurePixels ? layout.exactScrollOffset() : UNKNOWN_SCROLL_OFFSET;
+        if (measurePixels
+                && (request != layout.viewportRequest()
+                        || generation != layout.bindingGeneration())) return 0;
         final Animation animation =
                 mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
-        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
-        final int applied =
+        final int frame =
                 layOutCells(
                         layout,
                         animation,
@@ -994,6 +1081,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         getRight(),
                         getBottom(),
                         !isLayoutRequested());
+        final long after =
+                before == UNKNOWN_SCROLL_OFFSET || generation != layout.bindingGeneration()
+                        ? UNKNOWN_SCROLL_OFFSET
+                        : layout.exactScrollOffset();
+        final int applied = after == UNKNOWN_SCROLL_OFFSET ? frame : (int) (before - after);
         commitScrollItems(ScrollState.idle);
         mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(this);

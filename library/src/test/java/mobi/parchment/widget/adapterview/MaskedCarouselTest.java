@@ -53,6 +53,20 @@ public final class MaskedCarouselTest {
     private FrameLayout mScreen;
 
     @Test
+    public void offsetPlacementUsesTheExposedMaskEdgeInBothLayoutDirections() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.scrollToPositionWithOffset(36, 39);
+            layout(320);
+            assertEquals(46, tile(36).getLeft());
+            final long before = mCarousel.getScrollOffsetPixels();
+            assertEquals(rtl, before < 0);
+            assertEquals(18, mCarousel.scrollByPixels(18));
+            assertEquals(before + 18, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
     public void stripsOpenByCroppingTheSameSourcePixelsWithoutRescalingOrRebinding() {
         mount(false);
         final Stripe card = source(1);

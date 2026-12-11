@@ -158,7 +158,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 : ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup);
     }
 
-    private int policyCellStart(final int position, final int edgeFromPadding) {
+    @Override
+    protected long cellStartForEdge(final int position, final int edgeFromPadding) {
         final PatternChapterIndex index = chapters();
         if (index.itemCount() == 0) return getStartSizePadding();
         final int bounded = Math.min(position, index.itemCount() - 1);
@@ -166,11 +167,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int group = index.groupForPosition(bounded);
         if (mGridPatternLayoutManagerAttributes.isCircularScroll()) {
             final int inset = pixels.geometry(group).tile(bounded - index.first(group)).mStart;
-            return getStartSizePadding() + edgeFromPadding - inset;
+            return (long) getStartSizePadding() + edgeFromPadding - inset;
         }
         final long offset = pixels.scrollForTile(bounded, edgeFromPadding, measuredViewport());
-        final long start = getStartSizePadding() + pixels.start(group) - offset;
-        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, start));
+        return getStartSizePadding() + pixels.start(group) - offset;
     }
 
     private boolean activeStartsChanged() {

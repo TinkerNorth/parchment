@@ -159,6 +159,13 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    protected long cellStartForEdge(final int position, final int edge) {
+        final CarouselGeometry layout = geometry();
+        final long scroll = layout.scrollForEdge(position, edge, rtl());
+        return getStartSizePadding() + (long) position * layout.step() - scroll;
+    }
+
+    @Override
     protected int getPlacedSceneStart(final View row) {
         return bounded(
                 getStartSizePadding() + (long) getPosition(row) * geometry().step() - mScroll);
@@ -237,6 +244,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     private static int bounded(final long value) {
         return (int) Math.max(-Integer.MAX_VALUE, Math.min(Integer.MAX_VALUE, value));
+    }
+
+    @Override
+    long exactScrollOffset() {
+        return rtl() ? -mScroll : mScroll;
     }
 
     @Override

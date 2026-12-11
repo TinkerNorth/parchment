@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview;
 
+import static mobi.parchment.widget.adapterview.AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
+
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -61,6 +63,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mAnchor;
     private long mRemainder;
     private int mPendingPosition = RecyclerView.NO_POSITION;
+    private int mPendingEdge;
     private long mItemVersion;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
@@ -409,7 +412,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mContent = mPixels.start(mLayoutIndex.groupCount()) - mSpacing;
         final int last = mCount - 1;
         if (mPendingPosition != RecyclerView.NO_POSITION) {
-            mOffset = clamp(tileStart(Math.min(last, mPendingPosition)));
+            mOffset = clamp(tileStart(Math.min(last, mPendingPosition)) - mPendingEdge);
             mPendingPosition = RecyclerView.NO_POSITION;
         } else {
             final int anchor = Math.min(last, mAnchor);
@@ -707,8 +710,31 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     @Override
     public void scrollToPosition(final int position) {
+        scrollToPositionWithOffset(position, 0);
+    }
+
+    /** Places a tile at a signed pixel distance from the padded leading edge on the next layout. */
+    public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
+        mPendingEdge = edgeFromPadding;
         mPendingPosition = Math.max(0, position);
         requestLayout();
+    }
+
+    /**
+     * Exact pixel offset of the finite pattern, or UNKNOWN_SCROLL_OFFSET before a committed layout.
+     */
+    public long getScrollOffsetPixels() {
+        final RecyclerView host = mHost.get();
+        if (host == null
+                || !host.isAttachedToWindow()
+                || host.getLayoutManager() != this
+                || host.hasPendingAdapterUpdates()
+                || host.isComputingLayout()
+                || mPixels == null
+                || mLayoutVersion != mRequestedVersion) {
+            return UNKNOWN_SCROLL_OFFSET;
+        }
+        return mOffset;
     }
 
     @Override
@@ -757,6 +783,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         state.putInt(POSITION, mAnchor);
         state.putLong(REMAINDER, mRemainder);
         state.putInt("pending", mPendingPosition);
+        if (mPendingPosition != RecyclerView.NO_POSITION) state.putInt("pendingEdge", mPendingEdge);
         int tile = mRestoredTile;
         for (int index = 0; index < getChildCount(); index++) {
             final int position = getPosition(getChildAt(index));
@@ -775,7 +802,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final Bundle state = (Bundle) saved;
         mAnchor = Math.max(0, state.getInt(POSITION));
         mRemainder = Math.max(0L, state.getLong(REMAINDER));
-        mPendingPosition = state.getInt("pending", RecyclerView.NO_POSITION);
+        if (mPendingPosition == RecyclerView.NO_POSITION) {
+            mPendingPosition = state.getInt("pending", RecyclerView.NO_POSITION);
+            mPendingEdge = state.getInt("pendingEdge");
+        }
         mRestoredTile = state.getInt("tile", RecyclerView.NO_POSITION);
         requestLayout();
     }
