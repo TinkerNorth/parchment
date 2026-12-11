@@ -91,7 +91,9 @@ feed.insertSection(0, header, 1);
 feed.insertSection(1, body, 2);
 ```
 
-In `StableIdMode.ISOLATED`, each installed section needs a unique nonnegative `int` key and each child must provide stable IDs in the signed 32-bit range. The composite places the section key in the upper 32 bits and the child ID's bits in the lower 32. Lookup rejects a child ID outside that range. Give a recreated logical section its original key, regardless of index. Use a fresh key for a different logical section. For applications with full-width, globally unique IDs, `StableIdMode.SHARED` preserves all 64 bits. Use the two-argument `insertSection` in `SHARED` and `NONE` modes.
+In `StableIdMode.ISOLATED`, each installed section needs a unique nonnegative `int` key and each child must provide stable IDs in the signed 32-bit range. The composite places the section key in the upper 32 bits and the child ID's bits in the lower 32. Lookup rejects a child ID outside that range. Give a recreated logical section its original key, regardless of index. Use a fresh key for a different logical section. For applications with full-width, globally unique IDs, `StableIdMode.SHARED` preserves all 64 bits. In `SHARED` and `NONE` modes, the two-argument `insertSection` installs an unkeyed child. The overload with a key names the section while preserving its row IDs and recycling policy.
+
+A section layout lookup can use `sections.getSectionKey(child)` to select geometry by logical section. Reuse that key when recreating the same section at a different index. Lookups use immediate child adapter identity and return `SectionAdapter.NO_SECTION_KEY` for unkeyed, removed, or unknown children. Each composite owns its own key space, including keys assigned to empty sections.
 
 Stable-ID lookup in an isolated composite decodes the key and searches the owning section. A shared-ID composite checks children that implement `StableIdLookup` first. If none contains the ID, it searches the ordinary child adapters in section order. Both modes validate the row ID at an index returned by a child.
 

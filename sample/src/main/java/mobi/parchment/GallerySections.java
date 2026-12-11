@@ -16,8 +16,10 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 
 final class GallerySections implements SectionLayoutLookup<Adapter> {
-    private final PrintRange mContactSheet;
-    private final PrintRange mHighlights;
+    private static final int OPENING = 0;
+    private static final int CONTACT_SHEET = 1;
+    private static final int HIGHLIGHTS = 2;
+    private final SectionAdapter mSections;
     private final SectionLayout mOpening = SectionLayout.rows();
     private final SectionLayout mPairs = SectionLayout.grid(2);
     private final SectionLayout mMosaic =
@@ -29,9 +31,8 @@ final class GallerySections implements SectionLayoutLookup<Adapter> {
                                     new GridPatternItemDefinition(0, 2, 1, 1),
                                     new GridPatternItemDefinition(1, 2, 1, 1))));
 
-    private GallerySections(final PrintRange contactSheet, final PrintRange highlights) {
-        mContactSheet = contactSheet;
-        mHighlights = highlights;
+    private GallerySections(final SectionAdapter sections) {
+        mSections = sections;
     }
 
     static SectionAdapter attach(final CoastAdapter prints, final GridPatternView<?> gallery) {
@@ -41,17 +42,18 @@ final class GallerySections implements SectionLayoutLookup<Adapter> {
         final SectionAdapter sections =
                 new SectionAdapter(
                         1, SectionAdapter.StableIdMode.SHARED, SectionAdapter.ViewTypeMode.SHARED);
-        sections.insertSection(0, opening);
-        sections.insertSection(1, contactSheet);
-        sections.insertSection(2, highlights);
-        gallery.setSectionLayoutLookup(new GallerySections(contactSheet, highlights));
+        sections.insertSection(0, opening, OPENING);
+        sections.insertSection(1, contactSheet, CONTACT_SHEET);
+        sections.insertSection(2, highlights, HIGHLIGHTS);
+        gallery.setSectionLayoutLookup(new GallerySections(sections));
         return sections;
     }
 
     @Override
     public SectionLayout layoutFor(final Adapter child) {
-        if (child == mContactSheet) return mPairs;
-        if (child == mHighlights) return mMosaic;
+        final int key = mSections.getSectionKey(child);
+        if (key == CONTACT_SHEET) return mPairs;
+        if (key == HIGHLIGHTS) return mMosaic;
         return mOpening;
     }
 

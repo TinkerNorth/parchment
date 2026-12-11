@@ -73,6 +73,49 @@ public final class SectionPatternLayoutManagerTest {
     }
 
     @Test
+    public void aRecreatedSectionKeepsItsLayoutByKeyWhenItsIndexAndChildObjectChange() {
+        final SectionAdapter named =
+                new SectionAdapter(
+                        3, SectionAdapter.StableIdMode.SHARED, SectionAdapter.ViewTypeMode.SHARED);
+        named.insertSection(0, mLead, 7);
+        named.insertSection(1, mGallery, 19);
+        named.insertSection(2, mEmpty);
+        mGrid.setAdapter(named);
+        mGrid.setSectionLayoutLookup(new KeyedLayouts(named));
+        layout(120, 540);
+        tile(1, 0, 120, 60, 60);
+        tile(2, 60, 120, 60, 60);
+        final long oldId = named.getItemId(1);
+        named.removeSection(1);
+        final Photos replacement = new Photos(3, 100);
+        named.insertSection(0, replacement, 19);
+        layout(120, 540);
+        host().scrollForInput(540);
+        tile(0, 0, 0, 60, 60);
+        tile(1, 60, 0, 60, 60);
+        tile(3, 0, 120, 120, 120);
+        assertThat(named.getItemId(0)).isEqualTo(oldId);
+        assertThat(named.getSectionKey(mGallery)).isEqualTo(SectionAdapter.NO_SECTION_KEY);
+        assertThat(named.getSectionKey(replacement)).isEqualTo(19);
+        assertThat(named.getSectionKey(mEmpty)).isEqualTo(SectionAdapter.NO_SECTION_KEY);
+    }
+
+    private static final class KeyedLayouts implements SectionLayoutLookup<Adapter> {
+        private final SectionAdapter mSections;
+        private final SectionLayout mRows = SectionLayout.rows();
+        private final SectionLayout mPairs = SectionLayout.grid(2);
+
+        KeyedLayouts(final SectionAdapter sections) {
+            mSections = sections;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            return mSections.getSectionKey(child) == 19 ? mPairs : mRows;
+        }
+    }
+
+    @Test
     public void sameTotalFullRefreshMovesASectionBoundaryAndRecomputesOccupiedRows() {
         layout(120, 540);
         mLead.mCount = 2;

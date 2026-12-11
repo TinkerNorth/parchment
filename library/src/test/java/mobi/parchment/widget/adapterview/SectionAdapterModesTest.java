@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import android.app.Activity;
 import android.os.Parcelable;
@@ -113,6 +114,63 @@ public final class SectionAdapterModesTest {
     }
 
     @Test
+    public void namedSectionsCanKeepSharedRowIdsAndUnstableRowIds() {
+        for (final SectionAdapter.StableIdMode mode :
+                new SectionAdapter.StableIdMode[] {
+                    SectionAdapter.StableIdMode.SHARED, SectionAdapter.StableIdMode.NONE
+                }) {
+            final SectionAdapter sections =
+                    new SectionAdapter(2, mode, SectionAdapter.ViewTypeMode.SHARED);
+            sections.insertSection(0, mHeader, 71);
+            assertThat(sections.hasStableIds())
+                    .isEqualTo(mode == SectionAdapter.StableIdMode.SHARED);
+            assertThat(sections.getItemId(0)).isEqualTo(mHeader.getItemId(0));
+        }
+    }
+
+    @Test
+    public void sectionLookupUsesImmediateIdentityAndLetsAnotherChildReuseARemovedKey() {
+        final SectionAdapter root = sharedTypes(4);
+        final SectionAdapter nested = sharedTypes(2);
+        final Rows first = new EqualRows("first");
+        final Rows second = new EqualRows("second");
+        nested.insertSection(0, first, 7);
+        root.insertSection(0, nested, 7);
+        root.insertSection(1, second, 8);
+        assertThat(root.getSectionKey(first)).isEqualTo(SectionAdapter.NO_SECTION_KEY);
+        assertThat(root.getSectionKey(second)).isEqualTo(8);
+        assertThat(root.getSectionKey(nested)).isEqualTo(7);
+        assertThat(nested.getSectionKey(second)).isEqualTo(SectionAdapter.NO_SECTION_KEY);
+        assertThat(root.getSectionKey(null)).isEqualTo(SectionAdapter.NO_SECTION_KEY);
+        root.removeSection(1);
+        root.removeSection(0);
+        root.insertSection(0, second, 7);
+        root.insertSection(1, first, 8);
+        assertThat(root.getSectionKey(nested)).isEqualTo(SectionAdapter.NO_SECTION_KEY);
+        assertThat(root.getSectionKey(first)).isEqualTo(8);
+        assertThat(root.getSectionKey(second)).isEqualTo(7);
+    }
+
+    @Test
+    public void childInstallingAnotherSectionDuringValidationCannotReplaceItsKeyOrLeakRowTypes() {
+        assertThatIllegalStateException().isThrownBy(this::installReentrantSection);
+        assertThat(mShared.getSectionCount()).isOne();
+        assertThat(mShared.getSectionKey(mBody)).isEqualTo(15);
+        assertThat(mShared.getSectionAdapter(0)).isSameAs(mBody);
+        assertThatIllegalArgumentException().isThrownBy(this::installDuplicateSharedKey);
+        mShared.insertSection(1, mHeader, 16);
+        assertThat(mShared.getSectionKey(mHeader)).isEqualTo(16);
+    }
+
+    private void installReentrantSection() {
+        mShared.insertSection(0, new InstallingRows(mShared, mBody), 15);
+    }
+
+    private void installDuplicateSharedKey() {
+        mShared.insertSection(1, mHeader, 15);
+    }
+
+    @Test
     public void isolatedStableIdsSurviveReorderedSectionsAndRecreatedAdapters() {
         final SectionAdapter first = isolatedIds();
         first.insertSection(0, mHeader, 10);
@@ -159,7 +217,7 @@ public final class SectionAdapterModesTest {
         mBody.mStable = false;
         assertThatIllegalArgumentException().isThrownBy(this::addUnstable);
         assertThat(mIsolated.getCount()).isOne();
-        assertThatIllegalArgumentException().isThrownBy(this::addKeyToShared);
+        assertThatIllegalArgumentException().isThrownBy(this::addNegativeKeyToShared);
         assertThat(mShared.getCount()).isZero();
         mShared.insertSection(0, mHeader);
         mHeader.mLocalId = Long.MAX_VALUE;
@@ -245,8 +303,8 @@ public final class SectionAdapterModesTest {
         mIsolated.insertSection(1, mBody, 1);
     }
 
-    private void addKeyToShared() {
-        mShared.insertSection(0, mHeader, 1);
+    private void addNegativeKeyToShared() {
+        mShared.insertSection(0, mHeader, -1);
     }
 
     private void readIsolatedLocalId() {
@@ -283,7 +341,40 @@ public final class SectionAdapterModesTest {
         }
     }
 
-    private static final class Rows extends IncrementalAdapter {
+    private static final class InstallingRows extends Rows {
+        private final SectionAdapter mParent;
+        private final Rows mInner;
+
+        InstallingRows(final SectionAdapter parent, final Rows inner) {
+            super("outer");
+            mParent = parent;
+            mInner = inner;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            mParent.insertSection(0, mInner, 15);
+            return super.getViewTypeCount();
+        }
+    }
+
+    private static final class EqualRows extends Rows {
+        EqualRows(final String name) {
+            super(name);
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return other instanceof EqualRows;
+        }
+
+        @Override
+        public int hashCode() {
+            return EqualRows.class.hashCode();
+        }
+    }
+
+    private static class Rows extends IncrementalAdapter {
         private final String mName;
         private int mType;
         private boolean mReject;
