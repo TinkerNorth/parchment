@@ -392,25 +392,32 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         request.mLayout.cancelReveal();
         mKeepItemAlignment = true;
         request.mLayout.setSeekLine(alignment);
-        beginSeekTo(request.mPosition);
-        if (mState == State.notMoving) completeStableSeek();
+        aimAtStableSeek(request);
         return true;
     }
 
     private void refreshStableSeek(final StableSeek request) {
-        final boolean valid = request.resolve();
+        final boolean valid = request.resolve() && mLayoutManagerBridge.hasAScrollTarget();
         if (request != mStableSeek) return;
-        if (!valid || !mLayoutManagerBridge.hasAScrollTarget()) {
+        if (!valid) {
             cancelItemSeek();
             mKeepItemAlignment = true;
             return;
         }
+        aimAtStableSeek(request);
+    }
+
+    private void aimAtStableSeek(final StableSeek request) {
         beginSeekTo(request.mPosition);
-        if (mState == State.notMoving) completeStableSeek();
+        if (mState == State.notMoving && mStableSeek == request) completeStableSeek();
     }
 
     private void completeStableSeek() {
         final StableSeek request = mStableSeek;
+        if (!request.isCurrent()) {
+            mFrameScheduler.requestAnimationFrame();
+            return;
+        }
         mStableSeek = null;
         request.mLayout.setSeekLine(null);
         request.mLayout.selectStableSeekTarget(request.mPosition);
@@ -464,8 +471,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void landOnTheTarget() {
+        final long command = mItemCommand;
         final int distance =
                 mLayoutManagerBridge.getScrollToPositionDistance(mViewGroup, mScrollToPosition);
+        if (command != mItemCommand) return;
         final boolean isAlreadyThere = distance == 0;
         if (isAlreadyThere) {
             restOnTheTarget();
@@ -485,8 +494,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void seekTheTarget() {
+        final long command = mItemCommand;
         final int seekDistance =
                 mLayoutManagerBridge.getSeekDistance(mViewGroup, mScrollToPosition);
+        if (command != mItemCommand) return;
         setState(State.seekingTo);
         mItemTarget = mScrollToPosition;
         mScrollAnimator.seekBy(seekDistance);

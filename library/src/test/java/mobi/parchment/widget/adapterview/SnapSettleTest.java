@@ -1337,6 +1337,65 @@ public class SnapSettleTest {
         assertThat(topOfPosition(view, 13)).isEqualTo(75);
     }
 
+    @Test
+    public void stableSeekDoesNotScanAMillionIdsWhenTheAdapterSuppliesItsIndex() {
+        final SettleListView view = listView(R.layout.settle_list_center, 80, 7);
+        final SeekRows rows = new SeekRows(mActivity, 1_000_000);
+        view.setAdapter(rows);
+        layOutAtRest(view);
+        final long id = 999_999;
+        rows.mWatchedId = id;
+        final int reads = rows.mIdReads;
+        assertThat(view.smoothScrollToItemId(id, new SnapAlignment(0, 0))).isTrue();
+        assertThat(rows.mLookups).isOne();
+        assertThat(rows.mIdReads - reads).isLessThan(8);
+        assertThat(view.smoothScrollToItemId(-987, null)).isFalse();
+        assertThat(rows.mIdReads - reads).isLessThan(8);
+        view.scrollToPosition(0);
+        layOutAtRest(view);
+    }
+
+    @Test
+    public void stableSeekPublishesItsTargetAndAnImmediateRevealCancelsIt() {
+        final SettleListView view = listView(R.layout.settle_list_center, 80, 50);
+        final SeekRows rows = new SeekRows(mActivity, 50);
+        view.setAdapter(rows);
+        layOutAtRest(view);
+        final TargetUpdates updates = new TargetUpdates();
+        view.setOnScrollListener(updates);
+        view.scrollToPosition(7);
+        assertThat(view.smoothScrollToItemId(1043, new SnapAlignment(0, 0))).isTrue();
+        assertThat(updates.mLast.getTargetPosition()).isEqualTo(43);
+        assertThat(updates.mLast.getScrollState()).isEqualTo(ScrollState.settling);
+        rows.mBase = 1010;
+        rows.notifyDataSetChanged();
+        layOutAtRest(view);
+        assertThat(view.getScrollItemState().getTargetPosition()).isEqualTo(33);
+        view.scrollToPosition(15);
+        layOutAtRest(view);
+        idleMainLooper();
+        assertThat(topOfPosition(view, 15)).isZero();
+        assertThat(view.getScrollItemState().getScrollState()).isEqualTo(ScrollState.idle);
+        assertThat(view.getLayoutManager().getViewForPosition(33)).isNull();
+    }
+
+    private static final class TargetUpdates implements OnScrollListener {
+        private ScrollItemState mLast;
+
+        @Override
+        public void onScrollItemsChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+            mLast = state;
+        }
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {}
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
+    }
+
     private static final class NestedItemSeek implements Runnable {
         private final SettleListView mHost;
 
@@ -1369,6 +1428,7 @@ public class SnapSettleTest {
     private static final class SeekRows extends FixedSizeAdapter implements StableIdLookup {
         private int mBase = 1000;
         private int mLookups;
+        private int mIdReads;
         private long mWatchedId;
         private Runnable mDuringLookup;
 
@@ -1383,6 +1443,7 @@ public class SnapSettleTest {
 
         @Override
         public long getItemId(final int position) {
+            mIdReads++;
             return (long) mBase + position;
         }
 
