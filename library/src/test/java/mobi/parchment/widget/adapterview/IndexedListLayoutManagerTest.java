@@ -289,6 +289,67 @@ public final class IndexedListLayoutManagerTest {
     }
 
     @Test
+    public void applicationIndexUsesLogarithmicQueriesAndFullWidthTotalsOnBothAxes() {
+        for (final boolean vertical : new boolean[] {false, true}) {
+            final int resource =
+                    vertical ? R.layout.counting_vertical_list_view : R.layout.counting_list_view;
+            final PrefixRows indexed = new PrefixRows(vertical);
+            final Rows measured = new Rows(vertical);
+            measured.mCount = Integer.MAX_VALUE;
+            final CountingListView list = list(resource, indexed);
+            final CountingListView oracle = list(resource, measured);
+            for (final int delta : new int[] {-48_013, 36_001, -42_006}) {
+                indexed.mBinds = 0;
+                indexed.mPrefixes = 0;
+                scroll(oracle, delta);
+                scroll(list, delta);
+                assertSameWindow(oracle, list);
+                assertThat(indexed.mPrefixes).isBetween(1, 128);
+                assertThat(indexed.mBinds).isLessThan(12);
+            }
+        }
+    }
+
+    @Test
+    public void
+            missingSearchPrefixesAndMeasuredDestinationDisagreementsReplayTheOriginalDistance() {
+        for (final boolean missing : new boolean[] {true, false}) {
+            final PrefixRows indexed = new PrefixRows(false);
+            final Rows measured = new Rows(false);
+            measured.mCount = Integer.MAX_VALUE;
+            final CountingListView list = list(R.layout.counting_list_view, indexed);
+            final CountingListView oracle = list(R.layout.counting_list_view, measured);
+            scroll(oracle, -48_013);
+            indexed.mMissingMiddle = missing;
+            indexed.mWrongBoundary = missing ? -1 : oracle.getPositionForView(oracle.getChildAt(2));
+            scroll(list, -48_013);
+            assertSameWindow(oracle, list);
+            assertThat(indexed.mBinds).isGreaterThan(900);
+        }
+    }
+
+    @Test
+    public void aNestedCatalogSumsFixedAndIndexedSectionsAndHonorsMissingOrChangedChildren() {
+        final SectionAdapter root = new SectionAdapter(4, false);
+        final SectionAdapter nested = new SectionAdapter(2, false);
+        final FixedRows first = new FixedRows(false, 44);
+        first.mCount = 3;
+        final PrefixRows tail = new PrefixRows(false);
+        tail.mCount = 100_000;
+        nested.insertSection(0, tail);
+        root.insertSection(0, first);
+        root.insertSection(1, nested);
+        final CountingListView host = list(R.layout.counting_list_view, root);
+        assertThat(root.getItemExtentPrefix(5, host, false)).isEqualTo(3L * 44 + 80);
+        assertThat(root.getItemExtentPrefix(3, host, false)).isEqualTo(132);
+        assertThat(root.getItemExtentPrefix(100_004, host, false)).isEqualTo(-1);
+        tail.mRemoveFrom = nested;
+        assertThat(root.getItemExtentPrefix(5, host, false)).isEqualTo(-1);
+        assertThat(root.getSectionCount()).isEqualTo(2);
+        assertThat(nested.getSectionCount()).isZero();
+    }
+
+    @Test
     public void onlyTheFirstDisjointMoveAtTheCapBuysTheBoundedColdTable() {
         final ExactRows capped = new ExactRows(false);
         capped.mCount = 65_536;
@@ -435,6 +496,38 @@ public final class IndexedListLayoutManagerTest {
         public int getFixedItemExtent(final ViewGroup viewport, final boolean vertical) {
             assertThat(vertical).isEqualTo(mVertical);
             return mSize;
+        }
+    }
+
+    private static final class PrefixRows extends Rows implements ItemExtentProvider {
+        private int mPrefixes;
+        private boolean mMissingMiddle;
+        private int mWrongBoundary = -1;
+        private SectionAdapter mRemoveFrom;
+
+        PrefixRows(final boolean vertical) {
+            super(vertical);
+            mCount = Integer.MAX_VALUE;
+        }
+
+        @Override
+        public int getItemExtent(
+                final int position, final ViewGroup viewport, final boolean vertical) {
+            return extent(position);
+        }
+
+        @Override
+        public long getItemExtentPrefix(
+                final int end, final ViewGroup viewport, final boolean vertical) {
+            assertThat(vertical).isEqualTo(mVertical);
+            mPrefixes++;
+            if (mRemoveFrom != null) {
+                final SectionAdapter parent = mRemoveFrom;
+                mRemoveFrom = null;
+                parent.removeSection(0);
+            }
+            if (mMissingMiddle && end > 2000 && end < mCount) return -1;
+            return (end / 2L) * 80 + (end % 2) * 32L + (end == mWrongBoundary ? 1 : 0);
         }
     }
 

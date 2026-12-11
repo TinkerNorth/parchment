@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
+
 - The **Editable field notes** catalog example keeps each field’s draft, cursor and selection when its row is recycled or the screen is recreated. [Editable-row recipe](docs/ADAPTER_UPDATES.md#keep-editable-rows-by-field-id)
 
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
@@ -22,6 +24,7 @@ All notable changes to Parchment, newest first. The format follows
 - Regular grids support per-item spans through `GridView.setSpanSizeLookup`. A section heading can fill the current row or column and a featured card can reserve several lanes in fixed or adaptive grids. The sample catalog includes **Featured prints**.
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
 - Native lists use exact child row dimensions through nested `SectionAdapter` instances. Child adapters can also prepare content on their own executors within the host’s two-item prefetch budget.
+- Native variable-size lists can seek catalogs beyond 65,536 rows using application-provided cumulative row sizes, including through nested section adapters.
 
 - Native collections support stable-ID multi-selection, keyboard ranges, and accessibility select and clear actions. [Multi-selection](docs/USAGE.md#check-multiple-rows)
 

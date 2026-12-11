@@ -5,6 +5,7 @@ package mobi.parchment;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -34,6 +35,13 @@ public final class MenuActivity extends Activity {
                 ImageView.ScaleType.CENTER,
                 new OpenCustom());
 
+        bindCard(
+                findViewById(R.id.open_load_states),
+                R.string.load_title,
+                R.string.load_description,
+                R.drawable.menu_listener,
+                ImageView.ScaleType.CENTER,
+                new OpenLoadStates());
         final ViewGroup items = findViewById(R.id.menu_items);
         for (final Preset.Group group : Preset.Group.values()) {
             addGroup(items, group);
@@ -95,6 +103,14 @@ public final class MenuActivity extends Activity {
         public void onClick(final View view) {
             final Context context = view.getContext();
             context.startActivity(ParallaxGalleryActivity.intentFor(context, AtlasWalk.PASSAGE));
+        }
+    }
+
+    private static final class OpenLoadStates implements View.OnClickListener {
+        @Override
+        public void onClick(final View view) {
+            final Context context = view.getContext();
+            context.startActivity(new Intent(context, CollectionLoadStatesActivity.class));
         }
     }
 
