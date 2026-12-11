@@ -28,7 +28,7 @@ recorder=$!
 # available in dumpsys input even when no focus-enter event follows the request.
 adb shell 'while true; do
   date "+%m-%d %T.%3N"
-  dumpsys input | sed -n "/^Input Dispatcher State at time of last ANR:/q; /^  FocusedApplications:/,/^  Pointer Capture Requested:/p; /name=.*mobi.parchment.test.*inputConfig=/p"
+  dumpsys input | sed -En "/^Input Dispatcher State at time of last ANR:/q; /^  FocusedApplications:/,/^  Pointer Capture Requested:/p; /name=.*mobi[.]parchment[.](compose[.])?test[/].*inputConfig=/p"
   sleep 1
 done' > "$output/dispatch.log" 2>&1 &
 sampler=$!

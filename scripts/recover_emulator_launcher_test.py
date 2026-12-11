@@ -62,8 +62,10 @@ class RecoverEmulatorLauncherTest(unittest.TestCase):
         self.assertEqual(calls.count("shell dumpsys input"), 2)
 
     def test_the_instrumented_apps_anr_remains_visible_and_fails_the_gate(self):
-        window = "Window{123 u0 Application Not Responding: mobi.parchment.test}"
-        self.assertEqual(self.run_preflight(window), (1, ["shell dumpsys window"]))
+        for package in ("mobi.parchment.test", "mobi.parchment.compose.test"):
+            with self.subTest(package=package):
+                window = f"Window{{123 u0 Application Not Responding: {package}}}"
+                self.assertEqual(self.run_preflight(window), (1, ["shell dumpsys window"]))
 
     def test_other_windows_and_a_healthy_launcher_are_untouched(self):
         windows = [
