@@ -1127,26 +1127,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final Parcelable parcelable = super.onSaveInstanceState();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final Parcelable layout = layoutManager.onSaveInstanceState(parcelable);
-        if (mCheckedItems == null) return layout;
-        final Bundle state = new Bundle();
-        state.putParcelable("parchment.layout", layout);
-        state.putLongArray("parchment.checked", mCheckedItems.ids());
-        return state;
+        return mCheckedItems == null ? layout : new CheckedItemsState(layout, mCheckedItems.ids());
     }
 
     @Override
-    @SuppressWarnings("deprecation") // Bundle.getParcelable(String) supports Android 21.
     protected void onRestoreInstanceState(final Parcelable parcelable) {
         Parcelable layout = parcelable;
-        if (parcelable instanceof Bundle) {
-            final Bundle state = (Bundle) parcelable;
-            state.setClassLoader(AbstractAdapterView.class.getClassLoader());
-            layout =
-                    Build.VERSION.SDK_INT >= 33
-                            ? state.getParcelable("parchment.layout", BaseSavedState.class)
-                            : state.getParcelable("parchment.layout");
+        if (parcelable instanceof CheckedItemsState) {
+            final CheckedItemsState checked = (CheckedItemsState) parcelable;
+            layout = checked.getSuperState();
             setMultiSelectEnabled(true);
-            mCheckedItems.restore(state.getLongArray("parchment.checked"));
+            mCheckedItems.restore(checked.ids());
         }
         final BaseSavedState baseSavedState = (BaseSavedState) layout;
         final Parcelable superState = baseSavedState.getSuperState();

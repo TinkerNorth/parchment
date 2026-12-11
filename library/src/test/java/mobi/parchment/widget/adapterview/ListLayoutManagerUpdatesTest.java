@@ -109,6 +109,7 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    @org.robolectric.annotation.Config(sdk = {24, 33, 35, 36})
     @SuppressWarnings("deprecation") // isChecked is available on every supported API.
     public void selectionActionsExposeIndependentCheckedStateToAService() {
         mList.setMultiSelectEnabled(true);
@@ -128,12 +129,22 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    @org.robolectric.annotation.Config(sdk = {24, 33, 35, 36})
     public void checkedStateSurvivesRecreationBeforeTheAdapterArrives() {
         mList.setMultiSelectEnabled(true);
         mList.setItemChecked(1, true);
         mList.setItemChecked(5, true);
         final SparseArray<Parcelable> state = new SparseArray<>();
         mList.saveHierarchyState(state);
+        final Parcel parcel = Parcel.obtain();
+        try {
+            final CheckedItemsState checked = (CheckedItemsState) state.get(mList.getId());
+            checked.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            state.put(mList.getId(), CheckedItemsState.CREATOR.createFromParcel(parcel));
+        } finally {
+            parcel.recycle();
+        }
         mContent.removeView(mList);
         final View inflated =
                 View.inflate(mContent.getContext(), R.layout.surface_vertical_list_view, null);
