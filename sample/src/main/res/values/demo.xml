@@ -70,5 +70,5 @@
     <string name="demo_seek_completed">Reached print %1$d</string>
     <string name="demo_seek_interrupted">Interrupted before print %1$d</string>
     <string name="demo_seek_replaced">Another scroll replaced the request for print %1$d</string>
-    <string name="demo_seek_removed">Print %1$d was removed during the scroll</string>
+    <string name="demo_seek_removed">Removed print %1$d</string>
 </resources>
