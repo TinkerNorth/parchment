@@ -37,6 +37,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private ItemTransitions mItemTransitions;
     private TailFollow<Cell> mTailFollow;
     private boolean mIsFirstLayout = true;
+    private UpdateTarget mPendingReveal;
+    private long mRevealRequest;
+    private boolean mHoldingReveal;
     private boolean mDetached;
     public float mLayoutSize;
     public float mLayoutCellCount;
@@ -196,6 +199,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     @Override
     public void listenForDataSetChanges() {
         super.listenForDataSetChanges();
+        remapReveal(null);
         if (!mDetached) return;
         mDetached = false;
         if (mTailFollow != null) mTailFollow.reset();
@@ -205,6 +209,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public void replaceAdapter(final Adapter adapter) {
+        cancelReveal();
         invalidatePixelIndex();
         clearUpdateTargets();
         releaseDrawnCells();
@@ -291,6 +296,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void setPassive(final boolean passive) {
+        cancelReveal();
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
         releaseDrawnCells();
         mIsFirstLayout = true;
@@ -588,6 +594,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mStartCellPosition = getCellPosition(mUpdateAnchor.getPosition());
         }
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
+    }
+
+    protected int revealCellStart(final int position) {
+        return getStartSizePadding();
     }
 
     private Cell gridAnchorCell(final UpdateTarget focus) {
@@ -942,18 +952,22 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int bottom,
             final boolean movementFrame) {
         restoreWhenDataArrives();
+        final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
+        final boolean revealing = mPendingReveal != null;
+        final int revealDisplacement = revealing ? prepareReveal(size) : 0;
         mCellHost = adapterViewHandler;
         mStartCellPosition = getStartCellPositionToDraw();
 
-        final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
         if (mTailFollow != null
                 && mTailFollow.consume()
+                && !revealing
                 && !isAFingerDown()
                 && animation.getDisplacement() == 0
                 && animation.getSeekTarget() == Animation.NO_SEEK_TARGET) {
             placeAppendedTail(adapterViewHandler, size);
         }
-        final int displacement = getDisplacementToApply(animation);
+        final int displacement = revealing ? revealDisplacement : getDisplacementToApply(animation);
+        if (!revealing && displacement != 0) mHoldingReveal = false;
         if (this instanceof SpatialLayout) {
             layoutSpatialWindow(adapterViewHandler, (SpatialLayout) this, size, displacement);
             return;
@@ -963,7 +977,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int newSize = size - getStartSizePadding() - getEndSizePadding();
         if (hasExplicitReadingLine()) {
             final int paddedBreadth = breadth - getStartBreadthPadding() - getEndBreadthPadding();
-            if (alignmentViewportChanged(newSize, paddedBreadth))
+            if (!revealing && alignmentViewportChanged(newSize, paddedBreadth))
                 rememberAlignmentTarget(mAlignmentSize);
             mAlignmentSize = newSize;
             mAlignmentBreadth = paddedBreadth;
@@ -1040,7 +1054,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         stopWhenAJumpIsOwed();
         stopAndSelectWhenHeld(newSize);
 
-        checkSelectWhileScrollingAttribute(newSize);
+        if (!mHoldingReveal) checkSelectWhileScrollingAttribute(newSize);
         synchronizeViewportChildren(viewportEnd);
         finishWindowLayout(true);
     }
@@ -2384,6 +2398,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public int snapTo(final ViewGroup viewGroup) {
+        if (mPendingReveal != null || mHoldingReveal) return 0;
         final boolean isSnapToPosition = isSnapToPosition();
         if (!isSnapToPosition) return 0;
 
@@ -2455,6 +2470,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
+        remapReveal(update);
         if (mTailFollow != null && update.changesStructure()) {
             mTailFollow.onChanged(update, isAFingerDown());
         }
@@ -2660,6 +2676,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private boolean scrapDrawnRowsForUpdate(final AdapterUpdate update) {
+        return regroupDrawnRows(update, true);
+    }
+
+    private boolean regroupDrawnRows(final AdapterUpdate update, final boolean transferBindings) {
         if (mCellHost == null) return true;
         final int generation = mAdapterViewManager.bindingGeneration();
         mAdapterViewManager.finishJump();
@@ -2667,7 +2687,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (hasPinnedChildren() || getPinnedHeading() != null) {
             View pinned;
             while ((pinned = takePinnedChildForUpdate()) != null) {
-                if (!scrapRowForUpdate(pinned, update, generation)) return false;
+                if (!scrapRowForUpdate(pinned, update, generation, transferBindings)) return false;
             }
             releasePinnedChildren();
             if (generation != mAdapterViewManager.bindingGeneration()) return false;
@@ -2676,7 +2696,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int count = getCellViewCount(cell);
             for (int index = 0; index < count; index++) {
                 final View view = getCellView(cell, index);
-                if (!scrapRowForUpdate(view, update, generation)) return false;
+                if (!scrapRowForUpdate(view, update, generation, transferBindings)) return false;
             }
         }
         mCells.clear();
@@ -2686,12 +2706,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private boolean scrapRowForUpdate(
-            final View view, final AdapterUpdate update, final int generation) {
+            final View view,
+            final AdapterUpdate update,
+            final int generation,
+            final boolean transferBindings) {
         final boolean rebound = rebindBeforeRegrouping(view, update);
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
         mCellHost.removeViewInAdapterView(view);
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
-        mAdapterViewManager.scrapForUpdate(view, rebound ? null : update);
+        if (transferBindings) mAdapterViewManager.scrapForUpdate(view, rebound ? null : update);
+        else mAdapterViewManager.recycleOutgoing(view);
         return generation == mAdapterViewManager.bindingGeneration();
     }
 
@@ -2757,6 +2781,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     protected void onDataSetChanged() {
+        remapReveal(null);
         if (mTailFollow != null) mTailFollow.onChanged(null, isAFingerDown());
         remapShelfFocus(null);
         invalidatePixelIndex();
@@ -2843,6 +2868,90 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return null;
     }
 
+    final boolean requestReveal(final int requested) {
+        final long request = ++mRevealRequest;
+        final int generation = bindingGeneration();
+        final int count = getAdapterCount();
+        if (count == 0) return false;
+        final int position = getSelectionPosition(requested, count);
+        final Long id = stableIdAt(position);
+        if (request != mRevealRequest || generation != bindingGeneration()) return false;
+        mPendingReveal = new UpdateTarget(position, id);
+        return true;
+    }
+
+    final void cancelReveal() {
+        mRevealRequest++;
+        mPendingReveal = null;
+        mHoldingReveal = false;
+    }
+
+    private void remapReveal(final AdapterUpdate update) {
+        final UpdateTarget target = mPendingReveal;
+        if (target == null) return;
+        target.apply(update, mAdapterViewManager, false);
+        if (mPendingReveal == target && target.getPosition() == INVALID_POSITION) {
+            mPendingReveal = null;
+        }
+    }
+
+    private int prepareReveal(final int size) {
+        final int start = getStartSizePadding();
+        final int end = size - getEndSizePadding();
+        if (start >= end) return 0;
+        final UpdateTarget target = mPendingReveal;
+        final int position = target.getPosition();
+        final View drawn = getViewForPosition(position);
+        mHeldCell = null;
+        mAStopIsOwedToAJump = false;
+        mAlignmentTarget = INVALID_POSITION;
+        mHoldingReveal = true;
+        if (drawn != null) {
+            mPendingReveal = null;
+            final int itemStart = getViewStart(drawn);
+            final int itemEnd = getViewEnd(drawn);
+            final View heading = getPinnedHeading();
+            final int visibleStart =
+                    heading == null || heading == drawn
+                            ? start
+                            : Math.max(start, Math.min(end - 1, getViewEnd(heading)));
+            if (itemEnd <= visibleStart || itemStart >= end) return visibleStart - itemStart;
+            return revealDisplacement(visibleStart, end, itemStart, itemEnd);
+        }
+        final int generation = bindingGeneration();
+        final View focused = mViewGroup.getFocusedChild();
+        final UpdateTarget focus =
+                focused == null ? null : UpdateTarget.forDrawnView(focused, this);
+        final int descendant = focusedDescendantId();
+        final int cell = getCellPosition(position);
+        final int offset = revealCellStart(position);
+        if (generation != bindingGeneration()
+                || mPendingReveal != target
+                || !regroupDrawnRows(null, false)
+                || mPendingReveal != target) {
+            postRequestLayout();
+            return 0;
+        }
+        mPendingReveal = null;
+        clearUpdateTargets();
+        if (focus != null) {
+            mUpdateAnchor = target;
+            mFocusTarget = focus;
+            mFocusedDescendantId = descendant;
+        }
+        mStartCellPosition = cell;
+        mOffset = offset;
+        mIsFirstLayout = false;
+        return 0;
+    }
+
+    private static int revealDisplacement(
+            final int start, final int end, final int itemStart, final int itemEnd) {
+        if (itemStart < start && itemEnd < end) return Math.min(start - itemStart, end - itemEnd);
+        if (itemStart > start && itemEnd > end) return Math.max(start - itemStart, end - itemEnd);
+        return 0;
+    }
+
     public void setSelected(
             final int requestedPosition, final AdapterViewHandler adapterViewHandler) {
         final int adapterCount = getAdapterCount();
@@ -2887,6 +2996,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public boolean setSelected(final View view) {
+        cancelReveal();
         final int position = getPosition(view);
         return selectPosition(position);
     }

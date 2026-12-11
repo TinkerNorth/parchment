@@ -11,6 +11,7 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native circular lists, grids and patterns can align the last and first items to the same reading line with `parchment_alignCircularItems`. The sample’s **Circular scroll** gallery centers its real cards across the seam.
 - Native collections and the patterned RecyclerView snap helper expose immutable current, target and settled item positions. The sample pager displays all three during motion.
+- Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 
 - The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
 
