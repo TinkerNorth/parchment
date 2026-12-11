@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native circular lists, grids and patterns can align the last and first items to the same reading line with `parchment_alignCircularItems`. The sample’s **Circular scroll** gallery centers its real cards across the seam.
+
 - The **Editable field notes** catalog example keeps each field’s draft, cursor and selection when its row is recycled or the screen is recreated. [Editable-row recipe](docs/ADAPTER_UPDATES.md#keep-editable-rows-by-field-id)
 
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.

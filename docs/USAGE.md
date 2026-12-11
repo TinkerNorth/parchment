@@ -780,10 +780,11 @@ For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero` or `multiBro
 | `parchment_orientation` | `horizontal` or `vertical` | Scroll direction |
 | `parchment_cellSpacing` | dimension | Space between cells; outer padding comes from `android:padding*` |
 | `parchment_isCircularScroll` | boolean | Wrap from the last item back to the first |
+| `parchment_alignCircularItems` | boolean | Use the configured snap position or a custom reading line in a circular collection. Defaults to false. |
 | `parchment_snapToPosition` | boolean | Settle on a cell after a scroll or fling |
 | `parchment_snapPosition` | `center`, `start`, `end`, `onScreen` | Where a cell settles |
 | `parchment_selectOnSnap` | boolean | Fire `OnItemSelectedListener` when a snap completes |
-| `parchment_selectWhileScrolling` | boolean | Follow the nearest item while moving under start, center, or end snap. Circular scrolling uses onScreen and keeps the explicit selection. |
+| `parchment_selectWhileScrolling` | boolean | Follow the nearest item while moving under start, center, or end snap. Default circular scrolling uses onScreen and keeps the explicit selection. |
 | `parchment_scrollWithinContent` | boolean | Keep the content inside the view: the first cell stops at the start edge and the last at the end edge; see Snapping |
 | `parchment_isViewPager` | boolean | One page per gesture, ViewPager style |
 | `parchment_viewPagerInterval` | integer, or `viewport` | How far one ViewPager gesture pages. `viewport` (or `0`, or unset, the default) advances every cell that fits the viewport whole; `N` advances exactly N cells. Values below zero are read as `viewport` |
@@ -894,13 +895,28 @@ including when the tapped or selected tile starts inside that group. An extreme
 offset leaves at least one pixel of a nonempty target in the padded viewport.
 `parchment_scrollWithinContent` also applies the content bounds and keeps an
 underfilled strip wholly inside the viewport. Pass `null` to return to the configured snap
-rule. Circular hosts keep their circular behavior. A paired foreground with
+rule. Circular hosts accept a custom line when `parchment_alignCircularItems` is enabled. A paired foreground with
 `ParallaxOptions.Alignment.SNAP` projects these fractions into each plane's own
 viewport. The explicit paired alignments use their own reading lines.
 
 
-`parchment_selectOnSnap` selects the cell a snap lands on. Under `onScreen`, which
-circular scrolling forces, every cell fully inside the view is at the snap
+For a circular gallery that settles its first and last prints on the same
+padded center line, use the settings from the **Circular scroll** example.
+
+```xml
+parchment:parchment_isCircularScroll="true"
+parchment:parchment_alignCircularItems="true"
+parchment:parchment_snapToPosition="true"
+parchment:parchment_snapPosition="center"
+```
+
+With the opt-in, `start`, `center`, `end`, or a custom `SnapAlignment`
+applies across the seam. Selections, item IDs and accessibility rows refer to
+the original finite adapter. A short collection can leave space at the edges.
+The default circular behavior uses the minimum movement to reveal the item.
+
+`parchment_selectOnSnap` selects the cell a snap lands on. Under `onScreen`,
+every cell fully inside the view is at the snap
 position, so a stop selects only when one cell alone is there: the cell pushed
 against an end, or the only cell that fits the view. A tap's selection otherwise
 stands.
