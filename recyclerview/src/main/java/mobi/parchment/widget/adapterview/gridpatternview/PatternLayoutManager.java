@@ -63,6 +63,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mAnchor;
     private long mRemainder;
     private int mPendingPosition = RecyclerView.NO_POSITION;
+    private long mItemVersion;
+    private int mSmoothItemTarget = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
 
     private CommittedScenes mCommittedScenes;
@@ -341,6 +343,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
         if (mAdapter == adapter) return;
         mCommittedScenes = null;
+        mItemVersion++;
         if (mAdapter != null) mPolicyAnchor = null;
         mHeadingZ.clear();
         mSectionWatch.observe(null);
@@ -748,6 +751,29 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     @Override
+    public void startSmoothScroll(final RecyclerView.SmoothScroller scroller) {
+        final int target = scroller.getTargetPosition();
+        super.startSmoothScroll(scroller);
+        mSmoothItemTarget = target;
+    }
+
+    @Override
+    public void onScrollStateChanged(final int state) {
+        super.onScrollStateChanged(state);
+        if (state != RecyclerView.SCROLL_STATE_SETTLING || !isSmoothScrolling()) {
+            mSmoothItemTarget = RecyclerView.NO_POSITION;
+        }
+    }
+
+    long itemVersion() {
+        return mItemVersion;
+    }
+
+    int smoothItemTarget() {
+        return mSmoothItemTarget;
+    }
+
+    @Override
     public void smoothScrollToPosition(
             final RecyclerView host, final RecyclerView.State state, final int position) {
         if (state.getItemCount() == 0) return;
@@ -844,6 +870,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void onSectionStructureChanged(final RecyclerView host) {
+        mItemVersion++;
         rememberHost(host);
         if (mLookup != null && !isAttachedToWindow()) invalidateIndex();
     }

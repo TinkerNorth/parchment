@@ -105,13 +105,15 @@ public final class DemoActivity extends Activity {
         }
         final BaseAdapter adapter = createAdapter(options, preset, savedInstanceState);
         final boolean showMotion = preset == null || preset == Preset.scrollListener;
+        final boolean showItems = preset == Preset.viewPager;
         final DemoStatus status =
                 new DemoStatus(
                         findViewById(R.id.demo_status),
                         findViewById(R.id.demo_motion),
                         showMotion,
+                        showItems,
                         adapter.getCount());
-        if (showMotion) view.setOnScrollListener(status);
+        if (showMotion || showItems) view.setOnScrollListener(status);
         if (mCoastalShelves == null) {
             view.setOnItemSelectedListener(status);
             view.setOnItemClickListener(status);

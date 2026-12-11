@@ -6,6 +6,10 @@ package mobi.parchment.widget.adapterview;
 /** Receives movement and state changes from the collection supplied to each callback. */
 public interface OnScrollListener {
 
+    /** Called after a frame or accepted seek changes the item snapshot. */
+    default void onScrollItemsChanged(
+            final AbstractAdapterView<?, ?> view, final ScrollItemState state) {}
+
     public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement);
 
     public void onScrollStateChanged(

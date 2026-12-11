@@ -10,6 +10,7 @@ import android.widget.TextView;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.OnScrollListener;
+import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
 
 final class DemoStatus
@@ -19,6 +20,7 @@ final class DemoStatus
 
     private final TextView mSelection;
     private final TextView mMotion;
+    private final boolean mShowItems;
     private int mCount;
     private ScrollState mScrollState = ScrollState.idle;
     private int mLastDisplacement;
@@ -30,17 +32,20 @@ final class DemoStatus
             final TextView selection,
             final TextView motion,
             final boolean showMotion,
+            final boolean showItems,
             final int count) {
         mSelection = selection;
         mMotion = motion;
         mCount = count;
-        motion.setVisibility(showMotion ? View.VISIBLE : View.GONE);
+        mShowItems = showItems;
+        motion.setVisibility(showMotion || showItems ? View.VISIBLE : View.GONE);
         if (showMotion) renderMotion();
         renderSelection();
     }
 
     @Override
     public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+        if (mShowItems) return;
         mLastDisplacement = displacement;
         mTotalDisplacement += displacement;
         renderMotion();
@@ -49,8 +54,28 @@ final class DemoStatus
     @Override
     public void onScrollStateChanged(
             final AbstractAdapterView<?, ?> view, final ScrollState state) {
+        if (mShowItems) return;
         mScrollState = state;
         renderMotion();
+    }
+
+    @Override
+    public void onScrollItemsChanged(
+            final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+        if (!mShowItems) return;
+        mMotion.setText(
+                mMotion.getResources()
+                        .getString(
+                                R.string.demo_scroll_items,
+                                ordinal(state.getCurrentPosition()),
+                                ordinal(state.getTargetPosition()),
+                                ordinal(state.getSettledPosition())));
+    }
+
+    private String ordinal(final int position) {
+        return position == AdapterView.INVALID_POSITION
+                ? mMotion.getResources().getString(R.string.demo_nothing)
+                : Integer.toString(position);
     }
 
     @Override
