@@ -207,6 +207,13 @@ tools fail the run unless `--allow-missing` is explicit. Install Python 3.11
 or later with PyYAML, gitleaks, and OSV-Scanner. The versions used by CI
 are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml).
 
+The hosted `instrumented-test-results` artifact includes `input-windows/timeline.log`.
+Find the failing test’s `TestRunner` entry and read the surrounding `input_focus`,
+keyguard, and display events to see which window received input. The accompanying
+`before.txt` and `after.txt` record the focused app and display power at each end
+of the run. To collect the same files on a local emulator, run
+`scripts/record-input-windows.sh scripts/android-gates.sh instrumented`.
+
 The library and sample lock their resolved debug and release runtime
 dependencies. After an intentional dependency change, regenerate the locks
 with `./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
