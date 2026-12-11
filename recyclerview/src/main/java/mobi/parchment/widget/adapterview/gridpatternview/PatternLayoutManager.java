@@ -828,6 +828,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return true;
     }
 
+    long distanceToTileStart(final int position) {
+        if (position < 0 || position >= mCount) return 0;
+        return Math.abs(tileStart(position) - mOffset);
+    }
+
     long scrollDestination(final int delta) {
         return clamp(mOffset + delta);
     }

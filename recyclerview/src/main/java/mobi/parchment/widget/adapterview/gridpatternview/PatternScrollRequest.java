@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview;
 
+import android.graphics.PointF;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -118,11 +119,32 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
     }
 
     private static final class Scroller extends LinearSmoothScroller {
+        private static final int MAX_INTERIM_PIXELS = 10_000;
         private final PatternScrollRequest mRequest;
 
         Scroller(final PatternScrollRequest request) {
             super(request.mHost.getContext());
             mRequest = request;
+        }
+
+        @Override
+        protected void updateActionForInterimTarget(final Action action) {
+            final int position = getTargetPosition();
+            final PointF direction = computeScrollVectorForPosition(position);
+            final long remaining = mRequest.mLayout.distanceToTileStart(position);
+            if (direction == null || remaining == 0) {
+                super.updateActionForInterimTarget(action);
+                return;
+            }
+            final int step = (int) Math.min(MAX_INTERIM_PIXELS, remaining);
+            mTargetVector = direction;
+            mInterimTargetDx = Math.round(direction.x * step);
+            mInterimTargetDy = Math.round(direction.y * step);
+            action.update(
+                    mInterimTargetDx,
+                    mInterimTargetDy,
+                    calculateTimeForScrolling(step),
+                    mLinearInterpolator);
         }
 
         @Override
