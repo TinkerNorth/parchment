@@ -56,6 +56,121 @@ public final class ItemContentPreparationTest {
     }
 
     @Test
+    public void nestedChildPredictionsKeepEqualKeysOnTheirOwnExecutorsAndBinders()
+            throws Exception {
+        final Rows second = new Rows();
+        final SectionAdapter nested = new SectionAdapter(1, false);
+        nested.insertSection(0, second);
+        final SectionAdapter composite = new SectionAdapter(2, false);
+        composite.insertSection(0, mRows);
+        composite.insertSection(1, nested);
+        mRecycler.setAdapter(composite);
+        predict(1);
+        predict(11);
+        assertThat(mRows.mJobs).hasSize(1);
+        assertThat(second.mJobs).hasSize(1);
+        second.runWorker();
+        assertThat(demand(11).getTag().toString()).isEqualTo("listing 1/0");
+        assertThat(second.mBinder).isSameAs(Thread.currentThread());
+        assertThat(mRows.mBinder).isNull();
+        mRows.runWorker();
+        assertThat(demand(1).getTag().toString()).isEqualTo("listing 1/0");
+        assertThat(mRows.mBinder).isSameAs(Thread.currentThread());
+    }
+
+    @Test
+    public void aThirdSectionEvictsTheFirstPredictionAcrossIndependentExecutors() throws Exception {
+        final Rows second = new Rows();
+        final Rows third = new Rows();
+        final SectionAdapter composite = new SectionAdapter(3, false);
+        composite.insertSection(0, mRows);
+        composite.insertSection(1, second);
+        composite.insertSection(2, third);
+        mRecycler.setAdapter(composite);
+        predict(1);
+        predict(11);
+        predict(21);
+        mRows.runWorker();
+        second.runWorker();
+        third.runWorker();
+        assertThat(mRows.mPrepared).isZero();
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        assertThat(demand(11).getTag()).isInstanceOf(PrecomputedText.class);
+        assertThat(demand(21).getTag()).isInstanceOf(PrecomputedText.class);
+    }
+
+    @Test
+    public void aRemovedChildCannotSupplyPreparedContentForAnEqualReplacementKey()
+            throws Exception {
+        final Rows replacement = new Rows();
+        final SectionAdapter composite = new SectionAdapter(1, false);
+        composite.insertSection(0, mRows);
+        mRecycler.setAdapter(composite);
+        predict(1);
+        mRows.runWorker();
+        composite.removeSection(0);
+        composite.insertSection(0, replacement);
+        assertThat(demand(1).getTag()).isEqualTo("full");
+        assertThat(mRows.mBinder).isNull();
+        assertThat(replacement.mBinds).isOne();
+    }
+
+    @Test
+    public void aRejectingChildLeavesTheOtherChildsWorkerAvailableForDemand() throws Exception {
+        final Rows rejecting = new Rows();
+        rejecting.mReject = true;
+        final SectionAdapter sections = new SectionAdapter(2, false);
+        sections.insertSection(0, mRows);
+        sections.insertSection(1, rejecting);
+        mRecycler.setAdapter(sections);
+        predict(1);
+        predict(11);
+        mRows.runWorker();
+        assertThat(demand(1).getTag()).isInstanceOf(PrecomputedText.class);
+        assertThat(demand(11).getTag()).isEqualTo("full");
+        assertThat(rejecting.mBinder).isNull();
+    }
+
+    @Test
+    public void preparedBindingsUseAndRecordTheSameRowTypeOwnershipAsOrdinaryBindings()
+            throws Exception {
+        for (final SectionAdapter.ViewTypeMode mode : SectionAdapter.ViewTypeMode.values()) {
+            final Rows first = new Rows();
+            final Rows second = new Rows();
+            final SectionAdapter sections =
+                    new SectionAdapter(2, SectionAdapter.StableIdMode.NONE, mode);
+            sections.insertSection(0, first);
+            sections.insertSection(1, second);
+            final View donor = sections.getView(0, null, mHost);
+            final ItemPreparations<?, ?> preparations = ItemPreparations.forAdapter(sections);
+            assertThat(preparations.readyForView(11, WIDTH, HEIGHT)).isFalse();
+            second.runWorker();
+            final View bound = preparations.bindIfReady(11, WIDTH, HEIGHT, donor, mHost);
+            assertThat(bound.getTag()).isInstanceOf(PrecomputedText.class);
+            if (mode == SectionAdapter.ViewTypeMode.SHARED) assertThat(bound).isSameAs(donor);
+            else assertThat(bound).isNotSameAs(donor);
+            assertThat(sections.getView(10, bound, mHost)).isSameAs(bound);
+        }
+    }
+
+    @Test
+    public void aNestedViewTypeQueryCannotBindAPreparedLeafAfterItsAncestorWasRemoved()
+            throws Exception {
+        final SectionAdapter nested = new SectionAdapter(1, false);
+        nested.insertSection(0, mRows);
+        final SectionAdapter sections = new SectionAdapter(1, false);
+        sections.insertSection(0, nested);
+        final ItemPreparations<?, ?> preparations = ItemPreparations.forAdapter(sections);
+        preparations.readyForView(1, WIDTH, HEIGHT);
+        mRows.runWorker();
+        mRows.mRemoveOnType = sections;
+        mRows.mTypeCallsBeforeRemoval = 2;
+        assertThat(preparations.bindIfReady(1, WIDTH, HEIGHT, null, mHost)).isNull();
+        assertThat(sections.getCount()).isZero();
+        assertThat(mRows.mBinder).isNull();
+    }
+
+    @Test
     public void predictionCapturesImmutableInputAndDemandBindsTheCompletedContentOnMain()
             throws Exception {
         predict(1);
@@ -275,6 +390,8 @@ public final class ItemContentPreparationTest {
         private AdapterViewManager mClearAdapter;
         private int mChecksBeforeClear;
         private Rows mReplacement;
+        private SectionAdapter mRemoveOnType;
+        private int mTypeCallsBeforeRemoval;
         private boolean mRejectOldConvert;
         private CountDownLatch mStarted;
         private CountDownLatch mResume;
@@ -288,6 +405,16 @@ public final class ItemContentPreparationTest {
         @Override
         public String getItem(final int position) {
             return "listing " + position + "/" + mRevision;
+        }
+
+        @Override
+        public int getItemViewType(final int position) {
+            if (mRemoveOnType != null && --mTypeCallsBeforeRemoval == 0) {
+                final SectionAdapter sections = mRemoveOnType;
+                mRemoveOnType = null;
+                sections.removeSection(0);
+            }
+            return 0;
         }
 
         @Override

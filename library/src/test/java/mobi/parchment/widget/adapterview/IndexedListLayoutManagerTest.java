@@ -8,8 +8,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import android.app.Activity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.BaseAdapter;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.AnimationFrameSchedulingTest.CountingListView;
+import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -19,6 +21,114 @@ import org.robolectric.RobolectricTestRunner;
 @RunWith(RobolectricTestRunner.class)
 public final class IndexedListLayoutManagerTest {
     private final Activity mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+
+    @Test
+    public void nestedSectionExtentsMatchMeasuredRowsWithoutBindingTheSkippedWindow() {
+        for (final boolean vertical : new boolean[] {false, true}) {
+            final int resource =
+                    vertical ? R.layout.counting_vertical_list_view : R.layout.counting_list_view;
+            final ExactRows first = new ExactRows(vertical);
+            final ExactRows second = new ExactRows(vertical);
+            first.mCount = 30;
+            second.mCount = 400;
+            final Rows measuredFirst = new Rows(vertical);
+            final Rows measuredSecond = new Rows(vertical);
+            measuredFirst.mCount = first.mCount;
+            measuredSecond.mCount = second.mCount;
+            final CountingListView indexed = list(resource, chapters(first, second));
+            final CountingListView measured =
+                    list(resource, chapters(measuredFirst, measuredSecond));
+            first.mBinds = 0;
+            second.mBinds = 0;
+            scroll(indexed, -4200);
+            scroll(measured, -4200);
+            assertSameWindow(measured, indexed);
+            assertThat(first.mReads).isEqualTo(first.mCount);
+            assertThat(second.mReads).isEqualTo(second.mCount);
+            assertThat(first.mBinds + second.mBinds).isLessThanOrEqualTo(8);
+            scroll(indexed, -3000);
+            scroll(measured, -3000);
+            assertSameWindow(measured, indexed);
+            assertThat(second.mReads).isEqualTo(second.mCount);
+            second.mGeneration++;
+            second.mLarge = 307;
+            measuredSecond.mLarge = 307;
+            scroll(indexed, -5800);
+            scroll(measured, -5800);
+            assertSameWindow(measured, indexed);
+            assertThat(second.mReads).isEqualTo(2 * second.mCount);
+        }
+    }
+
+    @Test
+    public void uniformChaptersKeepTheFixedIndexAboveTheVariableSizeLimit() {
+        final FixedRows first = new FixedRows(false, 32);
+        final FixedRows second = new FixedRows(false, 32);
+        first.mCount = 30_000;
+        second.mCount = 70_000;
+        final Rows empty = new Rows(false);
+        empty.mCount = 0;
+        final SectionAdapter sections = chapters(first, second);
+        final SectionAdapter all = chapters(empty, sections);
+        final CountingListView list = list(R.layout.counting_list_view, all);
+        first.mBinds = 0;
+        second.mBinds = 0;
+        final int origin = list.mLayoutManager.getViewForPosition(0).getLeft();
+        scroll(list, -32 * 60_000);
+        assertThat(list.mLayoutManager.getViewForPosition(60_000).getLeft()).isEqualTo(origin);
+        assertThat(first.mBinds + second.mBinds).isLessThanOrEqualTo(12);
+    }
+
+    @Test
+    public void unobservedChaptersForwardFixedAndVariableMetadataUsingLiveLocalPositions() {
+        final FixedRows fixed = new FixedRows(true, 25);
+        fixed.mCount = 2;
+        final ExactRows variable = new ExactRows(true);
+        final SectionAdapter sections = chapters(fixed, variable);
+        final android.widget.FrameLayout viewport = new android.widget.FrameLayout(mActivity);
+        assertThat(sections.getFixedItemExtent(viewport, true)).isZero();
+        assertThat(sections.getItemExtent(1, viewport, true)).isEqualTo(25);
+        assertThat(sections.getItemExtent(2, viewport, true)).isEqualTo(32);
+        assertThat(sections.getItemExtent(3, viewport, true)).isEqualTo(48);
+        final long original = sections.getItemExtentGeneration(viewport, true);
+        assertThat(sections.getItemExtentGeneration(viewport, true)).isEqualTo(original);
+        fixed.mSize = 36;
+        final long resized = sections.getItemExtentGeneration(viewport, true);
+        assertThat(resized).isNotEqualTo(original);
+        fixed.mCount++;
+        assertThat(sections.getItemExtentGeneration(viewport, true)).isNotEqualTo(resized);
+        assertThat(sections.getItemExtent(2, viewport, true)).isEqualTo(36);
+        assertThat(sections.getItemExtent(3, viewport, true)).isEqualTo(32);
+        variable.mUnknown = 0;
+        assertThat(sections.getItemExtent(3, viewport, true)).isZero();
+        sections.removeSection(0);
+        assertThat(sections.getItemExtent(1, viewport, true)).isEqualTo(48);
+        assertThat(fixed.mBinds + variable.mBinds).isZero();
+    }
+
+    @Test
+    public void mixedFixedChaptersRebuildAnOffscreenSizeChangeWithoutNotification() {
+        final FixedRows first = new FixedRows(false, 32);
+        final FixedRows second = new FixedRows(false, 48);
+        final SectionAdapter sections = chapters(first, second);
+        final CountingListView list = list(R.layout.counting_list_view, sections);
+        final int origin = list.mLayoutManager.getViewForPosition(0).getLeft();
+        scroll(list, -32 * 800);
+        assertThat(list.mLayoutManager.getViewForPosition(800).getLeft()).isEqualTo(origin);
+        second.mSize = 96;
+        scroll(list, -(32 * 200 + 96 * 300));
+        assertThat(list.mLayoutManager.getViewForPosition(1300).getLeft()).isEqualTo(origin);
+    }
+
+    private static SectionAdapter chapters(final BaseAdapter first, final BaseAdapter second) {
+        final SectionAdapter nested = new SectionAdapter(second.getViewTypeCount(), false);
+        nested.insertSection(0, second);
+        final SectionAdapter chapters =
+                new SectionAdapter(first.getViewTypeCount() + nested.getViewTypeCount(), false);
+        chapters.insertSection(0, first);
+        chapters.insertSection(1, nested);
+        return chapters;
+    }
 
     @Test
     public void finiteVariableRowsMatchMeasuredWalkInBothDirectionsAndAtBothEndpoints() {
@@ -229,7 +339,7 @@ public final class IndexedListLayoutManagerTest {
         assertThat(indexed.mReads).isEqualTo(3 * indexed.mCount);
     }
 
-    private CountingListView list(final int resource, final Rows rows) {
+    private CountingListView list(final int resource, final BaseAdapter rows) {
         final CountingListView list = (CountingListView) View.inflate(mActivity, resource, null);
         list.setAdapter(rows);
         layout(list, 192);
@@ -274,7 +384,7 @@ public final class IndexedListLayoutManagerTest {
             mVertical = vertical;
         }
 
-        final int extent(final int position) {
+        int extent(final int position) {
             final int original =
                     position == mFirstMovedTo
                             ? 0
@@ -305,6 +415,26 @@ public final class IndexedListLayoutManagerTest {
             row.setLayoutParams(
                     new ViewGroup.LayoutParams(mVertical ? 48 : size, mVertical ? size : 48));
             return row;
+        }
+    }
+
+    private static final class FixedRows extends Rows implements FixedItemExtentProvider {
+        private int mSize;
+
+        FixedRows(final boolean vertical, final int size) {
+            super(vertical);
+            mSize = size;
+        }
+
+        @Override
+        int extent(final int position) {
+            return mSize;
+        }
+
+        @Override
+        public int getFixedItemExtent(final ViewGroup viewport, final boolean vertical) {
+            assertThat(vertical).isEqualTo(mVertical);
+            return mSize;
         }
     }
 

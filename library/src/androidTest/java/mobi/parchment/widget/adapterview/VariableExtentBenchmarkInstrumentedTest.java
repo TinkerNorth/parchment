@@ -43,6 +43,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
     private enum Mode {
         MEASURED,
         INDEXED,
+        COMPOSITE,
         ANDROIDX
     }
 
@@ -100,8 +101,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                         LayoutInflater.from(activity)
                                 .inflate(R.layout.instrumented_snap_start, root, false);
                 mList = inflated.findViewById(R.id.parchment_view);
-                mList.setAdapter(
-                        mMode == Mode.INDEXED ? new KnownRows(mCounts) : new Rows(mCounts));
+                mList.setAdapter(rows());
                 host = mList;
             }
             root.addView(host, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
@@ -114,6 +114,18 @@ public final class VariableExtentBenchmarkInstrumentedTest {
             jump(host, "cold_forward", JUMP, JUMP);
             jump(host, "warm_reverse", -JUMP, 0);
             jump(host, "warm_forward", JUMP, JUMP);
+        }
+
+        private BaseAdapter rows() {
+            if (mMode == Mode.MEASURED) return new Rows(mCounts);
+            if (mMode == Mode.INDEXED) return new KnownRows(mCounts, ROWS);
+            final int split = EXTENTS.length * 100;
+            final SectionAdapter tail = new SectionAdapter(1, false);
+            tail.insertSection(0, new KnownRows(mCounts, ROWS - split));
+            final SectionAdapter sections = new SectionAdapter(2, false);
+            sections.insertSection(0, new KnownRows(mCounts, split));
+            sections.insertSection(1, tail);
+            return sections;
         }
 
         private void jump(
@@ -151,7 +163,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                             + ",\"ui_cpu_ns\":"
                             + cpu
                             + "}");
-            if (mMode == Mode.INDEXED) {
+            if (mMode == Mode.INDEXED || mMode == Mode.COMPOSITE) {
                 assertTrue(mCounts.mBinds <= visible + 2);
                 assertEquals(phase.equals("cold_forward") ? ROWS : 0, mCounts.mMetadata);
             } else {
@@ -251,8 +263,16 @@ public final class VariableExtentBenchmarkInstrumentedTest {
     }
 
     private static final class KnownRows extends Rows implements ItemExtentProvider {
-        KnownRows(final Counters counts) {
+        private final int mCount;
+
+        KnownRows(final Counters counts, final int count) {
             super(counts);
+            mCount = count;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
         }
 
         @Override
