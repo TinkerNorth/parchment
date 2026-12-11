@@ -53,6 +53,40 @@ public final class MaskedCarouselTest {
     private FrameLayout mScreen;
 
     @Test
+    public void upcomingMediaUsesTheFullSourceWidthInLtrAndRtlWithoutBinding() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            final int binds = mCards.mBinds;
+            final Forecast reader = new Forecast();
+            final MediaForecastSubscription observation = mCarousel.observeUpcomingMedia(reader);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(binds, mCards.mBinds);
+            assertEquals(2, reader.mLive.size());
+            final MediaTarget next = reader.mLive.get(0);
+            assertTrue(next.getPosition() > mCarousel.getLastVisiblePosition());
+            assertEquals(mCards.getItemId(next.getPosition()), next.getItemId());
+            assertEquals(source(1).getWidth(), next.getWidthPixels());
+            assertEquals(source(1).getHeight(), next.getHeightPixels());
+            observation.close();
+            assertTrue(reader.mLive.isEmpty());
+        }
+    }
+
+    private static final class Forecast implements OnUpcomingMediaListener {
+        private final ArrayList<MediaTarget> mLive = new ArrayList<>();
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {
+            mLive.add(target);
+        }
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            assertTrue(mLive.remove(target));
+        }
+    }
+
+    @Test
     public void offsetPlacementUsesTheExposedMaskEdgeInBothLayoutDirections() {
         for (final boolean rtl : new boolean[] {false, true}) {
             mount(rtl);

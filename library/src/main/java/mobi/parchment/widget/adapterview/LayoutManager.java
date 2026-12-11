@@ -2035,6 +2035,63 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    final boolean collectUpcomingMedia(
+            final int direction, final Adapter adapter, final MediaForecastSubscription sink) {
+        final int generation = bindingGeneration();
+        final long command = viewportRequest();
+        if (mCells.isEmpty() || !adapter.hasStableIds() || generation != bindingGeneration())
+            return false;
+        final int count = adapter.getCount();
+        final int extent = getSizeInsidePadding(mViewGroup);
+        if (extent <= 0 || generation != bindingGeneration()) return false;
+        final int physical = direction == 0 ? initialMediaDirection() : direction;
+        final int displacement = physical > 0 ? -extent : extent;
+        final int end = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+        int previous = INVALID_POSITION;
+        for (int i = 0; i < 2; i++) {
+            final int position = upcomingPosition(displacement, end, previous);
+            if (generation != bindingGeneration() || command != viewportRequest()) return false;
+            if (position < 0
+                    || position >= count
+                    || position == previous
+                    || getViewForPosition(position) != null) break;
+            final long id = adapter.getItemId(position);
+            if (generation != bindingGeneration() || command != viewportRequest()) return false;
+            final int width = mediaDimension(position, true);
+            if (generation != bindingGeneration() || command != viewportRequest()) return false;
+            final int height = mediaDimension(position, false);
+            if (generation != bindingGeneration() || command != viewportRequest()) return false;
+            sink.offer(position, id, width, height);
+            previous = position;
+        }
+        return !mViewGroup.isLayoutRequested();
+    }
+
+    protected int initialMediaDirection() {
+        return 1;
+    }
+
+    protected int upcomingPosition(final int displacement, final int end, final int previous) {
+        if (usesViewportTiles()) {
+            return previous == INVALID_POSITION
+                    ? findAdjacentPosition(displacement, end, INVALID_POSITION)
+                    : findSecondAdjacentPosition(displacement, end, INVALID_POSITION, previous);
+        }
+        if (previous == INVALID_POSITION) return adjacentCellPosition(displacement);
+        final int cell = getCellPosition(previous);
+        final int last = getLastAdapterPositionInCell(cell);
+        if (previous < last) return previous + 1;
+        final int next =
+                displacement < 0 ? incrementCellPosition(cell) : decrementCellPosition(cell);
+        return next < 0 || next >= windowCellLimit()
+                ? INVALID_POSITION
+                : getFirstAdapterPositionInCell(next);
+    }
+
+    protected int mediaDimension(final int position, final boolean width) {
+        return MediaTarget.UNKNOWN_SIZE;
+    }
+
     final int adjacentPosition(final int displacement) {
         if (displacement == 0 || mCells.isEmpty()) return INVALID_POSITION;
         if (!usesViewportTiles()) return adjacentCellPosition(displacement);

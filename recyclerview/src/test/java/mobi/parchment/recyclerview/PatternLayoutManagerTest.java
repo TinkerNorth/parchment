@@ -35,6 +35,9 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.MediaForecastSubscription;
+import mobi.parchment.widget.adapterview.MediaTarget;
+import mobi.parchment.widget.adapterview.OnUpcomingMediaListener;
 import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
@@ -43,6 +46,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinit
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper;
+import mobi.parchment.widget.adapterview.gridpatternview.RecyclerUpcomingMedia;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 import org.junit.Test;
@@ -568,6 +572,71 @@ public final class PatternLayoutManagerTest {
                     View.MeasureSpec.makeMeasureSpec(196, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(172, View.MeasureSpec.EXACTLY));
             mCollection.layout(0, 0, 196, 172);
+        }
+    }
+
+    public void
+            upcomingMediaUsesBothNearestMosaicTilesAndReplacesItsRequestsOnReversalResizeAndClose() {
+        final MediaRows rows = new MediaRows();
+        mLayout = manager(false);
+        mount(false, rows);
+        mView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(212, 112));
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        final ForecastEvents events = new ForecastEvents();
+        final int binds = rows.binds();
+        final MediaForecastSubscription observation = RecyclerUpcomingMedia.observe(mView, events);
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        assertThat(rows.binds()).isEqualTo(binds);
+        assertThat(events.mLive).hasSize(2);
+        final MediaTarget first = events.mLive.get(0);
+        assertThat(first.getPosition()).isEqualTo(3);
+        assertThat(first.getItemId()).isEqualTo(Long.MIN_VALUE + 3);
+        assertThat(first.getWidthPixels()).isEqualTo(48);
+        assertThat(first.getHeightPixels()).isEqualTo(48);
+        mView.scrollBy(140, 0);
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        assertThat(mLayout.findViewByPosition(3).getWidth()).isEqualTo(first.getWidthPixels());
+        assertThat(events.mCancelled).contains(first);
+        mView.scrollBy(-1, 0);
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        assertThat(events.mLive).isNotEmpty();
+        final MediaTarget backwards = events.mLive.get(0);
+        assertThat(backwards.getPosition()).isLessThan(3);
+        mView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(212, 140));
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        assertThat(events.mCancelled).contains(backwards);
+        observation.close();
+        assertThat(events.mLive).isEmpty();
+    }
+
+    private static final class MediaRows extends Rows {
+        MediaRows() {
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return Long.MIN_VALUE + position;
+        }
+
+        int binds() {
+            return ((Rows) this).mBinds;
+        }
+    }
+
+    private static final class ForecastEvents implements OnUpcomingMediaListener {
+        private final List<MediaTarget> mLive = new ArrayList<>();
+        private final List<MediaTarget> mCancelled = new ArrayList<>();
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {
+            mLive.add(target);
+        }
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            assertThat(mLive.remove(target)).isTrue();
+            mCancelled.add(target);
         }
     }
 

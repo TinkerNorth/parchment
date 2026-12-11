@@ -12,6 +12,7 @@ import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
+import mobi.parchment.widget.adapterview.MediaTarget;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
@@ -27,6 +28,23 @@ public class ListLayoutManager extends LayoutManager<View> {
             final AdapterViewManager adapterViewManager,
             final LayoutManagerAttributes attributes) {
         super(viewGroup, onSelectedListener, adapterViewManager, attributes);
+    }
+
+    @Override
+    protected int mediaDimension(final int position, final boolean width) {
+        if (width == isVerticalScroll()) return MediaTarget.UNKNOWN_SIZE;
+        final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
+        final int extent;
+        if (adapter instanceof FixedItemExtentProvider)
+            extent =
+                    ((FixedItemExtentProvider) adapter)
+                            .getFixedItemExtent(mViewGroup, isVerticalScroll());
+        else if (adapter instanceof ItemExtentProvider)
+            extent =
+                    ((ItemExtentProvider) adapter)
+                            .getItemExtent(position, mViewGroup, isVerticalScroll());
+        else return MediaTarget.UNKNOWN_SIZE;
+        return extent > 0 ? extent : MediaTarget.UNKNOWN_SIZE;
     }
 
     @Override

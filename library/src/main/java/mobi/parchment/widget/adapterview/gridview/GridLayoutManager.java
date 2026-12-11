@@ -181,6 +181,15 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
+    protected int mediaDimension(final int position, final boolean width) {
+        if (width != isVerticalScroll())
+            return mobi.parchment.widget.adapterview.MediaTarget.UNKNOWN_SIZE;
+        return width
+                ? getChildWidthMeasureSpecSize(position)
+                : getChildHeightMeasureSpecSize(position);
+    }
+
+    @Override
     protected int getChildHeightMeasureSpecSize(final int position) {
         if (mSpans == null) return getMaxMeasureHeight();
         return isVerticalScroll() ? 0 : measuredSlotBreadth(position);
