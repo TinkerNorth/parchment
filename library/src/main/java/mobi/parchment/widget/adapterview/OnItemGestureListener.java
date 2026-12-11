@@ -11,7 +11,10 @@ public interface OnItemGestureListener {
     /** Whether the row accepts a swipe in the specified physical View.FOCUS_* direction. */
     boolean canSwipe(int position, int direction);
 
-    /** Optional localized action name for a permitted swipe, such as “Show archive actions”. */
+    /**
+     * Optional localized name of the action for this position and physical View.FOCUS_* direction.
+     * Return null or an empty label to use the directional default.
+     */
     default CharSequence getSwipeActionLabel(final int position, final int direction) {
         return null;
     }

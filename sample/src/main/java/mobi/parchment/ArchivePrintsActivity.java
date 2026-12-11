@@ -170,7 +170,9 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         public CharSequence getSwipeActionLabel(final int position, final int direction) {
             final int print = getItem(position);
             return getString(
-                    mOpen == print ? R.string.archive_hide_named : R.string.archive_show_named,
+                    direction == View.FOCUS_LEFT
+                            ? R.string.archive_show_named
+                            : R.string.archive_hide_named,
                     mTitles[print]);
         }
 
