@@ -2,6 +2,12 @@
 
 The examples use Parchment views and a standard Android adapter. This guide follows the source on `main`. See the [release notes](../CHANGELOG.md) for the changes available in each published version.
 
+## Long screenshots
+
+On Android 12 and newer, the system screenshot tool can request successive images from a finite vertical Parchment collection. Each image covers the visible scrolling area inside the view’s padding. Capture stops at either end and restores the original reading position when the session ends. Horizontal shelves, circular collections and passive parallax backgrounds decline capture so Android can choose another target in the window.
+
+Use Android’s `android:scrollCaptureHint="exclude"` to exclude a collection, or install your own `ScrollCaptureCallback` on the view when a screen needs different rendering. [Android scroll capture](https://developer.android.com/reference/android/view/ScrollCaptureCallback)
+
 ## Paired parallax
 
 `mobi.parchment.widget.adapterview.ParallaxView` hosts two Parchment collections. Add the background first and the foreground second. Both scroll on the same axis and each owns its adapter. Keep a portion of the foreground transparent so the background can show through. The following vertical gallery uses a list of chapter cards to move a patterned background.

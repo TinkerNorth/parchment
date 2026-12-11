@@ -101,6 +101,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mEdges = new CollectionEdges(this, layout.isVerticalScroll(), null);
         mNestedDrag = new NestedDrag(this, layout.isVerticalScroll());
         mGenericScroll = new GenericScrollInput(this, layout.isVerticalScroll());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CollectionScrollCapture.install(this);
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
         final TypedArray input =
                 context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);

@@ -47,7 +47,9 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         COMPOSITE,
         ANDROIDX,
         LARGE_ROWS,
-        LARGE_PREFIX
+        LARGE_PREFIX,
+        SOURCE_CONTRADICTION,
+        DESTINATION_CONTRADICTION
     }
 
     @Test
@@ -64,6 +66,20 @@ public final class VariableExtentBenchmarkInstrumentedTest {
     @Test
     public void largeCatalogJumpsUseTheApplicationsExactPrefixWithoutBuildingARowArray() {
         final Mode[] modes = {Mode.LARGE_ROWS, Mode.LARGE_PREFIX};
+        for (int round = 0; round < modes.length; round++) {
+            for (int index = 0; index < modes.length; index++) {
+                mActivity
+                        .getScenario()
+                        .onActivity(new Run(modes[(round + index) % modes.length], round));
+            }
+        }
+    }
+
+    @Test
+    public void contradictoryPrefixesReportMeasuredReplayAndNewGenerationRecovery() {
+        final Mode[] modes = {
+            Mode.LARGE_PREFIX, Mode.SOURCE_CONTRADICTION, Mode.DESTINATION_CONTRADICTION
+        };
         for (int round = 0; round < modes.length; round++) {
             for (int index = 0; index < modes.length; index++) {
                 mActivity
@@ -93,6 +109,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         private final Mode mMode;
         private final int mRound;
         private final Counters mCounts = new Counters();
+        private ContradictoryRows mContradiction;
         private RecyclerView mRecycler;
         private ListView<BaseAdapter> mList;
 
@@ -130,10 +147,22 @@ public final class VariableExtentBenchmarkInstrumentedTest {
             assertEquals(0, mCounts.mMetadata);
             jump(host, "cold_forward", JUMP, JUMP);
             jump(host, "warm_reverse", -JUMP, 0);
-            jump(host, "warm_forward", JUMP, JUMP);
+            if (mContradiction != null) {
+                mContradiction.repair();
+                jump(host, "repaired_forward", JUMP, JUMP);
+                jump(host, "repaired_reverse", -JUMP, 0);
+            } else {
+                jump(host, "warm_forward", JUMP, JUMP);
+            }
         }
 
         private BaseAdapter rows() {
+            if (mMode == Mode.SOURCE_CONTRADICTION || mMode == Mode.DESTINATION_CONTRADICTION) {
+                // Row 1 is already drawn. Row 980 is the first fully visible destination row.
+                final int wrong = mMode == Mode.SOURCE_CONTRADICTION ? 1 : 980;
+                mContradiction = new ContradictoryRows(mCounts, wrong);
+                return mContradiction;
+            }
             if (mMode == Mode.LARGE_ROWS) return new KnownRows(mCounts, LARGE_COUNT);
             if (mMode == Mode.LARGE_PREFIX) return new PrefixRows(mCounts);
             if (mMode == Mode.MEASURED) return new Rows(mCounts);
@@ -184,12 +213,22 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                             + ",\"ui_cpu_ns\":"
                             + cpu
                             + "}");
-            if (mMode == Mode.LARGE_PREFIX) {
+            if (mMode == Mode.LARGE_PREFIX
+                    || (mContradiction != null && mContradiction.mRepaired)) {
                 assertTrue(
                         "prefix queries: " + mCounts.mPrefixes,
                         mCounts.mPrefixes > 0 && mCounts.mPrefixes < 128);
                 assertTrue("visible binds: " + mCounts.mBinds, mCounts.mBinds <= visible + 2);
                 assertEquals(0, mCounts.mMetadata);
+            } else if (mContradiction != null) {
+                assertTrue("Falls back to the measured route", mCounts.mBinds > 900);
+                if (phase.equals("cold_forward"))
+                    assertTrue("Attempted prefix lookup", mCounts.mPrefixes > 0);
+                else
+                    assertEquals(
+                            "Retires contradictory metadata until its generation changes",
+                            0,
+                            mCounts.mPrefixes);
             } else if (mMode == Mode.INDEXED || mMode == Mode.COMPOSITE) {
                 assertTrue(mCounts.mBinds <= visible + 2);
                 assertEquals(phase.equals("cold_forward") ? ROWS : 0, mCounts.mMetadata);
@@ -310,7 +349,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         }
     }
 
-    private static final class PrefixRows extends KnownRows {
+    private static class PrefixRows extends KnownRows {
         PrefixRows(final Counters counts) {
             super(counts, LARGE_COUNT);
         }
@@ -324,6 +363,32 @@ public final class VariableExtentBenchmarkInstrumentedTest {
             long result = total * (end / EXTENTS.length);
             for (int index = 0; index < end % EXTENTS.length; index++) result += EXTENTS[index];
             return result;
+        }
+    }
+
+    private static final class ContradictoryRows extends PrefixRows {
+        private final int mWrongRow;
+        private boolean mRepaired;
+
+        ContradictoryRows(final Counters counts, final int wrongRow) {
+            super(counts);
+            mWrongRow = wrongRow;
+        }
+
+        void repair() {
+            mRepaired = true;
+        }
+
+        @Override
+        public long getItemExtentGeneration() {
+            return mRepaired ? 1L : 0L;
+        }
+
+        @Override
+        public long getItemExtentPrefix(
+                final int end, final ViewGroup viewport, final boolean vertical) {
+            final long exact = super.getItemExtentPrefix(end, viewport, vertical);
+            return !mRepaired && end > mWrongRow ? exact + 13 : exact;
         }
     }
 

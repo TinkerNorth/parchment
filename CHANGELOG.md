@@ -16,6 +16,7 @@ All notable changes to Parchment, newest first. The format follows
 
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
 - Native collections now scroll with a mouse wheel, horizontal trackpad gestures and rotary encoders. Shift + wheel scrolls a horizontal collection.
+- Android 12 and newer can capture long screenshots of finite vertical collections and return the reader to their original position.
 
 - A screen can use `ShelfStateStore` to remember each horizontal shelf’s scroll offset, selection and focused control across row reuse and Activity recreation. The **Coastal shelves** example uses one store for six locations.
 - Patterned collections can mix full-width items, regular grids and repeating mosaics in one viewport with `setSectionLayoutLookup`. The native host uses the children of a `SectionAdapter`, and the RecyclerView bridge uses a `ConcatAdapter`. The **Gallery sections** example shows the three layouts together.
