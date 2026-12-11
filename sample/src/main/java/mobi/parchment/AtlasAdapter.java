@@ -22,7 +22,8 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
         NOTES,
         COLLAGE,
         DEPTH_NOTES,
-        DEPTH_PRINT
+        DEPTH_PRINT,
+        FIELD_NOTE
     }
 
     static final int TILES = 3;
@@ -148,7 +149,11 @@ final class AtlasAdapter extends BaseAdapter implements ItemExtentProvider {
 
     @Override
     public long getItemId(final int position) {
-        return ((long) mPage.ordinal() << Integer.SIZE) + position;
+        return idFor(mPage, position);
+    }
+
+    static long idFor(final Page page, final int position) {
+        return ((long) page.ordinal() << Integer.SIZE) + position;
     }
 
     @Override

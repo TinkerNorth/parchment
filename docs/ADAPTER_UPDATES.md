@@ -25,6 +25,19 @@ In a masonry gallery, changing one photo’s ratio can change which column later
 
 For justified rows, editing a photo’s dimensions may move it across a row boundary. Supply the updated ratio before notifying the adapter. [Justified photo rows](USAGE.md#justified-photo-rows)
 
+## Follow a message feed
+
+A finite, freely scrolling native `ListView` can follow messages appended at the end. Pass a nonnegative distance in physical pixels. A distance of zero follows only at the previous end. With a positive distance, the old end can be partly or fully outside the padded viewport. The list samples that distance before applying each append, so scrolling back into range resumes following automatically.
+
+```java
+messages.setFollowTailThreshold(getResources().getDimensionPixelSize(R.dimen.follow_distance));
+adapter.notifyItemRangeInserted(previousCount, newMessageCount);
+// When the reader turns off following:
+messages.clearFollowTailThreshold();
+```
+
+Following starts disabled. An append places the newest row at the padded trailing edge while preserving the selected model. Short content retains its ordinary placement inside the viewport. A drag or active scroll takes priority. Inserts before the former end and edits with no added suffix preserve ordinary update behavior. For a full `notifyDataSetChanged()`, the previous last stable ID must still occupy its former ordinal. Use range notifications with position-only adapters. Snap, circular and paired layouts continue to use the host's positioning rules.
+
 ## Keep editable rows by field ID
 
 In the sample catalog, open **Editable field notes**, enter a note and select part of the text. Scroll the field offscreen, rotate the screen and return. The same field restores its draft and selection. A single cursor is a selection whose endpoints are equal.
