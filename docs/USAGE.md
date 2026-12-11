@@ -439,6 +439,26 @@ The target row height defaults to 120dp. Use `setTargetRowHeight(heightPx)` to c
 
 For example, 320 px of content can fit a 2:1 landscape and two square photos in a 75 px row. Their widths are 150, 75 and 75 px, with two 10 px gaps. Changing the viewport width can regroup the row. Notify the adapter when an image’s dimensions change so the grid can reconsider the affected row break.
 
+### Masked photo carousels
+
+`MaskedCarouselView` lays out a finite horizontal strip of adapter cards. The hero preset leaves a centered preview of the next card beside one large card. As you drag, the preview opens to show more of the same measured content. Near the end, the preview moves to the leading side so the last card can open fully. A single card fills the available width.
+
+```xml
+<mobi.parchment.widget.adapterview.MaskedCarouselView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="240dp"
+    android:padding="16dp"
+    p:parchment_carouselPreset="multiBrowse"
+    p:parchment_preferredCardWidth="132dp"
+    p:parchment_cellSpacing="8dp" />
+```
+
+Multi-browse fits as many large cards as the preferred width allows inside the padding. Narrow windows fall back to a single large card. The default preset is `hero` and the preferred width defaults to 180dp. Use `setPreset(MaskedCarouselView.Preset.MULTI_BROWSE)` or `setPreset(MaskedCarouselView.Preset.HERO)` to change modes on the same host. `setPreferredCardWidth(widthPx)` accepts positive pixels.
+
+Supply ordinary adapter views. The carousel measures each card at its large size and clips its visible portion at the center. Text keeps its line layout during a drag. Place a button near the horizontal center if it should be reachable in the preview. Touch, keyboard focus and accessibility bounds follow the exposed region. In RTL, the initial preview appears on the left. Stable adapter IDs preserve the focused card through a resize or an insertion before it.
+
 ### Exploring the sample app
 
 The catalog includes examples for the standalone layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
@@ -448,6 +468,8 @@ The catalog includes examples for the standalone layouts, adaptive grids, per-it
 **Masonry prints** displays the coastal artwork in two columns with its original aspect ratios. Follow the third print into the shorter column. Its top falls alongside the first print.
 
 **Justified prints** groups the same artwork into full-width rows. Resize the gallery to see the prints change rows.
+
+**Coastal carousel** opens a hero strip of coastal photographs. Tap the information button in a preview to read that print’s field note. **Use multi-browse** fits several prints across a wider screen. **View XML** shows the current preset.
 
 **Gallery sections** opens with one full-width print, continues with three photos in a two-column grid and then switches to a mosaic. All three sections scroll together.
 
@@ -765,6 +787,7 @@ The following attributes apply to `ListView`, `GridView` and `GridPatternView`.
 For `MasonryGridView`, use `parchment_numberOfViewsPerCell` for the fixed column
 count and `parchment_cellSpacing` for the gaps. [Masonry photo grids](#masonry-photo-grids)
 For `JustifiedGridView`, `parchment_targetRowHeight` sets the preferred height and `parchment_cellSpacing` sets the horizontal and vertical gaps. [Justified photo rows](#justified-photo-rows)
+For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero` or `multiBrowse`, `parchment_preferredCardWidth` sizes the multi-browse arrangement and `parchment_cellSpacing` sets the resting gap. [Masked photo carousels](#masked-photo-carousels)
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
