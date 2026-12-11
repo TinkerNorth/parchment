@@ -1192,7 +1192,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
-            mView.mLastSettledItem = update.mapPosition(mView.mLastSettledItem);
+            if (mView.mLastSettledItem != INVALID_POSITION)
+                mView.mLastSettledItem = update.mapPosition(mView.mLastSettledItem);
             mView.mHasScrollLayout = false;
             mView.mNestedDrag.stopFling();
             mView.refreshAdapterFocus();
