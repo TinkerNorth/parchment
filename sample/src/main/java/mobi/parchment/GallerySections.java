@@ -55,7 +55,7 @@ final class GallerySections implements SectionLayoutLookup<Adapter> {
         return mOpening;
     }
 
-    private static final class PrintRange extends BaseAdapter {
+    static final class PrintRange extends BaseAdapter {
         private final CoastAdapter mPrints;
         private final int mFirst;
         private final int mCount;

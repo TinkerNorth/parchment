@@ -48,6 +48,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private PatternChapterIndex mRequestedIndex;
     private PatternChapterIndex mLayoutIndex;
     private PatternChapterIndex.Pixels mPixels;
+    private PatternChapterIndex.PinnedHeader mPinnedHeader;
+    private final PinnedHeadingZ mHeadingZ = new PinnedHeadingZ();
     private int mBreadth = -1;
     private final BitSet mVisible = new BitSet();
     private final Rect mDecor = new Rect();
@@ -229,6 +231,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onDetachedFromWindow(
             final RecyclerView host, final RecyclerView.Recycler recycler) {
+        mHeadingZ.clear();
         super.onDetachedFromWindow(host, recycler);
         if (mRetrySections != null) removeCallbacks(mRetrySections);
         mSectionWatch.observe(null);
@@ -243,6 +246,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
         if (mAdapter == adapter) return;
+        mHeadingZ.clear();
         mSectionWatch.observe(null);
         mAdapter = adapter;
         if (mLookup != null) {
@@ -299,6 +303,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             rememberHost(host);
             updateAdapter(host.getAdapter());
         }
+        mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
             mLayoutIndex = null;
@@ -307,6 +312,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mLayoutSections = null;
             mRecoverSectionAnchor = false;
             mPixels = null;
+            mPinnedHeader = null;
             mContent = 0;
             mOffset = 0;
             return;
@@ -325,6 +331,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int anchor = Math.min(last, mAnchor);
             mOffset = clamp(mPixels.start(mLayoutIndex.groupForPosition(anchor)) + mRemainder);
         }
+        mPinnedHeader = mPixels.pinnedHeaderAt(mOffset);
         fill(recycler, mOffset, mOffset + viewport());
         rememberAnchor();
         mRestoredTile = RecyclerView.NO_POSITION;
@@ -368,6 +375,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int consumed = (int) (destination - mOffset);
         if (consumed == 0) return 0;
         mOffset = destination;
+        final PatternChapterIndex.PinnedHeader next = mPixels.pinnedHeaderAt(mOffset);
+        if (mPinnedHeader != next) mHeadingZ.clear();
+        mPinnedHeader = next;
         for (int index = getChildCount() - 1; index >= 0; index--) {
             final View row = getChildAt(index);
             final int position = getPosition(row);
@@ -475,7 +485,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     boolean isPositionVisible(final int position) {
-        if (position < 0 || position >= mCount) return false;
+        if (position < 0 || position >= mCount || viewport() == 0) return false;
+        if (mPinnedHeader != null && position == mPinnedHeader.mPosition) return true;
         final int group = mLayoutIndex.groupForPosition(position);
         final PatternGeometry.Tile tile =
                 geometry(group).tile(position - mLayoutIndex.first(group));
@@ -486,6 +497,27 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private void fill(
             final RecyclerView.Recycler recycler, final long windowStart, final long windowEnd) {
         if (viewport() == 0) return;
+        // Actual heading views follow the adapter-sorted body views in drawing and hit-test
+        // order. Keeping this partition as they enter and leave the pin avoids detaching focus.
+        int bodies = getChildCount();
+        while (mLayoutIndex.hasPinnedHeaders()
+                && bodies > 0
+                && mLayoutIndex.isPinnedHeader(
+                        mLayoutIndex.groupForPosition(getPosition(getChildAt(bodies - 1))))) {
+            bodies--;
+        }
+        int heading = bodies;
+        View pinned = null;
+        if (mPinnedHeader != null) {
+            final int at = insertionIndex(heading, getChildCount(), mPinnedHeader.mPosition);
+            pinned =
+                    placeHeading(
+                            recycler,
+                            at,
+                            mPinnedHeader.mGroup,
+                            mPinnedHeader.mPosition,
+                            mPinnedHeader.placedStart(mOffset));
+        }
         int child = 0;
         final int last = mLayoutIndex.groupCount() - 1;
         int group = mPixels.groupForPixel(windowStart);
@@ -500,16 +532,26 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                     mLayoutIndex.count(group),
                     mVisible);
             final int first = mLayoutIndex.first(group);
+            final boolean headingGroup = mLayoutIndex.isPinnedHeader(group);
             for (int index = mVisible.nextSetBit(0);
                     index >= 0;
                     index = mVisible.nextSetBit(index + 1)) {
                 final int position = first + index;
-                while (child < getChildCount() && getPosition(getChildAt(child)) < position)
-                    child++;
-                final View retained = getChildAt(child);
+                if (headingGroup) {
+                    heading = insertionIndex(heading, getChildCount(), position);
+                    if (mPinnedHeader == null || position != mPinnedHeader.mPosition) {
+                        placeHeading(recycler, heading, group, position, groupStart);
+                    }
+                    heading++;
+                    continue;
+                }
+                child = insertionIndex(child, bodies, position);
+                final View retained = child < bodies ? getChildAt(child) : null;
                 if (retained == null || getPosition(retained) != position) {
                     final View entering = recycler.getViewForPosition(position);
                     addView(entering, child);
+                    bodies++;
+                    heading++;
                     layoutTile(entering, geometry.tile(index), (int) start);
                 }
                 child++;
@@ -517,6 +559,32 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             if (group == last) break;
             group++;
         }
+        if (pinned != null) mHeadingZ.place((ViewGroup) pinned.getParent(), pinned);
+    }
+
+    private int insertionIndex(int child, final int end, final int position) {
+        while (child < end && getPosition(getChildAt(child)) < position) child++;
+        return child;
+    }
+
+    private View placeHeading(
+            final RecyclerView.Recycler recycler,
+            final int child,
+            final int group,
+            final int position,
+            final long contentStart) {
+        final int start = (int) (contentStart - mOffset);
+        final View heading = getChildAt(child);
+        if (heading == null || getPosition(heading) != position) {
+            final View entering = recycler.getViewForPosition(position);
+            addView(entering, child);
+            layoutTile(entering, geometry(group).tile(0), start);
+            return entering;
+        }
+        getDecoratedBoundsWithMargins(heading, mDecor);
+        if (mVertical) heading.offsetTopAndBottom(getPaddingTop() + start - mDecor.top);
+        else heading.offsetLeftAndRight(getPaddingLeft() + start - mDecor.left);
+        return heading;
     }
 
     private void layoutTile(final View child, final PatternGeometry.Tile tile, final int start) {
@@ -707,9 +775,16 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 index.definition(group).itemAt(position - index.first(group));
         final int row = bounded((mVertical ? line : 0L) + tile.getTop());
         final int column = bounded((mVertical ? 0L : line) + tile.getLeft());
+        final boolean heading = index.isPinnedHeader(group);
+        if (heading) info.setHeading(true);
         info.setCollectionItemInfo(
                 AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
-                        row, tile.getHeight(), column, tile.getWidth(), false, host.isSelected()));
+                        row,
+                        tile.getHeight(),
+                        column,
+                        tile.getWidth(),
+                        heading,
+                        host.isSelected()));
     }
 
     @Override
@@ -723,8 +798,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         for (int index = 0; index < getChildCount(); index++) {
             final int position = getPosition(getChildAt(index));
             if (!isPositionVisible(position)) continue;
-            if (first == RecyclerView.NO_POSITION) first = position;
-            last = position;
+            if (first == RecyclerView.NO_POSITION || position < first) first = position;
+            last = Math.max(last, position);
         }
         event.setFromIndex(first);
         event.setToIndex(last);

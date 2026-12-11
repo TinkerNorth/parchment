@@ -187,19 +187,21 @@ public final class ShelfHistoryInstrumentedTest {
     }
 
     @Test
-    public void nativeFeedSeparatesPhysicalHorizontalAndVerticalDrags() {
+    public void nativeFeedSeparatesPhysicalHorizontalAndVerticalDrags()
+            throws InterruptedException {
         gestures(false);
     }
 
     @Test
-    public void recyclerFeedSeparatesPhysicalHorizontalAndVerticalDrags() {
+    public void recyclerFeedSeparatesPhysicalHorizontalAndVerticalDrags()
+            throws InterruptedException {
         gestures(true);
     }
 
-    private void gestures(final boolean recycler) {
+    private void gestures(final boolean recycler) throws InterruptedException {
         final Gestures gestures = new Gestures(recycler);
         mActivity.getScenario().onActivity(gestures);
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertTrue("Feed reached its first pre-draw", gestures.mPlaced.await(5, TimeUnit.SECONDS));
         mActivity.getScenario().onActivity(new LocateDrag(gestures, true));
         drag(gestures.mPoint, -136, 0);
         mActivity.getScenario().onActivity(new CheckDrag(gestures, true));
@@ -208,8 +210,11 @@ public final class ShelfHistoryInstrumentedTest {
         mActivity.getScenario().onActivity(new CheckDrag(gestures, false));
     }
 
-    private static final class Gestures implements ActivityAction<Screen> {
+    private static final class Gestures
+            implements ActivityAction<Screen>, ViewTreeObserver.OnPreDrawListener {
+        final CountDownLatch mPlaced = new CountDownLatch(1);
         final boolean mRecycler;
+        private ViewGroup mHost;
         final int[] mPoint = new int[2];
         String mOuter;
         String mHorizontal;
@@ -220,7 +225,15 @@ public final class ShelfHistoryInstrumentedTest {
 
         @Override
         public void perform(final Screen screen) {
-            screen.open(mRecycler, false, true);
+            mHost = screen.open(mRecycler, false, true).mOuter;
+            mHost.getViewTreeObserver().addOnPreDrawListener(this);
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            mHost.getViewTreeObserver().removeOnPreDrawListener(this);
+            mPlaced.countDown();
+            return true;
         }
     }
 

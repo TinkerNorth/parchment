@@ -30,12 +30,15 @@ final class CollectionAccessibility {
         final long row = (mLayout.isVerticalScroll() ? line : 0) + mBounds.top;
         final long column = (mLayout.isVerticalScroll() ? 0 : line) + mBounds.left;
         final boolean selected = position == mView.getSelectedItemPosition();
+        final boolean heading = mLayout.isCollectionHeading(position);
+        if (heading && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.setHeading(true);
         info.setCollectionItemInfo(
                 itemInfo(
                         bounded(row),
                         mBounds.height(),
                         bounded(column),
                         mBounds.width(),
+                        heading,
                         selected));
     }
 
@@ -92,11 +95,12 @@ final class CollectionAccessibility {
             final int rowSpan,
             final int column,
             final int columnSpan,
+            final boolean heading,
             final boolean selected) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return new CollectionItemInfo(row, rowSpan, column, columnSpan, false, selected);
+            return new CollectionItemInfo(row, rowSpan, column, columnSpan, heading, selected);
         }
-        return CollectionItemInfo.obtain(row, rowSpan, column, columnSpan, false, selected);
+        return CollectionItemInfo.obtain(row, rowSpan, column, columnSpan, heading, selected);
     }
 
     @SuppressWarnings("deprecation") // API 21–29 expose only the pooled factory.
