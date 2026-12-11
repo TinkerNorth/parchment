@@ -661,6 +661,10 @@ true when the action succeeds. Eligible rows also expose accessibility
 actions for moving one position earlier or later and swiping in each
 permitted direction. Pass null to remove the listener and cancel a gesture.
 
+The **Archive prints** catalog example reveals an Archive button when the user swipes a print or activates its Actions button. Only one stable print ID owns the open controls. Reordering keeps those controls on the same print. Archiving removes the model by ID. Undo inserts it before its saved successor, or appends it when the print came from the end. The activity saves the order and pending undo across recreation.
+
+Implement `OnItemGestureListener.getSwipeActionLabel(position, direction)` to give a permitted swipe its localized outcome, such as “Show actions for Lantern glass”. A null or empty label uses the directional default. Accessibility and touch deliver the same `onSwipe` callback. A real, focusable button gives keyboard users a way to perform the action.
+
 **Item animations.** Call `setItemAnimationsEnabled(true)` to animate granular
 adapter updates. Visible survivors move from their former coordinates, new
 rows fade in, changed rows brighten back to their bound alpha, and removed

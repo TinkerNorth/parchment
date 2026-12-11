@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:importantForAccessibility="yes"
+    android:minHeight="64dp"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/archive_print_title"
+        style="@style/SuiteBody"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1" />
+
+    <Button
+        android:id="@+id/archive_toggle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="48dp"
+        android:text="@string/archive_actions"
+        android:textAllCaps="false" />
+
+    <Button
+        android:id="@+id/archive_confirm"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/archive_confirm"
+        android:textAllCaps="false"
+        android:visibility="gone" />
+</LinearLayout>
