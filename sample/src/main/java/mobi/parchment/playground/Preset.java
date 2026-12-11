@@ -61,6 +61,12 @@ public enum Preset {
             R.string.preset_pinned_gallery_description,
             R.drawable.atlas_arch,
             example(ViewKind.gridPatternView, OrientationOption.vertical)),
+    chapterFieldGuide(
+            Group.views,
+            R.string.preset_chapter_field_guide,
+            R.string.preset_chapter_field_guide_description,
+            R.drawable.atlas_wharf,
+            example(ViewKind.gridPatternView, OrientationOption.vertical)),
     gallerySections(
             Group.views,
             R.string.preset_gallery_sections,
