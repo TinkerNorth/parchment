@@ -82,6 +82,14 @@ In `onRowReleased()`, dispose resources owned by the view itself. Parchment rele
 
 The optional `parchment-recyclerview` artifact provides `mobi.parchment.recyclerview.PooledRowLayout`. Return it as the adapter row with a pooling-aware view, such as a `ComposeView`, inside. The wrapper keeps descendant resources through typed reuse and dispatches AndroidX's subtree release when Parchment relinquishes the row.
 
+Choose the cleanup point according to who owns the resource.
+
+| Row content | Binding and reuse | End of ownership |
+| --- | --- | --- |
+| Glide thumbnail | In the full binder, load the current item's image into the row's `ImageView`. In `onRowUnbound()`, call `requests.clear(imageView)` on that target. A fresh bind supplies the new item's source and placeholder. | Glide can return the cleared target's resources to its pool. The sample also checks whether a temporarily detached image has reattached before clearing its target. [Glide targets](https://bumptech.github.io/glide/doc/targets.html) · [CoastImage](../sample/src/main/java/mobi/parchment/CoastImage.java) |
+| Media3 video | For a screen-owned player, attach it to the active item's `PlayerView`. On unbind, detach it with `playerView.setPlayer(null)` and remove listeners that capture the old item. Use `PlayerView.switchTargetView` when moving playback directly between two visible rows. | The screen or playback service releases the player when its playback session ends. If a row creates and owns its own player, release that player in `onRowReleased()`. Apply the app's visibility policy separately, since a bound row can be offscreen. [PlayerView](https://developer.android.com/reference/androidx/media3/ui/PlayerView) · [Player release](https://developer.android.com/media/media3/exoplayer/hello-world#release_the_player) |
+| Compose content | Return a `PooledRowLayout` containing the `ComposeView`. Update the composition's item model on every full bind. Key item-specific remembered state by stable item identity so a recycled row can display a different item. | The default pooling-aware composition strategy handles disposal when the wrapper releases its descendants. A child removed from the wrapper also receives a release. [Compose in Views](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/compose-in-views) · [PooledRowLayout](../recyclerview/src/main/java/mobi/parchment/recyclerview/PooledRowLayout.java) |
+
 ## XML
 
 ```xml
