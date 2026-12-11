@@ -128,7 +128,7 @@ jobs:
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
             adb shell svc power stayon true
-            scripts/android-gates.sh instrumented
+            scripts/record-input-windows.sh scripts/android-gates.sh instrumented
 
       - name: Upload instrumented test results
         if: always()
