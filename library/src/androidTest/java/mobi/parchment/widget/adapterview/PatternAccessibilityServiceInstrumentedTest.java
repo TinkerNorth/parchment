@@ -66,6 +66,18 @@ public final class PatternAccessibilityServiceInstrumentedTest {
         assertGroup(group, 0, 0, true);
     }
 
+    @Test
+    public void centeredLoopExposesTheSparseFinalGroupToServiceScrollInBothDirections()
+            throws TimeoutException {
+        final UiAutomation service = open(R.layout.instrumented_centered_circular_sparse_pattern);
+        AccessibilityNodeInfo group = collection(service);
+        assertGroup(group, 0, 0, true);
+        group = scroll(service, group, AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        assertGroup(group, 4, 4, false);
+        group = scroll(service, group, AccessibilityAction.ACTION_SCROLL_FORWARD);
+        assertGroup(group, 0, 0, true);
+    }
+
     private UiAutomation open(final int layout) {
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         mActivity.getScenario().onActivity(new OpenPattern(layout));
