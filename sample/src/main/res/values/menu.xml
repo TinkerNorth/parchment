@@ -77,7 +77,7 @@
     <string name="preset_selection">Live selection</string>
     <string name="preset_selection_description">Swipe slowly to move the selected print.</string>
     <string name="preset_scroll_listener">Scroll listener</string>
-    <string name="preset_scroll_listener_description">Drag the strip and watch the movement readout.</string>
+    <string name="preset_scroll_listener_description">Pause the visible range, then drag the prints to watch the movement readout.</string>
     <style name="MenuContentWidth">
         <item name="android:layout_width">match_parent</item>
     </style>

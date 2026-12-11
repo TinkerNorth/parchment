@@ -35,8 +35,10 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
@@ -128,6 +130,47 @@ public final class PatternLayoutManagerTest {
                 final View host, final AccessibilityNodeInfoCompat info) {
             super.onInitializeAccessibilityNodeInfo(host, info);
             info.setStateDescription("Coastal chapter");
+        }
+    }
+
+    @Test
+    public void independentViewportSnapshotsFollowPatternMotionAndPaddedResizesOnBothAxes() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            mRows.mCount = 100;
+            setup(vertical);
+            final Viewports first = new Viewports();
+            final Viewports second = new Viewports();
+            mLayout.addOnViewportChangedListener(first);
+            mLayout.addOnViewportChangedListener(second);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            final ViewportState initial = first.latest();
+            assertThat(initial.getItemCount()).isEqualTo(100);
+            assertThat(initial.isVertical()).isEqualTo(vertical);
+            assertThat(initial.getWidthPixels()).isEqualTo(mView.getWidth() - 12);
+            final int calls = first.mValues.size();
+            mLayout.removeOnViewportChangedListener(first);
+            mView.scrollBy(vertical ? 0 : 32, vertical ? 32 : 0);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            assertThat(second.latest().getScrollOffsetPixels()).isEqualTo(32);
+            assertThat(initial.getScrollOffsetPixels()).isZero();
+            assertThat(first.mValues).hasSize(calls);
+            mView.setPadding(16, 3, 7, 9);
+            ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS);
+            assertThat(second.latest().getWidthPixels()).isEqualTo(mView.getWidth() - 23);
+            mLayout.removeOnViewportChangedListener(second);
+        }
+    }
+
+    private static final class Viewports implements OnViewportChangedListener {
+        private final List<ViewportState> mValues = new ArrayList<>();
+
+        @Override
+        public void onViewportChanged(final View host, final ViewportState value) {
+            mValues.add(value);
+        }
+
+        ViewportState latest() {
+            return mValues.get(mValues.size() - 1);
         }
     }
 

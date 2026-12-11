@@ -116,7 +116,13 @@ public final class DemoActivity extends Activity {
                         showMotion,
                         showItems,
                         adapter.getCount());
-        if (showMotion || showItems) view.setOnScrollListener(status);
+        if (preset == Preset.scrollListener) {
+            view.addOnScrollListener(status);
+            new VisiblePrintRange(
+                    view,
+                    findViewById(R.id.demo_visible_range),
+                    findViewById(R.id.demo_edit_chapter));
+        } else if (showMotion || showItems) view.setOnScrollListener(status);
         if (mCoastalShelves == null) {
             view.setOnItemSelectedListener(status);
             view.setOnItemClickListener(status);

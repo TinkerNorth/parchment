@@ -22,10 +22,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import mobi.parchment.widget.adapterview.OnViewportChangedListener;
+import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.ViewportObservers;
+import mobi.parchment.widget.adapterview.ViewportState;
 
 /** Finite, repeating Parchment tile groups for an AndroidX RecyclerView. */
 public final class PatternLayoutManager extends RecyclerView.LayoutManager
-        implements RecyclerView.SmoothScroller.ScrollVectorProvider {
+        implements RecyclerView.SmoothScroller.ScrollVectorProvider, ViewportObservers.Source {
     private static final int SECTION_READ_ATTEMPTS = 2;
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
@@ -68,6 +72,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mPendingPosition = RecyclerView.NO_POSITION;
     private int mPendingEdge;
     private long mItemVersion;
+    private ViewportObservers mViewportObservers;
+    private ViewportState mViewportState = ViewportState.EMPTY;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
 
@@ -328,6 +334,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mLaidOutViewport.setEmpty();
         }
         mHost = new WeakReference<>(host);
+        viewportChanged();
     }
 
     @Override
@@ -337,6 +344,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mHeadingZ.clear();
         mItemAccessibility.detach();
         mSectionDrawing.detach(host);
+        viewportChanged();
         super.onDetachedFromWindow(host, recycler);
         mCommittedScenes = null;
         if (mRetrySections != null) removeCallbacks(mRetrySections);
@@ -432,6 +440,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mPinnedHeader = null;
             mContent = 0;
             mOffset = 0;
+            viewportChanged();
             return;
         }
         final int breadth =
@@ -480,6 +489,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void rememberAnchor() {
+        viewportChanged();
         final int group = currentGroup();
         mAnchor = mLayoutIndex.first(group);
         mRemainder = mOffset - mPixels.start(group);
@@ -789,6 +799,73 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return mOffset;
     }
 
+    /** A snapshot of the committed padded viewport, visible endpoints and motion. */
+    @Override
+    public ViewportState getViewportState() {
+        final RecyclerView host = mHost.get();
+        if (host == null
+                || !host.isAttachedToWindow()
+                || host.getLayoutManager() != this
+                || !host.isLaidOut()
+                || host.hasPendingAdapterUpdates()
+                || host.isLayoutRequested()
+                || host.isComputingLayout()
+                || (mCount != 0 && (mPixels == null || mLayoutVersion != mRequestedVersion)))
+            return ViewportState.EMPTY;
+        int first = RecyclerView.NO_POSITION;
+        int last = RecyclerView.NO_POSITION;
+        int edge = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            final View child = getChildAt(i);
+            final int position = getPosition(child);
+            if (!isPositionVisible(position)) continue;
+            if (first == RecyclerView.NO_POSITION || position < first) {
+                first = position;
+                edge =
+                        mVertical
+                                ? child.getTop() - getPaddingTop()
+                                : child.getLeft() - getPaddingLeft();
+            }
+            last = Math.max(last, position);
+        }
+        final int width = Math.max(0, getWidth() - getPaddingLeft() - getPaddingRight());
+        final int height = Math.max(0, getHeight() - getPaddingTop() - getPaddingBottom());
+        final int state = host.getScrollState();
+        final ScrollState motion =
+                state == RecyclerView.SCROLL_STATE_DRAGGING
+                        ? ScrollState.dragging
+                        : state == RecyclerView.SCROLL_STATE_SETTLING
+                                ? ScrollState.settling
+                                : ScrollState.idle;
+        mViewportState =
+                ViewportState.capture(
+                        mViewportState,
+                        first,
+                        last,
+                        edge,
+                        mCount,
+                        width,
+                        height,
+                        mCount == 0 ? UNKNOWN_SCROLL_OFFSET : mOffset,
+                        mVertical,
+                        motion);
+        return mViewportState;
+    }
+
+    public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
+        if (listener == null) return;
+        if (mViewportObservers == null) mViewportObservers = new ViewportObservers(this);
+        mViewportObservers.add(mHost.get(), listener);
+    }
+
+    public void removeOnViewportChangedListener(final OnViewportChangedListener listener) {
+        if (mViewportObservers != null) mViewportObservers.remove(listener);
+    }
+
+    private void viewportChanged() {
+        if (mViewportObservers != null) mViewportObservers.changed(mHost.get());
+    }
+
     @Override
     public void startSmoothScroll(final RecyclerView.SmoothScroller scroller) {
         final int target = scroller.getTargetPosition();
@@ -799,6 +876,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onScrollStateChanged(final int state) {
         super.onScrollStateChanged(state);
+        viewportChanged();
         if (state != RecyclerView.SCROLL_STATE_SETTLING || !isSmoothScrolling()) {
             mSmoothItemTarget = RecyclerView.NO_POSITION;
         }

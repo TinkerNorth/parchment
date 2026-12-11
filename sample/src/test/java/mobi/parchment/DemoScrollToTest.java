@@ -40,6 +40,30 @@ public class DemoScrollToTest {
     private static final String NO_POSITION = "";
 
     @Test
+    public void pausingTheViewportReadoutKeepsTheMotionReadoutLive() {
+        final DemoActivity activity = demo(Preset.scrollListener);
+        final AbstractAdapterView<?, ?> gallery = parchmentView(activity);
+        final TextView range = activity.findViewById(R.id.demo_visible_range);
+        final TextView motion = activity.findViewById(R.id.demo_motion);
+        final TextView toggle = activity.findViewById(R.id.demo_edit_chapter);
+        idleMainLooper();
+        assertThat(toggle.getText().toString()).isEqualTo("Pause visible range");
+        final String firstRange = range.getText().toString();
+        assertThat(firstRange).startsWith("Visible prints 0");
+        toggle.performClick();
+        assertThat(toggle.getText().toString()).isEqualTo("Resume visible range");
+        assertThat(gallery.scrollByPixels(gallery.getWidth())).isPositive();
+        idleMainLooper();
+        assertThat(motion.getText().toString()).doesNotContain("Total 0 px");
+        assertThat(range.getText().toString()).isEqualTo(firstRange);
+        toggle.performClick();
+        idleMainLooper();
+        assertThat(range.getText().toString())
+                .startsWith("Visible prints ")
+                .isNotEqualTo(firstRange);
+    }
+
+    @Test
     public void centerSnapSwitchesToTheQuarterReadingLineAndRestoresItAfterRecreation() {
         final ActivityController<DemoActivity> controller = controller(Preset.snapping);
         showReadingLine(controller.get(), false);

@@ -667,6 +667,20 @@ start it through the layout manager. Its `calculateDtToFit` hook can align the
 cell to a padded reading line. Re-resolve the ID after adapter mutations if
 the request should follow the same item.
 
+## Independent viewport observers
+
+Register each component with `addOnViewportChangedListener(listener)` on a native collection or a patterned RecyclerView layout manager. Remove that instance with `removeOnViewportChangedListener(listener)` when the component stops observing. Registrations use object identity. Registering the same listener twice delivers one callback.
+
+Each listener receives the current `ViewportState` on the main looper, then receives distinct snapshots after layout or motion. Changes within one looper turn can coalesce. The callback runs outside layout and may change its own registration or issue a scroll request. Read `getViewportState()` for the same immutable value on demand.
+
+- `getWidthPixels()` and `getHeightPixels()` measure the space inside the host padding. A size change can produce a callback while the gallery is at rest.
+- `getFirstVisiblePosition()` and `getLastVisiblePosition()` give layout endpoints. A circular list can wrap from the final position to zero. A patterned group can span several positions, including tiles outside the clipped area.
+- `getFirstVisibleEdgePixels()` gives the first item's physical top or left edge measured from the start padding. A partly clipped item can have a negative edge.
+- `getItemCount()`, `isVertical()`, `getScrollState()` and `getScrollOffsetPixels()` report the collection size, axis, motion and signed offset. The exact offset uses `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` when the layout cannot determine its pixel origin.
+- An unavailable layout yields `ViewportState.EMPTY`. A laid-out empty collection retains its viewport dimensions and has endpoint positions of −1.
+
+Native views also support independent synchronous displacement and motion events. Use `addOnScrollListener(listener)` and `removeOnScrollListener(listener)`. The existing `setOnScrollListener(listener)` still replaces the primary listener. A listener registered both ways receives one event until both registrations end. On AndroidX use RecyclerView’s existing additive scroll listeners. The **Scroll listener** catalog example lets you pause the visible range while its displacement readout continues updating.
+
 ## Scroll listener
 
 `setOnScrollListener` reports scrolling on all three views. It takes the shape

@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native collections support additive scroll listeners. Native and patterned RecyclerView hosts report immutable viewport snapshots to independent observers, including changes from layout and resize.
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.
 
