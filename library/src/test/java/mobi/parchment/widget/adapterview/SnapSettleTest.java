@@ -1227,6 +1227,21 @@ public class SnapSettleTest {
     }
 
     @Test
+    public void anAcceptedStableSeekKeepsItsReadingLineWhenTheTailAppends() {
+        final SettleListView view = listView(R.layout.settle_list_stable_free, 80, 3);
+        final SeekRows rows = new SeekRows(mActivity, 3);
+        view.setAdapter(rows);
+        layOutAtRest(view);
+        view.setFollowTailThreshold(0);
+        assertThat(view.smoothScrollToItemId(1001, new SnapAlignment(0, 0, 30))).isTrue();
+        rows.setCount(50);
+        layOutAtRest(view);
+        idleMainLooper();
+        assertThat(topOfPosition(view, 1)).isEqualTo(30);
+        assertThat(view.getScrollItemState().getScrollState()).isEqualTo(ScrollState.idle);
+    }
+
+    @Test
     public void stableSeekFollowsTheItemAfterRefreshAndStopsWhenTheIdentityIsRemoved() {
         final SettleListView view = listView(R.layout.settle_list_center, 80, 100);
         final SeekRows rows = new SeekRows(mActivity, 100);
