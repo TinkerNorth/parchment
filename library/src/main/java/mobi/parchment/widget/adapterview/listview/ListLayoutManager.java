@@ -113,6 +113,28 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected View readingRow(final int viewportEnd) {
+        final View first = mCells.get(0);
+        final int leading = getStartSizePadding();
+        final int trailing = viewportEnd - getEndSizePadding();
+        if (getPosition(first) == 0 && getCellStart(first) >= leading) return first;
+        final View focus = mViewGroup.getFocusedChild();
+        if (focus != null && getCellEnd(focus) > leading && getCellStart(focus) < trailing) {
+            return focus;
+        }
+        View firstVisible = null;
+        for (final View row : mCells) {
+            final int start = getCellStart(row);
+            final int end = getCellEnd(row);
+            if (end <= leading || end <= start) continue;
+            if (start >= trailing) break;
+            if (firstVisible == null) firstVisible = row;
+            if (start >= leading && end <= trailing) return row;
+        }
+        return firstVisible;
+    }
+
+    @Override
     public void measure(final View view, final ViewGroup viewGroup) {
         if (mExtents != null && view.isLayoutRequested()) invalidatePixelIndex();
         final int heightMeasureSpec = getChildHeightMeasureSpec(0);

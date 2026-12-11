@@ -35,6 +35,12 @@ On a full row bind, detach the editor from its previous field before calling `se
 
 Save the screen’s drafts by ID before recreation and supply them when creating the adapter. This also covers fields that have already scrolled away and fields whose adapter position has changed. The sample bounds the form at ten fields with 200 characters each and saves only nonempty drafts. For lengthy documents or a large form, persist edits in application storage and put just the information needed to reopen them into saved instance state. [Sample adapter and saved state](../sample/src/main/java/mobi/parchment/FieldNotes.java) · [Android guidance on saving UI state](https://developer.android.com/topic/libraries/architecture/views/saving-states-views)
 
+## When a feed image changes size
+
+A finite, freely scrolling Parchment `ListView` keeps the reader’s row in place when an earlier attached row changes height (or width in a horizontal feed). Set the new drawable on an `ImageView` that adjusts its bounds, or update the bound row’s layout parameters and request layout. The next framework traversal measures the new size and preserves the reading row’s leading edge. A prepend reported with a range notification can happen in the same traversal. For a full stable-ID refresh, the list also recognizes a surviving reader at the same distance in rows from the former leading item.
+
+The list uses the visible keyboard-focused row, then the first row fully inside the padded viewport, then the first partly visible row. At the beginning of the feed, the first item keeps its starting edge. A row growing below the reader leaves the reader’s location alone. Finite scroll bounds still constrain placement. Snapping and paired scenes continue to use their configured placement rules.
+
 ## Asynchronous snapshots
 
 Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list. Each published snapshot retains its worker-built ID index for restoration and the next comparison. Its memory use is proportional to the number of rows.
