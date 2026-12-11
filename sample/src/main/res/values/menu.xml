@@ -8,6 +8,12 @@
     <string name="menu_custom_description">Build a collection or pair it with a background.</string>
     <string name="menu_card_description">%1$s. %2$s</string>
 
+    <string name="preset_editable_field_notes">Editable field notes</string>
+    <string name="preset_editable_field_notes_description">Write a field note, scroll away and return to your draft.</string>
+    <string name="field_note_observation">%1$s · Observation</string>
+    <string name="field_note_conditions">%1$s · Conditions</string>
+    <string name="field_note_hint">Write a note</string>
+
     <string name="preset_list_view">Linear list</string>
     <string name="preset_list_view_description">Swipe sideways through a single row of prints.</string>
     <string name="preset_grid_view">Column grid</string>

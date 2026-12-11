@@ -118,6 +118,12 @@ public enum Preset {
                     .hasDivider(true)
                     .ratio(RatioOption.square)
                     .pattern(PatternOption.hero)),
+    editableFieldNotes(
+            Group.features,
+            R.string.preset_editable_field_notes,
+            R.string.preset_editable_field_notes_description,
+            R.drawable.atlas_light,
+            example(ViewKind.listView, OrientationOption.vertical)),
     selection(
             Group.features,
             R.string.preset_selection,
