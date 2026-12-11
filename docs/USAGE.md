@@ -630,7 +630,7 @@ Use `view.getScrollItemState()` for a page indicator or an action that waits for
 - `getTargetPosition()` follows an accepted smooth scroll, pager fling or snap. During a drag on a snapping list it reports where releasing at the current position would land. A free fling or a nested fling shared with a parent may have no known target and returns `AdapterView.INVALID_POSITION`. A replacement request changes the target immediately.
 - `getSettledPosition()` retains the last committed idle item throughout a gesture or animation. Once idle, all three positions describe the actual viewport. At a finite edge, the closest reachable alignment can belong to a different item than the requested target.
 
-`getScrollState()` identifies the motion phase. An empty viewport, a pending replacement adapter or a passive parallax background yields `ScrollItemState.EMPTY`. Implement the default `OnScrollListener.onScrollItemsChanged(view, state)` method to receive distinct snapshots after layout or an accepted smooth scroll. The **View pager** sample displays all three positions. On the patterned RecyclerView bridge, query the attached `PatternSnapHelper` from a normal RecyclerView scroll or layout callback.
+`getScrollState()` identifies the motion phase. An empty viewport, a pending replacement adapter or a passive parallax background yields `ScrollItemState.EMPTY`. Implement the default `OnScrollListener.onScrollItemsChanged(view, state)` method to receive distinct snapshots after layout or an accepted smooth scroll. The **Paging** sample displays all three positions. On the patterned RecyclerView bridge, query the attached `PatternSnapHelper` from a normal RecyclerView scroll or layout callback.
 
 ## The inherited `AdapterView` surface
 
