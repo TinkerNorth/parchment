@@ -144,8 +144,13 @@ public final class CollectionScrollCaptureInstrumentedTest {
     private ParchmentViewHarness<ListView<BaseAdapter>> mount(final int resource, final Rows rows) {
         final ParchmentViewHarness<ListView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(mActivity.getScenario(), resource, W, H);
+        harness.apply(CollectionScrollCaptureInstrumentedTest::useUndecoratedRowColors);
         harness.setAdapter(rows);
         return harness;
+    }
+
+    private static void useUndecoratedRowColors(final ListView<BaseAdapter> view) {
+        view.setDefaultFocusHighlightEnabled(false);
     }
 
     private static final class Capture {
