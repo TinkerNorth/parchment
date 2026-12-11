@@ -575,6 +575,7 @@ public final class PatternLayoutManagerTest {
         }
     }
 
+    @Test
     public void
             upcomingMediaUsesBothNearestMosaicTilesAndReplacesItsRequestsOnReversalResizeAndClose() {
         final MediaRows rows = new MediaRows();

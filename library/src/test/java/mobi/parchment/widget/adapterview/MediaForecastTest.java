@@ -96,21 +96,24 @@ public final class MediaForecastTest {
         assertThat(mEvents.mCancelled).isEmpty();
     }
 
-    @Test public void replacingAllStableIdsAtTheSameCountCancelsTheOldPredictionsAtRest(){
+    @Test
+    public void replacingAllStableIdsAtTheSameCountCancelsTheOldPredictionsAtRest() {
         mList.observeUpcomingMedia(mEvents);
         idle();
-        final MediaTarget old=mEvents.mLive.get(0);
-        mRows.mBase=1000;
+        final MediaTarget old = mEvents.mLive.get(0);
+        mRows.mBase = 1000;
         mRows.notifyDataSetChanged();
         idle();
         assertThat(mEvents.mCancelled).contains(old);
         assertThat(mEvents.mLive).hasSize(2);
-        assertThat(mEvents.mLive.get(0).getItemId()).isEqualTo(1000+mEvents.mLive.get(0).getPosition());
+        assertThat(mEvents.mLive.get(0).getItemId())
+                .isEqualTo(1000 + mEvents.mLive.get(0).getPosition());
     }
 
-    @Test public void closingFromTheFirstRequestCancelsThatExactTargetAndStopsDelivery(){
-        final CloseFirst listener=new CloseFirst();
-        listener.mWatch=mList.observeUpcomingMedia(listener);
+    @Test
+    public void closingFromTheFirstRequestCancelsThatExactTargetAndStopsDelivery() {
+        final CloseFirst listener = new CloseFirst();
+        listener.mWatch = mList.observeUpcomingMedia(listener);
         idle();
         assertThat(listener.mCancelled).isSameAs(listener.mFirst);
         assertThat(listener.mRequests).isEqualTo(1);
@@ -121,8 +124,18 @@ public final class MediaForecastTest {
         private MediaTarget mFirst;
         private MediaTarget mCancelled;
         private int mRequests;
-        @Override public void onMediaRequested(final MediaTarget target){mRequests++;mFirst=target;mWatch.close();}
-        @Override public void onMediaCancelled(final MediaTarget target){mCancelled=target;}
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {
+            mRequests++;
+            mFirst = target;
+            mWatch.close();
+        }
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            mCancelled = target;
+        }
     }
 
     private static final class Events implements OnUpcomingMediaListener {
@@ -148,7 +161,7 @@ public final class MediaForecastTest {
         private boolean mStable = true;
         private int mBinds;
         private int mExtent = 100;
-        private long mBase=Long.MIN_VALUE;
+        private long mBase = Long.MIN_VALUE;
 
         @Override
         public int getCount() {
