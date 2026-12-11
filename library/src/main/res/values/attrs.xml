@@ -56,5 +56,12 @@
         <attr name="parchment_ratio" format="float"/>
     </declare-styleable>
 
-
+    <declare-styleable name="MaskedCarouselView">
+        <attr name="parchment_carouselPreset" format="enum">
+            <enum name="hero" value="0" />
+            <enum name="multiBrowse" value="1" />
+        </attr>
+        <attr name="parchment_preferredCardWidth" format="dimension" />
+        <attr name="parchment_cellSpacing" />
+    </declare-styleable>
 </resources>

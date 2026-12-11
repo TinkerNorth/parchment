@@ -98,6 +98,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mEdges = new CollectionEdges(this, layout.isVerticalScroll(), null);
         mNestedDrag = new NestedDrag(this, layout.isVerticalScroll());
         mGenericScroll = new GenericScrollInput(this, layout.isVerticalScroll());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CollectionScrollCapture.install(this);
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
         final TypedArray input =
                 context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);
@@ -327,7 +328,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (selectedPosition == INVALID_POSITION) {
             return null;
         }
-        return layoutManager.getViewForPosition(selectedPosition);
+        return adapterContent(layoutManager.getViewForPosition(selectedPosition));
+    }
+
+    private View adapterContent(final View row) {
+        return mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
+    }
+
+    @Override
+    public boolean performItemClick(final View row, final int position, final long id) {
+        return super.performItemClick(adapterContent(row), position, id);
     }
 
     @Override
@@ -1088,7 +1098,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (position == android.widget.AdapterView.INVALID_POSITION) return;
 
             final long id = mAdapter.getItemId(position);
-            mOnItemSelectedListener.onItemSelected(this, view, position, id);
+            mOnItemSelectedListener.onItemSelected(this, adapterContent(view), position, id);
         } else {
             mOnItemSelectedListener.onNothingSelected(this);
         }
@@ -1109,7 +1119,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
         final long id = mAdapter.getItemId(position);
 
-        return onItemLongClickListener.onItemLongClick(this, view, position, id);
+        return onItemLongClickListener.onItemLongClick(this, adapterContent(view), position, id);
     }
 
     @Override

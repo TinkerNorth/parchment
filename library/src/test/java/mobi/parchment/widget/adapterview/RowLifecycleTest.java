@@ -373,6 +373,97 @@ public final class RowLifecycleTest {
         assertThat(second.mEvents).containsExactly("bind 1", "unbind", "release");
     }
 
+    @Test
+    public void compatibleSiblingTakesAnUnboundRowAndAlwaysRunsItsOwnFullBind() {
+        final SharedRowPool pool = new SharedRowPool(2);
+        final AdapterViewManager first = sharing(pool);
+        final AdapterViewManager second = sharing(pool);
+        final Row row = (Row) first.getView(mParent, 0, 32, 32);
+        first.recycle(row);
+        assertThat(row.mEvents).containsExactly("bind 0", "unbind");
+        assertThat(second.getView(mParent, 7, 64, 64)).isSameAs(row);
+        assertThat(row.mEvents).containsExactly("bind 0", "unbind", "bind 7");
+        first.clearRecycledViews();
+        assertThat(row.mEvents).doesNotContain("release");
+        second.recycle(row);
+        pool.clear();
+        pool.clear();
+        assertThat(row.mEvents).endsWith("bind 7", "unbind", "release");
+    }
+
+    @Test
+    public void unrelatedRowTypesAndThemedContextsNeverReceiveTheDonorAndCapacityIsGlobal() {
+        final SharedRowPool pool = new SharedRowPool(1);
+        final AdapterViewManager first = sharing(pool);
+        final AdapterViewManager other = sharing(new SharedRowPool(1));
+        final Row donor = (Row) first.getView(mParent, 0, 0, 0);
+        final Row overflow = (Row) first.getView(mParent, 1, 0, 0);
+        first.recycle(donor);
+        first.recycle(overflow);
+        assertThat(overflow.mEvents).containsExactly("bind 1", "unbind", "release");
+        assertThat(other.getView(mParent, 0, 0, 0)).isNotSameAs(donor);
+        final FrameLayout themed =
+                new FrameLayout(
+                        new android.view.ContextThemeWrapper(
+                                mParent.getContext(), android.R.style.Theme_Material));
+        assertThat(sharing(pool).getView(themed, 0, 0, 0)).isNotSameAs(donor);
+        assertThat(sharing(pool).getView(mParent, 2, 0, 0)).isSameAs(donor);
+    }
+
+    @Test
+    public void transientOrRejectedSharedRowsReleaseOnceAndNeverReachAnotherBinder() {
+        final SharedRowPool pool = new SharedRowPool(2);
+        final AdapterViewManager first = sharing(pool);
+        final Row transientRow = (Row) first.getView(mParent, 0, 0, 0);
+        first.recycle(transientRow);
+        transientRow.setHasTransientState(true);
+        final AdapterViewManager second = sharing(pool);
+        final Row good = (Row) second.getView(mParent, 1, 0, 0);
+        assertThat(good).isNotSameAs(transientRow);
+        assertThat(transientRow.mEvents).containsExactly("bind 0", "unbind", "release");
+        second.recycle(good);
+        final Rows rejecting = new SharedRows(pool);
+        rejecting.mReject = true;
+        first.setAdapter(rejecting);
+        assertThat(first.getView(mParent, 2, 0, 0)).isNotSameAs(good);
+        assertThat(good.mEvents).containsExactly("bind 1", "unbind", "release");
+    }
+
+    @Test
+    public void closingTheScreenReleasesCurrentAndFutureOffersEvenWhenReleaseClearsThePool() {
+        final SharedRowPool pool = new SharedRowPool(2);
+        final AdapterViewManager first = sharing(pool);
+        final Row retained = (Row) first.getView(mParent, 0, 0, 0);
+        final Row attached = (Row) first.getView(mParent, 1, 0, 0);
+        first.recycle(retained);
+        retained.mOnRelease = pool::clear;
+        pool.close();
+        first.recycle(attached);
+        pool.close();
+        assertThat(retained.mEvents).containsExactly("bind 0", "unbind", "release");
+        assertThat(attached.mEvents).containsExactly("bind 1", "unbind", "release");
+        assertThat(sharing(pool).getView(mParent, 2, 0, 0)).isNotIn(retained, attached);
+    }
+
+    private static AdapterViewManager sharing(final SharedRowPool pool) {
+        final AdapterViewManager recycler = new AdapterViewManager();
+        recycler.setAdapter(new SharedRows(pool));
+        return recycler;
+    }
+
+    private static final class SharedRows extends Rows implements SharedRowPoolProvider {
+        private final SharedRowPool mPool;
+
+        SharedRows(final SharedRowPool pool) {
+            mPool = pool;
+        }
+
+        @Override
+        public SharedRowPool getSharedRowPool(final int type) {
+            return mPool;
+        }
+    }
+
     static final class Row extends View implements RowLifecycle {
         final List<String> mEvents = new ArrayList<>();
         private Runnable mOnRelease;
@@ -397,7 +488,7 @@ public final class RowLifecycleTest {
         }
     }
 
-    private static final class Rows extends IncrementalAdapter {
+    private static class Rows extends IncrementalAdapter {
         private int mTypeCount = 1;
         private boolean mIgnored;
         private boolean mReject;
