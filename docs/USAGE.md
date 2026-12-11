@@ -462,6 +462,12 @@ Standalone collections accept Android scroll events on their layout axis. A vert
 
 The scroll distance uses the platform's axis-specific factor, or the theme's preferred list item height on Android 5.0–7.1. Fractional wheel and trackpad deltas accumulate across events from the same device. A collection at its finite edge leaves a further outward event available to its parent.
 
+## Finite edges and fling friction
+
+Native collections use Android’s `EdgeEffect` when a touch drag or fling reaches a finite edge. Use `android:overScrollMode` or `setOverScrollMode` to select `always`, `ifContentScrolls`, or `never`. A circular collection has no boundary. A nested parent receives remaining drag distance before the child shows feedback, and an accepting fling connection can consume the rest of a fling.
+
+Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical `Gravity` edge, or pass null to restore the platform effect. Android controls the built-in glow or stretch and respects system animation settings. A positive, finite `setFlingFriction` value configures subsequent user flings. Higher friction shortens their travel. The default comes from the platform scroller. Programmatic seeks and release snap timing use their existing curves.
+
 ## Scrolling programmatically
 
 All three views support programmatic selection and scrolling. With

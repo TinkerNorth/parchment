@@ -385,6 +385,14 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mFrameScheduler.requestAnimationFrame();
     }
 
+    final void setFlingFriction(final float friction) {
+        mScrollAnimator.setFlingFriction(friction);
+    }
+
+    final int flingVelocity() {
+        return mScrollAnimator.currentSpeed();
+    }
+
     final boolean isVertical() {
         return mIsVerticalScroll;
     }

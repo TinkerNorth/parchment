@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import android.graphics.Canvas;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.EdgeEffect;
+import java.util.Objects;
+
+final class CollectionEdges {
+    private final AbstractAdapterView<?, ?> mHost;
+    private final boolean mVertical;
+    private final CollectionEdgeEffectFactory mFactory;
+    private EdgeEffect mLeading;
+    private EdgeEffect mTrailing;
+
+    CollectionEdges(
+            final AbstractAdapterView<?, ?> host,
+            final boolean vertical,
+            final CollectionEdgeEffectFactory factory) {
+        mHost = host;
+        mVertical = vertical;
+        mFactory = factory;
+    }
+
+    private boolean enabled() {
+        final int mode = mHost.getOverScrollMode();
+        return mode != View.OVER_SCROLL_NEVER
+                && mHost.isEnabled()
+                && mHost.getChildCount() > 0
+                && !mHost.sceneLayout().isCircular()
+                && (mode == View.OVER_SCROLL_ALWAYS
+                        || mHost.canScrollInDirection(1)
+                        || mHost.canScrollInDirection(-1));
+    }
+
+    void pull(final int remainder, final MotionEvent touch) {
+        if (remainder == 0 || !enabled()) return;
+        final boolean leading = remainder < 0;
+        final int length = axisLength();
+        if (length <= 0) return;
+        final float distance = Math.abs((float) remainder) / length;
+        final EdgeEffect edge = effect(leading);
+        edge.onPull(distance, displacement(touch, leading));
+        mHost.postInvalidateOnAnimation();
+    }
+
+    int releaseStretch(final int distance, final MotionEvent touch) {
+        if (Build.VERSION.SDK_INT < 31 || distance == 0) return distance;
+        final boolean leading = distance > 0;
+        final EdgeEffect edge = leading ? mLeading : mTrailing;
+        if (edge == null || edge.getDistance() == 0) return distance;
+        final int length = axisLength();
+        if (length <= 0) return distance;
+        final float released =
+                -edge.onPullDistance(
+                        -Math.abs((float) distance) / length, displacement(touch, leading));
+        final int consumed =
+                Math.min(Math.abs(distance), Math.max(0, Math.round(released * length)));
+        if (edge.getDistance() == 0) edge.onRelease();
+        mHost.postInvalidateOnAnimation();
+        return distance - (leading ? consumed : -consumed);
+    }
+
+    void absorb(final int remainder, final int velocity) {
+        if (remainder == 0 || velocity <= 0 || !enabled()) return;
+        effect(remainder < 0).onAbsorb(velocity);
+        mHost.postInvalidateOnAnimation();
+    }
+
+    private int axisLength() {
+        final int length = mVertical ? mHost.getHeight() : mHost.getWidth();
+        if (!mHost.getClipToPadding()) return length;
+        return length
+                - (mVertical
+                        ? mHost.getPaddingTop() + mHost.getPaddingBottom()
+                        : mHost.getPaddingLeft() + mHost.getPaddingRight());
+    }
+
+    private float displacement(final MotionEvent touch, final boolean leading) {
+        if (touch == null) return 0.5f;
+        final boolean padded = mHost.getClipToPadding();
+        final int start = padded ? (mVertical ? mHost.getPaddingLeft() : mHost.getPaddingTop()) : 0;
+        final int end =
+                padded ? (mVertical ? mHost.getPaddingRight() : mHost.getPaddingBottom()) : 0;
+        final int size = (mVertical ? mHost.getWidth() : mHost.getHeight()) - start - end;
+        if (size <= 0) return 0.5f;
+        final float point = mVertical ? touch.getX() : touch.getY();
+        final float fraction = Math.max(0f, Math.min(1f, (point - start) / size));
+        return leading == mVertical ? fraction : 1f - fraction;
+    }
+
+    private EdgeEffect effect(final boolean leading) {
+        final EdgeEffect existing = leading ? mLeading : mTrailing;
+        if (existing != null) return existing;
+        final int gravity =
+                mVertical
+                        ? (leading ? Gravity.TOP : Gravity.BOTTOM)
+                        : (leading ? Gravity.LEFT : Gravity.RIGHT);
+        final EdgeEffect edge =
+                mFactory == null
+                        ? new EdgeEffect(mHost.getContext())
+                        : Objects.requireNonNull(mFactory.createEdgeEffect(mHost, gravity));
+        if (leading) mLeading = edge;
+        else mTrailing = edge;
+        return edge;
+    }
+
+    void release() {
+        if (mLeading != null) mLeading.onRelease();
+        if (mTrailing != null) mTrailing.onRelease();
+        if (mLeading != null || mTrailing != null) mHost.postInvalidateOnAnimation();
+    }
+
+    void finish() {
+        if (mLeading != null) mLeading.finish();
+        if (mTrailing != null) mTrailing.finish();
+    }
+
+    void draw(final Canvas canvas) {
+        if (mLeading != null && !mLeading.isFinished()) draw(canvas, mLeading, true);
+        if (mTrailing != null && !mTrailing.isFinished()) draw(canvas, mTrailing, false);
+    }
+
+    private void draw(final Canvas canvas, final EdgeEffect edge, final boolean leading) {
+        final boolean padded = mHost.getClipToPadding();
+        final int left = padded ? mHost.getPaddingLeft() : 0;
+        final int top = padded ? mHost.getPaddingTop() : 0;
+        final int right = mHost.getWidth() - (padded ? mHost.getPaddingRight() : 0);
+        final int bottom = mHost.getHeight() - (padded ? mHost.getPaddingBottom() : 0);
+        if (right <= left || bottom <= top) return;
+        final int save = canvas.save();
+        if (mVertical) {
+            canvas.translate(leading ? left : right, leading ? top : bottom);
+            if (!leading) canvas.rotate(180);
+            edge.setSize(right - left, bottom - top);
+        } else {
+            canvas.translate(leading ? left : right, leading ? bottom : top);
+            canvas.rotate(leading ? -90 : 90);
+            edge.setSize(bottom - top, right - left);
+        }
+        final boolean again = edge.draw(canvas);
+        canvas.restoreToCount(save);
+        if (again) mHost.postInvalidateOnAnimation();
+    }
+}
