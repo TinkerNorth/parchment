@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
+
 - The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
 
 - Native freely scrolling lists can follow appended messages within a configurable pixel distance of the previous end.

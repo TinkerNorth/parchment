@@ -99,6 +99,28 @@ public class DemoScrollToTest {
     }
 
     @Test
+    public void revealingALaterPrintSkipsAnimationAndPreservesSelection() {
+        final DemoActivity activity = demo(Preset.listView);
+        final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(activity);
+        final int selected = view.getSelectedItemPosition();
+        openScrollTo(activity);
+        final AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        final EditText input = dialog.findViewById(R.id.demo_scroll_to_position);
+        input.setText(Integer.toString(A_LATER_POSITION));
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+        view.forceLayout();
+        final int width =
+                View.MeasureSpec.makeMeasureSpec(view.getWidth(), View.MeasureSpec.EXACTLY);
+        final int height =
+                View.MeasureSpec.makeMeasureSpec(view.getHeight(), View.MeasureSpec.EXACTLY);
+        view.measure(width, height);
+        view.layout(view.getLeft(), view.getTop(), view.getRight(), view.getBottom());
+        assertThat(startOf(view, A_LATER_POSITION)).isEqualTo(view.getPaddingLeft());
+        assertThat(view.getSelectedItemPosition()).isEqualTo(selected);
+        assertThat(dialog.isShowing()).isFalse();
+    }
+
+    @Test
     public void theScrollToDialog_offersThePositionEnteredLastTime() {
         final DemoActivity activity = demo(Preset.listView);
         openScrollTo(activity);

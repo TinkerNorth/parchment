@@ -339,6 +339,7 @@ public final class DemoActivity extends Activity {
                                         : R.string.coastal_go_to)
                         .setView(content)
                         .setPositiveButton(R.string.demo_scroll, null)
+                        .setNeutralButton(R.string.demo_reveal, null)
                         .setNegativeButton(R.string.demo_close, null)
                         .create();
         dialog.setOnShowListener(new GoToPlate(dialog, view, positionView));
@@ -401,6 +402,7 @@ public final class DemoActivity extends Activity {
                     mInput.getResources()
                             .getString(R.string.demo_position_range, mView.getCount() - 1));
             mDialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(this);
+            mDialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(this);
         }
 
         @Override
@@ -413,7 +415,11 @@ public final class DemoActivity extends Activity {
                                 .getString(R.string.demo_position_range, lastPosition));
                 return;
             }
-            mView.smoothScrollToPosition(position);
+            if (button == mDialog.getButton(DialogInterface.BUTTON_NEUTRAL)) {
+                mView.scrollToPosition(position);
+            } else {
+                mView.smoothScrollToPosition(position);
+            }
             mDialog.dismiss();
         }
 

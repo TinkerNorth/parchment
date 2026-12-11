@@ -135,6 +135,44 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (regroup) endGridReflow();
     }
 
+    @Override
+    protected int revealCellStart(final int position) {
+        final int proposed = policyCellStart(position, 0);
+        final PatternChapterIndex index = chapters();
+        if (getCellSpacing() < 0 || !index.hasPinnedHeaders() || position >= index.itemCount()) {
+            return proposed;
+        }
+        final PatternChapterIndex.Pixels pixels = measuredChapters(index, measuredPatternBreadth());
+        final long leading =
+                pixels.start(index.groupForPosition(position)) + getStartSizePadding() - proposed;
+        final PatternChapterIndex.PinnedHeader heading = pixels.pinnedHeaderAt(leading);
+        if (heading == null || heading.mPosition == position) return proposed;
+        final long occupied = heading.placedStart(leading) + heading.mExtent - leading;
+        final int inset = (int) Math.min(occupied, measuredViewport() - 1L);
+        return inset > 0 ? policyCellStart(position, inset) : proposed;
+    }
+
+    private int measuredViewport() {
+        return isVerticalScroll()
+                ? ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup)
+                : ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup);
+    }
+
+    private int policyCellStart(final int position, final int edgeFromPadding) {
+        final PatternChapterIndex index = chapters();
+        if (index.itemCount() == 0) return getStartSizePadding();
+        final int bounded = Math.min(position, index.itemCount() - 1);
+        final PatternChapterIndex.Pixels pixels = measuredChapters(index, measuredPatternBreadth());
+        final int group = index.groupForPosition(bounded);
+        if (mGridPatternLayoutManagerAttributes.isCircularScroll()) {
+            final int inset = pixels.geometry(group).tile(bounded - index.first(group)).mStart;
+            return getStartSizePadding() + edgeFromPadding - inset;
+        }
+        final long offset = pixels.scrollForTile(bounded, edgeFromPadding, measuredViewport());
+        final long start = getStartSizePadding() + pixels.start(group) - offset;
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, start));
+    }
+
     private boolean activeStartsChanged() {
         final int count = getAdapterCount();
         final int shared = Math.min(mChapterStarts.length, mRequestedChapterStarts.length);
@@ -482,23 +520,30 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 && (isPassive() || getCellSpacing() >= 0);
     }
 
+    private int measuredPatternBreadth() {
+        return isVerticalScroll()
+                ? ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup)
+                : ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup);
+    }
+
+    private PatternChapterIndex.Pixels measuredChapters(
+            final PatternChapterIndex index, final int breadth) {
+        if (mChapterPixels == null || mChapterBreadth != breadth) {
+            mChapterPixels =
+                    index.measure(
+                            breadth,
+                            getCellSpacing(),
+                            mGridPatternLayoutManagerAttributes.getRatio());
+            mChapterBreadth = breadth;
+        }
+        return mChapterPixels;
+    }
+
     @Override
     protected long getIndexedCellStart(final int cell) {
-        final int breadth =
-                isVerticalScroll()
-                        ? ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup)
-                        : ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup);
+        final int breadth = measuredPatternBreadth();
         final int spacing = getCellSpacing();
-        if (hasActiveChapters()) {
-            final PatternChapterIndex index = chapters();
-            if (mChapterPixels == null || mChapterBreadth != breadth) {
-                mChapterPixels =
-                        index.measure(
-                                breadth, spacing, mGridPatternLayoutManagerAttributes.getRatio());
-                mChapterBreadth = breadth;
-            }
-            return mChapterPixels.start(cell);
-        }
+        if (hasActiveChapters()) return measuredChapters(chapters(), breadth).start(cell);
         final int groups = Math.max(1, mGridPatternGroupDefinitions.size());
         if (mPixelStarts == null || mIndexedBreadth != breadth) {
             mPixelStarts = new long[groups + 1];

@@ -28,6 +28,7 @@
     <string name="demo_scroll_to">Go to print</string>
     <string name="demo_position_range">Enter a position from 0 to %1$d</string>
     <string name="demo_scroll">Go</string>
+    <string name="demo_reveal">Reveal now</string>
 
     <style name="CoastPlateIndex" parent="SuiteMonoFace">
         <item name="android:textSize">12sp</item>
