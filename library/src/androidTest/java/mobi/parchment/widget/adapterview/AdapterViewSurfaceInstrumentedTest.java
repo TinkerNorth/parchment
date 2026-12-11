@@ -7,12 +7,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.ParcelFileDescriptor;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EdgeEffect;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -80,6 +83,80 @@ public final class AdapterViewSurfaceInstrumentedTest {
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mActivityRule =
             new ActivityScenarioRule<>(HarnessActivity.class);
+
+    @Test
+    public void aRealDragPullsDrawsAndReleasesThePhysicalTopAndANearbyFlingIsAbsorbed() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(60);
+        final DeviceEdges edges = new DeviceEdges();
+        harness.apply(edges);
+        harness.dragAndReleaseInDrawnSteps(GESTURE_X, 150, GESTURE_X, 430, 5);
+        final LaidOutChildren atStart = harness.settle();
+        assertEquals(0, atStart.adapterPosition(0));
+        assertTrue("outward travel reached the platform edge", edges.mTop.mPull > 0);
+        if (android.os.Build.VERSION.SDK_INT < 31
+                || android.animation.ValueAnimator.areAnimatorsEnabled())
+            assertTrue("the View drew the platform effect", edges.mTop.mDraws > 0);
+        assertTrue("the finger released the effect", edges.mTop.mReleases > 0);
+        harness.dragAndRelease(GESTURE_X, 510, GESTURE_X, 110, 8);
+        assertTrue(harness.settle().adapterPosition(0) > 0);
+        harness.fling(GESTURE_X, 90, GESTURE_X, 345, 4);
+        assertEquals(0, harness.settle().adapterPosition(0));
+        assertTrue("the residual fling reached the top with velocity", edges.mTop.mAbsorbed > 0);
+    }
+
+    private static final class DeviceEdges
+            implements CollectionEdgeEffectFactory,
+                    ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private DeviceEdge mTop;
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            view.setEdgeEffectFactory(this);
+        }
+
+        @Override
+        public EdgeEffect createEdgeEffect(final AbstractAdapterView<?, ?> host, final int edge) {
+            final DeviceEdge effect = new DeviceEdge(host.getContext());
+            if (edge == Gravity.TOP) mTop = effect;
+            return effect;
+        }
+    }
+
+    private static final class DeviceEdge extends EdgeEffect {
+        private float mPull;
+        private int mReleases;
+        private int mDraws;
+        private int mAbsorbed;
+
+        DeviceEdge(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void onPull(final float distance, final float displacement) {
+            mPull += distance;
+            super.onPull(distance, displacement);
+        }
+
+        @Override
+        public boolean draw(final Canvas canvas) {
+            mDraws++;
+            return super.draw(canvas);
+        }
+
+        @Override
+        public void onRelease() {
+            mReleases++;
+            super.onRelease();
+        }
+
+        @Override
+        public void onAbsorb(final int velocity) {
+            mAbsorbed = velocity;
+            super.onAbsorb(velocity);
+        }
+    }
 
     @Test
     public void replacingAnAdapterAfterAScrollDrawsOnlyPositionsFromTheNewAdapter() {

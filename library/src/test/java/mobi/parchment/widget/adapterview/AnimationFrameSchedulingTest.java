@@ -573,7 +573,7 @@ public class AnimationFrameSchedulingTest {
         final Animation frame = new Animation();
         frame.setDisplacement(-17);
         drag.beforeFlingLayout(frame, AdapterAnimator.State.flinging);
-        assertThat(drag.afterFlingLayout(-5)).isFalse();
+        assertThat(drag.afterFlingLayout(17, -5, 600)).isFalse();
         assertThat(parent.mStops).isOne();
     }
 

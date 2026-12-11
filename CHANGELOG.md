@@ -25,6 +25,7 @@ All notable changes to Parchment, newest first. The format follows
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
 - Native lists use exact child row dimensions through nested `SectionAdapter` instances. Child adapters can also prepare content on their own executors within the host’s two-item prefetch budget.
 - Native variable-size lists can seek catalogs beyond 65,536 rows using application-provided cumulative row sizes, including through nested section adapters.
+- Native collections honor Android overscroll modes at finite edges. Apps can supply their own edge effects and tune fling friction.
 
 ### Fixed
 

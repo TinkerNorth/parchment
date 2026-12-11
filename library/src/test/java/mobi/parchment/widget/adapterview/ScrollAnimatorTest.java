@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import android.content.Context;
 import androidx.test.core.app.ApplicationProvider;
@@ -33,6 +34,45 @@ public class ScrollAnimatorTest {
     private static final int TEN_MILLISECONDS_OF_SEEKING = 64;
 
     private final Context mContext = ApplicationProvider.getApplicationContext();
+
+    @Test
+    public void zeroNegativeAndNonfiniteFrictionLeaveThePlatformThrowUsable() {
+        final ScrollAnimator animator = new ScrollAnimator(mContext, HORIZONTAL);
+        for (final float value : new float[] {0, -1, Float.NaN, Float.POSITIVE_INFINITY}) {
+            assertThatIllegalArgumentException()
+                    .isThrownBy(new InvalidFriction(animator, value)::apply);
+        }
+        animator.flingBy(4800, 0);
+        assertThat(animator.getFinalOffset()).isPositive();
+    }
+
+    private static final class InvalidFriction {
+        private final ScrollAnimator mAnimator;
+        private final float mValue;
+
+        InvalidFriction(final ScrollAnimator animator, final float value) {
+            mAnimator = animator;
+            mValue = value;
+        }
+
+        void apply() {
+            mAnimator.setFlingFriction(mValue);
+        }
+    }
+
+    @Test
+    public void greaterFlingFrictionShortensTheThrowAndLeavesTheSeekCurveAlone() {
+        final ScrollAnimator low = new ScrollAnimator(mContext, VERTICAL);
+        final ScrollAnimator high = new ScrollAnimator(mContext, VERTICAL);
+        low.setFlingFriction(0.005f);
+        high.setFlingFriction(0.08f);
+        low.flingBy(0, 4800);
+        high.flingBy(0, 4800);
+        assertThat(high.getFinalOffset()).isPositive().isLessThan(low.getFinalOffset());
+        low.seekBy(400);
+        high.seekBy(400);
+        assertThat(high.getDuration()).isEqualTo(low.getDuration());
+    }
 
     @Test
     public void snapTo_takesOneHundredMillisecondsPerInchStretchedForDeceleration() {

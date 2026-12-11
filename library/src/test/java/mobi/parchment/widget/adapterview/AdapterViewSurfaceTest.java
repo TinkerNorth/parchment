@@ -11,9 +11,12 @@ import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
 import android.util.AttributeSet;
+import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EdgeEffect;
 import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +61,109 @@ public class AdapterViewSurfaceTest {
         mActivity = Robolectric.buildActivity(Activity.class).setup().get();
         mContent = new FrameLayout(mActivity);
         mActivity.setContentView(mContent);
+    }
+
+    @Test
+    public void outwardTouchPullsTheLeadingPhysicalEdgeAndReleasesOnCancel() {
+        final SurfaceListView vertical = listView(R.layout.surface_vertical_list_view, 20);
+        vertical.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        final EdgeRecorder recorder = new EdgeRecorder();
+        vertical.setEdgeEffectFactory(recorder);
+        edgeDrag(vertical, true, false);
+        assertThat(recorder.mEdges).containsExactly(Gravity.TOP);
+        assertThat(recorder.mEffect.mDistance).isBetween(0f, 1f).isPositive();
+        assertThat(recorder.mEffect.mReleases).isPositive();
+        assertThat(vertical.getChildAt(0).getTop()).isZero();
+        final SurfaceListView horizontal = listView(R.layout.surface_list_view, 20);
+        horizontal.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+        horizontal.setEdgeEffectFactory(recorder);
+        edgeDrag(horizontal, false, false);
+        assertThat(recorder.mEdges).containsExactly(Gravity.TOP, Gravity.LEFT);
+        assertThat(recorder.mEffect.mDistance).isPositive();
+    }
+
+    @Test
+    public void shortFiniteContentHonorsAlwaysIfScrollableAndNeverAndCircularHasNoEdge() {
+        final SurfaceListView shortList = listView(R.layout.surface_list_view, 1);
+        final EdgeRecorder recorder = new EdgeRecorder();
+        shortList.setEdgeEffectFactory(recorder);
+        shortList.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        edgeDrag(shortList, false, false);
+        shortList.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        edgeDrag(shortList, false, true);
+        final SurfaceListView circular = listView(R.layout.surface_circular_list_view, 4);
+        circular.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+        circular.setEdgeEffectFactory(recorder);
+        edgeDrag(circular, false, false);
+        assertThat(recorder.mEdges).isEmpty();
+        shortList.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
+        edgeDrag(shortList, false, true);
+        assertThat(recorder.mEdges).containsExactly(Gravity.RIGHT);
+        assertThat(recorder.mEffect.mDistance).isPositive();
+    }
+
+    private static void edgeDrag(final View view, final boolean vertical, final boolean trailing) {
+        final long time = android.os.SystemClock.uptimeMillis();
+        final int start = trailing ? 220 : 60;
+        final int end = trailing ? 60 : 220;
+        edgeTouch(view, time, time, MotionEvent.ACTION_DOWN, vertical, start);
+        edgeTouch(view, time, time + 40, MotionEvent.ACTION_MOVE, vertical, end);
+        edgeTouch(view, time, time + 60, MotionEvent.ACTION_CANCEL, vertical, end);
+    }
+
+    private static void edgeTouch(
+            final View view,
+            final long down,
+            final long now,
+            final int action,
+            final boolean vertical,
+            final int coordinate) {
+        final MotionEvent event =
+                MotionEvent.obtain(
+                        down,
+                        now,
+                        action,
+                        vertical ? 75 : coordinate,
+                        vertical ? coordinate : 75,
+                        0);
+        try {
+            view.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static final class EdgeRecorder implements CollectionEdgeEffectFactory {
+        private final List<Integer> mEdges = new ArrayList<>();
+        private RecordedEffect mEffect;
+
+        @Override
+        public EdgeEffect createEdgeEffect(final AbstractAdapterView<?, ?> host, final int edge) {
+            mEdges.add(edge);
+            mEffect = new RecordedEffect(host.getContext());
+            return mEffect;
+        }
+    }
+
+    private static final class RecordedEffect extends EdgeEffect {
+        private float mDistance;
+        private int mReleases;
+
+        RecordedEffect(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void onPull(final float distance, final float displacement) {
+            mDistance += distance;
+            super.onPull(distance, displacement);
+        }
+
+        @Override
+        public void onRelease() {
+            mReleases++;
+            super.onRelease();
+        }
     }
 
     @Test

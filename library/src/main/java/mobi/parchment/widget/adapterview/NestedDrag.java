@@ -60,6 +60,10 @@ final class NestedDrag {
         return mTouch.mGeneration;
     }
 
+    int releaseStretch(final int distance) {
+        return mView.edges().releaseStretch(distance, mObservedEvent);
+    }
+
     int afterPreScroll(final int distance) {
         final Touch touch = mTouch;
         mConsumed[0] = 0;
@@ -75,17 +79,23 @@ final class NestedDrag {
     void applyDrag(final int distance, final boolean nested) {
         final Touch touch = mTouch;
         final int applied = mView.layoutTouchDrag();
-        if (!nested || touch.mEnded) return;
+        if (touch.mEnded) return;
         final int consumed = clampConsumption(distance, applied);
         final int remainder = distance - consumed;
+        if (!nested) {
+            mView.edges().pull(remainder, mObservedEvent);
+            return;
+        }
         mOffset[0] = 0;
         mOffset[1] = 0;
-        mView.dispatchNestedScroll(
-                mVertical ? 0 : consumed,
-                mVertical ? consumed : 0,
-                mVertical ? 0 : remainder,
-                mVertical ? remainder : 0,
-                mOffset);
+        final boolean dispatched =
+                mView.dispatchNestedScroll(
+                        mVertical ? 0 : consumed,
+                        mVertical ? consumed : 0,
+                        mVertical ? 0 : remainder,
+                        mVertical ? remainder : 0,
+                        mOffset);
+        if (!dispatched && !touch.mEnded) mView.edges().pull(remainder, mObservedEvent);
         accumulateOffset(touch);
     }
 
@@ -128,8 +138,12 @@ final class NestedDrag {
         return true;
     }
 
-    boolean afterFlingLayout(final int applied) {
-        return mFling != null && mFling.afterLayout(applied);
+    boolean afterFlingLayout(final int offered, final int applied, final int velocity) {
+        if (mFling != null && mFling.mFrame)
+            return mFling.afterLayout(applied, mView.edges(), velocity);
+        if (velocity > 0)
+            mView.edges().absorb(offered - clampConsumption(offered, -applied), velocity);
+        return false;
     }
 
     /** A stream can end while an Android parent or scroll listener is handling its event. */
@@ -185,14 +199,18 @@ final class NestedDrag {
             animation.setDisplacement(-mRemaining);
         }
 
-        boolean afterLayout(final int applied) {
+        boolean afterLayout(final int applied, final CollectionEdges edges, final int velocity) {
             if (!mFrame) return false;
             mFrame = false;
             final int consumed = clampConsumption(mRemaining, -applied);
             final int remainder = mRemaining - consumed;
             final int taken = mParent.scroll(consumed, remainder);
             if (mStopped) return false;
-            if (remainder != clampConsumption(remainder, taken)) return true;
+            final int residual = remainder - clampConsumption(remainder, taken);
+            if (residual != 0) {
+                edges.absorb(residual, velocity);
+                return true;
+            }
             return mChildStopped && mOffered == consumed;
         }
     }

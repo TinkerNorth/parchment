@@ -60,6 +60,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private CollectionAccessibility mAccessibility;
     private NestedDrag mNestedDrag;
     private GenericScrollInput mGenericScroll;
+    private CollectionEdges mEdges;
     private boolean mKeyboardFocusable;
     private boolean mAutomaticFocus;
     private boolean mTouchFocusable;
@@ -93,6 +94,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         mNavigation = new CollectionNavigation(this, layout);
         mAccessibility = new CollectionAccessibility(this, layout);
+        mEdges = new CollectionEdges(this, layout.isVerticalScroll(), null);
         mNestedDrag = new NestedDrag(this, layout.isVerticalScroll());
         mGenericScroll = new GenericScrollInput(this, layout.isVerticalScroll());
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
@@ -223,6 +225,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void setSceneHost(final SceneHost host, final boolean passive) {
         if (passive != mPassive) {
+            mEdges.finish();
             cancelItemInteractions();
             cancelPrefetch();
             removeCallbacks(mAnimationFrameRunnable);
@@ -363,6 +366,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected void onDetachedFromWindow() {
         mGenericScroll.reset();
+        mEdges.finish();
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
         mNestedDrag.stopFling();
         cancelItemInteractions();
@@ -398,6 +402,32 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (isLayoutRequested()) return;
         layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
         invalidate();
+    }
+
+    /** Installs a factory for finite edges. Pass null to use the platform effect. */
+    public void setEdgeEffectFactory(final CollectionEdgeEffectFactory factory) {
+        mEdges.finish();
+        mEdges = new CollectionEdges(this, sceneLayout().isVerticalScroll(), factory);
+        invalidate();
+    }
+
+    /** Sets the positive platform friction coefficient for subsequent user flings. */
+    public void setFlingFriction(final float friction) {
+        mAdapterViewInitializer.getChildTouchListener().setFlingFriction(friction);
+    }
+
+    @Override
+    public void setOverScrollMode(final int mode) {
+        final int previous = getOverScrollMode();
+        super.setOverScrollMode(mode);
+        if (mode != previous && mEdges != null) {
+            mEdges.finish();
+            invalidate();
+        }
+    }
+
+    final CollectionEdges edges() {
+        return mEdges;
     }
 
     /** Retains up to this many detached, still-bound rows for immediate reuse on a reversal. */
@@ -477,6 +507,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setAdapter(final ADAPTER adapter) {
         mGenericScroll.reset();
+        mEdges.finish();
         final ShelfStateStore.Binding install = mInstallingShelfBinding;
         if (install != null && adapter == mInstallingShelfAdapter) {
             mInstallingShelfBinding = null;
@@ -597,7 +628,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setEnabled(final boolean enabled) {
-        if (!enabled) cancelItemInteractions();
+        if (!enabled) {
+            if (mEdges != null) mEdges.finish();
+            cancelItemInteractions();
+        }
         super.setEnabled(enabled);
     }
 
@@ -660,9 +694,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final AdapterAnimator.State stateDuringTheFrame = childTouchListener.getState();
 
         mNestedDrag.beforeFlingLayout(animation, stateDuringTheFrame);
+        final int offered = -animation.getDisplacement();
+        final int flingVelocity =
+                stateDuringTheFrame == AdapterAnimator.State.flinging
+                        ? childTouchListener.flingVelocity()
+                        : 0;
         final int frameDisplacement =
                 layOutCells(layoutManager, animation, left, top, right, bottom, movementFrame);
-        if (mNestedDrag.afterFlingLayout(frameDisplacement))
+        if (mNestedDrag.afterFlingLayout(offered, frameDisplacement, flingVelocity))
             childTouchListener.onAnimationStopped();
         childTouchListener.onFrameLaidOut();
         final AdapterAnimator.State state = childTouchListener.getState();
@@ -754,6 +793,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         super.dispatchDraw(canvas);
         cellDivider.draw(canvas, layoutManager);
         if (mPassive) canvas.restoreToCount(save);
+        else mEdges.draw(canvas);
     }
 
     @Override
@@ -914,6 +954,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     .getChildTouchListener()
                     .setIsChildConsumingTouch(handled && !mHandledOwnTouch);
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
+            mEdges.release();
             stopNestedScroll();
         }
         return true;
