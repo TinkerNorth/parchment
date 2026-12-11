@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native circular lists, grids and patterns can align the last and first items to the same reading line with `parchment_alignCircularItems`. The sample’s **Circular scroll** gallery centers its real cards across the seam.
+
 - The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
 
 - Native freely scrolling lists can follow appended messages within a configurable pixel distance of the previous end.
