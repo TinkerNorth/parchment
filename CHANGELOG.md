@@ -11,6 +11,8 @@ All notable changes to Parchment, newest first. The format follows
 
 - The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
 
+- The **Editable field notes** catalog example keeps each field’s draft, cursor and selection when its row is recycled or the screen is recreated. [Editable-row recipe](docs/ADAPTER_UPDATES.md#keep-editable-rows-by-field-id)
+
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
 
 - A screen can use `ShelfStateStore` to remember each horizontal shelf’s scroll offset, selection and focused control across row reuse and Activity recreation. The **Coastal shelves** example uses one store for six locations.
@@ -20,6 +22,11 @@ All notable changes to Parchment, newest first. The format follows
 - Patterned collections can restart their tile sequence at chapter boundaries with `setPatternChapterStarts` on `GridPatternView` and the RecyclerView `PatternLayoutManager`. The **Chapter mosaics** sample shows Winter’s opening tile staying featured as Autumn gains or loses a print.
 - Regular grids support per-item spans through `GridView.setSpanSizeLookup`. A section heading can fill the current row or column and a featured card can reserve several lanes in fixed or adaptive grids. The sample catalog includes **Featured prints**.
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
+- Native lists use exact child row dimensions through nested `SectionAdapter` instances. Child adapters can also prepare content on their own executors within the host’s two-item prefetch budget.
+
+### Fixed
+
+- A changed row now animates its new content when the same list snapshot also inserts, removes or moves items.
 
 ## [2.4.0] - 2026-12-03
 

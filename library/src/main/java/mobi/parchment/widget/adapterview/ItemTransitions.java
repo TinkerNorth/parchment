@@ -44,9 +44,7 @@ final class ItemTransitions extends AnimatorListenerAdapter
             final Origin origin = mOrigins.valueAt(index);
             final int target = update.mapPosition(mOrigins.keyAt(index));
             if (target >= 0) {
-                origin.mChanged |=
-                        update.payloadAt(target) != AdapterUpdate.UNCHANGED
-                                && !update.changesStructure();
+                origin.mChanged |= update.payloadAt(target) != AdapterUpdate.UNCHANGED;
                 next.put(target, origin);
             } else if (origin.mRow.getParent() == mView && visible(origin.mRow)) {
                 mRemoved.add(origin.mRow);

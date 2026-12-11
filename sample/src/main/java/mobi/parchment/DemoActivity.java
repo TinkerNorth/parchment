@@ -44,6 +44,8 @@ public final class DemoActivity extends Activity {
 
     private static final String STATE_EXTRA_AUTUMN_PRINT = "extraAutumnPrint";
     private static final String STATE_SHELVES = "coastalShelves";
+    private static final String STATE_FIELD_NOTES = "fieldNotes";
+    private FieldNotes mFieldNotes;
     private ChapterPrints mChapterPrints;
     private CoastalShelves mCoastalShelves;
     private Dialog mXmlDialog;
@@ -142,6 +144,7 @@ public final class DemoActivity extends Activity {
     @Override
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (mFieldNotes != null) outState.putBundle(STATE_FIELD_NOTES, mFieldNotes.saveState());
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
             outState.putBoolean(STATE_EXTRA_AUTUMN_PRINT, mChapterPrints.hasExtraPrint());
@@ -194,6 +197,13 @@ public final class DemoActivity extends Activity {
 
     private BaseAdapter createAdapter(
             final PlaygroundOptions options, final Preset preset, final Bundle state) {
+        if (preset == Preset.editableFieldNotes) {
+            mFieldNotes =
+                    FieldNotes.forCoast(
+                            getResources(),
+                            state == null ? null : state.getBundle(STATE_FIELD_NOTES));
+            return mFieldNotes;
+        }
         if (preset == Preset.coastalShelves) {
             mCoastalShelves =
                     new CoastalShelves(

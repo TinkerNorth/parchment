@@ -39,7 +39,8 @@ public class ListLayoutManager extends LayoutManager<View> {
         if (!(mViewGroup instanceof AdapterView)) return 0;
         final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
         if (adapter instanceof ItemExtentProvider)
-            return ((ItemExtentProvider) adapter).getItemExtentGeneration();
+            return ((ItemExtentProvider) adapter)
+                    .getItemExtentGeneration(mViewGroup, isVerticalScroll());
         if (adapter instanceof FixedItemExtentProvider)
             return ((FixedItemExtentProvider) adapter)
                     .getFixedItemExtent(mViewGroup, isVerticalScroll());

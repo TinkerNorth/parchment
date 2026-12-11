@@ -25,11 +25,21 @@ In a masonry gallery, changing one photo’s ratio can change which column later
 
 For justified rows, editing a photo’s dimensions may move it across a row boundary. Supply the updated ratio before notifying the adapter. [Justified photo rows](USAGE.md#justified-photo-rows)
 
+## Keep editable rows by field ID
+
+In the sample catalog, open **Editable field notes**, enter a note and select part of the text. Scroll the field offscreen, rotate the screen and return. The same field restores its draft and selection. A single cursor is a selection whose endpoints are equal.
+
+Give each field a persistent model ID and use it for both the adapter’s stable ID and the draft key. Store the text and the two selection offsets with that field. Keeping both endpoints in their original order preserves a selection extended backward. Parchment can restore the focused row and descendant from a stable-ID adapter. Android’s `AdapterView` saves its own hierarchy state and leaves the contents of adapter-created editors to the application.
+
+On a full row bind, detach the editor from its previous field before calling `setText` and `setSelection`. These calls can trigger the editor’s change callbacks. Clamp each restored offset independently to the displayed text length, then point those callbacks at the new field. On a repeat bind to the same, unchanged field, leave the current editor buffer in place. The example records text in `onTextChanged` and cursor-only changes in `onSelectionChanged`, including the superclass call that reports selection changes to accessibility. [Sample editor](../sample/src/main/java/mobi/parchment/FieldNoteEditor.java) · [Android text selection callbacks](https://developer.android.com/reference/android/widget/TextView#onSelectionChanged(int,%20int))
+
+Save the screen’s drafts by ID before recreation and supply them when creating the adapter. This also covers fields that have already scrolled away and fields whose adapter position has changed. The sample bounds the form at ten fields with 200 characters each and saves only nonempty drafts. For lengthy documents or a large form, persist edits in application storage and put just the information needed to reopen them into saved instance state. [Sample adapter and saved state](../sample/src/main/java/mobi/parchment/FieldNotes.java) · [Android guidance on saving UI state](https://developer.android.com/topic/libraries/architecture/views/saving-states-views)
+
 ## Asynchronous snapshots
 
 Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list. Each published snapshot retains its worker-built ID index for restoration and the next comparison. Its memory use is proportional to the number of rows.
 
-Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. The application controls the worker executor's lifetime.
+Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. With item animations enabled, a visible item can move and show its content change in the same transition while other items enter or leave. The application controls the worker executor's lifetime.
 
 ## Preparing expensive row content
 
@@ -39,7 +49,7 @@ Enable adjacent prefetch on the view and implement `ItemContentAdapter<K, V>` on
 2. From `prepareItemContent`, compute only from the captured input. Check the cancellation signal when work can be interrupted. Return an immutable result, such as Android's `PrecomputedText` with matching text metrics.
 3. In `bindPreparedItem`, use the supplied result to fully bind the recycled or new view on the UI thread. Set the same visual content, listeners, state and accessibility properties as in `getView`.
 
-Each host retains up to two outstanding inputs or completed results and schedules a single worker at a time. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
+Each host retains up to two outstanding inputs or completed results. Each participating child runs its predictions serially on its own executor. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
 
 ### Reusing expensive text across revisits
 
@@ -84,5 +94,9 @@ With `ViewTypeMode.SHARED`, reserve capacity for the largest child type count. E
 Each adapter instance may appear once in a composition tree. A nested `SectionAdapter` belongs to one parent until removed. Separate top-level compositions may use the same leaf adapter. The composite checks the whole tree before installing a section, including additions made inside an attached child.
 
 The combined row count must fit in a signed Java `int`. A section insertion that exceeds the limit leaves the tree unchanged. If a child’s own data update makes the composite oversized, its notification fails. Reduce the count or remove a section to return to a representable size. Observers receive a full refresh after recovery.
+
+A native list can use exact sizes from child adapters inside a `SectionAdapter`, including nested sections. Implement `FixedItemExtentProvider` for uniform rows or `ItemExtentProvider` for per-row dimensions. The list can jump directly through uniformly sized sections of any supported row count. Mixed sizes use the existing bounded extent index. A child with unknown dimensions uses measured scrolling.
+
+A child that implements `ItemContentAdapter` receives its local position and uses its own executor. Two children can use equal preparation keys independently. Removing a child retires its prepared content. Prepared rows follow the same isolated or shared view-type rules as ordinary rows.
 
 Observed composites index child section offsets. Unobserved composites read live child counts, including changes made while detached.

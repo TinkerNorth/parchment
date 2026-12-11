@@ -17,4 +17,9 @@ public interface ItemExtentProvider {
     default long getItemExtentGeneration() {
         return 0;
     }
+
+    /** Returns the current generation for this measurement environment. */
+    default long getItemExtentGeneration(final ViewGroup viewport, final boolean vertical) {
+        return getItemExtentGeneration();
+    }
 }
