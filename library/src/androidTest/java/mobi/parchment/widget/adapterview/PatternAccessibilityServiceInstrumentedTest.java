@@ -9,6 +9,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.UiAutomation;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -119,12 +120,18 @@ public final class PatternAccessibilityServiceInstrumentedTest {
     private static AccessibilityNodeInfo collection(final UiAutomation service)
             throws TimeoutException {
         service.waitForIdle(100, 5_000);
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull("active window", root);
-        final AccessibilityNodeInfo group = findCollection(root);
-        assertNotNull("service-visible collection", group);
-        assertTrue("collection is still attached", group.refresh());
-        return group;
+        final String app =
+                InstrumentationRegistry.getInstrumentation().getTargetContext().getPackageName();
+        final long deadline = SystemClock.uptimeMillis() + 5_000;
+        do {
+            final AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            if (root != null && android.text.TextUtils.equals(app, root.getPackageName())) {
+                final AccessibilityNodeInfo group = findCollection(root);
+                if (group != null && group.refresh()) return group;
+            }
+            SystemClock.sleep(16);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("No attached pattern collection in the active test window");
     }
 
     private static AccessibilityNodeInfo findCollection(final AccessibilityNodeInfo node) {
