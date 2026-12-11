@@ -112,8 +112,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build library + test APKs
-        run: ./gradlew :library:assembleDebug :library:assembleDebugAndroidTest
+      - name: Build library and consumer test APKs
+        run: |
+          ./gradlew :library:assembleDebug :library:assembleDebugAndroidTest
+          ./gradlew -p examples/compose lintDebug assembleDebugAndroidTest
 
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -137,6 +139,14 @@ jobs:
         with:
           name: instrumented-test-results
           path: library/build/reports/androidTests/
+          retention-days: 7
+
+      - name: Upload Compose consumer test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-consumer-test-results
+          path: examples/compose/build/reports/androidTests/
           retention-days: 7
 
   rehearsal:

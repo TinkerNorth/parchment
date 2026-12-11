@@ -202,11 +202,9 @@ public final class ShelfHistoryInstrumentedTest {
         final Gestures gestures = new Gestures(recycler);
         mActivity.getScenario().onActivity(gestures);
         assertTrue("Feed reached its first pre-draw", gestures.mPlaced.await(5, TimeUnit.SECONDS));
-        mActivity.getScenario().onActivity(new LocateDrag(gestures, true));
-        drag(gestures.mPoint, -136, 0);
+        drag(gestures, -136, 0);
         mActivity.getScenario().onActivity(new CheckDrag(gestures, true));
-        mActivity.getScenario().onActivity(new LocateDrag(gestures, false));
-        drag(gestures.mPoint, 0, -106);
+        drag(gestures, 0, -106);
         mActivity.getScenario().onActivity(new CheckDrag(gestures, false));
     }
 
@@ -237,37 +235,53 @@ public final class ShelfHistoryInstrumentedTest {
         }
     }
 
-    private static final class LocateDrag implements ActivityAction<Screen> {
+    private static final class StartDrag implements ActivityAction<Screen> {
         final Gestures mState;
-        final boolean mHorizontal;
+        final int mDx;
+        final int mDy;
+        long mDown;
 
-        LocateDrag(final Gestures state, final boolean horizontal) {
+        StartDrag(final Gestures state, final int dx, final int dy) {
             mState = state;
-            mHorizontal = horizontal;
+            mDx = dx;
+            mDy = dy;
         }
 
         @Override
         public void perform(final Screen screen) {
             final Feed feed = screen.mFeed;
-            final Shelf row = feed.visible(mHorizontal ? 101 : 202);
+            final boolean horizontal = mDx != 0;
+            final Shelf row = feed.visible(horizontal ? 101 : 202);
             assertNotNull(row);
             final Rect visible = new Rect();
             assertTrue(row.mShelf.getLocalVisibleRect(visible));
-            final int x = Math.min(visible.right - 8, visible.left + (mHorizontal ? 190 : 128));
-            final int y = Math.min(visible.bottom - 8, visible.top + (mHorizontal ? 44 : 66));
+            final int x = Math.min(visible.right - 8, visible.left + (horizontal ? 190 : 128));
+            final int y = Math.min(visible.bottom - 8, visible.top + (horizontal ? 44 : 66));
             assertTrue("Drag starts inside visible shelf", visible.contains(x, y));
             row.mShelf.getLocationInWindow(mState.mPoint);
             mState.mPoint[0] += x;
             mState.mPoint[1] += y;
             mState.mOuter = feed.outerViewport();
             mState.mHorizontal = viewport(row);
+            mDown = SystemClock.uptimeMillis();
+            final int[] start = mState.mPoint;
+            new WindowPointer(mDown, MotionEvent.ACTION_DOWN, start[0], start[1]).perform(screen);
+            // Cross touch slop before an instrumentation round trip can turn the drag into a hold.
+            new WindowPointer(
+                            mDown,
+                            MotionEvent.ACTION_MOVE,
+                            start[0] + mDx / 2f,
+                            start[1] + mDy / 2f)
+                    .perform(screen);
         }
     }
 
-    private void drag(final int[] start, final int dx, final int dy) {
-        final long down = SystemClock.uptimeMillis();
-        pointer(down, MotionEvent.ACTION_DOWN, start[0], start[1]);
-        for (int i = 1; i <= 12; i++) {
+    private void drag(final Gestures state, final int dx, final int dy) {
+        final StartDrag drag = new StartDrag(state, dx, dy);
+        mActivity.getScenario().onActivity(drag);
+        final int[] start = state.mPoint;
+        final long down = drag.mDown;
+        for (int i = 7; i <= 12; i++) {
             SystemClock.sleep(16);
             pointer(
                     down,
