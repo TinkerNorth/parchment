@@ -156,6 +156,7 @@ public final class DemoActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (mCoastalShelves != null) mCoastalShelves.close();
         mXmlDialog.dismiss();
         mScrollToDialog.dismiss();
         super.onDestroy();

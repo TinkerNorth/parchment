@@ -12,22 +12,32 @@ import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.SharedRowPool;
+import mobi.parchment.widget.adapterview.SharedRowPoolProvider;
 import mobi.parchment.widget.adapterview.ShelfStateStore;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
 final class CoastalShelves extends BaseAdapter {
     private final ShelfStateStore mState = new ShelfStateStore();
     private final Prints[] mShelves;
+    private final SharedRowPool mCards = new SharedRowPool(6);
 
     CoastalShelves(final Resources resources, final TextView status, final Bundle saved) {
         mState.restoreState(saved);
         final CoastAdapter photos = new CoastAdapter(resources, R.layout.coastal_shelf_print);
         mShelves =
                 new Prints[] {
-                    new Prints(101, 0, photos, status), new Prints(203, 1, photos, status),
-                    new Prints(307, 2, photos, status), new Prints(409, 3, photos, status),
-                    new Prints(503, 4, photos, status), new Prints(607, 5, photos, status)
+                    new Prints(101, 0, photos, status, mCards),
+                            new Prints(203, 1, photos, status, mCards),
+                    new Prints(307, 2, photos, status, mCards),
+                            new Prints(409, 3, photos, status, mCards),
+                    new Prints(503, 4, photos, status, mCards),
+                            new Prints(607, 5, photos, status, mCards)
                 };
+    }
+
+    void close() {
+        mCards.close();
     }
 
     Bundle saveState() {
@@ -71,17 +81,31 @@ final class CoastalShelves extends BaseAdapter {
     }
 
     private static final class Prints extends BaseAdapter
-            implements AdapterView.OnItemClickListener, View.OnClickListener {
+            implements AdapterView.OnItemClickListener,
+                    View.OnClickListener,
+                    SharedRowPoolProvider {
         private final long mId;
         private final int mScene;
         private final CoastAdapter mPhotos;
         private final TextView mStatus;
+        private final SharedRowPool mPool;
 
-        Prints(final long id, final int scene, final CoastAdapter photos, final TextView status) {
+        Prints(
+                final long id,
+                final int scene,
+                final CoastAdapter photos,
+                final TextView status,
+                final SharedRowPool pool) {
+            mPool = pool;
             mId = id;
             mScene = scene;
             mPhotos = photos;
             mStatus = status;
+        }
+
+        @Override
+        public SharedRowPool getSharedRowPool(final int type) {
+            return type == 0 ? mPool : null;
         }
 
         private int photoAt(final int crop) {
