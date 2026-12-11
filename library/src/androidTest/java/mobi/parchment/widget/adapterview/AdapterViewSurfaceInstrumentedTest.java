@@ -7,12 +7,19 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.os.ParcelFileDescriptor;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.SdkSuppress;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.harness.FixedSizeAdapter;
@@ -548,6 +555,60 @@ public final class AdapterViewSurfaceInstrumentedTest {
             throw new AssertionError("no child is on screen: " + children);
         }
         return highest;
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 35)
+    public void systemMouseAndRotaryScrollCommandsMoveRowsByThePlatformDistance()
+            throws IOException {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = attachList(60);
+        final InputTarget target = new InputTarget();
+        harness.apply(target);
+        final int start = rowOffset(harness.children());
+        systemInput(
+                "input mouse scroll "
+                        + target.mBounds.centerX()
+                        + " "
+                        + target.mBounds.centerY()
+                        + " --axis VSCROLL,-1");
+        assertEquals(start + target.mFactor, rowOffset(harness.children()));
+        systemInput("input rotaryencoder scroll --axis SCROLL,-1");
+        assertEquals(start + 2 * target.mFactor, rowOffset(harness.children()));
+    }
+
+    private static int rowOffset(final LaidOutChildren children) {
+        return children.adapterPosition(0) * ITEM_HEIGHT - children.top(0);
+    }
+
+    private static void systemInput(final String command) throws IOException {
+        final ParcelFileDescriptor output =
+                InstrumentationRegistry.getInstrumentation()
+                        .getUiAutomation()
+                        .executeShellCommand(command);
+        try (InputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
+            assertEquals("Unexpected output from " + command, -1, stream.read());
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    @androidx.annotation.RequiresApi(26)
+    private static final class InputTarget
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final Rect mBounds = new Rect();
+        private int mFactor;
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setFocusableInTouchMode(true);
+            assertTrue(view.requestFocus());
+            final int[] screen = new int[2];
+            view.getLocationOnScreen(screen);
+            assertTrue(view.getLocalVisibleRect(mBounds));
+            mBounds.offset(screen[0], screen[1]);
+            mFactor =
+                    (int) ViewConfiguration.get(view.getContext()).getScaledVerticalScrollFactor();
+            assertTrue(mFactor > 0);
+        }
     }
 
     private ParchmentViewHarness<ListView<BaseAdapter>> attachList(final int itemCount) {

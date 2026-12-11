@@ -124,7 +124,11 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: scripts/android-gates.sh instrumented
+          script: |
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell svc power stayon true
+            scripts/android-gates.sh instrumented
 
       - name: Upload instrumented test results
         if: always()
