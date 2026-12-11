@@ -27,6 +27,7 @@ dependencies {
     api(project(":library"))
     api(libs.recyclerview)
     implementation(libs.poolingcontainer)
+    testImplementation(libs.paging.runtime)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)

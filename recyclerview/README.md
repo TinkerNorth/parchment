@@ -70,6 +70,28 @@ supports finite data and nonnegative spacing. It uses AndroidX focus search,
 reports logical row and column spans for accessibility, and accepts standard
 RecyclerView adapters, including ListAdapter and ConcatAdapter.
 
+## Page remote data with placeholders
+
+Install a `PagingDataAdapter` on the same RecyclerView as `PatternLayoutManager`. Add AndroidX Paging to the consuming app and choose a version compatible with its minimum SDK. The native Parchment adapter views accept platform adapters; this example uses the optional RecyclerView bridge. [AndroidX Paging releases](https://developer.android.com/jetpack/androidx/releases/paging) · [PagingDataAdapter](https://developer.android.com/reference/androidx/paging/PagingDataAdapter)
+
+A countable `PagingSource` can return `itemsBefore` and `itemsAfter` with each page. With `PagingConfig.enablePlaceholders` enabled, `getItemCount()` includes those unloaded slots. Call `getItem(position)` when binding so scrolling can trigger page loads. A null item represents an unloaded slot at that position in the current generation. Give it a tile with the usual dimensions and clear the previous model’s text, image, enabled state and click action. Use `peek(position)` for inspection that should avoid triggering a load. [Paging configuration](https://developer.android.com/reference/androidx/paging/PagingConfig)
+
+Keep application selection, navigation and drafts under a loaded model’s own key. Implement `DiffUtil.ItemCallback.areItemsTheSame` with that key and compare the displayed content in `areContentsTheSame`. PagingDataAdapter rejects `setHasStableIds`. A placeholder has no known model key, and its position can change meaning on refresh. Once a real item arrives, rebind the tile and install actions for that item. [PagingDataAdapter identity contract](https://developer.android.com/reference/androidx/paging/PagingDataAdapter#setHasStableIds(boolean))
+
+```java
+@Override
+public void onBindViewHolder(final PrintHolder holder, final int position) {
+    final Print print = getItem(position);
+    if (print == null) {
+        holder.showPlaceholder();
+    } else {
+        holder.showPrint(print);
+    }
+}
+```
+
+Submit each `PagingData` generation in the screen’s lifecycle. A Java screen can observe `PagingLiveData.getLiveData(pager)` and call `adapter.submitData(owner.getLifecycle(), data)` from the observer. Observe `CombinedLoadStates` on the adapter. An initial refresh can show a loading or error panel. An append or prepend failure can show a retry control alongside the previously loaded rows. For empty results, check the refresh state and the loaded items in `adapter.snapshot().getItems()`; the slot count can include placeholders. With a `RemoteMediator`, inspect the source and mediator refresh states when the UI needs to distinguish cached data from a network refresh. Route Retry to `adapter.retry()`, which retries the failed load in its current generation. Use `adapter.refresh()` when the user requests a new snapshot. [Paging load states](https://developer.android.com/topic/libraries/architecture/paging/load-state) · [Working bridge test with a countable source](src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java)
+
 ## Using an AndroidX parent with a Parchment child
 
 Call `AndroidXNestedFling.install(parchmentView)` to let a typed nested-scrolling parent consume distance before and after each frame of a user fling. The child and parent share the available motion when the child reaches a finite edge. A page fling keeps its page target. A new drag, adapter replacement, disabled nested scrolling or a detached host closes the session. Use the core view's `setNestedFlingConnection(null)` to remove the bridge.
