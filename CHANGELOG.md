@@ -17,6 +17,10 @@ All notable changes to Parchment, newest first. The format follows
 - Regular grids support per-item spans through `GridView.setSpanSizeLookup`. A section heading can fill the current row or column and a featured card can reserve several lanes in fixed or adaptive grids. The sample catalog includes **Featured prints**.
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
 
+### Fixed
+
+- A changed row now animates its new content when the same list snapshot also inserts, removes or moves items.
+
 ## [2.4.0] - 2026-12-03
 
 ### Changed
