@@ -149,6 +149,29 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    protected int revealCellStart(final int position) {
+        final int proposed = policyCellStart(position, 0);
+        final PatternChapterIndex index = chapters();
+        if (getCellSpacing() < 0 || !index.hasPinnedHeaders() || position >= index.itemCount()) {
+            return proposed;
+        }
+        final PatternChapterIndex.Pixels pixels = measuredChapters(index, measuredPatternBreadth());
+        final long leading =
+                pixels.start(index.groupForPosition(position)) + getStartSizePadding() - proposed;
+        final PatternChapterIndex.PinnedHeader heading = pixels.pinnedHeaderAt(leading);
+        if (heading == null || heading.mPosition == position) return proposed;
+        final long occupied = heading.placedStart(leading) + heading.mExtent - leading;
+        final int inset = (int) Math.min(occupied, measuredViewport() - 1L);
+        return inset > 0 ? policyCellStart(position, inset) : proposed;
+    }
+
+    private int measuredViewport() {
+        return isVerticalScroll()
+                ? ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup)
+                : ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup);
+    }
+
+    @Override
     protected int policyCellStart(final int position, final int edgeFromPadding) {
         final PatternChapterIndex index = chapters();
         if (index.itemCount() == 0) return getStartSizePadding();
@@ -159,11 +182,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int inset = pixels.geometry(group).tile(bounded - index.first(group)).mStart;
             return getStartSizePadding() + edgeFromPadding - inset;
         }
-        final int viewport =
-                isVerticalScroll()
-                        ? ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup)
-                        : ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup);
-        final long offset = pixels.scrollForTile(bounded, edgeFromPadding, viewport);
+        final long offset = pixels.scrollForTile(bounded, edgeFromPadding, measuredViewport());
         final long start = getStartSizePadding() + pixels.start(group) - offset;
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, start));
     }
