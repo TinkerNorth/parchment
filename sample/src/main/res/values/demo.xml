@@ -57,4 +57,5 @@
         <item name="android:ellipsize">end</item>
     </style>
     <string name="demo_scroll_items">Current %1$s · Target %2$s · Settled %3$s</string>
+    <string name="demo_winter_opening">Return to Winter’s opening print</string>
 </resources>

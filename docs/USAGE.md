@@ -589,6 +589,40 @@ The name follows `AbsListView`, which `android.widget.AdapterView` does not
 declare, so as with `setOnScrollListener` nothing here overrides or shadows a
 platform method.
 
+### Seeking an item by ID
+
+A native `ListView`, `GridView` or `GridPatternView` with a stable-ID adapter
+can animate to an item using a reading line for this request. The following call
+places the leading edge of its cell one quarter of the way through the padded
+viewport. A grid aligns the row or column and a pattern aligns the whole group.
+
+```java
+boolean accepted = gallery.smoothScrollToItemId(savedPrintId, new SnapAlignment(.25, 0, 0));
+```
+
+Passing `null` uses the collection's current snap rule. A subsequent drag or
+position seek uses the collection's configured reading line. The seek respects
+finite bounds and the circular seam, follows the ID across notified edits and
+stops if the item disappears or the adapter is replaced. A touch or another
+accepted request can take over. The method returns `false` when the collection
+has no laid-out items, its adapter has no stable IDs, the ID is unknown or the
+user is dragging. An unknown ID leaves an accepted seek running. The host
+keeps its keyboard focus rules. A collection configured to select on snap
+selects the requested item when it lands.
+
+Adapters can implement `StableIdLookup` to resolve an ID in their own index.
+The host validates the indexed row and rechecks the target when the binding
+generation changes. Without an index it searches adapter order and uses the
+first match. Stable item IDs should identify distinct rows. In the sample’s
+**Chapter mosaics**, add an Autumn print and choose **Return to Winter’s
+opening print** to find the same Winter print at its new position.
+
+On RecyclerView, resolve the stable ID using the adapter’s current ID index,
+set the resulting target position on an AndroidX `LinearSmoothScroller`, and
+start it through the layout manager. Its `calculateDtToFit` hook can align the
+cell to a padded reading line. Re-resolve the ID after adapter mutations if
+the request should follow the same item.
+
 ## Scroll listener
 
 `setOnScrollListener` reports scrolling on all three views. It takes the shape
