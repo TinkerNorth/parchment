@@ -12,7 +12,7 @@ mkdir -p "$output"
 snapshot() {
   {
     adb shell date
-    adb shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=|mTopFocusedDisplayId=|mKeyguardShowing=|isStatusBarKeyguard='
+    adb shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=|mTopFocusedDisplayId=|mIsShowing=|interactiveState=INTERACTIVE_STATE_'
     adb shell dumpsys power | grep -E 'mWakefulness=|mStayOn=|Display Power: state='
   } > "$output/$1.txt" 2>&1 || true
 }
@@ -24,10 +24,19 @@ adb logcat -T 1 -v threadtime -b events -b main -b system \
   'notification_panel_revealed:I' 'notification_panel_hidden:I' 'am_anr:I' 'am_crash:I' \
   'InputDispatcher:W' '*:S' > "$output/timeline.log" 2>&1 &
 recorder=$!
+# A WindowManager focus request may never become an InputDispatcher window. Its result is
+# available in dumpsys input even on images that omit focus-enter events while tests run.
+adb shell 'while true; do
+  date "+%m-%d %T.%3N"
+  dumpsys input | sed -n "/^  FocusedApplications:/,/^  Pointer Capture Requested:/p; /name=.*mobi.parchment.test.*inputConfig=/p"
+  sleep 1
+done' > "$output/dispatch.log" 2>&1 &
+sampler=$!
 finish() {
   snapshot after
-  kill "$recorder" 2>/dev/null || true
+  kill "$recorder" "$sampler" 2>/dev/null || true
   wait "$recorder" 2>/dev/null || true
+  wait "$sampler" 2>/dev/null || true
 }
 trap finish EXIT
 snapshot before
