@@ -26,6 +26,7 @@ import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
 import androidx.annotation.RequiresApi;
+import java.util.ArrayList;
 import mobi.parchment.R;
 
 public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
@@ -794,6 +795,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cellDivider.draw(canvas, layoutManager);
         if (mPassive) canvas.restoreToCount(save);
         else mEdges.draw(canvas);
+    }
+
+    @Override
+    public void addChildrenForAccessibility(final ArrayList<View> children) {
+        if (!mPassive) super.addChildrenForAccessibility(children);
+    }
+
+    @Override
+    public void findViewsWithText(
+            final ArrayList<View> results, final CharSequence text, final int flags) {
+        // Accessibility's global text query walks visible views independently of importance.
+        if (!mPassive) super.findViewsWithText(results, text, flags);
     }
 
     @Override
