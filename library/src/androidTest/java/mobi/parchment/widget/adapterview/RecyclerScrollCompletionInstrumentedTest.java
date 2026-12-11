@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -39,6 +40,88 @@ public final class RecyclerScrollCompletionInstrumentedTest {
             throws InterruptedException {
         checkAxis(true);
         checkAxis(false);
+    }
+
+    @Test
+    public void aLateFrameStillLandsOnTheRequestedTileInBothAxes() throws InterruptedException {
+        checkLateFrame(true);
+        checkLateFrame(false);
+    }
+
+    private void checkLateFrame(final boolean vertical) throws InterruptedException {
+        final Setup gallery = new Setup(vertical);
+        mActivity.getScenario().onActivity(gallery);
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final LateFrame request = new LateFrame(gallery);
+        mActivity.getScenario().onActivity(request);
+        assertTrue(request.mFinished.await(8, TimeUnit.SECONDS));
+        assertTrue(request.mDelayed);
+        assertEquals(ScrollCompletion.Outcome.COMPLETED, request.mOutcome);
+        mActivity.getScenario().onActivity(new VerifyLateFrame(gallery));
+    }
+
+    private static final class LateFrame extends RecyclerView.OnScrollListener
+            implements ActivityScenario.ActivityAction<HarnessActivity>, ScrollCompletion {
+        private static final int POSITION = 19;
+        private final Setup mGallery;
+        private final CountDownLatch mFinished = new CountDownLatch(1);
+        private boolean mDelayed;
+        private ScrollCompletion.Outcome mOutcome;
+        private long mTileStart;
+
+        LateFrame(final Setup gallery) {
+            mGallery = gallery;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final View first = mGallery.mLayout.findViewByPosition(0);
+            final int extent = mGallery.mVertical ? first.getHeight() : first.getWidth();
+            mTileStart = (long) POSITION * (extent + 2);
+            mGallery.mHost.addOnScrollListener(this);
+            assertTrue(mGallery.mLayout.smoothScrollToPosition(POSITION, this));
+        }
+
+        @Override
+        public void onScrolled(final RecyclerView host, final int dx, final int dy) {
+            if (mGallery.mLayout.getScrollOffsetPixels() < mTileStart - 900) return;
+            host.removeOnScrollListener(this);
+            mDelayed = true;
+            // Delay this rendering frame long enough for an unchecked interim seek to cross the
+            // tile.
+            SystemClock.sleep(320);
+        }
+
+        @Override
+        public void onFinished(final ScrollCompletion.Outcome outcome) {
+            mOutcome = outcome;
+            mFinished.countDown();
+        }
+    }
+
+    private static final class VerifyLateFrame
+            implements ActivityScenario.ActivityAction<HarnessActivity> {
+        private final Setup mGallery;
+
+        VerifyLateFrame(final Setup gallery) {
+            mGallery = gallery;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            assertEquals(RecyclerView.SCROLL_STATE_IDLE, mGallery.mHost.getScrollState());
+            final View target = mGallery.mLayout.findViewByPosition(LateFrame.POSITION);
+            assertNotNull(target);
+            if (mGallery.mVertical) {
+                assertEquals(
+                        mGallery.mHost.getHeight() - mGallery.mHost.getPaddingBottom(),
+                        target.getBottom());
+            } else {
+                assertEquals(
+                        mGallery.mHost.getWidth() - mGallery.mHost.getPaddingRight(),
+                        target.getRight());
+            }
+        }
     }
 
     private void checkAxis(final boolean vertical) throws InterruptedException {
