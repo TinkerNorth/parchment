@@ -40,6 +40,39 @@ public class DemoScrollToTest {
     private static final String NO_POSITION = "";
 
     @Test
+    public void masonryCountsTheSameCoastalPrintOnlyOnceAfterSustainedVisibility() {
+        final ActivityController<DemoActivity> controller = controller(Preset.masonryPrints);
+        final DemoActivity activity = controller.get();
+        final AbstractAdapterView<?, ?> host = parchmentView(activity);
+        final TextView readout = activity.findViewById(R.id.demo_motion);
+        final Object attachment =
+                org.robolectric.util.ReflectionHelpers.getField(host, "mAttachInfo");
+        org.robolectric.util.ReflectionHelpers.setField(
+                attachment, "mWindowVisibility", View.VISIBLE);
+        host.requestLayout();
+        idleMainLooper();
+        assertThat(readout.getText().toString()).isEqualTo("Viewed 0 prints");
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(750));
+        final String initial = readout.getText().toString();
+        assertThat(initial).startsWith("Viewed ").isNotEqualTo("Viewed 0 prints");
+        host.scrollToPosition(12);
+        idleMainLooper();
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(750));
+        final String later = readout.getText().toString();
+        assertThat(later).isNotEqualTo(initial);
+        host.scrollToPosition(0);
+        idleMainLooper();
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(750));
+        assertThat(readout.getText().toString()).isEqualTo(later);
+        controller.recreate();
+        assertThat(
+                        ((TextView) controller.get().findViewById(R.id.demo_motion))
+                                .getText()
+                                .toString())
+                .isEqualTo(later);
+    }
+
+    @Test
     public void theAnimatedGoActionShowsTheRequestedPrintsOwnCompletion() {
         final DemoActivity activity = demo(Preset.viewPager);
         openScrollTo(activity);

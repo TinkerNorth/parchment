@@ -634,6 +634,16 @@ start it through the layout manager. Its `calculateDtToFit` hook can align the
 cell to a padded reading line. Re-resolve the ID after adapter mutations if
 the request should follow the same item.
 
+## Tile visibility and dwell
+
+Use `observeTileExposure(minimumFraction, dwellMillis, listener)` on a native collection. On AndroidX use `RecyclerTileExposure.observe(recyclerView, minimumFraction, dwellMillis, listener)`. Keep the returned `TileExposureSubscription` and close it when the consuming component stops observing.
+
+The main-thread listener receives `onTileEntered(tile)` after a bound item has continuously met its threshold. It receives `onTileExited(tile)` when the visible fraction falls below the threshold. A deadline rechecks geometry even if the viewport is idle. A zero threshold still requires positive area. Separate consumers can register different fractions and dwell times.
+
+`TileExposure` gives the adapter position, nullable stable ID, visible fraction, and a copy of the visible bounds in physical pixels relative to the host. The fraction is the area of the clipped tile divided by the full tile's area. Host padding, parent clipping, carousel crops and a Parchment pinned header affect it. The bounds describe axis-aligned tile geometry. A tile which leaves the viewport reports zero area on exit. This measure describes collection geometry and does not inspect the contents of unrelated application windows or artwork.
+
+Stable identities follow their tiles across adapter edits. A new adapter starts a new set of visits. Positional adapters start a new visit after a data change. A circular gallery can draw the same identity twice. Its greatest visible fraction counts once. The **Masonry prints** sample counts unique coastal prints that remain at least half visible for 600 ms and retains that count when the activity is recreated.
+
 ## Scroll listener
 
 `setOnScrollListener` reports scrolling on all three views. It takes the shape

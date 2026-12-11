@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Collections can report a tile’s clipped bounds, visible fraction and stable identity after a continuous dwell period. The Masonry prints catalog counts unique prints viewed for at least 600 ms.
 - Native collections and the patterned AndroidX layout manager can report one terminal outcome for each accepted animated scroll. The sample’s **Go to print** action displays the result of its request.
 
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.

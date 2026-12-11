@@ -48,6 +48,8 @@ For the terminal outcome of a single animated scroll, use `layout.smoothScrollTo
 
 Use `layout.scrollToPositionWithOffset(position, edge)` to place a tile at a signed pixel distance from the padded top or left. Finite content clamps the result. Read the committed `long` coordinate with `layout.getScrollOffsetPixels()` and check for `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` while geometry is unavailable. Use `recyclerView.scrollBy(dx, dy)` for a nudge, read its consumption from `onScrolled`, and call `recyclerView.stopScroll()` to interrupt motion.
 
+Use `RecyclerTileExposure.observe(recyclerView, .5, 600, listener)` to observe attached holder geometry and continuous dwell. It supports AndroidX layout managers and accounts for the patterned manager’s pinned header. Close the returned subscription with its screen or component. [Tile visibility and dwell](../docs/USAGE.md#tile-visibility-and-dwell)
+
 Keep the attached `PatternSnapHelper` if an indicator needs current, target and settled adapter positions. Read `helper.getScrollItemState()` in a RecyclerView scroll or layout callback. Programmatic smooth scrolling exposes the accepted target. A fling exposes its accepted group boundary. Pixel-only movement with an unknown destination reports `RecyclerView.NO_POSITION`. The settled item remains the previous resting group until motion ends. Calling `findTargetSnapPosition` to inspect a potential fling leaves the current snapshot unchanged. [Item state contract](../docs/USAGE.md#current-target-and-settled-items)
 
 Use `layoutManager.setPatternChapterStarts(4, 12)` to restart the first group at

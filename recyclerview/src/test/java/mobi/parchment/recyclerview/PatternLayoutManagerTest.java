@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.os.Parcelable;
 import android.os.SystemClock;
+import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -32,13 +33,17 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.OnTileExposureListener;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.TileExposure;
+import mobi.parchment.widget.adapterview.TileExposureSubscription;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper;
+import mobi.parchment.widget.adapterview.gridpatternview.RecyclerTileExposure;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 import org.junit.Test;
@@ -47,6 +52,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public final class PatternLayoutManagerTest {
@@ -483,6 +489,54 @@ public final class PatternLayoutManagerTest {
                     View.MeasureSpec.makeMeasureSpec(196, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(172, View.MeasureSpec.EXACTLY));
             mCollection.layout(0, 0, 196, 172);
+        }
+    }
+
+    @Test
+    public void tileExposureSubtractsTheRealPinnedHeadingFromBodyAreaOnBothAxes() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            final HeadingRows rows = new HeadingRows(30);
+            mountPinned(
+                    vertical,
+                    rows,
+                    new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48)));
+            final Object info = ReflectionHelpers.getField(mView, "mAttachInfo");
+            ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            scrollAlong(vertical, 24);
+            final View heading = mLayout.findViewByPosition(0);
+            final View body = mLayout.findViewByPosition(1);
+            final ExposureEvents events = new ExposureEvents();
+            final TileExposureSubscription watch =
+                    RecyclerTileExposure.observe(mView, 0, 0, events);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            final TileExposure bodyEvent = events.mTiles.get(1);
+            assertThat(bodyEvent).isNotNull();
+            final int edge = vertical ? heading.getBottom() : heading.getRight();
+            final int tileEnd = vertical ? body.getBottom() : body.getRight();
+            final int size = vertical ? body.getHeight() : body.getWidth();
+            assertThat(
+                            vertical
+                                    ? bodyEvent.getVisibleBounds().top
+                                    : bodyEvent.getVisibleBounds().left)
+                    .isEqualTo(edge);
+            assertThat(bodyEvent.getVisibleFraction()).isEqualTo((double) (tileEnd - edge) / size);
+            assertThat(events.mTiles.get(0).getVisibleFraction()).isEqualTo(1d);
+            watch.close();
+        }
+    }
+
+    private static final class ExposureEvents implements OnTileExposureListener {
+        private final SparseArray<TileExposure> mTiles = new SparseArray<>();
+
+        @Override
+        public void onTileEntered(final TileExposure tile) {
+            mTiles.put(tile.getPosition(), tile);
+        }
+
+        @Override
+        public void onTileExited(final TileExposure tile) {
+            mTiles.remove(tile.getPosition());
         }
     }
 

@@ -55,6 +55,8 @@ public final class DemoActivity extends Activity {
     private FieldNotes mFieldNotes;
     private static final String STATE_CONTACT_SHEET = "galleryContactSheet";
     private static final String STATE_MULTI_BROWSE = "carouselMultiBrowse";
+    private static final String STATE_VIEWED_PRINTS = "viewedCoastalPrints";
+    private ViewedPrints mViewedPrints;
     private CoastalCarousel mCoastalCarousel;
     private GallerySections mGallerySections;
     private ChapterPrints mChapterPrints;
@@ -130,6 +132,15 @@ public final class DemoActivity extends Activity {
                                     adapter.getCount()));
         }
         view.setAdapter(adapter);
+        if (preset == Preset.masonryPrints) {
+            mViewedPrints =
+                    new ViewedPrints(
+                            view,
+                            findViewById(R.id.demo_motion),
+                            savedInstanceState == null
+                                    ? null
+                                    : savedInstanceState.getLongArray(STATE_VIEWED_PRINTS));
+        }
         if (preset == Preset.pixelControls) {
             final ViewStub stub = findViewById(R.id.demo_pixel_controls);
             new PixelScrollControls(view, stub.inflate(), findViewById(R.id.demo_motion));
@@ -200,6 +211,7 @@ public final class DemoActivity extends Activity {
             outState.putBoolean(STATE_MULTI_BROWSE, mCoastalCarousel.multiBrowse());
         if (mGallerySections != null)
             outState.putBoolean(STATE_CONTACT_SHEET, mGallerySections.usesContactSheet());
+        if (mViewedPrints != null) outState.putLongArray(STATE_VIEWED_PRINTS, mViewedPrints.save());
         if (mSnapLine != null) outState.putBoolean(STATE_READING_LINE, mSnapLine.mQuarter);
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
@@ -212,6 +224,7 @@ public final class DemoActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (mViewedPrints != null) mViewedPrints.close();
         mXmlDialog.dismiss();
         mScrollToDialog.dismiss();
         super.onDestroy();

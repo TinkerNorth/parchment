@@ -218,7 +218,10 @@ public class AdapterViewManager {
     }
 
     Long getBoundId(final View view) {
-        if (view == null || !hasStableIds()) return null;
+        return view != null && hasStableIds() ? recordedId(view) : null;
+    }
+
+    Long recordedId(final View view) {
         final Entry entry = mAttached.get(view);
         return entry == null ? null : entry.mId;
     }

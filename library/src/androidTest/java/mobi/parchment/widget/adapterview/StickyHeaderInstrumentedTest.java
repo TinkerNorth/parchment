@@ -29,12 +29,15 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
+import mobi.parchment.widget.adapterview.gridpatternview.RecyclerTileExposure;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 import org.junit.Rule;
@@ -71,6 +74,81 @@ public final class StickyHeaderInstrumentedTest {
     @Test
     public void recyclerHorizontalHeaderRemainsInteractiveThroughPushOffAndReverse() {
         exercise(true, false);
+    }
+
+    @Test
+    public void dwellingBehindAPinnedHeadingUsesTheUncoveredBodyPixelsOnEachHostAndAxis()
+            throws InterruptedException {
+        for (final boolean recycler : new boolean[] {false, true}) {
+            for (final boolean vertical : new boolean[] {true, false}) {
+                final Gallery gallery = new Gallery(recycler, vertical);
+                mRule.getScenario().onActivity(gallery);
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                final WatchExposure watch = new WatchExposure(gallery);
+                mRule.getScenario().onActivity(watch);
+                assertTrue("body dwell", watch.mReady.await(4, TimeUnit.SECONDS));
+                mRule.getScenario().onActivity(new CheckExposure(watch));
+            }
+        }
+    }
+
+    private static final class WatchExposure
+            implements ActivityAction<HarnessActivity>, OnTileExposureListener {
+        private final Gallery mGallery;
+        private final CountDownLatch mReady = new CountDownLatch(1);
+        private TileExposureSubscription mWatch;
+        private TileExposure mTile;
+        private long mStart;
+        private long mElapsed;
+
+        WatchExposure(final Gallery gallery) {
+            mGallery = gallery;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mGallery.scrollTo(24);
+            mStart = SystemClock.uptimeMillis();
+            mWatch =
+                    mGallery.mRecycler != null
+                            ? RecyclerTileExposure.observe(mGallery.mRecycler, .1, 120, this)
+                            : mGallery.mNative.observeTileExposure(.1, 120, this);
+        }
+
+        @Override
+        public void onTileEntered(final TileExposure tile) {
+            if (tile.getPosition() != 1) return;
+            mTile = tile;
+            mElapsed = SystemClock.uptimeMillis() - mStart;
+            mReady.countDown();
+        }
+
+        @Override
+        public void onTileExited(final TileExposure tile) {}
+    }
+
+    private static final class CheckExposure implements ActivityAction<HarnessActivity> {
+        private final WatchExposure mCase;
+
+        CheckExposure(final WatchExposure watch) {
+            mCase = watch;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final Gallery gallery = mCase.mGallery;
+            final Rect body = gallery.bounds(1);
+            final Rect heading = gallery.bounds(0);
+            final Rect exposed = new Rect(body);
+            if (gallery.mVertical) exposed.top = heading.bottom;
+            else exposed.left = heading.right;
+            assertEquals(exposed, mCase.mTile.getVisibleBounds());
+            final double fraction =
+                    (double) exposed.width() * exposed.height() / (body.width() * body.height());
+            assertEquals(fraction, mCase.mTile.getVisibleFraction(), .000001);
+            assertTrue(mCase.mElapsed >= 120);
+            mCase.mWatch.close();
+        }
     }
 
     private void exercise(final boolean recycler, final boolean vertical) {

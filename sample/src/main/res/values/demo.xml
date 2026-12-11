@@ -71,4 +71,8 @@
     <string name="demo_seek_interrupted">Interrupted before print %1$d</string>
     <string name="demo_seek_replaced">Another scroll replaced the request for print %1$d</string>
     <string name="demo_seek_removed">Removed print %1$d</string>
+    <plurals name="viewed_coastal_prints">
+        <item quantity="one">Viewed %d print</item>
+        <item quantity="other">Viewed %d prints</item>
+    </plurals>
 </resources>

@@ -56,7 +56,7 @@
     <string name="gallery_use_contact_sheet">Use contact sheet</string>
     <string name="gallery_use_chapters">Use chapter layouts</string>
     <string name="preset_justified_prints_description">Prints share a height in each row. Resize the gallery to see which prints fit together.</string>
-    <string name="preset_masonry_prints_description">Browse coastal prints at their original proportions. Each print joins the shorter column.</string>
+    <string name="preset_masonry_prints_description">Coastal prints join the shorter column. Keep at least half of a print in view for 0.6 seconds to count it.</string>
     <string name="preset_adaptive_grid">Adaptive grid</string>
     <string name="preset_adaptive_grid_description">Resize the gallery to fit more or fewer columns of prints.</string>
     <string name="preset_featured_prints">Featured prints</string>
