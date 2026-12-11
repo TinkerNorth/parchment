@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/field_note_title"
+        style="@style/SuiteBody"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/coastal_note"
+        android:labelFor="@+id/field_note_text" />
+
+    <mobi.parchment.FieldNoteEditor
+        android:id="@id/field_note_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:hint="@string/field_note_hint"
+        android:inputType="textCapSentences|textMultiLine"
+        android:maxLength="200"
+        android:maxLines="3" />
+</LinearLayout>
