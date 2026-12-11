@@ -11,6 +11,7 @@ import android.widget.Button;
 import android.widget.TextView;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.IncrementalAdapter;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
 final class ChapterPrints extends IncrementalAdapter
@@ -28,6 +29,10 @@ final class ChapterPrints extends IncrementalAdapter
         mGrid = grid;
         mExtra = extra;
         mGrid.setPatternChapterStarts(winterStart());
+    }
+
+    void returnToWinterOpening() {
+        mGrid.smoothScrollToItemId(mPrints.getItemId(WINTER[0]), new SnapAlignment(.25, 0, 0));
     }
 
     boolean hasExtraPrint() {

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
@@ -116,6 +117,82 @@ public final class SmoothScrollToPositionInstrumentedTest {
                 "the target does not end at the view's end: " + after,
                 after.viewHeight(),
                 after.bottom(targetIndex));
+    }
+
+    @Test
+    public void stableIdSeekFollowsAnEditedAdapterAndRestoresTheConfiguredLineForTheNextSeek() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_settle_list_center,
+                        400,
+                        300);
+        final IndexedCards cards = new IndexedCards(context);
+        harness.setAdapter(cards);
+        harness.apply(new SeekAndInsert(cards));
+        assertEquals(80, harness.settle().topOfAdapterPosition(44));
+        assertEquals(2, cards.mTargetLookups);
+        harness.smoothScrollToPosition(15);
+        assertEquals(100, harness.settle().topOfAdapterPosition(15));
+    }
+
+    private static final class SeekAndInsert
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final IndexedCards mCards;
+
+        SeekAndInsert(final IndexedCards cards) {
+            mCards = cards;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            assertTrue(view.smoothScrollToItemId(333, new SnapAlignment(.25, 0, 5)));
+            mCards.mFirstId -= 11;
+            mCards.notifyDataSetChanged();
+        }
+    }
+
+    private static final class IndexedCards extends BaseAdapter implements StableIdLookup {
+        private final FixedSizeAdapter mRows;
+        private int mFirstId = 300;
+        private int mTargetLookups;
+
+        IndexedCards(final Context context) {
+            mRows = new FixedSizeAdapter(context, 100, MATCH_PARENT, 100);
+        }
+
+        @Override
+        public int getCount() {
+            return mRows.getCount();
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return getItemId(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return (long) mFirstId + position;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public int positionForStableId(final long id) {
+            if (id == 333) mTargetLookups++;
+            final long position = id - mFirstId;
+            return position >= 0 && position < getCount() ? (int) position : -1;
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            return mRows.getView(position, recycled, parent);
+        }
     }
 
     private static boolean isNotDrawn(final LaidOutChildren children, final int adapterPosition) {

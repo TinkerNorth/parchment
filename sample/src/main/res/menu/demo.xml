@@ -4,4 +4,8 @@
         android:id="@+id/demo_scroll_to"
         android:showAsAction="ifRoom|withText"
         android:title="@string/demo_scroll_to" />
+    <item
+        android:id="@+id/demo_winter_opening"
+        android:showAsAction="never"
+        android:title="@string/demo_winter_opening" />
 </menu>

@@ -67,6 +67,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected final List<Cell> mCells = new ArrayList<Cell>();
     private SnapPositionInterface<Cell> mSnapPositionInterface;
     private SnapAlignment mAlignment;
+    private SnapPositionInterface<Cell> mSeekLine;
     private boolean mAlignCircularItems;
     private int mAlignmentTarget = INVALID_POSITION;
     private int mAlignmentSize = -1;
@@ -2300,9 +2301,29 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getSizeInsidePadding(viewGroup);
     }
 
+    final void setSeekLine(final SnapAlignment alignment) {
+        final boolean bounded = !isCircular() && mLayoutManagerAttributes.scrollWithinContent();
+        mSeekLine = alignment == null ? null : alignment.strategy(bounded);
+    }
+
+    final void selectStableSeekTarget(final int position) {
+        if (isSnapToPosition()
+                && mLayoutManagerAttributes.selectOnSnap()
+                && isPositionDrawn(position)) {
+            selectPosition(position);
+            reportTheSelectionAtRest();
+        }
+    }
+
+    private int seekDistanceToCell(final int size, final Cell cell) {
+        return mSeekLine == null
+                ? getSnapToPixelDistance(size, cell)
+                : mSeekLine.getSnapToPixelDistance(this, mCells, size, cell);
+    }
+
     private int getScrollDistanceToADrawnCell(final int size, final long cellIndex) {
         final Cell cell = mCells.get((int) cellIndex);
-        return getSnapToPixelDistance(size, cell);
+        return seekDistanceToCell(size, cell);
     }
 
     private long getWayToAnUndrawnCell(final int size, final long cellIndex) {
@@ -2362,7 +2383,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private int getScrollDistanceExtrapolatedBeforeFirst(final int size, final long cellIndex) {
         final Cell firstCell = mCells.get(0);
-        final int firstDistance = getSnapToPixelDistance(size, firstCell);
+        final int firstDistance = seekDistanceToCell(size, firstCell);
         final int firstStart = getCellStart(firstCell);
         final int targetStart = getCellStartAtIndex(cellIndex);
         final int stepsBack = firstStart - targetStart;
@@ -2372,7 +2393,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int getScrollDistanceExtrapolatedAfterLast(final int size, final long cellIndex) {
         final int lastCellIndex = mCells.size() - 1;
         final Cell lastCell = mCells.get(lastCellIndex);
-        final int lastDistance = getSnapToPixelDistance(size, lastCell);
+        final int lastDistance = seekDistanceToCell(size, lastCell);
         final int lastStart = getCellStart(lastCell);
         final int targetStart = getCellStartAtIndex(cellIndex);
         final int stepsOn = lastStart - targetStart;

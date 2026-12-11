@@ -178,6 +178,7 @@ public final class DemoActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
         getMenuInflater().inflate(R.menu.demo, menu);
+        menu.findItem(R.id.demo_winter_opening).setVisible(mChapterPrints != null);
         if (mCoastalShelves != null)
             menu.findItem(R.id.demo_scroll_to).setTitle(R.string.coastal_go_to);
         return true;
@@ -210,6 +211,10 @@ public final class DemoActivity extends Activity {
     @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         if (UpIsBack.handles(this, item)) {
+            return true;
+        }
+        if (item.getItemId() == R.id.demo_winter_opening && mChapterPrints != null) {
+            mChapterPrints.returnToWinterOpening();
             return true;
         }
         final boolean isScrollTo = item.getItemId() == R.id.demo_scroll_to;
