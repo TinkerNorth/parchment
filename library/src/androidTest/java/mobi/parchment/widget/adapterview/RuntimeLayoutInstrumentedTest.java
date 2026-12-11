@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
@@ -122,9 +123,11 @@ public final class RuntimeLayoutInstrumentedTest {
             switchTo(gallery, gallery.diagonal(), service, 11, 1, 111, false);
             mActivity.getScenario().onActivity(new FocusPrint(gallery));
             switchTo(gallery, SectionLayout.grid(2), service, 5, 1, 111, true);
-            instrumentation.sendKeyDownUpSync(
-                    vertical ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_UP);
-            service.waitForIdle(100, 5000);
+            final int key = vertical ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_UP;
+            service.executeAndWaitForEvent(
+                    new PressDirection(instrumentation, key),
+                    RuntimeLayoutInstrumentedTest::neighborFocused,
+                    5000);
             final AccessibilityNodeInfo neighbor =
                     service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
             assertNotNull(neighbor);
@@ -132,6 +135,27 @@ public final class RuntimeLayoutInstrumentedTest {
         } finally {
             info.flags = flags;
             service.setServiceInfo(info);
+        }
+    }
+
+    private static boolean neighborFocused(final AccessibilityEvent event) {
+        if (event.getEventType() != AccessibilityEvent.TYPE_VIEW_FOCUSED) return false;
+        final AccessibilityNodeInfo source = event.getSource();
+        return source != null && TextUtils.equals("Open print 110", source.getContentDescription());
+    }
+
+    private static final class PressDirection implements Runnable {
+        private final Instrumentation mInstrumentation;
+        private final int mKey;
+
+        PressDirection(final Instrumentation instrumentation, final int key) {
+            mInstrumentation = instrumentation;
+            mKey = key;
+        }
+
+        @Override
+        public void run() {
+            mInstrumentation.sendKeyDownUpSync(mKey);
         }
     }
 
