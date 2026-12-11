@@ -285,9 +285,12 @@ public final class DemoActivity extends Activity {
         final int layout =
                 options.getViewKind().getCell(options.getOrientation()).getLayoutResourceId();
         final CoastAdapter prints = new CoastAdapter(getResources(), layout);
-        if (preset == Preset.pinnedGalleryTitles) {
-            return PinnedGallery.attach(
-                    prints, findViewById(R.id.parchment_view), findViewById(R.id.demo_status));
+        if (preset == Preset.pinnedGalleryTitles || preset == Preset.chapterFieldGuide) {
+            return GalleryChapters.attach(
+                    preset,
+                    prints,
+                    findViewById(R.id.parchment_view),
+                    findViewById(R.id.demo_status));
         }
         if (preset == Preset.gallerySections) {
             return GallerySections.attach(prints, findViewById(R.id.parchment_view));

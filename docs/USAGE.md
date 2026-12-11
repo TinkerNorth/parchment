@@ -107,6 +107,8 @@ A root view returned by any adapter can implement `mobi.parchment.widget.adapter
 
 In `onRowReleased()`, dispose resources owned by the view itself. Parchment releases these rows on final eviction, adapter replacement and host detachment. A disappearing row keeps its resources until its removal animation releases it.
 
+A Compose screen can embed the native collection with a stateful `AndroidView`. The [working Compose consumer](../examples/compose/README.md) keeps a separate reading position and selection for each shelf and restores them after Activity recreation.
+
 The optional `parchment-recyclerview` artifact provides `mobi.parchment.recyclerview.PooledRowLayout`. Return it as the adapter row with a pooling-aware view, such as a `ComposeView`, inside. The wrapper keeps descendant resources through typed reuse and dispatches AndroidX's subtree release when Parchment relinquishes the row.
 
 Choose the cleanup point according to who owns the resource.
@@ -361,6 +363,21 @@ Return `chapter` from the section lookup. Supply the heading and photos from one
 The title stays at the padded leading edge while its section scrolls past. Its own last occupied edge pushes it out, including when the following section has no title. An empty section occupies no space. A section with just a title occupies one heading band. The title keeps its adapter position, view type, focusable controls and click listeners. Accessibility services can identify it as a heading.
 
 Choose the scroll-axis extent in pixels for the current orientation and font size. **Pinned gallery titles** measures its styled button, places it above a two-column chapter and opens the chapter’s field notes when it is pressed. Native circular collections pin the heading for the current occurrence at the seam. Native negative spacing permits overlapping bands and keeps headings at their natural position.
+
+### Give a chapter a header, footer and background
+
+A chapter can use its first item as an in-flow heading and its last item as a full-breadth footer. Supply both as ordinary adapter rows. Their view types, IDs, click listeners and focusable descendants work the same way as those in the body. The **Chapter field guide** shows a title above six prints and a field-note button below them. The chapter background fills the two empty spaces beside its final pair of prints.
+
+```java
+final SectionLayout chapter = SectionLayout.grid(4)
+        .withHeader(titleHeightPx)
+        .withFooter(buttonHeightPx)
+        .withDecoration(paper);
+```
+
+Return this policy from the section lookup on a native patterned view or a RecyclerView patterned layout manager. Measure each end row in pixels for the current orientation. Each spans the cross axis and the body restarts at its own first slot. An empty chapter occupies no space. In a single-item chapter the header takes precedence when both ends are configured. A footer-only chapter may consist of just its button. Use `withPinnedHeader` to pin the header while retaining the footer.
+
+Implement `SectionDecoration.drawBackground` to draw behind the items or `drawOverlay` to draw above them. The host clips each callback to the visible part of the chapter, including gaps between its items and empty slots in its last band. The gap between chapters belongs to neither. An overlay leaves the visible pinned heading clear. `SectionDrawBounds` supplies a host-pixel rectangle and long content offsets. Invalidate the host to redraw after changing a drawable or paint. Native patterns with overlapping negative cell spacing keep their real headers and footers in flow and draw decorations with nonnegative spacing.
 
 ### Remember an independently scrolling shelf
 

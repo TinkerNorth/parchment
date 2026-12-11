@@ -48,7 +48,12 @@ public final class PlaygroundXml {
                     "\n"
                             + "<!-- Each section uses"
                             + " SectionLayout.grid(2).withPinnedHeader(titleHeightPx). -->");
-        if (preset == Preset.coastalShelves) {
+        if (preset == Preset.chapterFieldGuide) {
+            xml.append(
+                    "\n"
+                            + "<!-- The four-column chapter uses withHeader, withFooter and"
+                            + " withDecoration. -->");
+        } else if (preset == Preset.coastalShelves) {
             xml.append(
                     "\n<!-- Each row contains a horizontal ListView. CoastalShelves binds it"
                             + " to a stable shelf ID with ShelfStateStore.bind. -->");

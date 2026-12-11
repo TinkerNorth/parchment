@@ -15,6 +15,7 @@ case "${1:-}" in
     ;;
   instrumented)
     ./gradlew --console=plain :library:connectedDebugAndroidTest
+    ./gradlew --console=plain -p examples/compose connectedDebugAndroidTest
     ;;
   *) echo "Usage: $0 build|instrumented" >&2; exit 2 ;;
 esac
