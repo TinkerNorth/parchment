@@ -148,6 +148,13 @@ excluding cell spacing. The list can then calculate the destination of a large
 pixel move directly. Use the current viewport and configuration if the size
 depends on them. Return zero for variable or unknown sizes to use measured fill.
 
+A list with variable sizes can also use an existing application index. Implement
+`ItemExtentProvider.getItemExtentPrefix(exclusiveEnd, viewport, vertical)` to
+return the sum of the preceding row sizes. The host adds its own spacing. The
+method should query an existing summary and return −1 when unavailable. Change
+the extent generation if that summary changes. The viewport checks the sizes
+of measured rows and falls back to measured scrolling on a discrepancy.
+
 A `GridPatternView` derives its pixel index from the admitted definitions and
 the current breadth. Its groups keep their full logical bounds while individual
 tiles are attached as they intersect the viewport. A selected tile in a drawn
@@ -632,6 +639,18 @@ re-evaluates on attach, so it comes back showing the wrong one of the two
 (`aDataSetChangeWhileDetached_isPickedUpWhereAPlatformListViewMissesIt`). With
 no empty view set nothing touches the view's visibility, which is the
 framework's own guard.
+
+### Loading, an empty result, and retry
+
+Give the collection a sibling view for its empty state with `list.setEmptyView(message)`. Parchment switches their visibility as the adapter gains or loses items. The screen owns the request and its outcome. In the sample catalog, **Collection load states** lets you select a simulated response, load it and retry a failure. [Sample screen](../sample/src/main/java/mobi/parchment/CollectionLoadStatesActivity.java) · [Android empty-view contract](https://developer.android.com/reference/android/widget/AdapterView#setEmptyView(android.view.View))
+
+| Request | No loaded rows | Previously loaded rows |
+| --- | --- | --- |
+| In progress | Show loading text and a progress indicator. | Keep the adapter and its scroll position. Show a refresh indicator. |
+| Successful | Publish the result. An empty result shows the empty message. | Replace the rows with the successful result, including an empty result. |
+| Failed | Explain the failure and show a Retry button. | Keep the rows visible and show the failure and Retry beside them. |
+
+Keep the failed request’s parameters so Retry repeats that operation, even if the user has since changed controls for the next request. Disable duplicate submissions while a request is running. In a screen with an asynchronous data source, observe the latest request from a lifecycle-aware owner and display its current state after recreation. The sample saves the simulated response and attempt, cancels the departing screen’s timer, and resumes a pending attempt on the new screen. Its status text uses a polite accessibility live region, and Retry is a standard Android button.
 
 **Row gestures.** Call `setOnItemGestureListener(listener)` to enable drag
 and swipe for eligible rows. A long press picks up a row when

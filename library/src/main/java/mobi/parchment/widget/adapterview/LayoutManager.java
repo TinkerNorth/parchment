@@ -1703,10 +1703,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         final long nextStart = pixel + (prepend ? 1 : getCellSpacing());
         final int destination = findIndexedCell(nextStart, count);
+        final long destinationStart = getIndexedCellStart(destination);
+        if (origin < 0 || destinationStart < 0 || !measuredIndexIsValid()) return false;
         while (!mCells.isEmpty()) removeEdgeCell(mCells.size() - 1);
         mStartCellPosition = destination;
         // Finite overshoot still goes through the ordinary endpoint snap and stop path.
-        final long offset = getIndexedCellStart(destination) - pixel + edge;
+        final long offset = destinationStart - pixel + edge;
         mOffset = (int) Math.max(-Integer.MAX_VALUE / 2, Math.min(Integer.MAX_VALUE / 2, offset));
         mNextCellOffset = mOffset;
         mLayoutSize = 0;

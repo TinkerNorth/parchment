@@ -33,6 +33,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
     private static final int WIDTH = 160;
     private static final int HEIGHT = 192;
     private static final int ROWS = 4096;
+    private static final int LARGE_COUNT = 1_000_003;
     private static final int JUMP = 48_013;
     private static final int[] EXTENTS = {31, 70, 43, 19, 82};
 
@@ -44,16 +45,30 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         MEASURED,
         INDEXED,
         COMPOSITE,
-        ANDROIDX
+        ANDROIDX,
+        LARGE_ROWS,
+        LARGE_PREFIX
     }
 
     @Test
     public void matchedVariableRowsReportColdAndWarmPixelJumps() {
-        final Mode[] modes = Mode.values();
+        final Mode[] modes = {Mode.MEASURED, Mode.INDEXED, Mode.COMPOSITE, Mode.ANDROIDX};
         for (int round = 0; round < modes.length; round++) {
             for (int index = 0; index < modes.length; index++) {
                 final Mode mode = modes[(round + index) % modes.length];
                 mActivity.getScenario().onActivity(new Run(mode, round));
+            }
+        }
+    }
+
+    @Test
+    public void largeCatalogJumpsUseTheApplicationsExactPrefixWithoutBuildingARowArray() {
+        final Mode[] modes = {Mode.LARGE_ROWS, Mode.LARGE_PREFIX};
+        for (int round = 0; round < modes.length; round++) {
+            for (int index = 0; index < modes.length; index++) {
+                mActivity
+                        .getScenario()
+                        .onActivity(new Run(modes[(round + index) % modes.length], round));
             }
         }
     }
@@ -63,12 +78,14 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         private int mCreates;
         private int mMeasures;
         private int mMetadata;
+        private int mPrefixes;
 
         void reset() {
             mBinds = 0;
             mCreates = 0;
             mMeasures = 0;
             mMetadata = 0;
+            mPrefixes = 0;
         }
     }
 
@@ -117,6 +134,8 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         }
 
         private BaseAdapter rows() {
+            if (mMode == Mode.LARGE_ROWS) return new KnownRows(mCounts, LARGE_COUNT);
+            if (mMode == Mode.LARGE_PREFIX) return new PrefixRows(mCounts);
             if (mMode == Mode.MEASURED) return new Rows(mCounts);
             if (mMode == Mode.INDEXED) return new KnownRows(mCounts, ROWS);
             final int split = EXTENTS.length * 100;
@@ -158,12 +177,20 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                             + mCounts.mMeasures
                             + ",\"metadata\":"
                             + mCounts.mMetadata
+                            + ",\"prefix_queries\":"
+                            + mCounts.mPrefixes
                             + ",\"elapsed_ns\":"
                             + elapsed
                             + ",\"ui_cpu_ns\":"
                             + cpu
                             + "}");
-            if (mMode == Mode.INDEXED || mMode == Mode.COMPOSITE) {
+            if (mMode == Mode.LARGE_PREFIX) {
+                assertTrue(
+                        "prefix queries: " + mCounts.mPrefixes,
+                        mCounts.mPrefixes > 0 && mCounts.mPrefixes < 128);
+                assertTrue("visible binds: " + mCounts.mBinds, mCounts.mBinds <= visible + 2);
+                assertEquals(0, mCounts.mMetadata);
+            } else if (mMode == Mode.INDEXED || mMode == Mode.COMPOSITE) {
                 assertTrue(mCounts.mBinds <= visible + 2);
                 assertEquals(phase.equals("cold_forward") ? ROWS : 0, mCounts.mMetadata);
             } else {
@@ -262,7 +289,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         }
     }
 
-    private static final class KnownRows extends Rows implements ItemExtentProvider {
+    private static class KnownRows extends Rows implements ItemExtentProvider {
         private final int mCount;
 
         KnownRows(final Counters counts, final int count) {
@@ -280,6 +307,23 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                 final int position, final ViewGroup viewport, final boolean vertical) {
             mCounts.mMetadata++;
             return extent(position);
+        }
+    }
+
+    private static final class PrefixRows extends KnownRows {
+        PrefixRows(final Counters counts) {
+            super(counts, LARGE_COUNT);
+        }
+
+        @Override
+        public long getItemExtentPrefix(
+                final int end, final ViewGroup viewport, final boolean vertical) {
+            mCounts.mPrefixes++;
+            long total = 0;
+            for (final int extent : EXTENTS) total += extent;
+            long result = total * (end / EXTENTS.length);
+            for (int index = 0; index < end % EXTENTS.length; index++) result += EXTENTS[index];
+            return result;
         }
     }
 

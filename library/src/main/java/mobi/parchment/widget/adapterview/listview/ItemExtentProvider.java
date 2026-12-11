@@ -13,6 +13,16 @@ public interface ItemExtentProvider {
      */
     int getItemExtent(int position, ViewGroup viewport, boolean vertical);
 
+    /**
+     * Returns the exact sum of item extents before exclusiveEnd, excluding spacing, or -1 when
+     * unavailable. Supply an existing prefix or section index that can answer without scanning
+     * rows. Return zero at the start and change the extent generation when the index changes.
+     */
+    default long getItemExtentPrefix(
+            final int exclusiveEnd, final ViewGroup viewport, final boolean vertical) {
+        return -1L;
+    }
+
     /** Change this value when size metadata changes without an adapter notification. */
     default long getItemExtentGeneration() {
         return 0;

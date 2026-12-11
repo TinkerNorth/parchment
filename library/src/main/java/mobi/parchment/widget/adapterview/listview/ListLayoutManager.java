@@ -73,21 +73,27 @@ public class ListLayoutManager extends LayoutManager<View> {
     private boolean prepareVariableIndex(final ItemExtentProvider provider) {
         mItemStep = 0;
         final int count = getCellCount();
-        if (count > ItemExtentIndex.MAX_ROWS) return false;
         for (int index = 0; index < mCells.size(); index++) {
             if (mCells.get(index).isLayoutRequested()) {
                 invalidatePixelIndex();
                 return false;
             }
         }
-        if (mExtents == null || !mExtents.matches(provider, count, this)) {
-            mExtents = new ItemExtentIndex(provider, count, this, mViewGroup);
+        final ItemExtentIndex previous = mExtents;
+        if (previous == null || !previous.matches(provider, count, this)) {
+            if (previous != mExtents) return false;
+            invalidatePixelIndex();
+            final ItemExtentIndex fresh = new ItemExtentIndex(provider, count, this, mViewGroup);
+            mExtents = fresh;
+            fresh.build();
         }
-        for (int index = 0; index < mCells.size(); index++) {
+        final ItemExtentIndex current = mExtents;
+        if (current == null || !current.isKnown()) return false;
+        for (int index = 0; index < mCells.size() && current.isKnown(); index++) {
             final View row = mCells.get(index);
-            mExtents.observe(getPosition(row), getCellSize(row));
+            current.observe(getPosition(row), getCellSize(row));
         }
-        return mExtents.isKnown();
+        return current.isKnown();
     }
 
     @Override
@@ -97,12 +103,14 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected void invalidatePixelIndex() {
+        if (mExtents != null) mExtents.retire();
         mExtents = null;
     }
 
     @Override
     protected long getIndexedCellStart(final int cell) {
-        return mItemStep == 0 ? mExtents.start(cell) : cell * mItemStep;
+        if (mItemStep != 0) return cell * mItemStep;
+        return mExtents == null ? -1 : mExtents.start(cell);
     }
 
     @Override

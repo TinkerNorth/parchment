@@ -11,7 +11,10 @@ import android.view.ViewGroup;
 final class ItemExtentIndex {
     static final int MAX_ROWS = 65_536;
     private final ItemExtentProvider mProvider;
-    private final long mGeneration;
+    private final boolean mVertical;
+    private long mGeneration;
+    private long mTotal = -1;
+    private boolean mRetired;
     private final int mCount;
     private final ViewGroup mViewport;
     private final int mWidthSpec;
@@ -30,7 +33,7 @@ final class ItemExtentIndex {
             final ListLayoutManager layout,
             final ViewGroup viewport) {
         mProvider = provider;
-        mGeneration = provider.getItemExtentGeneration(viewport, layout.isVerticalScroll());
+        mVertical = layout.isVerticalScroll();
         mCount = count;
         mWidthSpec = layout.getWidthMeasureSpec();
         mHeightSpec = layout.getHeightMeasureSpec();
@@ -46,11 +49,24 @@ final class ItemExtentIndex {
         mLayoutDirection = viewport.getLayoutDirection();
         mConfiguration = new Configuration(viewport.getResources().getConfiguration());
         mSpacing = layout.getCellSpacing();
-        final long[] starts = new long[count + 1];
-        for (int position = 0; position < count; position++) {
-            final int extent =
-                    provider.getItemExtent(position, viewport, layout.isVerticalScroll());
-            if (extent <= 0) return;
+    }
+
+    void build() {
+        mGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
+        if (mRetired) return;
+        final long total = mProvider.getItemExtentPrefix(mCount, mViewport, mVertical);
+        if (mRetired) return;
+        if (total >= mCount && total <= (long) mCount * Integer.MAX_VALUE) {
+            if (mProvider.getItemExtentPrefix(0, mViewport, mVertical) == 0 && !mRetired) {
+                mTotal = total;
+                return;
+            }
+        }
+        if (mRetired || mCount > MAX_ROWS) return;
+        final long[] starts = new long[mCount + 1];
+        for (int position = 0; position < mCount; position++) {
+            final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
+            if (extent <= 0 || mRetired) return;
             starts[position + 1] = starts[position] + extent + mSpacing;
         }
         mStarts = starts;
@@ -75,16 +91,40 @@ final class ItemExtentIndex {
     }
 
     void observe(final int position, final int extent) {
-        if (mStarts == null) return;
-        final long step = mStarts[position + 1] - mStarts[position];
-        if (step - mSpacing != extent) mStarts = null;
+        if (!isKnown()) return;
+        if (position < 0
+                || position >= mCount
+                || start(position + 1) - start(position) - mSpacing != extent) {
+            mStarts = null;
+            mTotal = -1;
+        }
     }
 
     boolean isKnown() {
-        return mStarts != null;
+        return !mRetired && (mStarts != null || mTotal >= 0);
     }
 
     long start(final int cell) {
-        return mStarts[cell];
+        if (mRetired) return -1;
+        if (mStarts != null) return mStarts[cell];
+        if (mTotal < 0) return -1;
+        final long prefix =
+                cell == mCount
+                        ? mTotal
+                        : cell == 0 ? 0 : mProvider.getItemExtentPrefix(cell, mViewport, mVertical);
+        final int remaining = mCount - cell;
+        if (mRetired
+                || prefix < cell
+                || prefix > (long) cell * Integer.MAX_VALUE
+                || prefix > mTotal - remaining
+                || mTotal - prefix > (long) remaining * Integer.MAX_VALUE) {
+            mTotal = -1;
+            return -1;
+        }
+        return prefix + (long) cell * mSpacing;
+    }
+
+    void retire() {
+        mRetired = true;
     }
 }

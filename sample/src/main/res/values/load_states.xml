@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="load_title">Collection load states</string>
+    <string name="load_description">Choose a simulated response, load prints and retry a failed request.</string>
+    <string name="load_response_label">Simulated response</string>
+    <string-array name="load_responses">
+        <item>Coastal prints</item>
+        <item>Empty collection</item>
+        <item>Fail once, then return prints</item>
+    </string-array>
+    <string name="load_request">Load collection</string>
+    <string name="load_retry">Retry</string>
+    <string name="load_empty">No prints in this collection.</string>
+    <string name="load_loading">Loading the collection…</string>
+    <string name="load_failed">Couldn’t load the collection.</string>
+    <string name="load_refreshing">Refreshing the displayed prints…</string>
+    <string name="load_refresh_failed">Couldn’t refresh. Showing the previous prints.</string>
+</resources>
