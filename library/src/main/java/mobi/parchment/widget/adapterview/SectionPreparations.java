@@ -57,21 +57,18 @@ final class SectionPreparations
     }
 
     static final class Input<K, V> {
-        private final SectionAdapter mRoot;
-        private final long mTopology;
+        private final SectionAdapter.Topology mTopology;
         private final Object mSection;
         private final ItemContentAdapter<K, V> mAdapter;
         private final int mLocal;
         private final K mKey;
 
         private Input(
-                final SectionAdapter root,
-                final long topology,
+                final SectionAdapter.Topology topology,
                 final Object section,
                 final ItemContentAdapter<K, V> adapter,
                 final int local,
                 final K key) {
-            mRoot = root;
             mTopology = topology;
             mSection = section;
             mAdapter = adapter;
@@ -80,19 +77,22 @@ final class SectionPreparations
         }
 
         static <K, V> Input<K, V> capture(
-                final SectionAdapter root,
-                final long topology,
+                final SectionAdapter.Topology topology,
                 final Object section,
                 final ItemContentAdapter<K, V> adapter,
                 final int local,
                 final int width,
                 final int height) {
             final K key = adapter.getItemPreparationKey(local, width, height);
-            return key == null ? null : new Input<>(root, topology, section, adapter, local, key);
+            return key == null ? null : new Input<>(topology, section, adapter, local, key);
+        }
+
+        boolean isCurrent() {
+            return mTopology.isCurrent();
         }
 
         boolean belongsTo(final Object section, final int local) {
-            return mSection == section && mLocal == local && mRoot.hasTopology(mTopology);
+            return mSection == section && mLocal == local;
         }
 
         private Result<V> prepare(final CancellationSignal cancellation) {
