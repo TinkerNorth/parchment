@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -72,6 +73,11 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         mOpen = mOpen == print ? NONE : print;
         if (previous != NONE) mPrints.notifyItemRangeChanged(mOrder.indexOf(previous), 1, null);
         if (mOpen != NONE) mPrints.notifyItemRangeChanged(mOrder.indexOf(mOpen), 1, null);
+        // Changing the available buttons also changes the custom actions on their parent row.
+        final View list = findViewById(R.id.parchment_view);
+        list.getParent()
+                .notifySubtreeAccessibilityStateChanged(
+                        list, list, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
     }
 
     private void archive(final int position) {

@@ -36,7 +36,8 @@ public final class ArchivePrintsTest {
                 row.<android.widget.TextView>findViewById(R.id.archive_print_title)
                         .getText()
                         .toString();
-        assertThat(action(row, "Show actions for " + title)).isEqualTo(mobi.parchment.R.id.parchment_swipe_start);
+        assertThat(action(row, "Show actions for " + title))
+                .isEqualTo(mobi.parchment.R.id.parchment_swipe_start);
         assertThat(row.performAccessibilityAction(mobi.parchment.R.id.parchment_swipe_start, null))
                 .isTrue();
         assertThat(row.findViewById(R.id.archive_confirm).getVisibility()).isEqualTo(View.VISIBLE);
@@ -46,7 +47,8 @@ public final class ArchivePrintsTest {
         list = layout(screen.get());
         assertThat(list.getItemIdAtPosition(2)).isEqualTo(key);
         row = list.getChildAt(2);
-        assertThat(action(row, "Hide actions for " + title)).isEqualTo(mobi.parchment.R.id.parchment_swipe_end);
+        assertThat(action(row, "Hide actions for " + title))
+                .isEqualTo(mobi.parchment.R.id.parchment_swipe_end);
         row.findViewById(R.id.archive_confirm).performClick();
         assertThat(list.getCount()).isEqualTo(count - 1);
         final long neighbor = list.getItemIdAtPosition(2);
