@@ -144,6 +144,62 @@ public final class RecyclerParallaxViewTest {
     }
 
     @Test
+    public void aRemovalListenerCanInstallANewForegroundBeforeTheOriginalPairIsCleared() {
+        mount(true, false);
+        final RecyclerView replacement = new RecyclerView(mActivity);
+        mStage.setOnHierarchyChangeListener(new ReplaceOnChange(mStage, mRecycler, replacement));
+        mStage.setPlanes(null, null);
+        assertThat(mStage.getChildCount()).isOne();
+        assertThat(mStage.getChildAt(0)).isSameAs(replacement);
+        assertThat(mBackground.getParent()).isNull();
+        assertThat(mRecycler.getParent()).isNull();
+    }
+
+    @Test
+    public void aBackgroundAdditionListenerCanReplaceThePendingForeground() {
+        mount(true, false);
+        mStage.setPlanes(null, null);
+        final RecyclerView replacement = new RecyclerView(mActivity);
+        mStage.setOnHierarchyChangeListener(new ReplaceOnChange(mStage, mBackground, replacement));
+        mStage.setPlanes(mBackground, mRecycler);
+        assertThat(mStage.getChildCount()).isOne();
+        assertThat(mStage.getChildAt(0)).isSameAs(replacement);
+        assertThat(mBackground.getParent()).isNull();
+        assertThat(mRecycler.getParent()).isNull();
+    }
+
+    private static final class ReplaceOnChange implements ViewGroup.OnHierarchyChangeListener {
+        private final RecyclerParallaxView mStage;
+        private final View mTrigger;
+        private final RecyclerView mReplacement;
+
+        ReplaceOnChange(
+                final RecyclerParallaxView stage,
+                final View trigger,
+                final RecyclerView replacement) {
+            mStage = stage;
+            mTrigger = trigger;
+            mReplacement = replacement;
+        }
+
+        @Override
+        public void onChildViewAdded(final View parent, final View child) {
+            replace(child);
+        }
+
+        @Override
+        public void onChildViewRemoved(final View parent, final View child) {
+            replace(child);
+        }
+
+        private void replace(final View child) {
+            if (child != mTrigger) return;
+            mStage.setOnHierarchyChangeListener(null);
+            mStage.setPlanes(null, mReplacement);
+        }
+    }
+
+    @Test
     public void keyCallbacksCanWithdrawTheForegroundAndAReplacementStartsCleanly() {
         mount(true, false);
         mCards.mOnKey = new RemovePlanes(mStage);

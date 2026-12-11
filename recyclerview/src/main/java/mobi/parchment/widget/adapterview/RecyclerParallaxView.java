@@ -23,7 +23,8 @@ public final class RecyclerParallaxView extends ParallaxStage {
     private RecyclerView mRecycler;
     private RecyclerView.Adapter<?> mWatched;
     private ViewTreeObserver mTree;
-    private long mRevision, mInstall;
+    private long mRevision;
+    private Installation mInstallation = new Installation();
     private boolean mDetached;
 
     public RecyclerParallaxView(final Context context) {
@@ -55,15 +56,21 @@ public final class RecyclerParallaxView extends ParallaxStage {
             validateForeground(background, foreground);
             checkParent(foreground);
         }
-        final long install = ++mInstall;
+        mInstallation.mCurrent = false;
+        final Installation installation = new Installation();
+        mInstallation = installation;
         for (int i = getChildCount() - 1; i >= 0; i--) {
             final View child = getChildAt(i);
             if (child != background && child != foreground) removeView(child);
-            if (install != mInstall) return;
+            if (!installation.mCurrent) return;
         }
         if (background != null && background.getParent() != this) addView(background, 0);
-        if (install != mInstall) return;
+        if (!installation.mCurrent) return;
         if (foreground != null && foreground.getParent() != this) addView(foreground);
+    }
+
+    private static final class Installation {
+        boolean mCurrent = true;
     }
 
     private static void checkThread() {
