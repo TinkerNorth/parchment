@@ -246,14 +246,43 @@ public final class SectionDecorationPaintTest {
         assertThat(pixel(draw(), 60, 70)).isZero();
     }
 
+    @Test
+    public void rebuildingBothVisibleSectionsInsideAPaintCallbackEndsThatDrawPass() {
+        final ClearingDecoration first = new ClearingDecoration();
+        final SectionLayout old = SectionLayout.rows().withHeader(20).withDecoration(first);
+        mAlbum.mCount = 1;
+        open(true, old, false);
+        mHost.setSectionLayoutLookup(new Policies(mAlbum, old, old));
+        layout();
+        first.mHost = mHost;
+        first.mAfterClear = this::reinstallSections;
+        draw();
+        assertThat(first.mBackgrounds).isOne();
+        assertThat(mTreatment.mBackgrounds).isZero();
+        draw();
+        assertThat(mTreatment.mBackgrounds).isEqualTo(2);
+    }
+
+    private void reinstallSections() {
+        final SectionLayout current =
+                SectionLayout.rows().withHeader(20).withDecoration(mTreatment);
+        mHost.setAdapter(mSections);
+        mHost.setSectionLayoutLookup(new Policies(mAlbum, current, current));
+        layout();
+    }
+
     private static final class ClearingDecoration implements SectionDecoration {
         int mBackgrounds, mOverlays;
         GridPatternView<Adapter> mHost;
+        Runnable mAfterClear;
 
         @Override
         public void drawBackground(final Canvas canvas, final SectionDrawBounds bounds) {
             mBackgrounds++;
-            if (mBackgrounds == 1) mHost.setAdapter(null);
+            if (mBackgrounds == 1) {
+                mHost.setAdapter(null);
+                if (mAfterClear != null) mAfterClear.run();
+            }
         }
 
         @Override
