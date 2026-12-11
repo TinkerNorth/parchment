@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/CoastCard"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <include layout="@layout/coastal_print_content" />
+
+    <ImageButton
+        android:id="@id/coastal_note"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="@dimen/suite_space_sm"
+        android:background="@drawable/suite_card"
+        android:contentDescription="@string/coastal_note"
+        android:padding="@dimen/suite_space_md"
+        android:src="@android:drawable/ic_menu_info_details"
+        android:tint="@color/suite_accent" />
+</FrameLayout>

@@ -7,6 +7,7 @@ import android.content.res.Resources;
 import android.util.TypedValue;
 import java.util.Locale;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
 
@@ -33,6 +34,7 @@ public final class PlaygroundXml {
 
     public static String of(
             final PlaygroundOptions options, final Resources resources, final Preset preset) {
+        if (preset == Preset.coastalCarousel) return carousel(resources, false);
         if (preset != null && preset.usesPhotoRatios()) return photoGrid(preset, resources);
         final StringBuilder xml = new StringBuilder();
         appendOpeningTag(xml, options.getViewKind().getXmlTag());
@@ -61,6 +63,23 @@ public final class PlaygroundXml {
                     .append(PATTERN_COMMENT_END);
         }
         return xml.toString();
+    }
+
+    public static String carousel(final Resources resources, final boolean multi) {
+        final StringBuilder xml = new StringBuilder();
+        appendOpeningTag(xml, MaskedCarouselView.class.getName());
+        parchment(xml, "carouselPreset", multi ? "multiBrowse" : "hero");
+        parchment(xml, "preferredCardWidth", dp(resources, R.dimen.carousel_preferred_width));
+        parchment(
+                xml,
+                "cellSpacing",
+                dp(
+                        resources,
+                        Preset.coastalCarousel
+                                .getOptions()
+                                .getCellSpacing()
+                                .getDimensionResourceId()));
+        return xml.append(CLOSING_TAG).toString();
     }
 
     private static String photoGrid(final Preset preset, final Resources resources) {

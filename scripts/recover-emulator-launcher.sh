@@ -9,7 +9,8 @@ focus() {
 window=$(focus)
 case "$window" in
   Window\{*" Application Not Responding: $launcher}") ;;
-  Window\{*" Application Not Responding: mobi.parchment.test}")
+  Window\{*" Application Not Responding: mobi.parchment.test}"|\
+  Window\{*" Application Not Responding: mobi.parchment.compose.test}")
     echo "Instrumented application is not responding: $window" >&2
     exit 1 ;;
   *) exit 0 ;;

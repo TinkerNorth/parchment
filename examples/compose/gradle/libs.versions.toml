@@ -1,0 +1,14 @@
+[versions]
+kotlin = "2.4.21"
+composeBom = "2026.12.00"
+activity = "1.13.0"
+
+[libraries]
+parchment-core = { module = "mobi.parchment:parchment" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-saveable = { module = "androidx.compose.runtime:runtime-saveable" }
+activity = { module = "androidx.activity:activity", version.ref = "activity" }
+
+[plugins]
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
