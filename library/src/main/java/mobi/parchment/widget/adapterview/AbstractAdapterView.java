@@ -26,6 +26,7 @@ import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
 import androidx.annotation.RequiresApi;
+import java.util.ArrayList;
 import mobi.parchment.R;
 
 public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
@@ -97,6 +98,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mEdges = new CollectionEdges(this, layout.isVerticalScroll(), null);
         mNestedDrag = new NestedDrag(this, layout.isVerticalScroll());
         mGenericScroll = new GenericScrollInput(this, layout.isVerticalScroll());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CollectionScrollCapture.install(this);
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
         final TypedArray input =
                 context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);
@@ -217,6 +219,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS
                 && sceneLayout().requestShelfFocus(direction, previous)) return true;
         return super.requestFocus(direction, previous);
+    }
+
+    protected final void configureTailFollow(final int distancePx) {
+        sceneLayout().configureTailFollow(distancePx);
+    }
+
+    final boolean hasSceneHost() {
+        return mSceneHost != null;
     }
 
     protected final LayoutManager<Cell> sceneLayout() {
@@ -800,6 +810,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (passive) canvas.restoreToCount(save);
         }
         if (!mPassive) mEdges.draw(canvas);
+    }
+
+    @Override
+    public void addChildrenForAccessibility(final ArrayList<View> children) {
+        if (!mPassive) super.addChildrenForAccessibility(children);
+    }
+
+    @Override
+    public void findViewsWithText(
+            final ArrayList<View> results, final CharSequence text, final int flags) {
+        // Accessibility's global text query walks visible views independently of importance.
+        if (!mPassive) super.findViewsWithText(results, text, flags);
     }
 
     @Override

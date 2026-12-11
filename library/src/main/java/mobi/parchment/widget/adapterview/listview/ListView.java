@@ -34,6 +34,18 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
         super(context, attributeSet, defStyle);
     }
 
+    /** Follows an appended tail when the previous end was within the given pixel distance. */
+    public void setFollowTailThreshold(final int distancePx) {
+        if (distancePx < 0)
+            throw new IllegalArgumentException("The follow distance must be nonnegative.");
+        configureTailFollow(distancePx);
+    }
+
+    /** Stops following new items. */
+    public void clearFollowTailThreshold() {
+        configureTailFollow(-1);
+    }
+
     @Override
     protected AdapterViewInitializer<View> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet) {
