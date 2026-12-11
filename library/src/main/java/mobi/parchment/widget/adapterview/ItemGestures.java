@@ -231,16 +231,31 @@ final class ItemGestures implements Runnable {
             if (eligible(position + 1))
                 add(info, R.id.parchment_move_later, R.string.parchment_move_later);
         }
-        if (mListener.canSwipe(position, swipeDirection(-1)))
-            add(
-                    info,
-                    R.id.parchment_swipe_start,
-                    mVertical ? R.string.parchment_swipe_left : R.string.parchment_swipe_up);
-        if (mListener.canSwipe(position, swipeDirection(1)))
-            add(
-                    info,
-                    R.id.parchment_swipe_end,
-                    mVertical ? R.string.parchment_swipe_right : R.string.parchment_swipe_down);
+        addSwipe(
+                info,
+                position,
+                -1,
+                R.id.parchment_swipe_start,
+                mVertical ? R.string.parchment_swipe_left : R.string.parchment_swipe_up);
+        addSwipe(
+                info,
+                position,
+                1,
+                R.id.parchment_swipe_end,
+                mVertical ? R.string.parchment_swipe_right : R.string.parchment_swipe_down);
+    }
+
+    private void addSwipe(
+            final AccessibilityNodeInfo info,
+            final int position,
+            final int sign,
+            final int id,
+            final int fallback) {
+        final int direction = swipeDirection(sign);
+        if (!mListener.canSwipe(position, direction)) return;
+        final CharSequence label = mListener.getSwipeActionLabel(position, direction);
+        if (label == null || label.length() == 0) add(info, id, fallback);
+        else info.addAction(new AccessibilityNodeInfo.AccessibilityAction(id, label));
     }
 
     private boolean eligible(final int position) {

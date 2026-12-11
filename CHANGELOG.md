@@ -28,6 +28,8 @@ All notable changes to Parchment, newest first. The format follows
 - Native variable-size lists can seek catalogs beyond 65,536 rows using application-provided cumulative row sizes, including through nested section adapters.
 - Native collections honor Android overscroll modes at finite edges. Apps can supply their own edge effects and tune fling friction.
 
+- Native swipe actions can announce an app-provided label. The **Archive prints** sample reveals keyboard-accessible controls and restores the last archived print with Undo.
+
 ### Fixed
 
 - A late image resize in a finite scrolling list keeps the reader’s row at its previous viewport edge, including after a prepend. [Feed anchoring](docs/ADAPTER_UPDATES.md#when-a-feed-image-changes-size)

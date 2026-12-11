@@ -128,6 +128,23 @@ public final class FeedInteractionTest {
     }
 
     @Test
+    public void swipeActionsCanDescribeTheResultForEachBoundRowAndDirection() {
+        mActions.mNamed = true;
+        mView.setOnItemGestureListener(mActions);
+        final View second = mView.getChildAt(1);
+        final int show = action(second, "Show archive actions for 1");
+        assertNotEquals(0, show);
+        assertNotEquals(0, action(second, "Move earlier"));
+        assertNotEquals(0, action(second, "Swipe right"));
+        assertTrue(second.performAccessibilityAction(show, null));
+        assertEquals(1, mActions.mPosition);
+        assertEquals(View.FOCUS_LEFT, mActions.mDirection);
+        assertEquals(0, action(mView.getChildAt(0), "Show archive actions for 1"));
+        mActions.mAllowed = false;
+        assertEquals(0, action(second, "Show archive actions for 1"));
+    }
+
+    @Test
     public void moveAndSwipeAccessibilityActionsReuseTheCallbacksAndHonorEdges() {
         mView.setOnItemGestureListener(mActions);
         final View row = mView.getChildAt(0);
@@ -366,6 +383,15 @@ public final class FeedInteractionTest {
 
     private static final class Actions implements OnItemGestureListener {
         boolean mAllowed = true;
+        boolean mNamed;
+
+        @Override
+        public CharSequence getSwipeActionLabel(final int position, final int direction) {
+            return mNamed && direction == View.FOCUS_LEFT
+                    ? "Show archive actions for " + position
+                    : null;
+        }
+
         int mCalls, mPosition = -1, mDirection, mDestination = -1;
 
         @Override

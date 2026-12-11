@@ -59,5 +59,9 @@
         <include
             android:id="@+id/open_load_states"
             layout="@layout/menu_button" />
+
+        <include
+            android:id="@+id/open_archive_prints"
+            layout="@layout/menu_button" />
     </LinearLayout>
 </ScrollView>
