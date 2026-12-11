@@ -2939,6 +2939,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final void holdViewport() {
         cancelReveal();
+        if (mTailFollow != null) mTailFollow.consume();
         mHoldingReveal = true;
         mHeldCell = null;
         mAStopIsOwedToAJump = false;

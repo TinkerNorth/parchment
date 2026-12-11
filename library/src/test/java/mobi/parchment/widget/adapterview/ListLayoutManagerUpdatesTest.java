@@ -521,6 +521,38 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void stoppingBetweenAnAppendAndLayoutKeepsTheCommittedReadingPosition() {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        final int count = mRows.getCount();
+        mRows.mIds.add(18);
+        mRows.notifyItemRangeInserted(count, 1);
+        mList.stopScroll();
+        layout();
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE);
+        assertThat(mList.getLastVisiblePosition()).isEqualTo(count - 1);
+        append(19);
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE);
+        mList.scrollByPixels(1000);
+        append(20);
+        assertThat(mList.findViewWithTag(20).getBottom()).isEqualTo(SIZE);
+    }
+
+    @Test
+    public void anExplicitPixelMoveBeforeTheAppendLayoutUsesTheCommittedViewport() {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        final int count = mRows.getCount();
+        mRows.mIds.add(18);
+        mRows.notifyItemRangeInserted(count, 1);
+        assertThat(mList.scrollByPixels(-24)).isEqualTo(-24);
+        layout();
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE + 24);
+        append(19);
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE + 24);
+    }
+
+    @Test
     public void onePixelOutsideTheThresholdSuspendsFollowUntilTheReaderReturns() {
         mList.setFollowTailThreshold(24);
         browse(-1000);
