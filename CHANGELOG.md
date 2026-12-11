@@ -23,12 +23,18 @@ All notable changes to Parchment, newest first. The format follows
 - Patterned collections can restart their tile sequence at chapter boundaries with `setPatternChapterStarts` on `GridPatternView` and the RecyclerView `PatternLayoutManager`. The **Chapter mosaics** sample shows Winter’s opening tile staying featured as Autumn gains or loses a print.
 - Regular grids support per-item spans through `GridView.setSpanSizeLookup`. A section heading can fill the current row or column and a featured card can reserve several lanes in fixed or adaptive grids. The sample catalog includes **Featured prints**.
 - Regular grids can choose their column or row count from a minimum lane size as the viewport resizes. Set `parchment_minLaneSize` in XML or switch between adaptive and fixed counts at runtime. The sample gallery includes an Adaptive grid example.
+- Section layouts can follow a named section across adapter replacement or reordering. A section key works with shared, isolated, or unstable row IDs.
 - Native lists use exact child row dimensions through nested `SectionAdapter` instances. Child adapters can also prepare content on their own executors within the host’s two-item prefetch budget.
 - Native variable-size lists can seek catalogs beyond 65,536 rows using application-provided cumulative row sizes, including through nested section adapters.
+- Native collections honor Android overscroll modes at finite edges. Apps can supply their own edge effects and tune fling friction.
+
+- Native swipe actions can announce an app-provided label. The **Archive prints** sample reveals keyboard-accessible controls and restores the last archived print with Undo.
 
 - Native collections support stable-ID multi-selection, keyboard ranges, and accessibility select and clear actions. [Multi-selection](docs/USAGE.md#check-multiple-rows)
 
 ### Fixed
+
+- A late image resize in a finite scrolling list keeps the reader’s row at its previous viewport edge, including after a prepend. [Feed anchoring](docs/ADAPTER_UPDATES.md#when-a-feed-image-changes-size)
 
 - A changed row now animates its new content when the same list snapshot also inserts, removes or moves items.
 

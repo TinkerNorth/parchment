@@ -479,6 +479,12 @@ Standalone collections accept Android scroll events on their layout axis. A vert
 
 The scroll distance uses the platform's axis-specific factor, or the theme's preferred list item height on Android 5.0–7.1. Fractional wheel and trackpad deltas accumulate across events from the same device. A collection at its finite edge leaves a further outward event available to its parent.
 
+## Finite edges and fling friction
+
+Native collections use Android’s `EdgeEffect` when a touch drag or fling reaches a finite edge. Use `android:overScrollMode` or `setOverScrollMode` to select `always`, `ifContentScrolls`, or `never`. A circular collection has no boundary. A nested parent receives remaining drag distance before the child shows feedback, and an accepting fling connection can consume the rest of a fling.
+
+Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical `Gravity` edge, or pass null to restore the platform effect. Android controls the built-in glow or stretch and respects system animation settings. A positive, finite `setFlingFriction` value configures subsequent user flings. Higher friction shortens their travel. The default comes from the platform scroller. Programmatic seeks and release snap timing use their existing curves.
+
 ## Scrolling programmatically
 
 All three views support programmatic selection and scrolling. With
@@ -684,6 +690,10 @@ swipe can remove the item, archive it or perform another app action. Return
 true when the action succeeds. Eligible rows also expose accessibility
 actions for moving one position earlier or later and swiping in each
 permitted direction. Pass null to remove the listener and cancel a gesture.
+
+The **Archive prints** catalog example reveals an Archive button when the user swipes a print or activates its Actions button. Only one stable print ID owns the open controls. Reordering keeps those controls on the same print. Archiving removes the model by ID. Undo inserts it before its saved successor, or appends it when the print came from the end. The activity saves the order and pending undo across recreation.
+
+Implement `OnItemGestureListener.getSwipeActionLabel(position, direction)` to give a permitted swipe its localized outcome, such as “Show actions for Lantern glass”. A null or empty label uses the directional default. Accessibility and touch deliver the same `onSwipe` callback. A real, focusable button gives keyboard users a way to perform the action.
 
 **Item animations.** Call `setItemAnimationsEnabled(true)` to animate granular
 adapter updates. Visible survivors move from their former coordinates, new

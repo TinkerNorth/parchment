@@ -35,6 +35,12 @@ On a full row bind, detach the editor from its previous field before calling `se
 
 Save the screen’s drafts by ID before recreation and supply them when creating the adapter. This also covers fields that have already scrolled away and fields whose adapter position has changed. The sample bounds the form at ten fields with 200 characters each and saves only nonempty drafts. For lengthy documents or a large form, persist edits in application storage and put just the information needed to reopen them into saved instance state. [Sample adapter and saved state](../sample/src/main/java/mobi/parchment/FieldNotes.java) · [Android guidance on saving UI state](https://developer.android.com/topic/libraries/architecture/views/saving-states-views)
 
+## When a feed image changes size
+
+A finite, freely scrolling Parchment `ListView` keeps the reader’s row in place when an earlier attached row changes height (or width in a horizontal feed). Set the new drawable on an `ImageView` that adjusts its bounds, or update the bound row’s layout parameters and request layout. The next framework traversal measures the new size and preserves the reading row’s leading edge. A prepend reported with a range notification can happen in the same traversal. For a full stable-ID refresh, the list also recognizes a surviving reader at the same distance in rows from the former leading item.
+
+The list uses the visible keyboard-focused row, then the first row fully inside the padded viewport, then the first partly visible row. At the beginning of the feed, the first item keeps its starting edge. A row growing below the reader leaves the reader’s location alone. Finite scroll bounds still constrain placement. Snapping and paired scenes continue to use their configured placement rules.
+
 ## Asynchronous snapshots
 
 Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list. Each published snapshot retains its worker-built ID index for restoration and the next comparison. Its memory use is proportional to the number of rows.
@@ -85,7 +91,9 @@ feed.insertSection(0, header, 1);
 feed.insertSection(1, body, 2);
 ```
 
-In `StableIdMode.ISOLATED`, each installed section needs a unique nonnegative `int` key and each child must provide stable IDs in the signed 32-bit range. The composite places the section key in the upper 32 bits and the child ID's bits in the lower 32. Lookup rejects a child ID outside that range. Give a recreated logical section its original key, regardless of index. Use a fresh key for a different logical section. For applications with full-width, globally unique IDs, `StableIdMode.SHARED` preserves all 64 bits. Use the two-argument `insertSection` in `SHARED` and `NONE` modes.
+In `StableIdMode.ISOLATED`, each installed section needs a unique nonnegative `int` key and each child must provide stable IDs in the signed 32-bit range. The composite places the section key in the upper 32 bits and the child ID's bits in the lower 32. Lookup rejects a child ID outside that range. Give a recreated logical section its original key, regardless of index. Use a fresh key for a different logical section. For applications with full-width, globally unique IDs, `StableIdMode.SHARED` preserves all 64 bits. In `SHARED` and `NONE` modes, the two-argument `insertSection` installs an unkeyed child. The overload with a key names the section while preserving its row IDs and recycling policy.
+
+A section layout lookup can use `sections.getSectionKey(child)` to select geometry by logical section. Reuse that key when recreating the same section at a different index. Lookups use immediate child adapter identity and return `SectionAdapter.NO_SECTION_KEY` for unkeyed, removed, or unknown children. Each composite owns its own key space, including keys assigned to empty sections.
 
 Stable-ID lookup in an isolated composite decodes the key and searches the owning section. A shared-ID composite checks children that implement `StableIdLookup` first. If none contains the ID, it searches the ordinary child adapters in section order. Both modes validate the row ID at an index returned by a child.
 

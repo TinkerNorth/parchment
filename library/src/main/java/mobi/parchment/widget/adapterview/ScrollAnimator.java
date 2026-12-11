@@ -133,6 +133,16 @@ public class ScrollAnimator {
         else mActiveScroller.setFinalX(finalOffset);
     }
 
+    void setFlingFriction(final float friction) {
+        if (!(friction > 0) || Float.isInfinite(friction))
+            throw new IllegalArgumentException("Fling friction must be positive and finite");
+        mDeceleratingScroller.setFriction(friction);
+    }
+
+    int currentSpeed() {
+        return Math.round(mActiveScroller.getCurrVelocity());
+    }
+
     public void flingBy(final float velocityX, final float velocityY) {
         mActiveScroller = mDeceleratingScroller;
         if (mIsVertical)

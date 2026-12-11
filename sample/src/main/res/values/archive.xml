@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_title">Archive prints</string>
+    <string name="archive_description">Reveal a print’s archive action, reorder the collection, or undo the last archive.</string>
+    <string name="archive_instructions">Swipe left or choose Actions to reveal Archive. Hold and drag to reorder.</string>
+    <string name="archive_actions">Actions</string>
+    <string name="archive_cancel">Cancel</string>
+    <string name="archive_show_named">Show actions for %1$s</string>
+    <string name="archive_hide_named">Hide actions for %1$s</string>
+    <string name="archive_confirm">Archive</string>
+    <string name="archive_confirm_named">Archive %1$s</string>
+    <string name="archive_status">%1$s archived</string>
+    <string name="archive_undo">Undo</string>
+</resources>

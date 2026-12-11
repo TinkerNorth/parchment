@@ -628,6 +628,93 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void aLateImageInTheClippedLeadingRowKeepsTheNextReadingRowAtItsEdge() {
+        showPartiallyScrolledWindow();
+        final View image = mList.getChildAt(0);
+        final View reading = mList.getChildAt(1);
+        final View editor = reading.findViewById(Rows.CHILD);
+        assertThat(editor.requestFocusFromTouch()).isTrue();
+        mList.setSelection(2);
+        layout();
+        final int edge = reading.getTop();
+        assertThat(edge).isEqualTo(48);
+
+        image.setLayoutParams(new ViewGroup.LayoutParams(CARD, CARD * 2));
+        layout();
+
+        assertThat(reading.getTop()).isEqualTo(edge);
+        assertThat(image.getBottom()).isEqualTo(edge);
+        assertThat(mList.getItemIdAtPosition(mList.getPositionForView(reading))).isEqualTo(12);
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+        assertThat(editor.hasFocus()).isTrue();
+
+        image.setLayoutParams(new ViewGroup.LayoutParams(CARD, CARD));
+        layout();
+        assertThat(reading.getTop()).isEqualTo(edge);
+    }
+
+    @Test
+    public void aLateImageAtTheTrueStartExpandsIntoTheFollowingRows() {
+        final View image = mList.getChildAt(0);
+        final View next = mList.getChildAt(1);
+        image.setLayoutParams(new ViewGroup.LayoutParams(CARD, CARD * 2));
+        layout();
+        assertThat(image.getTop()).isZero();
+        assertThat(next.getTop()).isEqualTo(CARD * 2);
+    }
+
+    @Test
+    public void aLateImageInAFullStableSnapshotKeepsTheExistingReadingRow() {
+        showPartiallyScrolledWindow();
+        final int edge = mList.getChildAt(1).getTop();
+        mRows.mExpandedId = 11;
+        mRows.mIds.add(0, 99);
+        mRows.notifyDataSetChanged();
+        layout();
+        final View reading = mList.findViewWithTag(12);
+        assertThat(reading.getTop()).isEqualTo(edge);
+    }
+
+    @Test
+    public void anOversizedReadingRowKeepsItsOwnOffsetAsItGrows() {
+        final View image = mList.getChildAt(0);
+        image.setLayoutParams(new ViewGroup.LayoutParams(CARD, SIZE * 2));
+        layout();
+        ((AbstractAdapterView<?, ?>) mList).scrollForInput(-20);
+        assertThat(image.getTop()).isEqualTo(-20);
+        image.setLayoutParams(new ViewGroup.LayoutParams(CARD, SIZE * 3));
+        layout();
+        assertThat(image.getTop()).isEqualTo(-20);
+    }
+
+    @Test
+    public void aFullyVisibleImageGrowingBeforeTheFocusedFieldKeepsThatFieldInPlace() {
+        showPartiallyScrolledWindow();
+        final View image = mList.getChildAt(1);
+        final View reading = mList.getChildAt(2);
+        final View field = reading.findViewById(Rows.CHILD);
+        assertThat(field.requestFocusFromTouch()).isTrue();
+        final int edge = reading.getTop();
+        image.setLayoutParams(new ViewGroup.LayoutParams(CARD, CARD * 2));
+        layout();
+        assertThat(reading.getTop()).isEqualTo(edge);
+        assertThat(mList.findFocus()).isSameAs(field);
+    }
+
+    @Test
+    public void aPrependAndLatePayloadPreserveTheSurvivingReadingRow() {
+        showPartiallyScrolledWindow();
+        final View reading = mList.getChildAt(1);
+        final int edge = reading.getTop();
+        mRows.mIds.add(0, 99);
+        mRows.notifyItemRangeInserted(0, 1);
+        mRows.notifyItemRangeChanged(2, 1, "grow");
+        layout();
+        assertThat(mList.getItemIdAtPosition(mList.getPositionForView(reading))).isEqualTo(12);
+        assertThat(reading.getTop()).isEqualTo(edge);
+    }
+
+    @Test
     public void prependAndRemoveBeforeDrawnWindow_retainEveryCardWithoutBindOrLayout() {
         showPartiallyScrolledWindow();
         mList.setSelection(2);
@@ -1012,6 +1099,7 @@ public class ListLayoutManagerUpdatesTest {
         private int mAlternateAt = -1;
         private boolean mReplace;
         private boolean mStable = true;
+        private int mExpandedId = -1;
 
         @Override
         public int getCount() {
@@ -1060,6 +1148,10 @@ public class ListLayoutManagerUpdatesTest {
             } else {
                 row = (FrameLayout) recycled;
                 assertThat(row.getId()).isEqualTo(expectedId);
+            }
+            if (mExpandedId >= 0) {
+                final int height = getItemId(position) == mExpandedId ? CARD * 2 : CARD;
+                row.setLayoutParams(new ViewGroup.LayoutParams(CARD, height));
             }
             row.setTag(getItem(position));
             return row;

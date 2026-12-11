@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.Button;
+import android.widget.TextView;
+import java.util.ArrayList;
+import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.IncrementalAdapter;
+import mobi.parchment.widget.adapterview.OnItemGestureListener;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+public final class ArchivePrintsActivity extends Activity implements View.OnClickListener {
+    private static final int NONE = -1;
+    private final ArrayList<Integer> mOrder = new ArrayList<>();
+    private final Prints mPrints = new Prints();
+    private String[] mTitles;
+    private int mOpen = NONE;
+    private int mArchived = NONE;
+    private int mNext = NONE;
+
+    @Override
+    protected void onCreate(final Bundle state) {
+        super.onCreate(state);
+        setContentView(R.layout.activity_archive_prints);
+        mTitles = getResources().getStringArray(R.array.atlas_details);
+        if (state == null) {
+            for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
+        } else {
+            mOrder.addAll(state.getIntegerArrayList("order"));
+            mOpen = state.getInt("open", NONE);
+            mArchived = state.getInt("archived", NONE);
+            mNext = state.getInt("next", NONE);
+        }
+        final ListView<Prints> list = findViewById(R.id.parchment_view);
+        list.setAdapter(mPrints);
+        list.setOnItemGestureListener(mPrints);
+        findViewById(R.id.archive_undo).setOnClickListener(this);
+        showUndo();
+    }
+
+    @Override
+    protected void onSaveInstanceState(final Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putIntegerArrayList("order", new ArrayList<>(mOrder));
+        state.putInt("open", mOpen);
+        state.putInt("archived", mArchived);
+        state.putInt("next", mNext);
+    }
+
+    @Override
+    public void onClick(final View control) {
+        if (control.getId() == R.id.archive_undo) {
+            undo();
+            return;
+        }
+        final int print = (Integer) control.getTag();
+        final int position = mOrder.indexOf(print);
+        if (position < 0) return;
+        if (control.getId() == R.id.archive_confirm) archive(position);
+        else toggle(print);
+    }
+
+    private void toggle(final int print) {
+        final int previous = mOpen;
+        mOpen = mOpen == print ? NONE : print;
+        if (previous != NONE) mPrints.notifyItemRangeChanged(mOrder.indexOf(previous), 1, null);
+        if (mOpen != NONE) mPrints.notifyItemRangeChanged(mOrder.indexOf(mOpen), 1, null);
+        // Changing the available buttons also changes the custom actions on their parent row.
+        final View list = findViewById(R.id.parchment_view);
+        list.getParent()
+                .notifySubtreeAccessibilityStateChanged(
+                        list, list, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
+    }
+
+    private void archive(final int position) {
+        mArchived = mOrder.remove(position);
+        mNext = position < mOrder.size() ? mOrder.get(position) : NONE;
+        mOpen = NONE;
+        mPrints.notifyItemRangeRemoved(position, 1);
+        showUndo();
+    }
+
+    private void undo() {
+        if (mArchived == NONE) return;
+        final int next = mOrder.indexOf(mNext);
+        final int position = next < 0 ? mOrder.size() : next;
+        mOrder.add(position, mArchived);
+        mArchived = NONE;
+        mNext = NONE;
+        mPrints.notifyItemRangeInserted(position, 1);
+        showUndo();
+    }
+
+    private void showUndo() {
+        final boolean available = mArchived != NONE;
+        findViewById(R.id.archive_result).setVisibility(available ? View.VISIBLE : View.GONE);
+        if (available) {
+            this.<TextView>findViewById(R.id.archive_status)
+                    .setText(getString(R.string.archive_status, mTitles[mArchived]));
+        }
+    }
+
+    private final class Prints extends IncrementalAdapter implements OnItemGestureListener {
+        @Override
+        public int getCount() {
+            return mOrder.size();
+        }
+
+        @Override
+        public Integer getItem(final int position) {
+            return mOrder.get(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return getItem(position);
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final View row =
+                    convert == null
+                            ? LayoutInflater.from(parent.getContext())
+                                    .inflate(R.layout.archive_print_row, parent, false)
+                            : convert;
+            final int print = getItem(position);
+            final boolean open = mOpen == print;
+            row.<TextView>findViewById(R.id.archive_print_title).setText(mTitles[print]);
+            final Button toggle = row.findViewById(R.id.archive_toggle);
+            toggle.setText(open ? R.string.archive_cancel : R.string.archive_actions);
+            toggle.setContentDescription(
+                    getString(
+                            open ? R.string.archive_hide_named : R.string.archive_show_named,
+                            mTitles[print]));
+            toggle.setOnClickListener(ArchivePrintsActivity.this);
+            toggle.setTag(print);
+            final Button archive = row.findViewById(R.id.archive_confirm);
+            archive.setVisibility(open ? View.VISIBLE : View.GONE);
+            archive.setContentDescription(
+                    getString(R.string.archive_confirm_named, mTitles[print]));
+            archive.setOnClickListener(ArchivePrintsActivity.this);
+            archive.setTag(print);
+            return row;
+        }
+
+        @Override
+        public boolean canDrag(final int position) {
+            return true;
+        }
+
+        @Override
+        public boolean canSwipe(final int position, final int direction) {
+            return direction == (mOpen == getItem(position) ? View.FOCUS_RIGHT : View.FOCUS_LEFT);
+        }
+
+        @Override
+        public CharSequence getSwipeActionLabel(final int position, final int direction) {
+            final int print = getItem(position);
+            return getString(
+                    direction == View.FOCUS_LEFT
+                            ? R.string.archive_show_named
+                            : R.string.archive_hide_named,
+                    mTitles[print]);
+        }
+
+        @Override
+        public boolean onSwipe(final int position, final int direction) {
+            toggle(getItem(position));
+            return true;
+        }
+
+        @Override
+        public boolean onMove(final int from, final int to) {
+            mOrder.add(to, mOrder.remove(from));
+            notifyItemRangeMoved(from, to, 1);
+            return true;
+        }
+    }
+}

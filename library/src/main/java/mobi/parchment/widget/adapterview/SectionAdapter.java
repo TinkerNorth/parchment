@@ -44,10 +44,13 @@ public final class SectionAdapter extends IncrementalAdapter
         SHARED
     }
 
-    private static final int NO_NAMESPACE = -1;
+    /** Returned for an unkeyed child or an adapter outside this composite's immediate sections. */
+    public static final int NO_SECTION_KEY = -1;
+
     private final boolean[] mUsedTypes;
     private final StableIdMode mStableIdMode;
-    private final SparseArray<Section> mKeyedSections;
+    private final SparseArray<Section> mKeyedSections = new SparseArray<>(0);
+    private final Map<Adapter, Section> mNamedChildren = new IdentityHashMap<>(0);
     private final ViewTypeMode mViewTypeMode;
     private final List<Section> mSections = new ArrayList<>();
     private final Map<View, Type> mBindings = new WeakHashMap<>();
@@ -81,7 +84,6 @@ public final class SectionAdapter extends IncrementalAdapter
         if (viewTypeCapacity < 1) throw new IllegalArgumentException("Empty view type capacity");
         mUsedTypes = new boolean[viewTypeCapacity];
         mStableIdMode = Objects.requireNonNull(stableIdMode);
-        mKeyedSections = stableIdMode == StableIdMode.ISOLATED ? new SparseArray<>() : null;
         mViewTypeMode = Objects.requireNonNull(viewTypeMode);
     }
 
@@ -95,22 +97,27 @@ public final class SectionAdapter extends IncrementalAdapter
         return mSections.get(index).mAdapter;
     }
 
-    /** Installs a section in NONE or SHARED stable-ID mode. */
+    /** Returns the persistent key for this immediate child, or {@link #NO_SECTION_KEY}. */
+    public int getSectionKey(final Adapter child) {
+        final Section section = mNamedChildren.get(child);
+        return section == null ? NO_SECTION_KEY : section.mKey;
+    }
+
+    /** Installs an unkeyed section in NONE or SHARED stable-ID mode. */
     @MainThread
     public void insertSection(final int index, final Adapter adapter) {
         if (mStableIdMode == StableIdMode.ISOLATED)
             throw new IllegalArgumentException("Isolated IDs require a section key");
-        installSection(index, adapter, NO_NAMESPACE);
+        installSection(index, adapter, NO_SECTION_KEY);
     }
 
     /**
-     * Installs a section in ISOLATED stable-ID mode. Keep the nonnegative key unique across
+     * Installs a named section in any stable-ID mode. Keep the nonnegative key unique across
      * installed sections and stable for this logical section across removal and recreation.
      */
     @MainThread
     public void insertSection(final int index, final Adapter adapter, final int sectionKey) {
-        if (mStableIdMode != StableIdMode.ISOLATED || sectionKey < 0)
-            throw new IllegalArgumentException("A nonnegative section key requires isolated IDs");
+        if (sectionKey < 0) throw new IllegalArgumentException("Negative section key");
         if (mKeyedSections.get(sectionKey) != null)
             throw new IllegalArgumentException("Duplicate section key");
         installSection(index, adapter, sectionKey);
@@ -119,6 +126,7 @@ public final class SectionAdapter extends IncrementalAdapter
     private void installSection(final int index, final Adapter adapter, final int sectionKey) {
         if (index < 0 || index > mSections.size()) throw new IndexOutOfBoundsException();
         final SectionAdapter root = root();
+        final Topology topology = root.mTopology;
         final Set<Adapter> installed = Collections.newSetFromMap(new IdentityHashMap<>());
         addTree(root, installed);
         if (!addTree(adapter, installed))
@@ -131,10 +139,15 @@ public final class SectionAdapter extends IncrementalAdapter
         if (hasStableIds() && !adapter.hasStableIds()) {
             throw new IllegalArgumentException("Stable IDs require a stable adapter");
         }
-        final Section section =
-                new Section(this, adapter, allocateTypes(adapter.getViewTypeCount()), sectionKey);
+        final int typeCount = adapter.getViewTypeCount();
+        if (!topology.isCurrent())
+            throw new IllegalStateException("Section tree changed during installation");
+        final Section section = new Section(this, adapter, allocateTypes(typeCount), sectionKey);
         mSections.add(index, section);
-        if (mKeyedSections != null) mKeyedSections.put(sectionKey, section);
+        if (sectionKey != NO_SECTION_KEY) {
+            mKeyedSections.put(sectionKey, section);
+            mNamedChildren.put(adapter, section);
+        }
         if (adapter instanceof SectionAdapter) {
             ((SectionAdapter) adapter).mOwner = new WeakReference<>(this);
         }
@@ -151,7 +164,10 @@ public final class SectionAdapter extends IncrementalAdapter
         final long count = rowCount(section.mAdapter);
         if (mObservers > 0) section.mAdapter.unregisterDataSetObserver(section);
         mSections.remove(index);
-        if (mKeyedSections != null) mKeyedSections.remove(section.mKey);
+        if (section.mKey != NO_SECTION_KEY) {
+            mKeyedSections.remove(section.mKey);
+            mNamedChildren.remove(section.mAdapter);
+        }
         invalidateIndex();
         if (section.mAdapter instanceof SectionAdapter) {
             ((SectionAdapter) section.mAdapter).mOwner.clear();
