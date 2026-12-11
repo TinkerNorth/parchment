@@ -9,7 +9,7 @@ import mobi.parchment.widget.adapterview.snapposition.ScrollWithinContentSnapPos
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionSelector;
 
-/** A physical reading line for a finite list cell, grid row or pattern group. */
+/** A physical reading line for a list cell, grid row or pattern group. */
 public final class SnapAlignment {
     private final double mViewportFraction;
     private final double mCellFraction;
