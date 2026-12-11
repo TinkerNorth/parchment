@@ -6,8 +6,6 @@ package mobi.parchment.widget.adapterview.gridpatternview;
 import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.Rect;
-import android.graphics.Region;
-import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
@@ -21,11 +19,11 @@ final class SectionDecorations {
     private final Path mPinClip = new Path();
     private PatternChapterIndex.Pixels mPixels;
     private long mLeading, mCycle;
-    private boolean mVertical, mDrawing;
-    private int mStart, mEnd, mGeneration;
+    private boolean mVertical, mDrawing, mInterrupted;
+    private int mStart, mEnd;
 
     void clear() {
-        mGeneration++;
+        mInterrupted = true;
         mPixels = null;
         mVisible.clear();
         mCallbacks.clear();
@@ -113,13 +111,13 @@ final class SectionDecorations {
 
     void draw(final Canvas canvas, final View pinned, final boolean overlay) {
         if (mVisible.isEmpty() || mDrawing) return;
-        final int generation = mGeneration;
+        mInterrupted = false;
         final int pass = canvas.save();
         mDrawing = true;
         try {
             if (overlay && pinned != null && pinned.getVisibility() == View.VISIBLE)
                 excludeHeading(canvas, pinned);
-            for (int i = 0; i < mVisible.size() && generation == mGeneration; i++) {
+            for (int i = 0; i < mVisible.size() && !mInterrupted; i++) {
                 final SectionDrawBounds bounds = mVisible.get(i);
                 final int save = canvas.save();
                 try {
@@ -141,13 +139,18 @@ final class SectionDecorations {
         }
     }
 
-    @SuppressWarnings("deprecation") // clipOutPath requires API 26.
     private void excludeHeading(final Canvas canvas, final View heading) {
         mPinClip.reset();
         mPinClip.addRect(0, 0, heading.getWidth(), heading.getHeight(), Path.Direction.CW);
         mPinClip.transform(heading.getMatrix());
         mPinClip.offset(heading.getLeft(), heading.getTop());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) canvas.clipOutPath(mPinClip);
-        else canvas.clipPath(mPinClip, Region.Op.DIFFERENCE);
+        mPinClip.addRect(
+                mViewport.left,
+                mViewport.top,
+                mViewport.right,
+                mViewport.bottom,
+                Path.Direction.CW);
+        mPinClip.setFillType(Path.FillType.EVEN_ODD);
+        canvas.clipPath(mPinClip);
     }
 }

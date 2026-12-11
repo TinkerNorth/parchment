@@ -56,7 +56,9 @@ final class GalleryChapters implements SectionLayoutLookup<Adapter> {
                                 .withDecoration(
                                         new Paper(
                                                 gallery.getContext()
-                                                        .getDrawable(R.color.suite_raised)))
+                                                        .getDrawable(R.color.suite_raised),
+                                                gallery.getContext()
+                                                        .getDrawable(R.color.suite_outline)))
                         : SectionLayout.grid(2).withPinnedHeader(actionHeight);
         for (int i = 0; i < titles.length; i++) {
             final SectionAdapter chapter =
@@ -110,8 +112,11 @@ final class GalleryChapters implements SectionLayoutLookup<Adapter> {
     private static final class Paper implements SectionDecoration {
         private final Drawable mPaper;
 
-        Paper(final Drawable paper) {
+        private final Drawable mRule;
+
+        Paper(final Drawable paper, final Drawable rule) {
             mPaper = paper;
+            mRule = rule;
         }
 
         @Override
@@ -119,6 +124,16 @@ final class GalleryChapters implements SectionLayoutLookup<Adapter> {
             mPaper.setBounds(
                     bounds.getLeft(), bounds.getTop(), bounds.getRight(), bounds.getBottom());
             mPaper.draw(canvas);
+        }
+
+        @Override
+        public void drawOverlay(final Canvas canvas, final SectionDrawBounds bounds) {
+            final int left = bounds.getLeft();
+            final int top = bounds.getTop();
+            final int right = bounds.isVertical() ? left + 1 : bounds.getRight();
+            final int bottom = bounds.isVertical() ? bounds.getBottom() : top + 1;
+            mRule.setBounds(left, top, right, bottom);
+            mRule.draw(canvas);
         }
     }
 
