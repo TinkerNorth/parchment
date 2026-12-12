@@ -9,11 +9,13 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
 import android.content.ContentResolver;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -70,13 +72,14 @@ public final class FollowTailInstrumentedTest {
     private static void setKeyboardPreference(
             final Instrumentation device, final String preference, final String value)
             throws IOException {
+        // The content command accepts Android's current-user handle (-2) on older releases too.
         final String command =
                 value == null
-                        ? "settings --user current delete secure " + preference
+                        ? "content delete --user -2 --uri " + Settings.Secure.getUriFor(preference)
                         : "settings --user current put secure " + preference + " " + value;
         final ParcelFileDescriptor output = device.getUiAutomation().executeShellCommand(command);
         try (InputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
-            // Deletion also prints the number of affected rows. Wait for the command to finish.
+            // Wait for the provider write before verifying it through the application's resolver.
             while (stream.read() != -1) {}
         }
         final ContentResolver settings = device.getTargetContext().getContentResolver();
@@ -110,6 +113,12 @@ public final class FollowTailInstrumentedTest {
         private boolean mKeyboardVisible;
 
         void openFeed(final HarnessActivity activity) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                // Earlier windows need adjustResize to deliver the changing keyboard inset.
+                @SuppressWarnings("deprecation")
+                final int resize = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+                activity.getWindow().setSoftInputMode(resize);
+            }
             WindowCompat.setDecorFitsSystemWindows(activity.getWindow(), false);
             final LinearLayout column = new LinearLayout(activity);
             column.setOrientation(LinearLayout.VERTICAL);
