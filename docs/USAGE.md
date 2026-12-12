@@ -904,6 +904,36 @@ true when the action succeeds. Eligible rows also expose accessibility
 actions for moving one position earlier or later and swiping in each
 permitted direction. Pass null to remove the listener and cancel a gesture.
 
+To limit touch pickup to a grip, override `getDragHandle(row, position)`.
+Return a visible, enabled descendant that leaves long presses to the row.
+Returning the row keeps whole-row pickup. Returning null disables touch
+pickup for that row. A press outside the grip can still invoke the row's
+long-click listener. Swipes and accessibility moves remain available under
+their existing eligibility rules.
+
+Use `onDrawDropTarget` for insertion feedback. The canvas uses the target
+view's local coordinates and clips drawing to its bounds. For example, a
+vertical list in increasing order can paint the insertion edge with a
+reusable paint and a thickness in pixels.
+
+```java
+@Override
+public View getDragHandle(final View row, final int position) {
+    return row.findViewById(R.id.grip);
+}
+
+@Override
+public void onDrawDropTarget(
+        final Canvas canvas, final View target, final int from, final int to) {
+    final int top = to < from ? 0 : target.getHeight() - mThickness;
+    canvas.drawRect(0, top, target.getWidth(), top + mThickness, mMarker);
+}
+```
+
+The target follows the pointer as the list scrolls. The drawing callback
+can run on every frame. Keep data changes in `onMove`. The marker disappears
+when the pointer leaves a valid destination, the drag ends or it is cancelled.
+
 The **Archive prints** catalog example reveals an Archive button when the user swipes a print or activates its Actions button. Only one stable print ID owns the open controls. Reordering keeps those controls on the same print. Archiving removes the model by ID. Undo inserts it before its saved successor, or appends it when the print came from the end. The activity saves the order and pending undo across recreation.
 
 Implement `OnItemGestureListener.getSwipeActionLabel(position, direction)` to give a permitted swipe its localized outcome, such as “Show actions for Lantern glass”. A null or empty label uses the directional default. Accessibility and touch deliver the same `onSwipe` callback. A real, focusable button gives keyboard users a way to perform the action.

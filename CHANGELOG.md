@@ -49,6 +49,7 @@ All notable changes to Parchment, newest first. The format follows
 - Native variable-size lists can seek catalogs beyond 65,536 rows using application-provided cumulative row sizes, including through nested section adapters.
 - Native collections honor Android overscroll modes at finite edges. Apps can supply their own edge effects and tune fling friction.
 
+- Native row reordering can start from a grip and draw insertion feedback directly over the current drop target.
 - Native swipe actions can announce an app-provided label. The **Archive prints** sample reveals keyboard-accessible controls and restores the last archived print with Undo.
 
 - Native collections support stable-ID multi-selection, keyboard ranges, and accessibility select and clear actions. [Multi-selection](docs/USAGE.md#check-multiple-rows)

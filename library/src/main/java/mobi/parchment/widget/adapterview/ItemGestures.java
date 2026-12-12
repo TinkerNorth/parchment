@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.graphics.Canvas;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -22,11 +23,14 @@ final class ItemGestures implements Runnable {
 
     private final AbstractAdapterView<?, ?> mView;
     private final OnItemGestureListener mListener;
+    private final ItemGestureBounds mBounds;
     private final LayoutManager<?> mLayout;
     private final boolean mVertical;
     private final int mSlop;
     private State mState = State.IDLE;
     private View mRow;
+    private View mDropTarget;
+    private int mDropPosition;
     private int mPosition;
     private float mStartX, mStartY, mX, mY, mTranslationX, mTranslationY;
     private boolean mOwnsTouch;
@@ -39,6 +43,7 @@ final class ItemGestures implements Runnable {
             final LayoutManager<?> layout) {
         mView = view;
         mListener = listener;
+        mBounds = new ItemGestureBounds(view);
         mLayout = layout;
         mVertical = layout.isVerticalScroll();
         mSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
@@ -110,8 +115,18 @@ final class ItemGestures implements Runnable {
         }
     }
 
+    private boolean tracking(final View row) {
+        return mState == State.TRACKING && row == mRow;
+    }
+
     boolean pickUp(final View row) {
-        if (mState != State.TRACKING || row != mRow || !mListener.canDrag(mPosition)) return false;
+        if (!tracking(row)) return false;
+        final boolean allowed = mListener.canDrag(mPosition);
+        if (!allowed || !tracking(row)) return false;
+        final View item = mView.adapterContent(row);
+        final View handle = mListener.getDragHandle(item, mPosition);
+        if (!tracking(row) || handle == null || !handle.isEnabled()) return false;
+        if (!mBounds.contains(item, handle, mStartX, mStartY)) return false;
         mState = State.DRAGGING;
         final ViewParent parent = mView.getParent();
         if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
@@ -134,6 +149,7 @@ final class ItemGestures implements Runnable {
         else mEdgeStep = 0;
         mView.removeCallbacks(this);
         if (mEdgeStep != 0) mView.postOnAnimation(this);
+        updateDropTarget();
     }
 
     @Override
@@ -141,13 +157,42 @@ final class ItemGestures implements Runnable {
         if (mState != State.DRAGGING || !mView.canScrollInDirection(-Integer.signum(mEdgeStep)))
             return;
         final int applied = mView.scrollForInput(mEdgeStep);
-        if (applied == 0) return;
+        if (applied == 0 || mState != State.DRAGGING) return;
         if (mRow != null) {
             mScrolled += applied;
             if (mVertical) mRow.setTranslationY(mTranslationY + mY - mStartY - mScrolled);
             else mRow.setTranslationX(mTranslationX + mX - mStartX - mScrolled);
         }
         mView.postOnAnimation(this);
+        updateDropTarget();
+    }
+
+    private void updateDropTarget() {
+        final View target = hit(mRow);
+        final int to = target == null ? -1 : mView.getPositionForView(target);
+        final boolean accepted = isDestination(to);
+        if (mState != State.DRAGGING) return;
+        mDropTarget = accepted ? target : null;
+        mDropPosition = to;
+        mView.invalidate();
+    }
+
+    void drawDropTarget(final Canvas canvas) {
+        final View target = mDropTarget;
+        if (target == null || !target.isEnabled() || target != hit(mRow)) return;
+        final View content = mView.adapterContent(target);
+        final int save = canvas.save();
+        try {
+            if (mBounds.clipTo(canvas, content)) {
+                mListener.onDrawDropTarget(canvas, content, mPosition, mDropPosition);
+            }
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private boolean isDestination(final int to) {
+        return to != mPosition && eligible(to);
     }
 
     private void drop() {
@@ -155,9 +200,10 @@ final class ItemGestures implements Runnable {
         if (mState == State.DRAGGING) {
             final View target = hit(mRow);
             final int to = target == null ? -1 : mView.getPositionForView(target);
+            final boolean accepted = isDestination(to) && eligible(from) && mListener.canDrag(from);
+            if (mState != State.DRAGGING) return;
             cancel();
-            if (to != from && eligible(to) && eligible(from) && mListener.canDrag(from))
-                mListener.onMove(from, to);
+            if (accepted) mListener.onMove(from, to);
             return;
         }
         final float distance = crossDistance();
@@ -183,17 +229,13 @@ final class ItemGestures implements Runnable {
         for (int index = mView.getChildCount() - 1; index >= 0; index--) {
             final View child = mView.getChildAt(index);
             if (child == exclude) continue;
-            final float left = child.getX();
-            final float top = child.getY();
-            if (mX >= left
-                    && mX < left + child.getWidth()
-                    && mY >= top
-                    && mY < top + child.getHeight()) return child;
+            if (mBounds.contains(child, child, mX, mY)) return child;
         }
         return null;
     }
 
     void removed(final View row) {
+        if (row == mDropTarget) mDropTarget = null;
         if (row != mRow) return;
         if (mState == State.DRAGGING) {
             restoreTranslation();
@@ -211,6 +253,8 @@ final class ItemGestures implements Runnable {
 
     void cancel() {
         mView.removeCallbacks(this);
+        if (mDropTarget != null) mView.invalidate();
+        mDropTarget = null;
         if (mState == State.DRAGGING || mOwnsTouch) {
             final ViewParent parent = mView.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
