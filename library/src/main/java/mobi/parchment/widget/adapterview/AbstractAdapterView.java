@@ -477,6 +477,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         else requestLayout();
     }
 
+    /** Identifies the latest viewport placement request or cancellation. */
+    protected final long viewportRequestGeneration() {
+        return sceneLayout().viewportRequest();
+    }
+
     /** Physical scroll-axis coordinate of the committed viewport, or UNKNOWN_SCROLL_OFFSET. */
     public long getScrollOffsetPixels() {
         if (mPassive

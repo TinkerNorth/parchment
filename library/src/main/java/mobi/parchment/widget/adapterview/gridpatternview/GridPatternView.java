@@ -28,6 +28,7 @@ public class GridPatternView<ADAPTER extends Adapter>
     private boolean mIsVerticalScroll;
 
     private final ChapterAccessibility mChapterAccessibility = new ChapterAccessibility();
+    private long mChapterViewportRequest;
 
     @Override
     public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo node) {
@@ -35,7 +36,7 @@ public class GridPatternView<ADAPTER extends Adapter>
         if (mGridPatternLayoutManager == null || getChildCount() == 0) return;
         final PatternChapterIndex index = mGridPatternLayoutManager.accessibilityChapters();
         if (index != null && index.hasChapterHeadings())
-            mChapterAccessibility.describe(this, node, index, getFirstVisiblePosition());
+            currentChapterNavigation().describe(this, node, index, getFirstVisiblePosition());
     }
 
     @Override
@@ -44,11 +45,14 @@ public class GridPatternView<ADAPTER extends Adapter>
             return super.performAccessibilityAction(action, arguments);
         if (!isEnabled() || !isAttachedToWindow() || getChildCount() == 0) return false;
         final int position =
-                mChapterAccessibility.request(
-                        mGridPatternLayoutManager.accessibilityChapters(),
-                        getFirstVisiblePosition(),
-                        action);
+                currentChapterNavigation()
+                        .request(
+                                mGridPatternLayoutManager.accessibilityChapters(),
+                                getFirstVisiblePosition(),
+                                action);
         if (position < 0) return false;
+        // Record the request before placement can invoke application code.
+        mChapterViewportRequest = viewportRequestGeneration() + 1;
         scrollToPositionWithOffset(position, 0);
         return true;
     }
@@ -62,11 +66,17 @@ public class GridPatternView<ADAPTER extends Adapter>
             final int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         final int position =
-                mChapterAccessibility.pending(mGridPatternLayoutManager.accessibilityChapters());
+                currentChapterNavigation()
+                        .pending(mGridPatternLayoutManager.accessibilityChapters());
         if (position >= 0)
             mChapterAccessibility.arrived(
                     getFirstVisiblePosition(),
                     mGridPatternLayoutManager.getViewForPosition(position));
+    }
+
+    private ChapterAccessibility currentChapterNavigation() {
+        if (mChapterViewportRequest != viewportRequestGeneration()) mChapterAccessibility.clear();
+        return mChapterAccessibility;
     }
 
     @Override
