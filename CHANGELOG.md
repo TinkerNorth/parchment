@@ -22,6 +22,7 @@ All notable changes to Parchment, newest first. The format follows
 
 - Collections can report a tile’s clipped bounds, visible fraction and stable identity after a continuous dwell period. The Masonry prints catalog counts unique prints viewed for at least 600 ms.
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
+- Patterned collections expose **Next chapter** and **Previous chapter** accessibility actions for real section headings. Both native and AndroidX hosts report the reached heading to the accessibility service.
 - Native collections now scroll with a mouse wheel, horizontal trackpad gestures and rotary encoders. Shift + wheel scrolls a horizontal collection.
 - Android 12 and newer can capture long screenshots of finite vertical collections and return the reader to their original position.
 

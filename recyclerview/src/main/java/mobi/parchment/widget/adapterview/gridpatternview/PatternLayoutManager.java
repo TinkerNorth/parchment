@@ -38,6 +38,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private long mRequestedVersion;
     private WeakReference<RecyclerView> mHost = new WeakReference<>(null);
     private RecyclerView.Adapter<?> mAdapter;
+    private final ChapterAccessibility mChapterAccessibility = new ChapterAccessibility();
     private final RecyclerItemAccessibility mItemAccessibility = new RecyclerItemAccessibility();
     private SectionLayoutLookup<? super RecyclerView.Adapter<?>> mLookup;
     private final RecyclerSections.Watch mSectionWatch = new RecyclerSections.Watch();
@@ -335,6 +336,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final RecyclerView host, final RecyclerView.Recycler recycler) {
         if (mPolicyAnchor != null) mPolicyAnchor = RecyclerPolicyAnchor.read(mPolicyAnchor.save());
         mHeadingZ.clear();
+        mChapterAccessibility.clear();
         mItemAccessibility.detach();
         mSectionDrawing.detach(host);
         super.onDetachedFromWindow(host, recycler);
@@ -469,6 +471,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         rememberAnchor();
         mRestoredTile = RecyclerView.NO_POSITION;
+        final int heading = mChapterAccessibility.pending(mLayoutIndex);
+        if (heading >= 0)
+            mChapterAccessibility.arrived(
+                    mLayoutIndex.first(currentGroup()), findViewByPosition(heading));
     }
 
     private long clamp(final long offset) {
@@ -966,6 +972,50 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private static int bounded(final long coordinate) {
         return (int) Math.min(Integer.MAX_VALUE, coordinate);
+    }
+
+    private PatternChapterIndex committedAccessibilityChapters() {
+        final RecyclerView host = mHost.get();
+        return host != null
+                        && host.getLayoutManager() == this
+                        && host.isEnabled()
+                        && !host.isLayoutSuppressed()
+                        && mLookup != null
+                        && mPixels != null
+                        && mCount > 0
+                        && mLayoutVersion == mRequestedVersion
+                        && !host.hasPendingAdapterUpdates()
+                ? mLayoutIndex
+                : null;
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(
+            final RecyclerView.Recycler recycler,
+            final RecyclerView.State state,
+            final AccessibilityNodeInfoCompat info) {
+        super.onInitializeAccessibilityNodeInfo(recycler, state, info);
+        final PatternChapterIndex index = committedAccessibilityChapters();
+        if (index != null)
+            mChapterAccessibility.describe(
+                    mHost.get(), info.unwrap(), index, index.first(currentGroup()));
+    }
+
+    @Override
+    public boolean performAccessibilityAction(
+            final RecyclerView.Recycler recycler,
+            final RecyclerView.State state,
+            final int action,
+            final Bundle arguments) {
+        if (!ChapterAccessibility.handles(action))
+            return super.performAccessibilityAction(recycler, state, action, arguments);
+        final PatternChapterIndex index = committedAccessibilityChapters();
+        if (index == null) return false;
+        final int target =
+                mChapterAccessibility.request(index, index.first(currentGroup()), action);
+        if (target < 0) return false;
+        scrollToPositionWithOffset(target, 0);
+        return true;
     }
 
     @Override

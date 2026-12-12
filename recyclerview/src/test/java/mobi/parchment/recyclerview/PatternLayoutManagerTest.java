@@ -468,6 +468,36 @@ public final class PatternLayoutManagerTest {
         }
     }
 
+    @Test
+    public void suppressedLayoutDeclinesChapterActionsUntilMovementIsAvailableAgain() {
+        final HeadingRows first = new HeadingRows(5);
+        final HeadingRows second = new HeadingRows(5);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        final int next = mobi.parchment.R.id.parchment_next_chapter;
+        assertThat(advertises(next)).isTrue();
+        mView.suppressLayout(true);
+        assertThat(mView.performAccessibilityAction(next, null)).isFalse();
+        assertThat(advertises(next)).isFalse();
+        mView.suppressLayout(false);
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(0).getTop()).isEqualTo(7);
+        assertThat(advertises(next)).isTrue();
+        assertThat(mView.performAccessibilityAction(next, null)).isTrue();
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(5).getTop()).isEqualTo(7);
+        assertThat(advertises(next)).isFalse();
+    }
+
+    private boolean advertises(final int id) {
+        final AccessibilityNodeInfo node = mView.createAccessibilityNodeInfo();
+        for (final AccessibilityNodeInfo.AccessibilityAction action : node.getActionList()) {
+            if (action.getId() == id) return true;
+        }
+        return false;
+    }
+
     private void verifyPinnedHeader(final boolean vertical) {
         final HeadingRows first = new HeadingRows(5);
         final Rows ordinary = new Rows();

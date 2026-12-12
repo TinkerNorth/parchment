@@ -233,6 +233,12 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 : mGridPatternGroupDefinitions;
     }
 
+    PatternChapterIndex accessibilityChapters() {
+        return isPassive() || mSectionLookup == null || mSectionLookupChanged || mRetrySections
+                ? null
+                : mChapters;
+    }
+
     private PatternChapterIndex chapters() {
         final int count = getAdapterCount();
         if (mChapters == null || mChapters.itemCount() != count) {
