@@ -239,6 +239,14 @@ public final class RuntimeLayoutInstrumentedTest {
         assertNotNull(accessible);
         assertEquals("Open print " + accessiblePrint, accessible.getContentDescription());
         final AccessibilityNodeInfo print = node(service, "Print 111");
+        if (gallery.mNative != null) {
+            assertTrue("Print 111 should still be checkable", print.isCheckable());
+            assertTrue(
+                    print.getActionList()
+                            .contains(
+                                    AccessibilityNodeInfo.AccessibilityAction
+                                            .ACTION_CLEAR_SELECTION));
+        }
         final AccessibilityNodeInfo.CollectionItemInfo item = print.getCollectionItemInfo();
         assertNotNull(item);
         assertEquals(gallery.mVertical ? along : cross, item.getRowIndex());
@@ -297,7 +305,16 @@ public final class RuntimeLayoutInstrumentedTest {
             assertEquals(EDGE, mGallery.edge(tile));
             if (mKeyboard) assertSame(tile.findViewById(CONTROL), mGallery.mHost.findFocus());
             else assertTrue(mGallery.mOutside.isFocused());
-            if (mGallery.mNative != null) assertEquals(110, mGallery.mNative.getSelectedItemId());
+            if (mGallery.mNative != null) {
+                assertEquals(110, mGallery.mNative.getSelectedItemId());
+                assertTrue("Checked print 111 lost its highlight", tile.isActivated());
+                assertTrue(mGallery.mNative.isItemChecked(11));
+                assertTrue(mGallery.mNative.isItemChecked(61));
+                assertFalse(mGallery.mNative.isItemChecked(10));
+                final long[] checked = mGallery.mNative.getCheckedItemIds();
+                Arrays.sort(checked);
+                assertArrayEquals(new long[] {111, 161}, checked);
+            }
             final int[] screen = new int[2];
             mGallery.mHost.getLocationOnScreen(screen);
             mGallery.mScreenStart = screen[mGallery.mVertical ? 1 : 0];
@@ -399,7 +416,13 @@ public final class RuntimeLayoutInstrumentedTest {
             final View tile = row(11);
             assertEquals(EDGE, edge(tile));
             assertTrue(tile.findViewById(CONTROL).requestFocus());
-            if (mNative != null) mNative.setSelection(10);
+            if (mNative != null) {
+                mNative.setSelection(10);
+                mNative.setItemAnimationsEnabled(true);
+                mNative.setMultiSelectEnabled(true);
+                mNative.setItemChecked(11, true);
+                mNative.setItemChecked(61, true);
+            }
         }
 
         @Override
