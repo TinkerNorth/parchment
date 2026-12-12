@@ -360,8 +360,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (sceneLayout().setCellSnapAlignment(alignment)) requestLayout();
     }
 
+    /**
+     * Reveals an adapter item on the next layout without animation or selection. A fully visible
+     * item stays put. A clipped item moves to the nearest padded edge, and an offscreen item starts
+     * at the padded leading edge subject to the collection's bounds. Finite collections clamp the
+     * position and circular collections wrap it. An empty or passive collection ignores it.
+     */
+    public void scrollToPosition(final int position) {
+        if (mPassive) return;
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        if (!layout.requestReveal(position)) return;
+        mNestedDrag.stopFling();
+        cancelPrefetch();
+        mAdapterViewInitializer.getChildTouchListener().discreteScroll(0);
+        if (isInLayout()) layout.postRequestLayout();
+        else requestLayout();
+    }
+
     public void smoothScrollToPosition(final int position) {
         if (mPassive) return;
+        mAdapterViewInitializer.getLayoutManager().cancelReveal();
         mNestedDrag.stopFling();
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
@@ -423,6 +441,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setSelection(final int position) {
         if (mPassive) return;
+        mAdapterViewInitializer.getLayoutManager().cancelReveal();
         mNestedDrag.stopFling();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         cancelPrefetch();
@@ -924,6 +943,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void focusItem(final int target, final int direction) {
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        layout.cancelReveal();
         layout.selectPosition(target);
         layout.bringCellIntoLayout(target);
         scrollForInput(0);

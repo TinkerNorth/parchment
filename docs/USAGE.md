@@ -553,7 +553,30 @@ Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical
 
 ## Scrolling programmatically
 
-All three views support programmatic selection and scrolling. With
+Call `scrollToPosition` on a native collection to reveal an item immediately on
+the next layout. It stops an active fling or animated seek and leaves selection
+alone, including on a collection configured to select on snap. A fully visible
+item stays in place. A partially visible item moves just far enough to fit
+between the padded edges. An item larger than the viewport stays in place when
+it already covers that space. A completely offscreen item moves to the padded
+leading edge, subject to the content bounds. A patterned section with a pinned
+heading makes room for the heading when revealing a body tile. A focused row that stays visible
+keeps its focused control.
+
+```java
+listView.scrollToPosition(42);
+```
+
+A request can precede the first layout when the adapter already has items.
+Finite collections clamp the index and circular collections wrap it. The last
+request wins. Pending targets follow granular edits or stable identity on a
+refresh. Removing the item or replacing its adapter cancels the request.
+Empty collections and passive parallax backgrounds ignore it. In the sample,
+open **Go to print** and choose **Reveal now**. A RecyclerView already exposes
+its own `scrollToPosition`; the optional pattern layout manager places the
+requested tile at the leading edge within the available scroll range.
+
+With
 `parchment_snapToPosition` enabled, `setSelection` jumps to the cell holding
 the requested item at the next layout and selects it without animation. With
 snapping disabled, it selects the item if its view is already drawn. On a finite list the requested position is clamped to the

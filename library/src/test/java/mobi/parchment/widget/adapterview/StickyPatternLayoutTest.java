@@ -104,6 +104,23 @@ public final class StickyPatternLayoutTest {
     }
 
     @Test
+    public void immediateRevealPlacesTheBodyInFrontOfTheVisibleHeadingEdge() {
+        mAlbum.mCount = 500;
+        open(true);
+        mView.scrollToPosition(301);
+        layout();
+        final int headingEnd = start(at(0)) + extent(at(0));
+        assertThat(start(at(301))).isEqualTo(headingEnd);
+        scroll(19);
+        mView.scrollToPosition(301);
+        layout();
+        assertThat(start(at(301))).isEqualTo(headingEnd);
+        mView.scrollToPosition(0);
+        layout();
+        assertThat(start(at(301))).isEqualTo(headingEnd);
+    }
+
+    @Test
     public void aDistantBodyJumpObtainsOneHeadingWithoutVisitingTheSkippedCards() {
         mAlbum.mCount = 100000000;
         open(true);
