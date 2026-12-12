@@ -49,13 +49,20 @@ public final class MediaForecastSubscription implements AutoCloseable {
         mSource = source;
         mListener = listener;
         host.addOnAttachStateChangeListener(mWatch);
-        if (host.isAttachedToWindow()) changed(0);
+        if (host.isAttachedToWindow()) attach();
     }
 
     private void attach() {
-        mTree = mHost.getViewTreeObserver();
-        mTree.addOnGlobalLayoutListener(mWatch);
-        mSource.start(this);
+        if (mHost == null) return;
+        final ViewTreeObserver tree = mHost.getViewTreeObserver();
+        if (tree != mTree) {
+            final boolean start = mTree == null;
+            if (mTree != null && mTree.isAlive()) mTree.removeOnGlobalLayoutListener(mWatch);
+            mTree = tree;
+            tree.addOnGlobalLayoutListener(mWatch);
+            if (start) mSource.start(this);
+        }
+        changed(0);
     }
 
     private void detach() {
@@ -85,7 +92,7 @@ public final class MediaForecastSubscription implements AutoCloseable {
     public void changed(final int physicalDirection) {
         mRevision++;
         if (physicalDirection != 0) mDirection = physicalDirection > 0 ? 1 : -1;
-        if (mQueued || mHost == null) return;
+        if (mQueued || mTree == null) return;
         mQueued = true;
         mMain.post(mWatch);
     }
@@ -105,11 +112,13 @@ public final class MediaForecastSubscription implements AutoCloseable {
 
     private void update() {
         mQueued = false;
-        if (mHost == null || !mHost.isAttachedToWindow()) return;
-        final Source source = mSource;
+        if (mTree == null) return;
+        if (!mHost.isAttachedToWindow()) {
+            detach();
+            return;
+        }
         final long revision = mRevision;
-        if (mTree == null) attach();
-        collect(revision, source.adapter());
+        collect(revision, mSource.adapter());
     }
 
     private void collect(final long revision, final Object adapter) {
@@ -172,7 +181,7 @@ public final class MediaForecastSubscription implements AutoCloseable {
 
         @Override
         public void onViewAttachedToWindow(final View view) {
-            mOwner.changed(0);
+            mOwner.attach();
         }
 
         @Override

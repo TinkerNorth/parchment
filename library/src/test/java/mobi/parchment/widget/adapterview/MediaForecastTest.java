@@ -194,6 +194,16 @@ public final class MediaForecastTest {
     }
 
     @Test
+    public void aScrollImmediatelyAfterRegistrationSelectsTheIncomingRows() {
+        mList.scrollToPositionWithOffset(14, 0);
+        idle();
+        mList.observeUpcomingMedia(mEvents);
+        assertThat(mList.scrollByPixels(-1)).isEqualTo(-1);
+        idle();
+        assertForecastBeyondRows(mEvents, false);
+    }
+
+    @Test
     public void observingFromADetachCancellationWaitsForTheNextAttachment() {
         final SubscribeOnCancel listener = new SubscribeOnCancel(mList);
         final MediaForecastSubscription first = mList.observeUpcomingMedia(listener);
