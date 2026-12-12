@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="archive_title">Archive prints</string>
-    <string name="archive_description">Turn on Animate edits. Swipe left to archive, drag the grip to reorder or undo the last archive.</string>
+    <string name="archive_description">Turn on Animate edits. Swipe left to reveal Archive, then tap it. Try Undo or drag the grip to reorder.</string>
     <string name="archive_instructions">Swipe left or choose Actions to reveal Archive. Hold the dotted grip and drag to reorder.</string>
     <string name="archive_actions">Actions</string>
     <string name="archive_cancel">Cancel</string>

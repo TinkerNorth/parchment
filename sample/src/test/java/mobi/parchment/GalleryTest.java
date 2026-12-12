@@ -227,6 +227,40 @@ public final class GalleryTest {
     }
 
     @Test
+    public void searchFindsTheDemoByTheLabelOfItsControls() {
+        final CatalogActivity index = GalleryDriver.search().get();
+        final EditText query = index.findViewById(R.id.catalog_query);
+        query.setText(R.string.motion_short);
+        assertThat(GalleryDriver.titles(index)).contains("Motion and edges");
+        query.setText(R.string.motion_end);
+        assertThat(GalleryDriver.titles(index)).contains("Motion and edges");
+        query.setText(R.string.recycling_replace);
+        assertThat(GalleryDriver.titles(index)).contains("Row recycling");
+        query.setText(R.string.demo_scroll_to);
+        assertThat(GalleryDriver.titles(index)).contains("Paging", "Scroll listener");
+        query.setText(R.string.survey_jump);
+        assertThat(GalleryDriver.titles(index)).contains("Survey index");
+        query.setText(R.string.dispatches_latest);
+        assertThat(GalleryDriver.titles(index)).contains("Coastal dispatches");
+    }
+
+    @Test
+    public void searchConnectsApiNamesToWorkingExamples() {
+        final CatalogActivity index = GalleryDriver.search().get();
+        final EditText query = index.findViewById(R.id.catalog_query);
+        query.setText("SectionAdapter");
+        assertThat(GalleryDriver.titles(index)).contains("Survey index", "Gallery sections");
+        query.setText("AsyncListAdapter");
+        assertThat(GalleryDriver.titles(index)).containsExactly("Coastal dispatches");
+        query.setText("RowLifecycle");
+        assertThat(GalleryDriver.titles(index)).containsExactly("Row recycling");
+        query.setText("SectionScrubber");
+        assertThat(GalleryDriver.titles(index)).containsExactly("Chapter mosaics");
+        query.setText("SnapAlignment");
+        assertThat(GalleryDriver.titles(index)).contains("Center snap");
+    }
+
+    @Test
     public void allFiveNewInteractiveScreensAreReachableThroughTheirTopic() {
         final CatalogActivity data = GalleryDriver.topic("Data & recycling");
         destination(data, R.string.dispatches_title, DispatchesActivity.class);

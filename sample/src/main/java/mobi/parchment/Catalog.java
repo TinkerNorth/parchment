@@ -42,11 +42,11 @@ final class Catalog {
         final Topic topic = Topic.LAYOUTS;
         configure(topic, SetupPage.GRID);
         configure(topic, SetupPage.MOSAIC);
-        example(topic, Preset.listView, "horizontal list wheel trackpad rotary");
-        example(topic, Preset.gridView, "vertical scroll capture long screenshot");
+        example(topic, Preset.listView, "ListView horizontal list wheel trackpad rotary");
+        example(topic, Preset.gridView, "GridView vertical scroll capture long screenshot");
         example(topic, Preset.adaptiveGrid, "responsive lanes span count");
-        example(topic, Preset.featuredPrints, "item spans");
-        example(topic, Preset.gridPatternView, "mosaic pattern tile sequence");
+        example(topic, Preset.featuredPrints, "GridSpanSizeLookup item spans");
+        example(topic, Preset.gridPatternView, "GridPatternView mosaic pattern tile sequence");
         example(topic, Preset.masonryPrints, "staggered visibility exposure dwell impressions");
         example(topic, Preset.justifiedPrints, "upcoming media glide prefetch dimensions");
         example(topic, Preset.coastalCarousel, "masked hero multi browse");
@@ -62,17 +62,24 @@ final class Catalog {
 
     private void sections() {
         final Topic topic = Topic.SECTIONS;
-        example(topic, Preset.gallerySections, "reflow switch mixed layouts");
-        example(topic, Preset.chapterMosaics, "scrubber scrub fast scroll insert stable id jump");
+        example(
+                topic,
+                Preset.gallerySections,
+                "SectionAdapter SectionLayoutLookup reflow switch mixed layouts");
+        example(
+                topic,
+                Preset.chapterMosaics,
+                "SectionScrubber SnapAlignment smoothScrollToItemId fast scroll insert stable id"
+                        + " jump");
         example(
                 topic,
                 Preset.pinnedGalleryTitles,
                 "sticky headers headings TalkBack accessibility");
-        example(topic, Preset.chapterFieldGuide, "decoration header footer");
+        example(topic, Preset.chapterFieldGuide, "SectionAdapter SectionDecoration header footer");
         example(
                 topic,
                 Preset.coastalShelves,
-                "nested focus d-pad dpad keyboard TV shared pool keyline");
+                "SnapAlignment nested focus d-pad dpad keyboard TV shared pool keyline");
     }
 
     private void parallax() {
@@ -97,8 +104,14 @@ final class Catalog {
         final Topic topic = Topic.MOTION;
         configure(topic, SetupPage.PAGING);
         configure(topic, SetupPage.DIRECTION);
-        example(topic, Preset.snapping, "alignment custom");
-        example(topic, Preset.viewPager, "fling current target settled position");
+        example(topic, Preset.snapping, "setSnapAlignment custom");
+        example(
+                topic,
+                Preset.viewPager,
+                withActions(
+                        "fling current target settled position",
+                        R.string.demo_scroll_to,
+                        R.string.demo_reveal));
         example(topic, Preset.circularScroll, "loop infinite wrap");
         example(topic, Preset.pixelControls, "offset delta seek stop");
         example(
@@ -111,8 +124,14 @@ final class Catalog {
                 R.string.motion_description,
                 R.drawable.gallery_motion,
                 new Intent(mContext, MotionActivity.class),
-                "edge effects feedback overscroll fling physics friction nested drag handoff mouse"
-                        + " wheel rotary");
+                withActions(
+                        "setFlingFriction setOverScrollMode setNestedScrollingEnabled feedback"
+                                + " physics drag mouse wheel rotary",
+                        R.string.motion_short,
+                        R.string.motion_end,
+                        R.string.motion_handoff,
+                        R.string.motion_stop,
+                        R.string.motion_top));
     }
 
     private void input() {
@@ -133,7 +152,11 @@ final class Catalog {
                 R.string.print_selection_description,
                 R.drawable.atlas_wharf,
                 new Intent(mContext, PrintSelectionActivity.class),
-                "multi select keyboard checked range Ctrl Shift");
+                withActions(
+                        "setMultiSelectEnabled setItemChecked multi select keyboard range Ctrl"
+                                + " Shift",
+                        R.string.print_selection_clear,
+                        R.string.print_selection_help));
     }
 
     private void data() {
@@ -150,22 +173,41 @@ final class Catalog {
                 R.string.dispatches_description,
                 R.drawable.atlas_spruce,
                 new Intent(mContext, DispatchesActivity.class),
-                "feed tail history prepend chat new messages anchor async snapshot stable");
+                withActions(
+                        "AsyncListAdapter submitList setFollowTailThreshold feed history prepend"
+                                + " chat new messages anchor snapshot stable",
+                        R.string.dispatches_latest_action));
         add(
                 Topic.DATA,
                 R.string.recycling_title,
                 R.string.recycling_description,
                 R.drawable.gallery_data,
                 new Intent(mContext, RecyclingActivity.class),
-                "cache prefetch lifecycle release bind background preparation");
+                withActions(
+                        "RowLifecycle ItemContentAdapter setItemViewCacheSize"
+                                + " setItemPrefetchEnabled release bind background preparation",
+                        R.string.recycling_cache,
+                        R.string.recycling_prefetch,
+                        R.string.recycling_replace));
         add(
                 Topic.DATA,
                 R.string.survey_index_title,
                 R.string.survey_index_description,
                 R.drawable.menu_page,
                 new Intent(mContext, SurveyIndexActivity.class),
-                "large collection metadata known extents payload composite adapter identity stable"
-                        + " key partial updates long pixel jump");
+                withActions(
+                        "SectionAdapter FixedItemExtentProvider IncrementalAdapter StableIdLookup"
+                            + " large collection metadata known extents payload composite identity"
+                            + " key partial updates long pixel jump",
+                        R.string.survey_jump_action,
+                        R.string.survey_start_action,
+                        R.string.survey_swap_action));
+    }
+
+    private String withActions(final String terms, final int... labels) {
+        final StringBuilder index = new StringBuilder(terms);
+        for (final int label : labels) index.append(' ').append(mContext.getString(label));
+        return index.toString();
     }
 
     private void example(final Topic topic, final Preset preset, final String terms) {
