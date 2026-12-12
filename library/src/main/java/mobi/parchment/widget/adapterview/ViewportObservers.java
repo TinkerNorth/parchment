@@ -73,6 +73,7 @@ public final class ViewportObservers implements Runnable {
             if (!entry.mActive || state.equals(entry.mLast)) continue;
             entry.mLast = state;
             entry.mObserver.onViewportChanged(host, state);
+            if (mHost.get() != host) return;
         }
     }
 
