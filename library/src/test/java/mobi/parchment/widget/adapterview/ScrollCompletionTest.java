@@ -191,7 +191,7 @@ public final class ScrollCompletionTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
     }
 
-    private static final class Receipt implements ScrollCompletion {
+    static final class Receipt implements ScrollCompletion {
         private final List<String> mReceipts;
         private final String mName;
 

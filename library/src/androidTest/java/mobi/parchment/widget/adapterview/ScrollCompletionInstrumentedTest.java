@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
@@ -32,12 +33,7 @@ public final class ScrollCompletionInstrumentedTest {
 
     @Test
     public void aReplacedSeekAndOneInterruptedAfterPixelsMoveEachDeliverOnce() {
-        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
-                ParchmentViewHarness.attach(
-                        mActivity.getScenario(),
-                        R.layout.instrumented_settle_list_center,
-                        420,
-                        320);
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = list();
         harness.setAdapter(
                 new FixedSizeAdapter(
                         ApplicationProvider.getApplicationContext(),
@@ -53,6 +49,66 @@ public final class ScrollCompletionInstrumentedTest {
                 Arrays.asList("initial REPLACED", "moving INTERRUPTED", "final COMPLETED"),
                 journey.mOutcomes);
         assertEquals(110, harness.children().topOfAdapterPosition(9));
+    }
+
+    @Test
+    public void aNewRequestFromAnAdapterCountGetsItsOwnReceiptAndPhysicalLanding() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness = list();
+        final ReplacingRows rows = new ReplacingRows();
+        harness.setAdapter(rows);
+        harness.apply(rows);
+        harness.settle();
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertEquals(Arrays.asList("old REPLACED", "new COMPLETED"), rows.mOutcomes);
+        assertEquals(110, harness.children().topOfAdapterPosition(2));
+    }
+
+    private ParchmentViewHarness<ListView<BaseAdapter>> list() {
+        return ParchmentViewHarness.attach(
+                mActivity.getScenario(), R.layout.instrumented_settle_list_center, 420, 320);
+    }
+
+    private static final class ReplacingRows extends BaseAdapter
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final FixedSizeAdapter mRows =
+                new FixedSizeAdapter(
+                        ApplicationProvider.getApplicationContext(),
+                        120,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        100);
+        private final List<String> mOutcomes = new ArrayList<>();
+        private ListView<BaseAdapter> mHost;
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> host) {
+            assertTrue(host.smoothScrollToPosition(90, new Receipt("old", mOutcomes)));
+            mHost = host;
+        }
+
+        @Override
+        public int getCount() {
+            final ListView<BaseAdapter> host = mHost;
+            if (host != null) {
+                mHost = null;
+                assertTrue(host.smoothScrollToPosition(2, new Receipt("new", mOutcomes)));
+            }
+            return mRows.getCount();
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return mRows.getItem(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return mRows.getItemId(position);
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            return mRows.getView(position, recycled, parent);
+        }
     }
 
     private static final class Journey
