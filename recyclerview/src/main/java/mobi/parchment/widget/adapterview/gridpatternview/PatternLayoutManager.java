@@ -772,6 +772,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     /** Places a tile at a signed pixel distance from the padded leading edge on the next layout. */
     public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
+        mChapterAccessibility.clear();
+        requestPlacement(position, edgeFromPadding);
+    }
+
+    private void requestPlacement(final int position, final int edgeFromPadding) {
         mPendingEdge = edgeFromPadding;
         mPolicyAnchor = null;
         mPendingPosition = Math.max(0, position);
@@ -1014,7 +1019,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int target =
                 mChapterAccessibility.request(index, index.first(currentGroup()), action);
         if (target < 0) return false;
-        scrollToPositionWithOffset(target, 0);
+        requestPlacement(target, 0);
         return true;
     }
 

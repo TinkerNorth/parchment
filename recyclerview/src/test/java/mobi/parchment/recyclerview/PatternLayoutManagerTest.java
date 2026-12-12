@@ -48,6 +48,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
@@ -488,6 +489,44 @@ public final class PatternLayoutManagerTest {
         layout(196, 172);
         assertThat(mLayout.findViewByPosition(5).getTop()).isEqualTo(7);
         assertThat(advertises(next)).isFalse();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void aSupersedingPlacementDoesNotAnnounceAChapterThatWasAlreadyInView() {
+        final HeadingRows first = new HeadingRows(5);
+        final HeadingRows second = new HeadingRows(5);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        mView.scrollBy(0, 177);
+        final View heading = mLayout.findViewByPosition(5);
+        assertThat(heading).isNotNull();
+        final int initialEdge = heading.getTop() - mView.getPaddingTop();
+        assertThat(initialEdge).isPositive();
+        final TargetEvents events = new TargetEvents();
+        heading.setAccessibilityDelegate(events);
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+
+        mLayout.scrollToPositionWithOffset(5, initialEdge);
+        layout(196, 172);
+
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(heading);
+        assertThat(heading.getTop() - mView.getPaddingTop()).isEqualTo(initialEdge);
+        assertThat(events.mAnnouncements).isZero();
+    }
+
+    private static final class TargetEvents extends View.AccessibilityDelegate {
+        private int mAnnouncements;
+
+        @Override
+        public void sendAccessibilityEvent(final View host, final int eventType) {
+            if (eventType == AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL) mAnnouncements++;
+            super.sendAccessibilityEvent(host, eventType);
+        }
     }
 
     private boolean advertises(final int id) {
