@@ -5,13 +5,24 @@ package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
+import android.app.Instrumentation;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
@@ -34,6 +45,131 @@ public final class FollowTailInstrumentedTest {
     @Test
     public void horizontalMessagesResumeFollowingAtTheExactThreshold() {
         exercise(false);
+    }
+
+    @Test
+    public void readingHistoryKeepsTheClippedMessageWhenTheComposerKeyboardOpensAndCloses() {
+        final Instrumentation device = InstrumentationRegistry.getInstrumentation();
+        final ComposerReader reader = new ComposerReader();
+        mRule.getScenario().onActivity(reader::openFeed);
+        reader.awaitViewport(device, false);
+        device.runOnMainSync(reader::readHistory);
+        reader.awaitViewport(device, false);
+        device.runOnMainSync(reader::showKeyboard);
+        reader.awaitViewport(device, true);
+        device.runOnMainSync(reader::checkMessage);
+        device.runOnMainSync(reader::hideKeyboard);
+        reader.awaitViewport(device, false);
+        device.runOnMainSync(reader::checkMessage);
+    }
+
+    private static final class ComposerReader {
+        private static final int HISTORY_POSITION = 45;
+        private static final int CLIPPED_EDGE = -17;
+        private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+        private ListView<BaseAdapter> mList;
+        private EditText mComposer;
+        private WindowInsetsControllerCompat mController;
+        private long mMessageId;
+        private int mOriginalHeight;
+        private int mHeight;
+        private boolean mKeyboardVisible;
+
+        void openFeed(final HarnessActivity activity) {
+            WindowCompat.setDecorFitsSystemWindows(activity.getWindow(), false);
+            final LinearLayout column = new LinearLayout(activity);
+            column.setOrientation(LinearLayout.VERTICAL);
+            ViewCompat.setOnApplyWindowInsetsListener(column, ComposerReader::padForSystemWindows);
+            mList = new ListView<>(activity);
+            mList.setPadding(0, 11, 0, 0);
+            mList.setFollowTailThreshold(32);
+            final Messages messages = new Messages(true);
+            messages.mCount = 180;
+            mList.setAdapter(messages);
+            column.addView(mList, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+            mComposer = new EditText(activity);
+            mComposer.setSingleLine();
+            mComposer.setShowSoftInputOnFocus(false);
+            column.addView(mComposer, MATCH, ViewGroup.LayoutParams.WRAP_CONTENT);
+            activity.content().addView(column);
+            ViewCompat.requestApplyInsets(column);
+            assertTrue(mComposer.requestFocusFromTouch());
+            mController = WindowCompat.getInsetsController(activity.getWindow(), mComposer);
+            mController.hide(WindowInsetsCompat.Type.ime());
+        }
+
+        private static WindowInsetsCompat padForSystemWindows(
+                final View column, final WindowInsetsCompat insets) {
+            final int types = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime();
+            final Insets edges = insets.getInsets(types);
+            column.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+            return insets;
+        }
+
+        void readHistory() {
+            mOriginalHeight = mList.getHeight();
+            mMessageId = mList.getItemIdAtPosition(HISTORY_POSITION);
+            mList.scrollToPositionWithOffset(HISTORY_POSITION, CLIPPED_EDGE);
+        }
+
+        void showKeyboard() {
+            checkMessage();
+            mComposer.setShowSoftInputOnFocus(true);
+            mController.show(WindowInsetsCompat.Type.ime());
+        }
+
+        void hideKeyboard() {
+            mController.hide(WindowInsetsCompat.Type.ime());
+        }
+
+        void checkMessage() {
+            assertTrue(mComposer.hasFocus());
+            final View message = mList.findViewWithTag(mMessageId);
+            assertNotNull("The message being read must remain attached", message);
+            assertEquals(HISTORY_POSITION, mList.getFirstVisiblePosition());
+            assertEquals(CLIPPED_EDGE, message.getTop() - mList.getPaddingTop());
+        }
+
+        void awaitViewport(final Instrumentation device, final boolean shown) {
+            final long end = SystemClock.uptimeMillis() + 8000;
+            do {
+                device.runOnMainSync(this::readViewport);
+                if (mKeyboardVisible == shown && reachedHeight(shown)) return;
+                SystemClock.sleep(16);
+            } while (SystemClock.uptimeMillis() < end);
+            throw new AssertionError(
+                    "Expected keyboard visible="
+                            + shown
+                            + ", observed="
+                            + mKeyboardVisible
+                            + ", initial height="
+                            + mOriginalHeight
+                            + ", current="
+                            + mHeight);
+        }
+
+        private void readViewport() {
+            final WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(mComposer);
+            mKeyboardVisible = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+            final View column = (View) mList.getParent();
+            final int types = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime();
+            if (insets == null || !mComposer.hasWindowFocus() || column.isLayoutRequested()) {
+                mHeight = 0;
+                return;
+            }
+            final Insets edges = insets.getInsets(types);
+            final int available =
+                    column.getHeight() - edges.top - edges.bottom - mComposer.getHeight();
+            mHeight = mList.getHeight() == available ? available : 0;
+        }
+
+        private boolean reachedHeight(final boolean shown) {
+            if (mHeight <= 0) return false;
+            if (mOriginalHeight == 0) return true;
+            return shown
+                    ? mHeight <= mOriginalHeight - Messages.ROW_LENGTH
+                    : mHeight == mOriginalHeight;
+        }
     }
 
     private void exercise(final boolean vertical) {
@@ -132,6 +268,7 @@ public final class FollowTailInstrumentedTest {
     }
 
     private static final class Messages extends IncrementalAdapter {
+        private static final int ROW_LENGTH = 64;
         private final boolean mVertical;
         private int mCount = 20;
 
@@ -166,7 +303,8 @@ public final class FollowTailInstrumentedTest {
                             ? new TextView(parent.getContext())
                             : (TextView) convertView;
             row.setLayoutParams(
-                    new ViewGroup.LayoutParams(mVertical ? 160 : 64, mVertical ? 64 : 160));
+                    new ViewGroup.LayoutParams(
+                            mVertical ? 160 : ROW_LENGTH, mVertical ? ROW_LENGTH : 160));
             row.setTag(getItemId(position));
             row.setText(Long.toString(getItemId(position)));
             return row;
