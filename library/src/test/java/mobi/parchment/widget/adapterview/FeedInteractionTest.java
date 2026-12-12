@@ -511,6 +511,7 @@ public final class FeedInteractionTest {
         final int last = mView.getLastVisiblePosition();
         assertTrue(last > 2);
         assertEquals(last, actions.mTo);
+        assertEquals(0f, source.getTranslationZ(), 0f);
         assertEquals(last, mView.getPositionForView(actions.mTarget));
         touch(MotionEvent.ACTION_UP, grip, SIZE - 2);
         assertEquals(0, actions.mPosition);
@@ -637,6 +638,30 @@ public final class FeedInteractionTest {
         assertNull(actions.mTarget);
         touch(MotionEvent.ACTION_UP, grip, 145);
         assertEquals(0, actions.mCalls);
+    }
+
+    @Test
+    public void aPickedRowRisesAboveItsNeighborsAndReturnsToItsOriginalDepth() {
+        final HandleActions actions = attachHandles();
+        final View source = mView.getChildAt(0);
+        final int grip = source.getLeft() + 35;
+        source.setElevation(2f);
+        source.setTranslationZ(3f);
+        final View destination = mView.getChildAt(1);
+        destination.setElevation(9f);
+        down(grip, 40);
+        assertTrue(mView.onLongClick(source));
+        touch(MotionEvent.ACTION_MOVE, grip, 140);
+        assertTrue(source.getZ() > destination.getZ());
+        touch(MotionEvent.ACTION_CANCEL, grip, 140);
+        assertEquals(3f, source.getTranslationZ(), 0f);
+        assertEquals(2f, source.getElevation(), 0f);
+        down(grip, 40);
+        assertTrue(mView.onLongClick(source));
+        touch(MotionEvent.ACTION_MOVE, grip, 140);
+        touch(MotionEvent.ACTION_UP, grip, 140);
+        assertEquals(3f, source.getTranslationZ(), 0f);
+        assertEquals(1, actions.mDestination);
     }
 
     private void drawRows() {

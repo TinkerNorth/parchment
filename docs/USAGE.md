@@ -930,11 +930,11 @@ public void onDrawDropTarget(
 }
 ```
 
-The target follows the pointer as the list scrolls. The drawing callback
+The picked row is lifted above its neighbors and regains its original elevation and translation on release or recycling. Use an opaque row background to keep its label legible. The target follows the pointer as the list scrolls. The drawing callback
 can run on every frame. Keep data changes in `onMove`. The marker disappears
 when the pointer leaves a valid destination, the drag ends or it is cancelled.
 
-The **Archive prints** catalog example reveals an Archive button when the user swipes a print or activates its Actions button. Only one stable print ID owns the open controls. Reordering keeps those controls on the same print. Archiving removes the model by ID. Undo inserts it before its saved successor, or appends it when the print came from the end. The activity saves the order and pending undo across recreation.
+The **Archive prints** catalog example reveals an Archive button when the user swipes a print or activates its Actions button. Hold the dotted grip on a closed row and drag it to another print. A line shows the insertion edge. The grip gives way to the action buttons while a row is open. Only one stable print ID owns the open controls. Reordering keeps those controls on the same print. Archiving removes the model by ID. Undo inserts it before its saved successor, or appends it when the print came from the end. The activity saves the order and pending undo across recreation.
 
 Implement `OnItemGestureListener.getSwipeActionLabel(position, direction)` to give a permitted swipe its localized outcome, such as “Show actions for Lantern glass”. A null or empty label uses the directional default. Accessibility and touch deliver the same `onSwipe` callback. A real, focusable button gives keyboard users a way to perform the action.
 

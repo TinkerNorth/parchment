@@ -6,16 +6,22 @@ package mobi.parchment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.OnItemGestureListener;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 @RunWith(RobolectricTestRunner.class)
 public final class ArchivePrintsTest {
@@ -82,12 +88,88 @@ public final class ArchivePrintsTest {
         assertThat(list.getCount()).isEqualTo(count);
     }
 
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    public void theGripMakesRoomForArchiveControlsAtPhoneWidth() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen, 288);
+        final OnItemGestureListener gestures = (OnItemGestureListener) list.getAdapter();
+        final View first = list.getChildAt(0);
+        final View grip = first.findViewById(R.id.archive_grip);
+        assertThat(gestures.getDragHandle(first, 0)).isSameAs(grip);
+        assertThat(grip.getWidth()).isEqualTo(48);
+        assertThat(first.findViewById(R.id.archive_print_title).getWidth()).isPositive();
+        first.findViewById(R.id.archive_toggle).performClick();
+        layout(screen, 288);
+        final View open = list.getChildAt(0);
+        assertThat(gestures.getDragHandle(open, 0)).isNull();
+        assertThat(open.findViewById(R.id.archive_grip).getVisibility()).isEqualTo(View.GONE);
+        assertThat(open.findViewById(R.id.archive_print_title).getWidth()).isPositive();
+        assertThat(open.findViewById(R.id.archive_confirm).getRight()).isLessThanOrEqualTo(288);
+        assertThat(gestures.getDragHandle(list.getChildAt(1), 1)).isNotNull();
+        open.findViewById(R.id.archive_toggle).performClick();
+        layout(screen, 288);
+        assertThat(gestures.getDragHandle(list.getChildAt(0), 0).getVisibility())
+                .isEqualTo(View.VISIBLE);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theInsertionLineShowsWhichEdgeWillReceiveThePrint() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen);
+        final OnItemGestureListener gestures = (OnItemGestureListener) list.getAdapter();
+        final View row = list.getChildAt(1);
+        final Bitmap image =
+                Bitmap.createBitmap(row.getWidth(), row.getHeight(), Bitmap.Config.ARGB_8888);
+        final Canvas canvas = new Canvas(image);
+        final View grip = row.findViewById(R.id.archive_grip);
+        final int middle = grip.getLeft() + grip.getWidth() / 2;
+        final int label = row.findViewById(R.id.archive_print_title).getLeft();
+        final int bottom = row.getHeight() - 1;
+        gestures.onDrawDropTarget(canvas, row, 2, 1);
+        assertThat(image.getPixel(middle, 0)).isNotEqualTo(Color.TRANSPARENT);
+        assertThat(image.getPixel(label, 0)).isEqualTo(Color.TRANSPARENT);
+        assertThat(image.getPixel(middle, bottom)).isEqualTo(Color.TRANSPARENT);
+        image.eraseColor(Color.TRANSPARENT);
+        gestures.onDrawDropTarget(canvas, row, 0, 1);
+        assertThat(image.getPixel(middle, 0)).isEqualTo(Color.TRANSPARENT);
+        assertThat(image.getPixel(middle, bottom)).isNotEqualTo(Color.TRANSPARENT);
+        assertThat(image.getPixel(label, bottom)).isEqualTo(Color.TRANSPARENT);
+    }
+
+    @Test
+    public void movingTheLeadingPrintKeepsTheVisibleSlotAndRevealsItsNewNeighbors() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen);
+        final long first = list.getItemIdAtPosition(0);
+        final long second = list.getItemIdAtPosition(1);
+        final OnItemGestureListener gestures = (OnItemGestureListener) list.getAdapter();
+        assertThat(gestures.onMove(0, 3)).isTrue();
+        layout(screen);
+        assertThat(list.getFirstVisiblePosition()).isZero();
+        assertThat(list.getChildAt(0).getTop()).isEqualTo(list.getPaddingTop());
+        assertThat(list.getItemIdAtPosition(0)).isEqualTo(second);
+        assertThat(list.getItemIdAtPosition(3)).isEqualTo(first);
+        assertThat(gestures.onMove(3, 0)).isTrue();
+        layout(screen);
+        assertThat(list.getFirstVisiblePosition()).isZero();
+        assertThat(list.getItemIdAtPosition(0)).isEqualTo(first);
+    }
+
     private static ListView<?> layout(final ArchivePrintsActivity screen) {
+        return layout(screen, 420);
+    }
+
+    private static ListView<?> layout(final ArchivePrintsActivity screen, final int pixels) {
         final ListView<?> list = screen.findViewById(R.id.parchment_view);
-        final int width = View.MeasureSpec.makeMeasureSpec(420, View.MeasureSpec.EXACTLY);
+        final int width = View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY);
         final int height = View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY);
         list.measure(width, height);
-        list.layout(0, 0, 420, 360);
+        list.layout(0, 0, pixels, 360);
         return list;
     }
 

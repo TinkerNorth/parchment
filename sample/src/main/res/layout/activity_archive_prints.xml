@@ -4,20 +4,26 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
-    android:orientation="vertical"
-    android:padding="@dimen/suite_space_lg">
+    android:orientation="vertical">
 
     <TextView
         style="@style/SuiteBody"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/suite_space_lg"
+        android:layout_marginTop="@dimen/suite_space_md"
+        android:layout_marginEnd="@dimen/suite_space_lg"
+        android:layout_marginBottom="@dimen/suite_space_sm"
         android:text="@string/archive_instructions" />
 
     <mobi.parchment.widget.adapterview.listview.ListView
         android:id="@+id/parchment_view"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginStart="@dimen/suite_space_lg"
+        android:layout_marginEnd="@dimen/suite_space_lg"
         android:layout_weight="1"
+        app:parchment_cellSpacing="@dimen/suite_space_sm"
         app:parchment_orientation="vertical"
         app:parchment_snapPosition="onScreen" />
 
@@ -25,6 +31,8 @@
         android:id="@+id/archive_result"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/suite_space_lg"
+        android:layout_marginEnd="@dimen/suite_space_lg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">

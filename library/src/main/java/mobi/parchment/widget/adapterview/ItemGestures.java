@@ -33,6 +33,7 @@ final class ItemGestures implements Runnable {
     private int mDropPosition;
     private int mPosition;
     private float mStartX, mStartY, mX, mY, mTranslationX, mTranslationY;
+    private float mTranslationZ;
     private boolean mOwnsTouch;
     private int mEdgeStep;
     private int mScrolled;
@@ -128,6 +129,12 @@ final class ItemGestures implements Runnable {
         if (!tracking(row) || handle == null || !handle.isEnabled()) return false;
         if (!mBounds.contains(item, handle, mStartX, mStartY)) return false;
         mState = State.DRAGGING;
+        mTranslationZ = row.getTranslationZ();
+        float front = row.getZ();
+        for (int index = 0; index < mView.getChildCount(); index++) {
+            front = Math.max(front, mView.getChildAt(index).getZ());
+        }
+        row.setTranslationZ(front - row.getElevation() + 1f);
         final ViewParent parent = mView.getParent();
         if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
         return true;
@@ -249,6 +256,7 @@ final class ItemGestures implements Runnable {
         if (mRow == null || mState == State.TRACKING) return;
         mRow.setTranslationX(mTranslationX);
         mRow.setTranslationY(mTranslationY);
+        if (mState == State.DRAGGING) mRow.setTranslationZ(mTranslationZ);
     }
 
     void cancel() {
