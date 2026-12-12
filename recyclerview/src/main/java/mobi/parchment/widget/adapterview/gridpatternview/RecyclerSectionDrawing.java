@@ -54,10 +54,19 @@ final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
             final PatternChapterIndex.Pixels pixels,
             final boolean vertical,
             final long leading,
-            final View heading) {
+            final View heading,
+            final boolean reversed) {
         if (mHost == null) return;
         mHeading = heading;
-        mSections.commit(mHost, pixels, vertical, leading, 0);
+        mSections.commit(
+                mHost,
+                pixels,
+                vertical,
+                leading,
+                0,
+                Integer.MIN_VALUE,
+                Integer.MAX_VALUE,
+                reversed);
     }
 
     @Override

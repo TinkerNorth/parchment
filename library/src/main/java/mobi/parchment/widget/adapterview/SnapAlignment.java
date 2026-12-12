@@ -104,13 +104,23 @@ public final class SnapAlignment {
         public int getRedrawOffset(
                 final ScrollDirectionManager axis, final View incoming, final View outgoing) {
             final int sizeDifference = axis.getViewSize(outgoing) - axis.getViewSize(incoming);
-            return axis.getViewStart(outgoing) + (int) (sizeDifference * mAlignment.mCellFraction);
+            return axis.getViewStart(outgoing)
+                    + (int)
+                            (sizeDifference
+                                    * (axis.reversed()
+                                            ? 1 - mAlignment.mCellFraction
+                                            : mAlignment.mCellFraction));
         }
 
         @Override
         public int getAbsoluteSnapPosition(
                 final LayoutManager<C> layout, final int size, final int extent, final Move move) {
-            return layout.getStartSizePadding() + (int) mAlignment.start(size, extent);
+            final long physical = mAlignment.start(size, extent);
+            final long logical =
+                    layout.getScrollDirectionManager().reversed()
+                            ? size - extent - physical
+                            : physical;
+            return layout.getStartSizePadding() + (int) logical;
         }
     }
 }
