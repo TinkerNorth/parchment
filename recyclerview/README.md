@@ -44,6 +44,8 @@ finite content edges bound the final scroll distance. Standard RecyclerView
 state restoration retains the group anchor and its offset when data arrive
 after the first layout.
 
+Keep the attached `PatternSnapHelper` if an indicator needs current, target and settled adapter positions. Read `helper.getScrollItemState()` in a RecyclerView scroll or layout callback. Programmatic smooth scrolling exposes the accepted target. A fling exposes its accepted group boundary. Pixel-only movement with an unknown destination reports `RecyclerView.NO_POSITION`. The settled item remains the previous resting group until motion ends. Calling `findTargetSnapPosition` to inspect a potential fling leaves the current snapshot unchanged. [Item state contract](../docs/USAGE.md#current-target-and-settled-items)
+
 Use `layoutManager.setPatternChapterStarts(4, 12)` to restart the first group at
 adapter positions 4 and 12. Position 0 is implicit. A chapter can end midway
 through any group. The next chapter follows the occupied tile edges and one
