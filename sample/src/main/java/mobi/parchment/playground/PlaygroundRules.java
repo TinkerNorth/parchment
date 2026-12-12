@@ -49,7 +49,7 @@ public final class PlaygroundRules {
         if (isAlongTheScrollAxis) {
             return aViewCanBeSmallerThanItsLine(orientation);
         }
-        return hasAShortLastLine(options, itemCount);
+        return options.hasAdaptiveLanes() || hasAShortLastLine(options, itemCount);
     }
 
     public static boolean hasAShortLastLine(final PlaygroundOptions options, final int itemCount) {

@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.BaseAdapter;
@@ -28,6 +29,8 @@ public final class ParallaxGalleryActivity extends Activity {
     private static final String WALK = "walk";
     private static final String CHOOSING_WALK = "choosingWalk";
     private static final String CUSTOM = "customPair";
+    private static final String REDUCED = "reduced";
+    private boolean mReduced;
     private AtlasWalk mWalk;
     private AtlasPair mCustom;
     private AlertDialog mChooser;
@@ -44,6 +47,7 @@ public final class ParallaxGalleryActivity extends Activity {
     protected void onCreate(final Bundle savedState) {
         super.onCreate(savedState);
         setContentView(R.layout.activity_atlas);
+        mReduced = savedState != null && savedState.getBoolean(REDUCED);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         final Bundle custom = getIntent().getBundleExtra(CUSTOM);
         final Button navigate = findViewById(R.id.atlas_navigate);
@@ -70,13 +74,38 @@ public final class ParallaxGalleryActivity extends Activity {
     }
 
     @Override
+    public boolean onCreateOptionsMenu(final Menu menu) {
+        getMenuInflater().inflate(R.menu.atlas, menu);
+        motionLabel(menu.findItem(R.id.atlas_reduce_motion));
+        return true;
+    }
+
+    private void motionLabel(final MenuItem item) {
+        item.setTitle(mReduced ? R.string.system_motion : R.string.reduce_motion);
+    }
+
+    private void applyMotion(final View pair) {
+        if (pair instanceof RecyclerParallaxView)
+            ((RecyclerParallaxView) pair).setMotionEnabled(!mReduced);
+        else ((ParallaxView) pair).setMotionEnabled(!mReduced);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
+        if (item.getItemId() == R.id.atlas_reduce_motion) {
+            mReduced = !mReduced;
+            motionLabel(item);
+            final FrameLayout stage = findViewById(R.id.atlas_stage);
+            applyMotion(stage.getChildAt(0));
+            return true;
+        }
         return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     @Override
     protected void onSaveInstanceState(final Bundle savedState) {
         super.onSaveInstanceState(savedState);
+        savedState.putBoolean(REDUCED, mReduced);
         if (mWalk != null) savedState.putString(WALK, mWalk.name());
         savedState.putBoolean(CHOOSING_WALK, mChooser != null && mChooser.isShowing());
     }
@@ -139,6 +168,7 @@ public final class ParallaxGalleryActivity extends Activity {
                         : R.string.atlas_isolated);
         final FrameLayout stage = findViewById(R.id.atlas_stage);
         stage.removeAllViews();
+        applyMotion(pair);
         stage.addView(pair);
     }
 

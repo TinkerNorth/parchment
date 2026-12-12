@@ -14,28 +14,70 @@ import mobi.parchment.sample.R;
 
 public final class PlaygroundActivity extends Activity {
 
+    private static final String PAGE = "page";
+    private static final String EXPANDED = "expanded";
     private PlaygroundForm mForm;
 
     static Intent intentFor(final Context context) {
         return new Intent(context, PlaygroundActivity.class);
     }
 
+    static Intent intentFor(final Context context, final SetupPage page) {
+        return intentFor(context).putExtra(PAGE, page.name());
+    }
+
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_playground);
-        findViewById(R.id.custom_hero).setClipToOutline(true);
-        final CoastImage hero = findViewById(R.id.custom_hero_print);
-        hero.showCentered(R.drawable.atlas_stacks);
-        setTitle(R.string.playground_title);
+        final String name = getIntent().getStringExtra(PAGE);
+        final SetupPage page = name == null ? null : SetupPage.valueOf(name);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         mForm = new PlaygroundForm(this);
-        final boolean isFirstCreation = savedInstanceState == null;
-        if (isFirstCreation) {
-            mForm.show(new PlaygroundOptions.Builder().build());
-        }
+        if (page == null) showDesigner();
+        else showPage(page, savedInstanceState);
+        if (savedInstanceState == null)
+            mForm.show(page == null ? new PlaygroundOptions.Builder().build() : page.mOptions);
         findViewById(R.id.playground_show).setOnClickListener(new ShowDemo(mForm));
         findViewById(R.id.custom_parallax).setOnClickListener(new PairWithBackground(mForm));
+    }
+
+    private void showDesigner() {
+        setTitle(R.string.playground_title);
+        findViewById(R.id.custom_hero).setClipToOutline(true);
+        this.<CoastImage>findViewById(R.id.custom_hero_print).showCentered(R.drawable.atlas_stacks);
+    }
+
+    private void showPage(final SetupPage page, final Bundle state) {
+        setTitle(page.mTitle);
+        findViewById(R.id.custom_hero).setVisibility(View.GONE);
+        page.bringForward(findViewById(R.id.setup_form), findViewById(R.id.setup_other));
+        if (state != null && state.getBoolean(EXPANDED)) return;
+        final View expand = findViewById(R.id.setup_expand);
+        final View other = findViewById(R.id.setup_other);
+        other.setVisibility(View.GONE);
+        expand.setVisibility(View.VISIBLE);
+        expand.setOnClickListener(new Expand(other));
+    }
+
+    @Override
+    protected void onSaveInstanceState(final Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean(EXPANDED, findViewById(R.id.setup_other).getVisibility() == View.VISIBLE);
+    }
+
+    private static final class Expand implements View.OnClickListener {
+        private final View mOther;
+
+        Expand(final View other) {
+            mOther = other;
+        }
+
+        @Override
+        public void onClick(final View button) {
+            mOther.setVisibility(View.VISIBLE);
+            button.setVisibility(View.GONE);
+        }
     }
 
     @Override

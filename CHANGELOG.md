@@ -10,6 +10,7 @@ All notable changes to Parchment, newest first. The format follows
 ### Added
 
 - Checked rows now use a bounded saved-state payload (up to 8 KiB of encoded keys per view). A collection can recover an oversized selection from the application's data model using `isCheckedItemRestoreRequired()` and `restoreCheckedItemIds(long[])`. [Saving large selections](docs/USAGE.md#saving-large-selections)
+- The [sample gallery](docs/USAGE.md#exploring-the-sample-app) opens with three coastal examples, searchable topics and focused configuration pages. Try range selection, live feed updates, fling handoff, recycling counters, a 100,000-reading survey and the Pinwheel mosaic.
 
 - Native collections and the AndroidX patterned host can align a keyboard-focused button or card on a padded reading line. **Coastal shelves** centers its active control on keyboard re-entry.
 

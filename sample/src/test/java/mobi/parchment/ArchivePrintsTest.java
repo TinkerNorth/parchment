@@ -9,6 +9,8 @@ import static org.robolectric.Shadows.shadowOf;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
@@ -22,13 +24,14 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.fakes.RoboMenu;
 
 @RunWith(RobolectricTestRunner.class)
 public final class ArchivePrintsTest {
     @Test
     public void namedSwipeRevealsTheMatchingPrintAndStillAllowsReorderAndUndo() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        menu.findViewById(R.id.open_archive_prints).performClick();
+        final CatalogActivity menu = GalleryDriver.topic("Touch & focus");
+        GalleryDriver.card(menu, "Archive prints").performClick();
         final ActivityController<ArchivePrintsActivity> screen =
                 Robolectric.buildActivity(
                                 ArchivePrintsActivity.class,
@@ -148,6 +151,26 @@ public final class ArchivePrintsTest {
     @Test
     public void theLastPrintRegainsItsGripWhenUndoRestoresThePrintAfterIt() {
         verifyLastPrint(1);
+    }
+
+    @Test
+    public void animatedArchiveKeepsAnOutgoingPrintUntilTheTransitionEnds() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final Menu menu = new RoboMenu(screen);
+        assertThat(screen.onCreateOptionsMenu(menu)).isTrue();
+        final MenuItem animate = menu.findItem(R.id.archive_animate);
+        assertThat(animate.getTitle()).isEqualTo("Animate edits");
+        assertThat(screen.onOptionsItemSelected(animate)).isTrue();
+        final ListView<?> list = layout(screen);
+        list.getChildAt(0).findViewById(R.id.archive_toggle).performClick();
+        layout(screen);
+        final View outgoing = list.getChildAt(0);
+        outgoing.findViewById(R.id.archive_confirm).performClick();
+        layout(screen);
+        assertThat(outgoing.getParent()).isNotNull().isNotSameAs(list);
+        assertThat(screen.onOptionsItemSelected(animate)).isTrue();
+        assertThat(outgoing.getParent()).isNull();
     }
 
     private static void verifyLastPrint(final int archivePosition) {

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dispatches_title">Coastal dispatches</string>
+    <string name="dispatches_description">Load older reports, then receive a new one while reading the archive.</string>
+    <string name="dispatches_hint">Tap Receive near the end, then try it farther up.</string>
+    <string name="dispatches_range">Reports %1$d–%2$d</string>
+    <string name="dispatches_station">%1$03d · %2$s</string>
+    <string name="dispatches_older">Older</string>
+    <string name="dispatches_receive">Receive</string>
+    <string name="dispatches_latest">Latest</string>
+    <string name="dispatches_older_action">Load older reports</string>
+    <string name="dispatches_receive_action">Receive a new report</string>
+    <string name="dispatches_latest_action">Jump to the latest report</string>
+    <dimen name="dispatches_follow_distance">24dp</dimen>
+    <string-array name="dispatches_reports">
+        <item>First light on the keeper’s cottage.</item>
+        <item>Low mist hides the arch.</item>
+        <item>A heron lifts off from the headland.</item>
+        <item>Two skiffs leave the harbour.</item>
+        <item>Gulls settle on the stacks.</item>
+        <item>The beacon goes dark for the day.</item>
+        <item>Blue water shows through the mist.</item>
+        <item>A west wind picks up in the spruce.</item>
+        <item>Fresh bait arrives on the wharf.</item>
+        <item>A seal slips off the landing.</item>
+        <item>White caps beyond the lighthouse.</item>
+        <item>Sunlight reaches the stone vault.</item>
+        <item>High tide covers the rock shelf.</item>
+        <item>The first skiff returns with a full catch.</item>
+        <item>Spray rises above the outer rocks.</item>
+        <item>The keeper lights the lamp.</item>
+        <item>Long shadows cross the channel.</item>
+        <item>The wind drops at dusk.</item>
+        <item>Last boat tied up for the night.</item>
+        <item>Moonrise over the sea stacks.</item>
+    </string-array>
+</resources>

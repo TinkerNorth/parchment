@@ -16,6 +16,13 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_views_per_cell" />
 
+    <CheckBox
+        android:id="@+id/playground_adaptive"
+        style="@style/SetupChoice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/configure_adaptive" />
+
     <mobi.parchment.AdaptiveChoices
         android:id="@+id/playground_views_per_cell"
         android:layout_width="match_parent"
@@ -45,6 +52,7 @@
     </mobi.parchment.AdaptiveChoices>
 
     <TextView
+        android:id="@+id/playground_count_hint"
         style="@style/ControlHint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

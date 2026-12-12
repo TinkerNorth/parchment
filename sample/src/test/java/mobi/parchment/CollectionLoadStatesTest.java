@@ -23,8 +23,8 @@ public final class CollectionLoadStatesTest {
 
     @Test
     public void theCatalogOpensTheExampleAndRetryLoadsTheFailedRequest() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        menu.findViewById(R.id.open_load_states).performClick();
+        final CatalogActivity menu = GalleryDriver.topic("Data & recycling");
+        GalleryDriver.card(menu, "Collection load states").performClick();
         final ActivityController<CollectionLoadStatesActivity> screen =
                 Robolectric.buildActivity(
                                 CollectionLoadStatesActivity.class,

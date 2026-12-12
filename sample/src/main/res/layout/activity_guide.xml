@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/guide_scroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        style="@style/MenuContentWidth"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="@dimen/suite_space_lg">
+
+        <TextView
+            android:id="@+id/guide_summary"
+            style="@style/GalleryLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/guide_body"
+            style="@style/SuiteBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_md"
+            android:lineSpacingExtra="3dp" />
+
+        <TextView
+            style="@style/MenuEyebrow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xl"
+            android:text="@string/guide_location" />
+
+        <TextView
+            android:id="@+id/guide_source"
+            style="@style/Xml"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_sm"
+            android:background="@drawable/suite_panel"
+            android:padding="@dimen/suite_space_lg"
+            android:textIsSelectable="true" />
+
+        <TextView
+            android:id="@+id/guide_command_title"
+            style="@style/MenuEyebrow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xl"
+            android:text="@string/guide_command" />
+
+        <TextView
+            android:id="@+id/guide_command"
+            style="@style/Xml"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_sm"
+            android:background="@drawable/suite_panel"
+            android:padding="@dimen/suite_space_lg"
+            android:textIsSelectable="true" />
+
+        <Button
+            android:id="@+id/guide_open"
+            style="@style/SuitePrimaryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xl"
+            android:text="@string/guide_link" />
+
+        <TextView
+            android:id="@+id/guide_device"
+            style="@style/SuiteCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_lg"
+            android:gravity="center" />
+    </LinearLayout>
+</ScrollView>

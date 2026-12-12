@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="print_selection_title">Print selection</string>
+    <string name="print_selection_description">Tap a print, then hold another to select a range. Try Shift and the arrow keys with a keyboard.</string>
+    <string name="print_selection_hint">Tap a print. Hold another to add a range.</string>
+    <string name="print_selection_help">Selection help and keyboard shortcuts</string>
+    <string name="print_selection_clear">Clear</string>
+    <string name="print_selection_count">Selected %1$d of %2$d</string>
+    <string name="print_selection_guide_title">Selecting prints</string>
+    <string name="print_selection_guide">Tap a print to check or uncheck it. Hold another to add every print from the last one checked.\n\nUse the arrow keys to move between prints.\n\nCtrl + Space toggles a print.\nShift + arrow selects a range.\nCtrl + Shift + arrow adds a range.\nCtrl + A selects all prints.\nEscape clears your selection.</string>
+</resources>

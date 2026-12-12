@@ -12,9 +12,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingStart="@dimen/suite_space_lg"
-        android:paddingTop="@dimen/suite_space_lg"
-        android:paddingEnd="@dimen/suite_space_lg"
+        android:paddingStart="20dp"
+        android:paddingTop="@dimen/suite_space_md"
+        android:paddingEnd="20dp"
         android:paddingBottom="@dimen/suite_space_xl">
 
         <LinearLayout
@@ -25,43 +25,123 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:layout_marginEnd="@dimen/suite_space_md"
                 android:importantForAccessibility="no"
                 android:src="@drawable/parchment_mark" />
 
-            <LinearLayout
-                android:layout_width="wrap_content"
+            <TextView
+                style="@style/SuiteTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:layout_weight="1"
+                android:textSize="24sp"
+                android:text="@string/app_name" />
+
+            <ImageButton
+                android:id="@+id/menu_search"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/gallery_search"
+                android:src="@drawable/gallery_search" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/open_atlas"
+            style="@style/Spotlight"
+            android:layout_width="match_parent"
+            android:minHeight="176dp"
+            android:contentDescription="@string/atlas_open">
+
+            <mobi.parchment.CoastImage
+                android:id="@+id/menu_gallery_print"
+                style="@style/SpotlightImage"
+                android:layout_height="184dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:background="@drawable/demo_caption_scrim"
+                android:importantForAccessibility="noHideDescendants"
+                android:orientation="vertical"
+                android:paddingStart="18dp"
+                android:paddingTop="48dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="16dp">
 
                 <TextView
                     style="@style/MenuEyebrow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/menu_studio" />
+                    android:textColor="@color/suite_gold"
+                    android:text="@string/atlas_gallery" />
 
                 <TextView
-                    style="@style/SuiteTitle"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/app_name" />
+                    android:fontFamily="serif"
+                    android:text="@string/atlas_name"
+                    android:textColor="@android:color/white"
+                    android:textSize="34sp"
+                    android:drawableEnd="@drawable/menu_forward"
+                    android:gravity="center_vertical" />
             </LinearLayout>
-        </LinearLayout>
+        </FrameLayout>
 
-        <include layout="@layout/atlas_intro" />
+        <mobi.parchment.SpotlightRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_md"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
-        <include
-            android:id="@+id/open_custom"
-            layout="@layout/menu_button" />
+            <FrameLayout
+                android:id="@+id/open_carousel"
+                style="@style/Spotlight"
+                android:layout_width="0dp"
+                android:layout_weight="1">
 
-        <include
-            android:id="@+id/open_load_states"
-            layout="@layout/menu_button" />
+                <mobi.parchment.CoastImage
+                    android:id="@+id/menu_carousel_print"
+                    style="@style/SpotlightImage" />
 
-        <include
-            android:id="@+id/open_archive_prints"
-            layout="@layout/menu_button" />
+                <TextView
+                    android:id="@+id/carousel_label"
+                    style="@style/SpotlightTitle"
+                    android:text="@string/gallery_carousel" />
+            </FrameLayout>
+
+            <Space
+                android:layout_width="@dimen/suite_space_md"
+                android:layout_height="@dimen/suite_space_md" />
+
+            <FrameLayout
+                android:id="@+id/open_mosaic"
+                style="@style/Spotlight"
+                android:layout_width="0dp"
+                android:layout_weight="1">
+
+                <mobi.parchment.CoastImage
+                    android:id="@+id/menu_mosaic_print"
+                    style="@style/SpotlightImage" />
+
+                <TextView
+                    android:id="@+id/mosaic_label"
+                    style="@style/SpotlightTitle"
+                    android:text="@string/gallery_mosaic" />
+            </FrameLayout>
+        </mobi.parchment.SpotlightRow>
+
+        <TextView
+            android:id="@+id/menu_browse"
+            style="@style/MenuEyebrow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xl"
+            android:layout_marginBottom="@dimen/suite_space_xs"
+            android:text="@string/gallery_browse" />
     </LinearLayout>
 </ScrollView>

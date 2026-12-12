@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="topic_guides">Code guides</string>
+    <string name="topic_guides_detail">Compose, AndroidX, Espresso and setup</string>
+    <string name="guide_link">Read on GitHub</string>
+    <string name="guide_offline">Open this address in a browser</string>
+    <string name="guide_location">In the repository</string>
+    <string name="guide_command">Run from the repository root</string>
+    <string name="guide_compose">Compose shelves</string>
+    <string name="guide_compose_detail">Keep each shelf’s position and selection inside AndroidView.</string>
+    <string name="guide_compose_body">The separate Compose example reuses one native view for two shelves. Its device test switches between them, recreates the screen and checks that each shelf keeps its own offset and selected ID.\n\nRun the test with a connected Android device on API 24 or later.</string>
+    <string name="guide_paging">Paging and placeholders</string>
+    <string name="guide_paging_detail">Load tiles into an AndroidX RecyclerView as you scroll.</string>
+    <string name="guide_paging_body">The bridge example connects PagingDataAdapter to PatternLayoutManager. It gives unloaded tiles the same dimensions as loaded ones and clears the previous image and actions on each placeholder.\n\nThe test uses a countable source. Try changing its page size and watch which positions trigger a load.</string>
+    <string name="guide_fragments">Fragment pages and tabs</string>
+    <string name="guide_fragments_detail">Give each tab its own collection and scroll position.</string>
+    <string name="guide_fragments_body">Use ViewPager2 with a FragmentStateAdapter for a screen like Albums and Favorites. Give each fragment’s collection a view ID for restoration. For movable tabs, use the same stable page keys in getItemId and containsItem.\n\nFor paging through prints in a single collection, try Scrolling &amp; paging → Configure paging.</string>
+    <string name="guide_tests">Espresso actions</string>
+    <string name="guide_tests_detail">Seek a stable ID, wait for settling and check tile visibility.</string>
+    <string name="guide_tests_body">The test helpers live in androidTest. Copy ParchmentActions into your test source set. Add PatternActions for the RecyclerView bridge.\n\nThe example finds print 37 and checks that at least half the print stays visible for 150 milliseconds. Use awaitSettled after a swipe to wait for the collection to come to rest.</string>
+    <string name="guide_build">Build and install</string>
+    <string name="guide_build_detail">Check runtime requirements and install this sample.</string>
+    <string name="guide_build_body">The native library runs on Android API 21 or later and compiles against SDK 37. The optional RecyclerView bridge has its own AndroidX dependencies.\n\nOpen a preset such as Layouts → Adaptive grid and choose View XML to copy its configuration into a project.</string>
+    <string name="guide_device">Parchment %1$s · Android API %2$d</string>
+</resources>

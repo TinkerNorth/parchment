@@ -46,6 +46,10 @@ final class PlaygroundForm {
     private final CheckBox mSelectOnSnap;
     private final CheckBox mSelectWhileScrolling;
     private final View mGridViewSection;
+    private final CheckBox mAdaptive;
+    private final View mPair;
+    private final View mPairHint;
+    private final View mCountHint;
     private final RadioGroup mViewsPerCell;
     private final RadioGroup mGravity;
     private final TextView mGravityHint;
@@ -73,6 +77,10 @@ final class PlaygroundForm {
         mSelectOnSnap = activity.findViewById(R.id.playground_select_on_snap);
         mSelectWhileScrolling = activity.findViewById(R.id.playground_select_while_scrolling);
         mGridViewSection = activity.findViewById(R.id.playground_grid_view_section);
+        mPair = activity.findViewById(R.id.custom_parallax);
+        mPairHint = activity.findViewById(R.id.pair_hint);
+        mCountHint = activity.findViewById(R.id.playground_count_hint);
+        mAdaptive = activity.findViewById(R.id.playground_adaptive);
         mViewsPerCell = activity.findViewById(R.id.playground_views_per_cell);
         mGravity = activity.findViewById(R.id.playground_gravity);
         mGravityHint = activity.findViewById(R.id.playground_gravity_hint);
@@ -98,6 +106,7 @@ final class PlaygroundForm {
         check(mViewPagerInterval, options.getViewPagerInterval());
         mSelectOnSnap.setChecked(options.selectOnSnap());
         mSelectWhileScrolling.setChecked(options.selectWhileScrolling());
+        mAdaptive.setChecked(options.hasAdaptiveLanes());
         check(mViewsPerCell, options.getViewsPerCell());
         check(mGravity, options.getGravity());
         check(mRatio, options.getRatio());
@@ -106,8 +115,9 @@ final class PlaygroundForm {
     }
 
     PlaygroundOptions read() {
+        final ViewKind kind = checked(mViewKind, ViewKind.values());
         return new PlaygroundOptions.Builder()
-                .viewKind(checked(mViewKind, ViewKind.values()))
+                .viewKind(kind)
                 .orientation(checked(mOrientation, OrientationOption.values()))
                 .cellSpacing(checked(mCellSpacing, CellSpacingOption.values()))
                 .hasDivider(mDivider.isChecked())
@@ -122,6 +132,7 @@ final class PlaygroundForm {
                 .viewPagerInterval(checked(mViewPagerInterval, ViewPagerIntervalOption.values()))
                 .selectOnSnap(mSelectOnSnap.isChecked())
                 .selectWhileScrolling(mSelectWhileScrolling.isChecked())
+                .adaptiveLanes(mAdaptive.isChecked() && kind == ViewKind.gridView)
                 .viewsPerCell(checked(mViewsPerCell, ViewsPerCellOption.values()))
                 .gravity(checked(mGravity, GravityOption.values()))
                 .ratio(checked(mRatio, RatioOption.values()))
@@ -145,6 +156,11 @@ final class PlaygroundForm {
         mScrollWithinContent.setEnabled(scrollWithinContentHasAnEffect);
         showSnapPositionHint(options);
         showViewPagerHint(options);
+        mPair.setEnabled(!options.hasAdaptiveLanes());
+        mPair.setAlpha(options.hasAdaptiveLanes() ? 0.5f : 1f);
+        setVisible(mPairHint, options.hasAdaptiveLanes());
+        setVisible(mCountHint, !options.hasAdaptiveLanes());
+        enableEach(mViewsPerCell, ViewsPerCellOption.values(), !options.hasAdaptiveLanes());
         enableGravityButtonsWithAnEffect(options);
         keepGravityOnAButtonWithAnEffect(options);
         showGravityHint(options);
@@ -168,6 +184,7 @@ final class PlaygroundForm {
         mViewPagerInterval.setOnCheckedChangeListener(refreshOnGroupCheck);
         mSelectOnSnap.setOnCheckedChangeListener(refreshOnCheck);
         mSelectWhileScrolling.setOnCheckedChangeListener(refreshOnCheck);
+        mAdaptive.setOnCheckedChangeListener(refreshOnCheck);
         mViewsPerCell.setOnCheckedChangeListener(refreshOnGroupCheck);
         mGravity.setOnCheckedChangeListener(refreshOnGroupCheck);
         mRatio.setOnCheckedChangeListener(refreshOnGroupCheck);
@@ -213,6 +230,10 @@ final class PlaygroundForm {
     }
 
     private void showGravityHint(final PlaygroundOptions options) {
+        if (options.hasAdaptiveLanes()) {
+            mGravityHint.setText(R.string.configure_adaptive_hint);
+            return;
+        }
         final OrientationOption orientation = options.getOrientation();
         final boolean hasAShortLastLine = PlaygroundRules.hasAShortLastLine(options, mItemCount);
         if (hasAShortLastLine) {

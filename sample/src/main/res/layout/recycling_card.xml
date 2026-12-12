@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.TideCard xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="184dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/suite_panel"
+    android:orientation="vertical"
+    android:padding="@dimen/suite_space_md">
+
+    <TextView
+        android:id="@+id/recycling_day"
+        style="@style/SuiteHeading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ImageView
+        android:id="@+id/recycling_chart"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_marginTop="@dimen/suite_space_sm"
+        android:layout_marginBottom="@dimen/suite_space_sm"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
+
+    <TextView
+        android:id="@+id/recycling_label"
+        style="@style/SuiteCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/suite_gold" />
+</mobi.parchment.TideCard>
