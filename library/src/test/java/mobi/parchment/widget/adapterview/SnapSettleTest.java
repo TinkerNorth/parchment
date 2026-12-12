@@ -1346,7 +1346,7 @@ public class SnapSettleTest {
         final SeekRows rows = new SeekRows(mActivity, 50);
         view.setAdapter(rows);
         layOutAtRest(view);
-        rows.mDuringLookup = new NestedItemSeek(view);
+        rows.mDuringLookup = new NestedItemSeek(view, 1013, true);
         assertThat(view.smoothScrollToItemId(1033, new SnapAlignment(0, 0))).isFalse();
         idleMainLooper();
         assertThat(topOfPosition(view, 13)).isEqualTo(75);
@@ -1358,7 +1358,7 @@ public class SnapSettleTest {
         final SeekRows rows = new SeekRows(mActivity, 50);
         view.setAdapter(rows);
         layOutAtRest(view);
-        rows.mDuringLookup = () -> assertThat(view.smoothScrollToItemId(-987, null)).isFalse();
+        rows.mDuringLookup = new NestedItemSeek(view, -987, false);
 
         assertThat(view.smoothScrollToItemId(1033, new SnapAlignment(0, 0))).isTrue();
         idleMainLooper();
@@ -1426,14 +1426,19 @@ public class SnapSettleTest {
 
     private static final class NestedItemSeek implements Runnable {
         private final SettleListView mHost;
+        private final long mId;
+        private final boolean mExpectedAcceptance;
 
-        NestedItemSeek(final SettleListView host) {
+        NestedItemSeek(final SettleListView host, final long id, final boolean expectedAcceptance) {
             mHost = host;
+            mId = id;
+            mExpectedAcceptance = expectedAcceptance;
         }
 
         @Override
         public void run() {
-            assertThat(mHost.smoothScrollToItemId(1013, new SnapAlignment(.25, 0))).isTrue();
+            final boolean accepted = mHost.smoothScrollToItemId(mId, new SnapAlignment(.25, 0));
+            assertThat(accepted).isEqualTo(mExpectedAcceptance);
         }
     }
 
