@@ -3,15 +3,20 @@
 
 package mobi.parchment;
 
+import android.content.Context;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.util.Size;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
+import com.bumptech.glide.RequestManager;
+import com.bumptech.glide.request.target.Target;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.ItemAspectRatios;
+import mobi.parchment.widget.adapterview.MediaTarget;
 
 class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     private static final int SCENES = AtlasAdapter.PRINTS.length + 1;
@@ -105,6 +110,18 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
         if (note != null) note.setText(plate.mNote);
         card.setContentDescription(note == null ? plate.mLabel : plate.mLabelWithNote);
         return card;
+    }
+
+    Target<Bitmap> preload(
+            final Context context, final RequestManager requests, final MediaTarget target) {
+        final Plate plate = mPlates[target.getPosition()];
+        return CoastImage.preload(
+                context,
+                requests,
+                plate.mArtwork,
+                plate.mCrop,
+                target.getWidthPixels(),
+                target.getHeightPixels());
     }
 
     private View newCard(final ViewGroup parent) {

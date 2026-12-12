@@ -51,6 +51,13 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     }
 
     @Override
+    protected int mediaDimension(final int position, final boolean width) {
+        return width
+                ? getChildWidthMeasureSpecSize(position)
+                : getChildHeightMeasureSpecSize(position);
+    }
+
+    @Override
     public void measure(final ViewGroup parent, final int widthSpec, final int heightSpec) {
         final int width =
                 Math.max(
@@ -311,6 +318,33 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     @Override
     protected boolean usesViewportTiles() {
         return true;
+    }
+
+    @Override
+    protected int upcomingPosition(final int displacement, final int end, final int previous) {
+        final boolean forward = displacement < 0;
+        final long edge = forward ? mScrollY + getSizeInsidePadding(mHost) : mScrollY;
+        final long low = forward ? edge : edge - displacement;
+        final long high = forward ? edge - displacement : edge;
+        try {
+            final SpatialIndex geometry = index();
+            final int count = geometry.collectVisible(low, high, getAdapterCount());
+            long nearest = Long.MAX_VALUE;
+            int result = INVALID_POSITION;
+            for (int i = 0; i < count; i++) {
+                final int position = geometry.visiblePosition(i);
+                if (position == previous || getViewForPosition(position) != null) continue;
+                final long gap =
+                        forward ? geometry.top(position) - edge : edge - geometry.bottom(position);
+                if (gap >= 0 && gap < nearest) {
+                    nearest = gap;
+                    result = position;
+                }
+            }
+            return result;
+        } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            return INVALID_POSITION;
+        }
     }
 
     @Override
