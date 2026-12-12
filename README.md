@@ -52,6 +52,8 @@ build with `compileSdk` 37 or later. An app can compile with SDK 37 and keep
 names and packages are unchanged. [`CHANGELOG.md`](CHANGELOG.md) lists every
 change, with the breaking ones marked.
 
+Apps can exercise stable-ID scrolls, settling and clipped tile visibility with the source-distributed [Espresso actions](docs/TESTING.md).
+
 ## A horizontal list
 
 Declare the view in a layout and give it an Android adapter.
