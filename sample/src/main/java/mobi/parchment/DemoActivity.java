@@ -19,6 +19,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -31,8 +32,10 @@ import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.adapterview.listview.ListView;
 
 public final class DemoActivity extends Activity {
 
@@ -43,6 +46,8 @@ public final class DemoActivity extends Activity {
     private static final String STATE_SCROLL_TO_POSITION = "scrollToPosition";
 
     private static final String STATE_EXTRA_AUTUMN_PRINT = "extraAutumnPrint";
+    private static final String STATE_READING_LINE = "quarterLine";
+    private SnapLine mSnapLine;
     private static final String STATE_SHELVES = "coastalShelves";
     private static final String STATE_FIELD_NOTES = "fieldNotes";
     private FieldNotes mFieldNotes;
@@ -91,6 +96,13 @@ public final class DemoActivity extends Activity {
         }
 
         final AbstractAdapterView<BaseAdapter, ?> view = inflate(options, preset);
+        if (preset == Preset.snapping) {
+            mSnapLine =
+                    new SnapLine(
+                            findViewById(R.id.parchment_view),
+                            findViewById(R.id.demo_edit_chapter),
+                            wasShown(savedInstanceState, STATE_READING_LINE));
+        }
         final BaseAdapter adapter = createAdapter(options, preset, savedInstanceState);
         final boolean showMotion = preset == null || preset == Preset.scrollListener;
         final DemoStatus status =
@@ -137,6 +149,32 @@ public final class DemoActivity extends Activity {
         }
     }
 
+    private static final class SnapLine implements View.OnClickListener {
+        private static final SnapAlignment QUARTER = new SnapAlignment(.25, .5);
+        private final ListView<?> mGallery;
+        private final Button mSwitch;
+        private boolean mQuarter;
+
+        SnapLine(final ListView<?> gallery, final Button control, final boolean quarter) {
+            mGallery = gallery;
+            mSwitch = control;
+            mSwitch.setOnClickListener(this);
+            mSwitch.setVisibility(View.VISIBLE);
+            show(quarter);
+        }
+
+        @Override
+        public void onClick(final View button) {
+            show(!mQuarter);
+        }
+
+        private void show(final boolean quarter) {
+            mQuarter = quarter;
+            mGallery.setSnapAlignment(quarter ? QUARTER : null);
+            mSwitch.setText(quarter ? R.string.snap_use_center : R.string.snap_use_quarter);
+        }
+    }
+
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
         getMenuInflater().inflate(R.menu.demo, menu);
@@ -149,6 +187,7 @@ public final class DemoActivity extends Activity {
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
         if (mFieldNotes != null) outState.putBundle(STATE_FIELD_NOTES, mFieldNotes.saveState());
+        if (mSnapLine != null) outState.putBoolean(STATE_READING_LINE, mSnapLine.mQuarter);
         if (mCoastalCarousel != null)
             outState.putBoolean(STATE_MULTI_BROWSE, mCoastalCarousel.multiBrowse());
         if (mGallerySections != null)

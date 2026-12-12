@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -15,9 +16,14 @@ COMPILE_ERROR = "* What went wrong:\nExecution failed for task ':sample:compileD
 
 
 class CodeQLBuildTest(unittest.TestCase):
-    def run_build(self, outcomes):
+    def run_build(self, outcomes, *, stage_release=False):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
+            scripts = work / "scripts"
+            scripts.mkdir()
+            entrypoint = SCRIPT.with_name("stage-release.sh") if stage_release else SCRIPT
+            shutil.copy2(entrypoint, scripts)
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
             gradle = work / "gradlew"
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
@@ -32,13 +38,21 @@ class CodeQLBuildTest(unittest.TestCase):
             sleep = work / "sleep"
             sleep.write_text('#!/bin/sh\necho "$1" >> delays\n')
             sleep.chmod(0o755)
-            proc = subprocess.run(["bash", SCRIPT], cwd=work, text=True, capture_output=True,
+            flags = ["--max-workers=2"] if stage_release else []
+            proc = subprocess.run(["bash", scripts / entrypoint.name, *flags], cwd=work, text=True, capture_output=True,
                                   env={**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"]})
             self.assertTrue((work / "calls").exists(), proc.stderr)
             calls = (work / "calls").read_text().splitlines()
+            if stage_release:
+                required = ["--max-workers=2", ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal"]
+                repositories = {arg for call in calls for arg in call.split() if arg.startswith("-Dmaven.repo.local=")}
+                self.assertEqual(len(repositories), 1)
+            else:
+                required = ["clean", ":recyclerview:resolveRuntimeDependencies", "--no-build-cache",
+                            "--no-configuration-cache", ":library:assembleDebug", ":recyclerview:assembleDebug",
+                            ":sample:assembleDebug"]
             for call in calls:
-                for arg in ("clean", ":recyclerview:resolveRuntimeDependencies", "--no-build-cache", "--no-configuration-cache",
-                            ":library:assembleDebug", ":recyclerview:assembleDebug", ":sample:assembleDebug"):
+                for arg in required:
                     self.assertIn(arg, call.split())
             delays = (work / "delays").read_text().splitlines() if (work / "delays").exists() else []
             return proc, len(calls), delays
@@ -66,6 +80,13 @@ class CodeQLBuildTest(unittest.TestCase):
             with self.subTest(message=message):
                 proc, count, delays = self.run_build([(13, message)])
                 self.assertEqual((proc.returncode, count, delays), (13, 1, []))
+
+    def test_release_staging_retries_a_dokka_throttle_and_propagates_the_next_failure(self):
+        dokka = RATE_LIMIT.replace("example.pom", "org/jetbrains/dokka/dokka-core/2.2.0/dokka-core-2.2.0.pom")
+        proc, count, delays = self.run_build([(1, dokka), (7, COMPILE_ERROR)], stage_release=True)
+        self.assertEqual((proc.returncode, count, delays), (7, 2, ["30"]))
+        self.assertIn(dokka, proc.stdout)
+        self.assertIn(COMPILE_ERROR, proc.stdout)
 
     def test_success_needs_no_retry(self):
         proc, count, delays = self.run_build([(0, "BUILD SUCCESSFUL")])
