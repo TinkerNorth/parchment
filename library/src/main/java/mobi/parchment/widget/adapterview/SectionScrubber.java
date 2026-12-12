@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.os.SystemClock;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.SeekBar;
+import java.util.Collections;
+import java.util.List;
+
+/** A labelled, discrete seek bar that navigates by stable chapter key. */
+public final class SectionScrubber extends SeekBar {
+    /** An immutable chapter. Supply -1 as its first position while it has no rows. */
+    public static final class Section {
+        private final long mKey;
+        private final String mLabel;
+        private final int mFirstPosition;
+
+        public Section(final long key, final String label, final int firstPosition) {
+            if (label == null || label.trim().isEmpty())
+                throw new IllegalArgumentException("A section needs a label");
+            if (firstPosition < -1) throw new IllegalArgumentException("Invalid section start");
+            mKey = key;
+            mLabel = label;
+            mFirstPosition = firstPosition;
+        }
+
+        public long getKey() {
+            return mKey;
+        }
+
+        public String getLabel() {
+            return mLabel;
+        }
+
+        public int getFirstPosition() {
+            return mFirstPosition;
+        }
+    }
+
+    /** Receives the currently available target when the user scrubs or calls scrubToKey. */
+    public interface OnSectionScrubListener {
+        void onScrubTo(Section section);
+    }
+
+    private SectionScrubIndex mSections = new SectionScrubIndex(Collections.emptyList());
+    private SectionScrubIndex mTouchSections;
+    private Section mCurrent;
+    private Long mRestoreKey;
+    private boolean mTouchRequested;
+    private boolean mAppEnabled;
+    private int mVisiblePosition;
+    private OnSectionScrubListener mListener;
+    private OnSeekBarChangeListener mSeekListener;
+
+    public SectionScrubber(final Context context) {
+        this(context, null);
+    }
+
+    public SectionScrubber(final Context context, final AttributeSet attrs) {
+        this(context, attrs, android.R.attr.seekBarStyle);
+    }
+
+    public SectionScrubber(final Context context, final AttributeSet attrs, final int style) {
+        super(context, attrs, style);
+        mAppEnabled = isEnabled();
+        setClickable(true);
+        super.setOnSeekBarChangeListener(new Changes(this));
+        showRange();
+    }
+
+    /** Replaces the snapshot. Keys must be unique and populated section starts must increase. */
+    public void setSections(final List<Section> sections) {
+        final SectionScrubIndex next = new SectionScrubIndex(sections);
+        final Section previous = mCurrent;
+        mSections = next;
+        mCurrent = previous == null ? null : next.forKey(previous.getKey());
+        if (mRestoreKey != null && next.size() > 0) {
+            mCurrent = next.forKey(mRestoreKey);
+            mRestoreKey = null;
+        }
+        if (mTouchSections == null) {
+            if (mCurrent == null) mCurrent = next.forPosition(mVisiblePosition);
+            showRange();
+            return;
+        }
+        showLabel();
+        if (mTouchRequested
+                && mCurrent != null
+                && previous != null
+                && previous.getFirstPosition() != mCurrent.getFirstPosition()) {
+            dispatch(mCurrent);
+        }
+    }
+
+    public Section getCurrentSection() {
+        return mCurrent;
+    }
+
+    public void setOnSectionScrubListener(final OnSectionScrubListener listener) {
+        mListener = listener;
+    }
+
+    /** Follows manual scrolling without dispatching a jump; touch tracking owns the thumb. */
+    public void showPosition(final int firstVisiblePosition) {
+        if (firstVisiblePosition < 0) return;
+        mVisiblePosition = firstVisiblePosition;
+        if (mTouchSections != null || mRestoreKey != null) return;
+        final Section next = mSections.forPosition(firstVisiblePosition);
+        if (mCurrent == next) return;
+        mCurrent = next;
+        showCurrent();
+    }
+
+    /** Requests this key at its latest position. Returns false if unavailable or disabled. */
+    public boolean scrubToKey(final long key) {
+        final Section target = mSections.forKey(key);
+        if (target == null || !isEnabled() || mListener == null) return false;
+        mRestoreKey = null;
+        mCurrent = target;
+        if (mTouchSections != null) mTouchRequested = true;
+        showCurrent();
+        if (target != mCurrent) return false;
+        dispatch(target);
+        return true;
+    }
+
+    private void dispatch(final Section target) {
+        if (mListener != null) mListener.onScrubTo(target);
+    }
+
+    private void showRange() {
+        super.setEnabled(mAppEnabled && mSections.size() > 0);
+        setMax(Math.max(0, mSections.size() - 1));
+        setKeyProgressIncrement(1);
+        showCurrent();
+    }
+
+    private void showCurrent() {
+        final SectionScrubIndex range = mTouchSections == null ? mSections : mTouchSections;
+        if (mCurrent != null) {
+            final int index = range.ordinal(mCurrent.getKey());
+            if (index >= 0 && getProgress() != index) setProgress(index);
+        }
+        showLabel();
+    }
+
+    private void showLabel() {
+        if (Build.VERSION.SDK_INT >= 30)
+            setStateDescription(mCurrent == null ? null : mCurrent.getLabel());
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (mCurrent == null) return;
+        if (Build.VERSION.SDK_INT >= 30) info.setStateDescription(mCurrent.getLabel());
+        else info.setText(mCurrent.getLabel());
+    }
+
+    @Override
+    public boolean performAccessibilityAction(final int action, final Bundle arguments) {
+        if (isEnabled()) {
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                return requestOrdinal(getProgress() + 1);
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                return requestOrdinal(getProgress() - 1);
+            if (Build.VERSION.SDK_INT >= 24
+                    && action == android.R.id.accessibilityActionSetProgress) {
+                if (arguments == null
+                        || !arguments.containsKey(
+                                AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) return false;
+                final float progress =
+                        arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE);
+                if (!(progress >= 0 && progress <= getMax())) return false;
+                return requestOrdinal(Math.round(progress));
+            }
+        }
+        return super.performAccessibilityAction(action, arguments);
+    }
+
+    private boolean requestOrdinal(final int ordinal) {
+        final SectionScrubIndex range = mTouchSections == null ? mSections : mTouchSections;
+        final Section target = range.at(ordinal);
+        return target != null && scrubToKey(target.getKey());
+    }
+
+    @Override
+    public void setEnabled(final boolean enabled) {
+        if (!enabled && mTouchSections != null) cancelTouch();
+        mAppEnabled = enabled;
+        super.setEnabled(enabled && (mSections == null || mSections.size() > 0));
+    }
+
+    @Override
+    public void setOnSeekBarChangeListener(final OnSeekBarChangeListener listener) {
+        mSeekListener = listener;
+    }
+
+    @Override
+    public boolean onTouchEvent(final MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && isEnabled()) {
+            mTouchSections = mSections;
+            mTouchRequested = false;
+        }
+        if (mTouchSections == null) return false;
+        final boolean handled = super.onTouchEvent(event);
+        if (mTouchSections != null
+                && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            if (handled && action == MotionEvent.ACTION_UP && !mTouchRequested) performClick();
+            endTouch();
+        }
+        return handled;
+    }
+
+    @Override
+    public boolean performClick() {
+        final boolean requested = requestOrdinal(getProgress());
+        return super.performClick() || requested;
+    }
+
+    private void endTouch() {
+        mTouchSections = null;
+        mTouchRequested = false;
+        if (mCurrent == null) mCurrent = mSections.forPosition(mVisiblePosition);
+        showRange();
+    }
+
+    private void cancelTouch() {
+        mTouchSections = null;
+        final long now = SystemClock.uptimeMillis();
+        final MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            super.onTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+            endTouch();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mTouchSections != null) cancelTouch();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    public Parcelable onSaveInstanceState() {
+        final Long key = mCurrent == null ? mRestoreKey : Long.valueOf(mCurrent.getKey());
+        return new SavedState(super.onSaveInstanceState(), key);
+    }
+
+    @Override
+    public void onRestoreInstanceState(final Parcelable state) {
+        if (!(state instanceof SavedState)) {
+            super.onRestoreInstanceState(state);
+            return;
+        }
+        final SavedState saved = (SavedState) state;
+        super.onRestoreInstanceState(saved.getSuperState());
+        mRestoreKey = saved.mKey;
+        if (mRestoreKey != null && mSections.size() > 0) {
+            final Section restored = mSections.forKey(mRestoreKey);
+            if (restored != null) mCurrent = restored;
+            mRestoreKey = null;
+        }
+        showRange();
+    }
+
+    /** Saved by Android when the scrubber has a view ID. */
+    public static final class SavedState extends BaseSavedState {
+        public static final Parcelable.Creator<SavedState> CREATOR = new StateCreator();
+        private final Long mKey;
+
+        private SavedState(final Parcelable parent, final Long key) {
+            super(parent);
+            mKey = key;
+        }
+
+        private SavedState(final Parcel source) {
+            super(source);
+            mKey = source.readInt() == 0 ? null : source.readLong();
+        }
+
+        @Override
+        public void writeToParcel(final Parcel out, final int flags) {
+            super.writeToParcel(out, flags);
+            out.writeInt(mKey == null ? 0 : 1);
+            if (mKey != null) out.writeLong(mKey);
+        }
+
+        private static final class StateCreator implements Parcelable.Creator<SavedState> {
+            @Override
+            public SavedState createFromParcel(final Parcel source) {
+                return new SavedState(source);
+            }
+
+            @Override
+            public SavedState[] newArray(final int size) {
+                return new SavedState[size];
+            }
+        }
+    }
+
+    private static final class Changes implements OnSeekBarChangeListener {
+        private final SectionScrubber mBar;
+
+        Changes(final SectionScrubber bar) {
+            mBar = bar;
+        }
+
+        @Override
+        public void onProgressChanged(
+                final SeekBar bar, final int progress, final boolean fromUser) {
+            if (fromUser) mBar.requestOrdinal(progress);
+            if (mBar.mSeekListener != null)
+                mBar.mSeekListener.onProgressChanged(bar, progress, fromUser);
+        }
+
+        @Override
+        public void onStartTrackingTouch(final SeekBar bar) {
+            if (mBar.mSeekListener != null) mBar.mSeekListener.onStartTrackingTouch(bar);
+        }
+
+        @Override
+        public void onStopTrackingTouch(final SeekBar bar) {
+            if (mBar.mSeekListener != null) mBar.mSeekListener.onStopTrackingTouch(bar);
+        }
+    }
+}

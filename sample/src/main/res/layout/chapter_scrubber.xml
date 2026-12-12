@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/suite_space_lg"
+    android:paddingEnd="@dimen/suite_space_lg">
+
+    <TextView
+        style="@style/SuiteCaption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/chapter_autumn" />
+
+    <mobi.parchment.widget.adapterview.SectionScrubber
+        android:id="@+id/chapter_seek"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:contentDescription="@string/chapter_scrub_label" />
+
+    <TextView
+        style="@style/SuiteCaption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/chapter_winter" />
+</LinearLayout>
