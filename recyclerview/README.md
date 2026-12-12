@@ -104,6 +104,10 @@ Call `AndroidXNestedFling.install(parchmentView)` to let a typed nested-scrollin
 
 For a row containing a pooling-aware child, such as a `ComposeView`, return a `mobi.parchment.recyclerview.PooledRowLayout` from the adapter. The wrapper dispatches AndroidX release to a subtree when a direct child is removed and to the remaining descendants when Parchment releases the row. The adapter can reuse the bound or unbound row until that point.
 
+### Switch a chapter’s layout
+
+Call `setSectionLayoutLookup` again to switch the current layout. The manager keeps the visible working tile’s physical edge where the new scroll range permits. Give the installed adapter stable IDs when items can move. A `ConcatAdapter` can expose shared or isolated stable IDs. A pending `scrollToPosition` takes precedence. [Switch layouts while reading](../docs/USAGE.md#switch-layouts-while-reading)
+
 ### Pinned section headings
 
 Return a layout such as `SectionLayout.grid(2).withPinnedHeader(titleHeightPx)` for the immediate chapter adapter. Its first RecyclerView holder draws across the full content breadth and stays at the leading padded edge until the chapter pushes it away. The body begins at child position one. The same title holder receives touch, focus and accessibility actions while pinned. [Heading setup and sizing](../docs/USAGE.md#pin-a-section-heading)
