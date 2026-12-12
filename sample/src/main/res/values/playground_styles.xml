@@ -5,6 +5,8 @@
     <style name="Playground">
         <item name="playground_orientation">vertical</item>
         <item name="playground_cellSpacing">0dp</item>
+        <item name="playground_reverseLayout">false</item>
+        <item name="playground_stackFromEnd">false</item>
         <item name="playground_isCircularScroll">false</item>
         <item name="playground_snapToPosition">false</item>
         <item name="playground_snapPosition">onScreen</item>
@@ -67,6 +69,12 @@
         <item name="parchment_alignCircularItems">true</item>
     </style>
 
+    <style name="Playground_ReverseLayout">
+        <item name="playground_reverseLayout">true</item>
+    </style>
+    <style name="Playground_StackFromEnd">
+        <item name="playground_stackFromEnd">true</item>
+    </style>
     <style name="Playground_CircularScroll">
         <item name="playground_isCircularScroll">true</item>
     </style>

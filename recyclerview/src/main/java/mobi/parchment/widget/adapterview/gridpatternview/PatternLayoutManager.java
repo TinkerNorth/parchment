@@ -31,6 +31,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
     private final boolean mVertical;
+    private boolean mReverseLayout, mStackFromEnd, mInitialAnchor = true;
     private final int mSpacing;
     private final float mRatio;
     private final PatternChapterIndex.Template mTemplate;
@@ -68,7 +69,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mAnchor;
     private long mRemainder;
     private int mPendingPosition = RecyclerView.NO_POSITION;
-    private int mPendingEdge;
+    private Integer mPendingEdge;
     private long mItemVersion;
     private PatternScrollRequest mScrollRequest;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
@@ -210,6 +211,44 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (lookup == null) mSectionWatch.observe(null);
         invalidateIndex();
         requestLayout();
+    }
+
+    /** Places increasing adapter positions toward the physical top or left. */
+    public void setReverseLayout(final boolean reverse) {
+        if (mReverseLayout == reverse) return;
+        mReverseLayout = reverse;
+        resetOrder();
+    }
+
+    /** Starts at the last group and aligns short content to the end of the layout. */
+    public void setStackFromEnd(final boolean enabled) {
+        if (mStackFromEnd == enabled) return;
+        mStackFromEnd = enabled;
+        resetOrder();
+    }
+
+    private void resetOrder() {
+        final RecyclerView host = mHost.get();
+        if (host != null) host.stopScroll();
+        mCommittedScenes = null;
+        mPolicyAnchor = null;
+        mPendingPosition = RecyclerView.NO_POSITION;
+        mInitialAnchor = true;
+        requestLayout();
+    }
+
+    private int physicalStart(final int start, final int extent) {
+        return mReverseLayout ? viewport() - start - extent : start;
+    }
+
+    int leadingInset(final Rect bounds, final Rect viewport) {
+        if (mVertical)
+            return mReverseLayout ? viewport.bottom - bounds.bottom : bounds.top - viewport.top;
+        return mReverseLayout ? viewport.right - bounds.right : bounds.left - viewport.left;
+    }
+
+    private int orderSign() {
+        return mReverseLayout ? -1 : 1;
     }
 
     private void invalidateIndex() {
@@ -452,14 +491,28 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int policyPosition =
                 policy == null ? RecyclerView.NO_POSITION : policy.resolve(mAdapter, mCount);
         if (mPendingPosition != RecyclerView.NO_POSITION) {
-            mOffset = clamp(tileStart(Math.min(last, mPendingPosition)) - mPendingEdge);
+            final int position = Math.min(last, mPendingPosition);
+            final int group = mLayoutIndex.groupForPosition(position);
+            final PatternGeometry.Tile tile =
+                    geometry(group).tile(position - mLayoutIndex.first(group));
+            long leading = mPixels.start(group) + tile.mStart;
+            if (mPendingEdge != null) {
+                leading =
+                        mReverseLayout
+                                ? mPixels.start(group) + tile.mEnd - viewport() + mPendingEdge
+                                : leading - mPendingEdge;
+            }
+            mOffset = clamp(leading);
             mPendingPosition = RecyclerView.NO_POSITION;
+        } else if (mInitialAnchor) {
+            mOffset = clamp(mStackFromEnd ? mContent : 0);
         } else {
             final int anchor = Math.min(last, mAnchor);
             mOffset = clamp(mPixels.start(mLayoutIndex.groupForPosition(anchor)) + mRemainder);
             if (policy != null)
                 mOffset = policy.offset(policyPosition, mPixels, viewport(), mOffset);
         }
+        mInitialAnchor = false;
         mPinnedHeader = mPixels.pinnedHeaderAt(mOffset);
         fill(recycler, mOffset, mOffset + viewport());
         mLaidOutViewport.set(
@@ -482,7 +535,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private long clamp(final long offset) {
-        return Math.max(0L, Math.min(Math.max(0L, mContent - viewport()), offset));
+        final long limit = mContent - viewport();
+        if (limit < 0) return mStackFromEnd ? limit : 0;
+        return Math.max(0L, Math.min(limit, offset));
     }
 
     private int currentGroup() {
@@ -515,8 +570,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private int scroll(final int distance, final RecyclerView.Recycler recycler) {
         if (mCount == 0) return 0;
-        final long destination = clamp(mOffset + distance);
-        final int consumed = (int) (destination - mOffset);
+        final long destination = scrollDestination(distance);
+        final int consumed = (int) ((destination - mOffset) * orderSign());
         if (consumed == 0) return 0;
         mOffset = destination;
         final PatternChapterIndex.PinnedHeader next = mPixels.pinnedHeaderAt(mOffset);
@@ -546,6 +601,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         final PatternChapterIndex index = requestedIndex(itemCount);
         if (index != mRequestedIndex) return;
+        if (mInitialAnchor && mStackFromEnd) {
+            registry.addPosition(itemCount - 1, 0);
+            return;
+        }
         final int group = index.groupForPosition(Math.min(itemCount - 1, mAnchor));
         final int first = index.first(group);
         final GridPatternGroupDefinition definition = index.definition(group);
@@ -578,7 +637,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || (mLookup != null && sectionDataPending())
                 || mPendingPosition != RecyclerView.NO_POSITION) return;
         final int size = viewport();
-        final boolean forward = distance > 0;
+        final boolean forward = mReverseLayout ? distance < 0 : distance > 0;
         final long edge = forward ? mOffset + size : mOffset;
         final long low = forward ? edge : Math.max(0, edge - size);
         final long high = forward ? Math.min(mContent, edge + size) : edge;
@@ -712,7 +771,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         if (pinned != null) mHeadingZ.place((ViewGroup) pinned.getParent(), pinned);
         if (mLayoutIndex.hasDecorations())
-            mSectionDrawing.commit(mPixels, mVertical, mOffset, pinned);
+            mSectionDrawing.commit(mPixels, mVertical, mOffset, pinned, mReverseLayout);
         else mSectionDrawing.clear();
     }
 
@@ -736,8 +795,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             return entering;
         }
         getDecoratedBoundsWithMargins(heading, mDecor);
-        if (mVertical) heading.offsetTopAndBottom(getPaddingTop() + start - mDecor.top);
-        else heading.offsetLeftAndRight(getPaddingLeft() + start - mDecor.left);
+        if (mVertical)
+            heading.offsetTopAndBottom(
+                    getPaddingTop() + physicalStart(start, mDecor.height()) - mDecor.top);
+        else
+            heading.offsetLeftAndRight(
+                    getPaddingLeft() + physicalStart(start, mDecor.width()) - mDecor.left);
         return heading;
     }
 
@@ -764,23 +827,28 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         child.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-        final int left = getPaddingLeft() + tile.mLeft + (mVertical ? 0 : start);
-        final int top = getPaddingTop() + tile.mTop + (mVertical ? start : 0);
+        final int left =
+                getPaddingLeft()
+                        + (mVertical ? tile.mLeft : physicalStart(start + tile.mLeft, tile.mWidth));
+        final int top =
+                getPaddingTop()
+                        + (mVertical ? physicalStart(start + tile.mTop, tile.mHeight) : tile.mTop);
         layoutDecoratedWithMargins(child, left, top, left + tile.mWidth, top + tile.mHeight);
     }
 
     @Override
     public void scrollToPosition(final int position) {
-        scrollToPositionWithOffset(position, 0);
+        mChapterAccessibility.clear();
+        requestPosition(position, null);
     }
 
     /** Places a tile at a signed pixel distance from the padded leading edge on the next layout. */
     public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
         mChapterAccessibility.clear();
-        requestPlacement(position, edgeFromPadding);
+        requestPosition(position, edgeFromPadding);
     }
 
-    private void requestPlacement(final int position, final int edgeFromPadding) {
+    private void requestPosition(final int position, final Integer edgeFromPadding) {
         if (mScrollRequest != null) {
             finishRequest(ScrollCompletion.Outcome.REPLACED);
             final RecyclerView host = mHost.get();
@@ -806,7 +874,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || mLayoutVersion != mRequestedVersion) {
             return UNKNOWN_SCROLL_OFFSET;
         }
-        return mOffset;
+        return mReverseLayout ? -mOffset : mOffset;
     }
 
     @Override
@@ -863,7 +931,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     long scrollDestination(final int delta) {
-        return clamp(mOffset + delta);
+        return clamp(mOffset + (long) orderSign() * delta);
     }
 
     void finished(final PatternScrollRequest request) {
@@ -896,17 +964,20 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public PointF computeScrollVectorForPosition(final int position) {
         if (mCount == 0) return null;
         final int target = Math.max(0, Math.min(mCount - 1, position));
-        final int direction = Long.compare(tileStart(target), mOffset);
+        final int direction = orderSign() * Long.compare(tileStart(target), mOffset);
         return new PointF(mVertical ? 0 : direction, mVertical ? direction : 0);
     }
 
     @Override
     public Parcelable onSaveInstanceState() {
         final Bundle state = new Bundle();
-        state.putInt(POSITION, mAnchor);
-        state.putLong(REMAINDER, mRemainder);
+        if (!mInitialAnchor) {
+            state.putInt(POSITION, mAnchor);
+            state.putLong(REMAINDER, mRemainder);
+        }
         state.putInt("pending", mPendingPosition);
-        if (mPendingPosition != RecyclerView.NO_POSITION) state.putInt("pendingEdge", mPendingEdge);
+        if (mPendingPosition != RecyclerView.NO_POSITION && mPendingEdge != null)
+            state.putInt("pendingEdge", mPendingEdge);
         int tile = mRestoredTile;
         for (int index = 0; index < getChildCount(); index++) {
             final int position = getPosition(getChildAt(index));
@@ -931,11 +1002,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void onRestoreInstanceState(final Parcelable saved) {
         if (!(saved instanceof Bundle)) return;
         final Bundle state = (Bundle) saved;
+        mInitialAnchor = !state.containsKey(POSITION);
         mAnchor = Math.max(0, state.getInt(POSITION));
         mRemainder = Math.max(0L, state.getLong(REMAINDER));
         if (mPendingPosition == RecyclerView.NO_POSITION) {
             mPendingPosition = state.getInt("pending", RecyclerView.NO_POSITION);
-            mPendingEdge = state.getInt("pendingEdge");
+            mPendingEdge = state.containsKey("pendingEdge") ? state.getInt("pendingEdge") : null;
             if (mPendingPosition == RecyclerView.NO_POSITION) {
                 mPolicyAnchor = RecyclerPolicyAnchor.read(state.getBundle("policyAnchor"));
             }
@@ -995,10 +1067,16 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (getChildCount() == 0) return null;
         final boolean forward =
                 direction == View.FOCUS_FORWARD
-                        || direction == (mVertical ? View.FOCUS_DOWN : View.FOCUS_RIGHT);
+                        || direction
+                                == (mVertical
+                                        ? (mReverseLayout ? View.FOCUS_UP : View.FOCUS_DOWN)
+                                        : (mReverseLayout ? View.FOCUS_LEFT : View.FOCUS_RIGHT));
         final boolean backward =
                 direction == View.FOCUS_BACKWARD
-                        || direction == (mVertical ? View.FOCUS_UP : View.FOCUS_LEFT);
+                        || direction
+                                == (mVertical
+                                        ? (mReverseLayout ? View.FOCUS_DOWN : View.FOCUS_UP)
+                                        : (mReverseLayout ? View.FOCUS_RIGHT : View.FOCUS_LEFT));
         if (!forward && !backward) return null;
         final int size = viewport();
         final long start = forward ? mOffset : Math.max(0, mOffset - size);
@@ -1063,6 +1141,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (index != null)
             mChapterAccessibility.describe(
                     mHost.get(), info.unwrap(), index, index.first(currentGroup()));
+        if (!mReverseLayout) return;
+        info.removeAction(
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD);
+        info.removeAction(
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD);
+        if (mOffset < clamp(mContent))
+            info.addAction(
+                    AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD);
+        if (mOffset > 0)
+            info.addAction(
+                    AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD);
     }
 
     @Override
@@ -1071,15 +1160,23 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final RecyclerView.State state,
             final int action,
             final Bundle arguments) {
-        if (!ChapterAccessibility.handles(action))
-            return super.performAccessibilityAction(recycler, state, action, arguments);
-        final PatternChapterIndex index = committedAccessibilityChapters();
-        if (index == null) return false;
-        final int target =
-                mChapterAccessibility.request(index, index.first(currentGroup()), action);
-        if (target < 0) return false;
-        requestPlacement(target, 0);
-        return true;
+        if (ChapterAccessibility.handles(action)) {
+            final PatternChapterIndex index = committedAccessibilityChapters();
+            if (index == null) return false;
+            final int target =
+                    mChapterAccessibility.request(index, index.first(currentGroup()), action);
+            if (target < 0) return false;
+            requestPosition(target, 0);
+            return true;
+        }
+        int physical = action;
+        if (mReverseLayout) {
+            if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD)
+                physical = AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD;
+            else if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD)
+                physical = AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD;
+        }
+        return super.performAccessibilityAction(recycler, state, physical, arguments);
     }
 
     @Override
@@ -1135,12 +1232,16 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     @Override
     public int computeHorizontalScrollOffset(final RecyclerView.State state) {
-        return mVertical ? 0 : metric(mOffset);
+        return mVertical
+                ? 0
+                : metric(Math.max(0L, mReverseLayout ? mContent - viewport() - mOffset : mOffset));
     }
 
     @Override
     public int computeVerticalScrollOffset(final RecyclerView.State state) {
-        return mVertical ? metric(mOffset) : 0;
+        return mVertical
+                ? metric(Math.max(0L, mReverseLayout ? mContent - viewport() - mOffset : mOffset))
+                : 0;
     }
 
     @Override
@@ -1167,14 +1268,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (position < 0 || position >= mCount) return 0;
         final int group = mLayoutIndex.groupForPosition(position);
         if (group == mLayoutIndex.groupCount() - 1 && mOffset == clamp(mContent)) return 0;
-        return clamp(mPixels.start(group)) - mOffset;
+        return orderSign() * (clamp(mPixels.start(group)) - mOffset);
     }
 
     int flingTarget(final int direction) {
         if (mCount == 0 || direction == 0) return RecyclerView.NO_POSITION;
         final int group = currentGroup();
         final int last = mLayoutIndex.groupCount() - 1;
-        if (direction > 0) {
+        if (Integer.signum(direction) == orderSign()) {
             if (group == last || mOffset == clamp(mContent)) return RecyclerView.NO_POSITION;
             return mLayoutIndex.first(group + 1);
         }

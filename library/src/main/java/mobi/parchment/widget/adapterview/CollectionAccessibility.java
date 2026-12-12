@@ -57,8 +57,8 @@ final class CollectionAccessibility {
                         mView.isMultiSelectEnabled()
                                 ? CollectionInfo.SELECTION_MODE_MULTIPLE
                                 : CollectionInfo.SELECTION_MODE_SINGLE));
-        final boolean forward = mView.isEnabled() && mLayout.canScrollForInput(1);
-        final boolean backward = mView.isEnabled() && mLayout.canScrollForInput(-1);
+        final boolean forward = mView.isEnabled() && mView.canScrollInDirection(1);
+        final boolean backward = mView.isEnabled() && mView.canScrollInDirection(-1);
         info.setScrollable(forward || backward);
         final boolean reversed = mLayout.accessibilityForwardDirection() < 0;
         setAction(info, AccessibilityAction.ACTION_SCROLL_FORWARD, reversed ? backward : forward);

@@ -165,6 +165,16 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return inset > 0 ? policyCellStart(position, inset) : proposed;
     }
 
+    @Override
+    protected int itemEndInCell(final int position) {
+        final PatternChapterIndex index = chapters();
+        final int group = index.groupForPosition(position);
+        return measuredChapters(index, measuredPatternBreadth())
+                .geometry(group)
+                .tile(position - index.first(group))
+                .mEnd;
+    }
+
     private int measuredViewport() {
         return isVerticalScroll()
                 ? ViewGroupUtilities.getViewGroupMeasuredHeightPadding(mViewGroup)
@@ -871,9 +881,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (generation != bindingGeneration()) return;
         mStickyView = sticky == INVALID_POSITION ? null : getViewForPosition(sticky);
         if (mStickyView != null) {
-            if (isVerticalScroll())
-                mStickyView.offsetTopAndBottom(mStickyStart - mStickyView.getTop());
-            else mStickyView.offsetLeftAndRight(mStickyStart - mStickyView.getLeft());
+            getScrollDirectionManager()
+                    .offsetView(mStickyView, mStickyStart - getViewStart(mStickyView));
         }
         if (hadPins || !mPinned.isEmpty() || previousSticky != null || mStickyView != null)
             restoreDrawingOrder();
@@ -908,7 +917,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 leading,
                 cycle,
                 getCellStart(first),
-                getCellEnd(mCells.get(mCells.size() - 1)));
+                getCellEnd(mCells.get(mCells.size() - 1)),
+                getScrollDirectionManager().reversed());
     }
 
     private long contentLeading(final GridPatternGroup first) {
@@ -1095,7 +1105,12 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int left = (isVerticalScroll() ? breadthStart : cellStart) + tile.mLeft;
         final int top = (isVerticalScroll() ? cellStart : breadthStart) + tile.mTop;
         view.setSelected(isViewSelected(position));
-        view.layout(left, top, left + tile.mWidth, top + tile.mHeight);
+        if (isVerticalScroll())
+            getScrollDirectionManager()
+                    .layout(view, top, top + tile.mHeight, left, left + tile.mWidth);
+        else
+            getScrollDirectionManager()
+                    .layout(view, left, left + tile.mWidth, top, top + tile.mHeight);
     }
 
     @Override

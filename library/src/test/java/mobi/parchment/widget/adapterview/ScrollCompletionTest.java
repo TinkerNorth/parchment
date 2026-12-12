@@ -47,6 +47,17 @@ public final class ScrollCompletionTest {
     }
 
     @Test
+    public void reversingInterruptsTheActiveRequestAndAllowsANewSeekAfterReflow() {
+        start(39, "initial");
+        mList.setReverseLayout(true);
+        finish();
+        start(25, "reversed");
+        finish();
+        assertThat(mReceipts).containsExactly("initial INTERRUPTED", "reversed COMPLETED");
+        assertThat(mList.getScrollItemState().getSettledPosition()).isEqualTo(25);
+    }
+
+    @Test
     public void anAlreadyAlignedRequestHasOneCompletionAndNoInventedMotion() {
         start(0, "initial");
         finish();

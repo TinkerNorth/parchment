@@ -27,6 +27,34 @@ public class PlaygroundFormTest {
     private static final int NOTHING_LEFT_OVER = 0;
 
     @Test
+    public void reverseOrderAndTailAnchorReachTheRealDemoAndItsXmlAfterRecreation() {
+        final ActivityController<PlaygroundActivity> setup = controller();
+        check(setup.get(), R.id.playground_orientation, R.id.playground_orientation_vertical);
+        setChecked(setup.get(), R.id.playground_reverse_layout, true);
+        setChecked(setup.get(), R.id.playground_stack_from_end, true);
+        setup.recreate();
+        final PlaygroundActivity form = setup.get();
+        form.findViewById(R.id.playground_show).performClick();
+        final android.content.Intent intent =
+                org.robolectric.Shadows.shadowOf(form).getNextStartedActivity();
+        final DemoActivity demo =
+                Robolectric.buildActivity(DemoActivity.class, intent).setup().get();
+        final mobi.parchment.widget.adapterview.AbstractAdapterView<?, ?> gallery =
+                demo.findViewById(R.id.parchment_view);
+        final int spec = View.MeasureSpec.makeMeasureSpec(450, View.MeasureSpec.EXACTLY);
+        gallery.measure(spec, spec);
+        gallery.layout(0, 0, 450, 450);
+        final int last = gallery.getCount() - 1;
+        assertThat(gallery.getPositionForView(gallery.getChildAt(gallery.getChildCount() - 1)))
+                .isEqualTo(last);
+        assertThat(gallery.getChildAt(gallery.getChildCount() - 1).getTop())
+                .isEqualTo(gallery.getPaddingTop());
+        final mobi.parchment.playground.PlaygroundOptions options = new PlaygroundForm(form).read();
+        assertThat(mobi.parchment.playground.PlaygroundXml.of(options, form.getResources()))
+                .contains("parchment_reverseLayout=\"true\"", "parchment_stackFromEnd=\"true\"");
+    }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void choiceRowsStackWhenNarrowAndRestoreWhenWide() {
         final RadioGroup kinds = controller().get().findViewById(R.id.playground_view_kind);

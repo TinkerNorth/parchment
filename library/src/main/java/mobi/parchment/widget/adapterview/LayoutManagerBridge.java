@@ -25,7 +25,7 @@ public class LayoutManagerBridge {
 
         final int size = mLayoutManager.getSizeInsidePadding(viewGroup);
         final int distance = mLayoutManager.getSnapToPixelDistanceForView(size, view);
-        return distance;
+        return mLayoutManager.axisDelta(distance);
     }
 
     public int snapTo(final ViewGroup viewGroup) {
@@ -33,13 +33,14 @@ public class LayoutManagerBridge {
 
         if (!mLayoutManager.isSnapToPosition()) return 0;
 
-        return mLayoutManager.snapTo(viewGroup);
+        return mLayoutManager.axisDelta(mLayoutManager.snapTo(viewGroup));
     }
 
     int projectedScrollItem(final ViewGroup viewGroup, final int displacement) {
         return mLayoutManager == null
                 ? LayoutManager.INVALID_POSITION
-                : mLayoutManager.projectedScrollItem(viewGroup, displacement);
+                : mLayoutManager.projectedScrollItem(
+                        viewGroup, mLayoutManager.axisDelta(displacement));
     }
 
     boolean snapsToItem() {
@@ -56,7 +57,9 @@ public class LayoutManagerBridge {
     public int getFlingSnapAdjustment(final ViewGroup viewGroup, final int displacement) {
         if (mLayoutManager == null) return 0;
 
-        return mLayoutManager.getFlingSnapAdjustment(viewGroup, displacement);
+        return mLayoutManager.axisDelta(
+                mLayoutManager.getFlingSnapAdjustment(
+                        viewGroup, mLayoutManager.axisDelta(displacement)));
     }
 
     public boolean hasAScrollTarget() {
@@ -80,19 +83,20 @@ public class LayoutManagerBridge {
     public int getScrollToPositionDistance(final ViewGroup viewGroup, final int position) {
         if (mLayoutManager == null) return 0;
 
-        return mLayoutManager.getScrollToPositionDistance(viewGroup, position);
+        return mLayoutManager.axisDelta(
+                mLayoutManager.getScrollToPositionDistance(viewGroup, position));
     }
 
     public int getSeekDistance(final ViewGroup viewGroup, final int position) {
         if (mLayoutManager == null) return 0;
 
-        return mLayoutManager.getSeekDistance(viewGroup, position);
+        return mLayoutManager.axisDelta(mLayoutManager.getSeekDistance(viewGroup, position));
     }
 
     public int getSeekStepLimit(final ViewGroup viewGroup, final int position) {
         if (mLayoutManager == null) return 0;
 
-        return mLayoutManager.getSeekStepLimit(viewGroup, position);
+        return mLayoutManager.axisDelta(mLayoutManager.getSeekStepLimit(viewGroup, position));
     }
 
     public int getSeekRunway(final ViewGroup viewGroup) {
@@ -115,9 +119,12 @@ public class LayoutManagerBridge {
 
     public int getViewPagerScrollDistance(final float velocityX, final float velocityY) {
         if (mLayoutManager == null) return 0;
-        final Move move = getMove(mLayoutManager.isVerticalScroll() ? velocityY : velocityX);
+        final Move move =
+                getMove(
+                        mLayoutManager.axisDelta(1)
+                                * (mLayoutManager.isVerticalScroll() ? velocityY : velocityX));
         final int viewPagerScrollDistance = mLayoutManager.getViewPagerScrollDistance(move);
-        return viewPagerScrollDistance;
+        return mLayoutManager.axisDelta(viewPagerScrollDistance);
     }
 
     private Move getMove(float velocityX) {

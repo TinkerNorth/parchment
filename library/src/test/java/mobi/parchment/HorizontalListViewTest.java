@@ -196,6 +196,8 @@ public class HorizontalListViewTest {
                         "parchment_preferredCardWidth",
                         "parchment_isCircularScroll",
                         "parchment_alignCircularItems",
+                        "parchment_reverseLayout",
+                        "parchment_stackFromEnd",
                         "parchment_snapToPosition",
                         "parchment_selectOnSnap",
                         "parchment_isViewPager",

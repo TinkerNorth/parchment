@@ -316,10 +316,7 @@ public class ListLayoutManager extends LayoutManager<View> {
         final int viewBreadth = getViewBreadth(view);
         final int viewBreadthStart = (breadth - viewBreadth) / 2;
         final int viewBreadthEnd = viewBreadthStart + viewBreadth;
-        if (isVerticalScroll()) {
-            view.layout(viewBreadthStart, cellStart, viewBreadthEnd, cellEnd);
-        } else {
-            view.layout(cellStart, viewBreadthStart, cellEnd, viewBreadthEnd);
-        }
+        getScrollDirectionManager()
+                .layout(view, cellStart, cellEnd, viewBreadthStart, viewBreadthEnd);
     }
 }

@@ -19,8 +19,8 @@ final class SectionDecorations {
     private final Path mPinClip = new Path();
     private PatternChapterIndex.Pixels mPixels;
     private long mLeading, mCycle;
-    private boolean mVertical, mDrawing, mInterrupted;
-    private int mStart, mEnd;
+    private boolean mVertical, mReversed, mDrawing, mInterrupted;
+    private int mExtent, mStart, mEnd;
 
     void clear() {
         mInterrupted = true;
@@ -35,7 +35,7 @@ final class SectionDecorations {
             final boolean vertical,
             final long leading,
             final long cycle) {
-        commit(host, pixels, vertical, leading, cycle, Integer.MIN_VALUE, Integer.MAX_VALUE);
+        commit(host, pixels, vertical, leading, cycle, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
     }
 
     void commit(
@@ -45,15 +45,22 @@ final class SectionDecorations {
             final long leading,
             final long cycle,
             final int firstDrawn,
-            final int lastDrawn) {
+            final int lastDrawn,
+            final boolean reversed) {
         final int left = host.getPaddingLeft(), top = host.getPaddingTop();
         final int right = host.getWidth() - host.getPaddingRight(),
                 bottom = host.getHeight() - host.getPaddingBottom();
-        final int start = Math.max(firstDrawn, vertical ? top : left);
-        final int end = Math.min(lastDrawn, vertical ? bottom : right);
+        final int extent = vertical ? host.getHeight() : host.getWidth();
+        final int physicalStart = vertical ? top : left;
+        final int physicalEnd = vertical ? bottom : right;
+        final int edge = reversed ? extent - physicalEnd : physicalStart;
+        final int start = Math.max(firstDrawn, edge);
+        final int end = Math.min(lastDrawn, reversed ? extent - physicalStart : physicalEnd);
         mNextViewport.set(left, top, right, bottom);
         if (mPixels == pixels
                 && mVertical == vertical
+                && mReversed == reversed
+                && mExtent == extent
                 && mLeading == leading
                 && mCycle == cycle
                 && mStart == start
@@ -65,10 +72,11 @@ final class SectionDecorations {
         mLeading = leading;
         mCycle = cycle;
         mVertical = vertical;
+        mReversed = reversed;
+        mExtent = extent;
         mStart = start;
         mEnd = end;
         if (pixels == null || mViewport.isEmpty() || start >= end) return;
-        final int edge = vertical ? top : left;
         final long from = leading + start - edge, to = leading + end - edge;
         if (cycle <= 0) {
             collect(from, to, leading, edge);
@@ -94,8 +102,10 @@ final class SectionDecorations {
             final PatternChapterIndex.SectionRange section = mPixels.section(i);
             if (section.mStart >= end) break;
             if (section.mLayout == null || section.mLayout.mDecoration == null) continue;
-            final int a = (int) (edge + (Math.max(start, section.mStart) - leading));
-            final int b = (int) (edge + (Math.min(end, section.mOccupiedEnd) - leading));
+            final int logicalStart = (int) (edge + (Math.max(start, section.mStart) - leading));
+            final int logicalEnd = (int) (edge + (Math.min(end, section.mOccupiedEnd) - leading));
+            final int a = mReversed ? mExtent - logicalEnd : logicalStart;
+            final int b = mReversed ? mExtent - logicalStart : logicalEnd;
             mCallbacks.add(section.mLayout.mDecoration);
             mVisible.add(
                     new SectionDrawBounds(
