@@ -52,10 +52,9 @@ public final class SectionScrubber extends SeekBar {
     }
 
     private SectionScrubIndex mSections = new SectionScrubIndex(Collections.emptyList());
-    private SectionScrubIndex mTouchSections;
+    private Drag mDrag;
     private Section mCurrent;
     private Long mRestoreKey;
-    private boolean mTouchRequested;
     private boolean mAppEnabled;
     private int mVisiblePosition;
     private OnSectionScrubListener mListener;
@@ -87,13 +86,14 @@ public final class SectionScrubber extends SeekBar {
             mCurrent = next.forKey(mRestoreKey);
             mRestoreKey = null;
         }
-        if (mTouchSections == null) {
-            if (mCurrent == null) mCurrent = next.forPosition(mVisiblePosition);
-            showRange();
+        final Drag drag = mDrag;
+        if (drag == null) {
+            resumeFollowing();
             return;
         }
         showLabel();
-        if (mTouchRequested
+        if (drag == mDrag
+                && drag.mRequested
                 && mCurrent != null
                 && previous != null
                 && previous.getFirstPosition() != mCurrent.getFirstPosition()) {
@@ -113,7 +113,7 @@ public final class SectionScrubber extends SeekBar {
     public void showPosition(final int firstVisiblePosition) {
         if (firstVisiblePosition < 0) return;
         mVisiblePosition = firstVisiblePosition;
-        if (mTouchSections != null || mRestoreKey != null) return;
+        if (mDrag != null || mRestoreKey != null) return;
         final Section next = mSections.forPosition(firstVisiblePosition);
         if (mCurrent == next) return;
         mCurrent = next;
@@ -126,7 +126,7 @@ public final class SectionScrubber extends SeekBar {
         if (target == null || !isEnabled() || mListener == null) return false;
         mRestoreKey = null;
         mCurrent = target;
-        if (mTouchSections != null) mTouchRequested = true;
+        if (mDrag != null) mDrag.mRequested = true;
         showCurrent();
         if (target != mCurrent) return false;
         dispatch(target);
@@ -145,7 +145,7 @@ public final class SectionScrubber extends SeekBar {
     }
 
     private void showCurrent() {
-        final SectionScrubIndex range = mTouchSections == null ? mSections : mTouchSections;
+        final SectionScrubIndex range = mDrag == null ? mSections : mDrag.mSections;
         if (mCurrent != null) {
             final int index = range.ordinal(mCurrent.getKey());
             if (index >= 0 && getProgress() != index) setProgress(index);
@@ -188,14 +188,14 @@ public final class SectionScrubber extends SeekBar {
     }
 
     private boolean requestOrdinal(final int ordinal) {
-        final SectionScrubIndex range = mTouchSections == null ? mSections : mTouchSections;
+        final SectionScrubIndex range = mDrag == null ? mSections : mDrag.mSections;
         final Section target = range.at(ordinal);
         return target != null && scrubToKey(target.getKey());
     }
 
     @Override
     public void setEnabled(final boolean enabled) {
-        if (!enabled && mTouchSections != null) cancelTouch();
+        if (!enabled && mDrag != null) cancelTouch();
         mAppEnabled = enabled;
         super.setEnabled(enabled && (mSections == null || mSections.size() > 0));
     }
@@ -208,17 +208,12 @@ public final class SectionScrubber extends SeekBar {
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
         final int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN && isEnabled()) {
-            mTouchSections = mSections;
-            mTouchRequested = false;
-        }
-        if (mTouchSections == null) return false;
+        if (action == MotionEvent.ACTION_DOWN && isEnabled()) mDrag = new Drag(mSections);
+        final Drag drag = mDrag;
+        if (drag == null) return false;
         final boolean handled = super.onTouchEvent(event);
-        if (mTouchSections != null
-                && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
-            if (handled && action == MotionEvent.ACTION_UP && !mTouchRequested) performClick();
-            endTouch();
-        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+            finishDrag(drag, handled && action == MotionEvent.ACTION_UP);
         return handled;
     }
 
@@ -228,28 +223,34 @@ public final class SectionScrubber extends SeekBar {
         return super.performClick() || requested;
     }
 
-    private void endTouch() {
-        mTouchSections = null;
-        mTouchRequested = false;
+    private void finishDrag(final Drag drag, final boolean release) {
+        if (release && mDrag == drag && !drag.mRequested) performClick();
+        if (mDrag != drag) return;
+        mDrag = null;
+        resumeFollowing();
+    }
+
+    private void resumeFollowing() {
+        if (mDrag != null) return;
         if (mCurrent == null) mCurrent = mSections.forPosition(mVisiblePosition);
         showRange();
     }
 
     private void cancelTouch() {
-        mTouchSections = null;
+        mDrag = null;
         final long now = SystemClock.uptimeMillis();
         final MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
         try {
             super.onTouchEvent(cancel);
         } finally {
             cancel.recycle();
-            endTouch();
+            resumeFollowing();
         }
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        if (mTouchSections != null) cancelTouch();
+        if (mDrag != null) cancelTouch();
         super.onDetachedFromWindow();
     }
 
@@ -308,6 +309,15 @@ public final class SectionScrubber extends SeekBar {
             public SavedState[] newArray(final int size) {
                 return new SavedState[size];
             }
+        }
+    }
+
+    private static final class Drag {
+        private final SectionScrubIndex mSections;
+        private boolean mRequested;
+
+        Drag(final SectionScrubIndex sections) {
+            mSections = sections;
         }
     }
 

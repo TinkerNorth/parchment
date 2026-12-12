@@ -14,6 +14,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.SeekBar;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -103,6 +104,69 @@ public final class SectionScrubberTest {
         touch(MotionEvent.ACTION_DOWN, 20);
         touch(MotionEvent.ACTION_UP, 20);
         assertThat(mRequests.mPositions).containsExactly(19000000, 0);
+    }
+
+    @Test
+    public void resettingTheControlInsideTheStopCallbackDoesNotClickTheChapterTwice() {
+        configure();
+        mBar.setOnSeekBarChangeListener(new ResetOnStop(false));
+        touch(MotionEvent.ACTION_DOWN, 150);
+        touch(MotionEvent.ACTION_UP, 150);
+        assertThat(mRequests.mPositions).containsExactly(19000000);
+    }
+
+    @Test
+    public void aNewDragStartedByTheStopCallbackOwnsTheNextMoveAndRelease() {
+        configure();
+        mBar.setOnSeekBarChangeListener(new ResetOnStop(true));
+        touch(MotionEvent.ACTION_DOWN, 150);
+        touch(MotionEvent.ACTION_UP, 150);
+        assertThat(mRequests.mPositions).containsExactly(19000000);
+        touch(MotionEvent.ACTION_MOVE, 280);
+        touch(MotionEvent.ACTION_UP, 280);
+        assertThat(mRequests.mPositions).containsExactly(19000000, 41000000);
+    }
+
+    @Test
+    public void clickingTheCurrentChapterCanStartAnotherDrag() {
+        configure();
+        mBar.setOnClickListener(new DragOnClick());
+        touch(MotionEvent.ACTION_DOWN, 20);
+        touch(MotionEvent.ACTION_UP, 20);
+        touch(MotionEvent.ACTION_MOVE, 280);
+        touch(MotionEvent.ACTION_UP, 280);
+        assertThat(mRequests.mPositions).containsExactly(0, 19000000, 41000000);
+    }
+
+    private final class DragOnClick implements View.OnClickListener {
+        @Override
+        public void onClick(final View view) {
+            view.setOnClickListener(null);
+            touch(MotionEvent.ACTION_DOWN, 150);
+        }
+    }
+
+    private final class ResetOnStop implements SeekBar.OnSeekBarChangeListener {
+        private final boolean mStartDrag;
+
+        ResetOnStop(final boolean startDrag) {
+            mStartDrag = startDrag;
+        }
+
+        @Override
+        public void onProgressChanged(
+                final SeekBar bar, final int progress, final boolean fromUser) {}
+
+        @Override
+        public void onStartTrackingTouch(final SeekBar bar) {}
+
+        @Override
+        public void onStopTrackingTouch(final SeekBar bar) {
+            bar.setOnSeekBarChangeListener(null);
+            bar.setEnabled(false);
+            bar.setEnabled(true);
+            if (mStartDrag) touch(MotionEvent.ACTION_DOWN, 150);
+        }
     }
 
     @Test
