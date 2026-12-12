@@ -153,20 +153,24 @@ public class AdapterAnimatorTest {
         mLayoutManager =
                 new ListLayoutManager(
                         mViewGroup, onSelectedListener, mAdapterViewManager, attributes);
+        useAnimatorBridge(bridgeFor(mLayoutManager, refusesEveryFrame), isViewPager);
+        final int measureSpec =
+                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
+        mViewGroup.measure(measureSpec, measureSpec);
+        mViewGroup.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        assertThat(mViewGroup.isLayoutRequested()).isFalse();
+    }
+
+    private void useAnimatorBridge(final LayoutManagerBridge bridge, final boolean isViewPager) {
         mAdapterAnimator =
                 new AdapterAnimator(
                         mViewGroup,
                         mFrameScheduler,
                         isViewPager,
                         false,
-                        bridgeFor(mLayoutManager, refusesEveryFrame),
+                        bridge,
                         ViewConfiguration.get(mContext),
                         mScrollListenerDispatcher);
-        final int measureSpec =
-                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
-        mViewGroup.measure(measureSpec, measureSpec);
-        mViewGroup.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
-        assertThat(mViewGroup.isLayoutRequested()).isFalse();
     }
 
     private static LayoutManagerBridge bridgeFor(
@@ -1066,6 +1070,100 @@ public class AdapterAnimatorTest {
 
         assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.notMoving);
         assertThat(mFrameScheduler.mRequests).isEqualTo(0);
+    }
+
+    @Test
+    public void aReplacementDuringTheNextFrameMovesToItsOwnTarget() {
+        layOutCenterSnappingList();
+        final ReplacingBridge bridge = new ReplacingBridge();
+        useAnimatorBridge(bridge, false);
+        mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
+        bridge.mReplaceOnNextFrame = true;
+        runToRest();
+
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL)).isNotNull();
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(CENTRED_CELL_START);
+    }
+
+    @Test
+    public void aSeekStartedWhileCheckingDrawnRowsCannotBeOverwrittenByTheOuterSeek() {
+        checkReentrantMeasurement(SEVENTH_CELL, true);
+    }
+
+    @Test
+    public void aSeekStartedWhileMeasuringAnAttachedRowKeepsItsNewDestination() {
+        checkReentrantMeasurement(SECOND_CELL, false);
+    }
+
+    @Test
+    public void aSeekStartedWhileMeasuringAnOffscreenRowKeepsItsNewDestination() {
+        checkReentrantMeasurement(SEVENTH_CELL, false);
+    }
+
+    private void checkReentrantMeasurement(final int target, final boolean duringDrawnCheck) {
+        layOutCenterSnappingList();
+        useAnimatorBridge(new ReentrantMeasurementBridge(target, duringDrawnCheck), false);
+        mFrameScheduler.mRequests = 0;
+        mAdapterAnimator.smoothScrollToPosition(target);
+        assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(mFrameScheduler.mRequests).isZero();
+    }
+
+    private final class ReplacingBridge extends LayoutManagerBridge {
+        private boolean mReplaceOnNextFrame;
+
+        ReplacingBridge() {
+            super(AdapterAnimatorTest.this.mLayoutManager);
+        }
+
+        @Override
+        public int clampToAdapter(final int position) {
+            final int target = super.clampToAdapter(position);
+            if (mReplaceOnNextFrame && position == SEVENTH_CELL) {
+                mReplaceOnNextFrame = false;
+                mAdapterAnimator.smoothScrollToPosition(SECOND_CELL);
+            }
+            return target;
+        }
+    }
+
+    private final class ReentrantMeasurementBridge extends LayoutManagerBridge {
+        private final int mTarget;
+        private final boolean mDuringDrawnCheck;
+
+        ReentrantMeasurementBridge(final int target, final boolean duringDrawnCheck) {
+            super(AdapterAnimatorTest.this.mLayoutManager);
+            mTarget = target;
+            mDuringDrawnCheck = duringDrawnCheck;
+        }
+
+        @Override
+        public boolean isPositionDrawn(final int position) {
+            final boolean drawn = super.isPositionDrawn(position);
+            if (mDuringDrawnCheck && position == mTarget)
+                mAdapterAnimator.smoothScrollToPosition(FIRST_CELL);
+            return drawn;
+        }
+
+        @Override
+        public int getScrollToPositionDistance(final ViewGroup host, final int position) {
+            final int distance = super.getScrollToPositionDistance(host, position);
+            replaceDuringMeasurement(position);
+            return distance;
+        }
+
+        @Override
+        public int getSeekDistance(final ViewGroup host, final int position) {
+            final int distance = super.getSeekDistance(host, position);
+            replaceDuringMeasurement(position);
+            return distance;
+        }
+
+        private void replaceDuringMeasurement(final int position) {
+            if (!mDuringDrawnCheck && position == mTarget)
+                mAdapterAnimator.smoothScrollToPosition(FIRST_CELL);
+        }
     }
 
     @Test

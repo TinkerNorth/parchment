@@ -300,6 +300,35 @@ public class MenuNavigationTest {
         assertThat(showXml(restored)).contains("setPatternChapterStarts");
     }
 
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void winterOpeningMenuFollowsTheSamePrintAfterAnAutumnInsertion() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Chapter mosaics").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final ViewGroup.LayoutParams compact = gallery.getLayoutParams();
+        compact.height = 300;
+        gallery.setLayoutParams(compact);
+        shadowOf(Looper.getMainLooper()).idle();
+        final long opening = gallery.getItemIdAtPosition(4);
+        final TextView edit = demo.findViewById(R.id.demo_edit_chapter);
+        edit.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        gallery.setSelection(0);
+        shadowOf(Looper.getMainLooper()).idle();
+        shadowOf(demo).clickMenuItem(R.id.demo_winter_opening);
+        shadowOf(Looper.getMainLooper()).idleFor(5, java.util.concurrent.TimeUnit.SECONDS);
+        final View winter = assertWinterLead(gallery, 5, opening);
+        final int viewport =
+                gallery.getHeight() - gallery.getPaddingTop() - gallery.getPaddingBottom();
+        assertThat(winter.getTop()).isEqualTo(gallery.getPaddingTop() + viewport / 4);
+    }
+
     private static View assertWinterLead(
             final GridPatternView<?> gallery, final int position, final long stableId) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));

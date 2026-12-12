@@ -12,6 +12,8 @@ All notable changes to Parchment, newest first. The format follows
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.
 
+- Native lists, grids and patterns can animate to a stable item ID with a per-request `SnapAlignment`. In **Chapter mosaics**, **Return to Winter’s opening print** follows the same print after an Autumn edit.
+
 - Native circular lists, grids and patterns can align the last and first items to the same reading line with `parchment_alignCircularItems`. The sample’s **Circular scroll** gallery centers its real cards across the seam.
 - Native collections and the patterned RecyclerView snap helper expose immutable current, target and settled item positions. The sample pager displays all three during motion.
 

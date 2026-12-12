@@ -8,6 +8,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.widget.Adapter;
 
 public class AdapterAnimator implements OnGestureListener, AnimationStoppedListener {
 
@@ -49,6 +50,9 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     // Re-clamped on every seek frame because the adapter can shrink beneath it.
     private int mScrollToPosition;
     private State mState = State.notMoving;
+    private StableSeek mStableSeek;
+    private long mItemCommand;
+    private boolean mKeepItemAlignment;
 
     private boolean mComputedOffsetReady;
 
@@ -73,6 +77,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     @Override
     public boolean onDown(MotionEvent motionEvent) {
+        cancelItemSeek();
         mTouchSlopExceeded = false;
         setState(State.notMoving);
         return false;
@@ -89,6 +94,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     final boolean fling(
             final float velocityX, final float velocityY, final boolean sharedDistance) {
+        cancelItemSeek();
         setState(State.flinging);
         if (mIsViewPager) {
             final int viewPageDistance =
@@ -147,6 +153,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     final void accumulateDrag(final float distanceX, final float distanceY) {
+        cancelItemSeek();
         moveToState(State.scrolling);
         final int displacement =
                 (int) mLayoutManagerBridge.getScrollDisplacement(distanceX, distanceY);
@@ -159,6 +166,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     public boolean onSingleTapUp(final MotionEvent motionEvent, final View view) {
+        cancelItemSeek();
         if (mLayoutManagerBridge == null) return onSingleTapUp(motionEvent);
 
         final int scrollDistance = mLayoutManagerBridge.onSingleTapUp(mViewGroup, view);
@@ -218,7 +226,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (state != State.scrolling) mPendingScrollDisplacement = 0;
 
         // This snaps to the position when the animation is finished.
-        if (state != State.notMoving || mLayoutManagerBridge == null) return;
+        if (state != State.notMoving || mLayoutManagerBridge == null || mKeepItemAlignment) return;
 
         final int scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
         if (scrollDistance == 0) return;
@@ -247,6 +255,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mIsInsideAFrame = true;
         mComputedOffsetReady = false;
         if (mState == State.scrolling) return;
+        if (mStableSeek != null && !mStableSeek.isCurrent()) {
+            resetMotion(0);
+            return;
+        }
 
         if (mScrollAnimator.isFinished()) setState(State.notMoving);
         if (mState == State.notMoving) return;
@@ -280,6 +292,12 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     public void onFrameLaidOut() {
+        final StableSeek request = mStableSeek;
+        if (request != null && !request.isCurrent()) {
+            refreshStableSeek(request);
+            mIsInsideAFrame = false;
+            return;
+        }
         switch (mState) {
             case seekingTo:
                 continueTheSeek();
@@ -295,6 +313,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             default:
                 break;
         }
+        if (mState == State.notMoving && mStableSeek != null) completeStableSeek();
         mIsInsideAFrame = false;
     }
 
@@ -304,14 +323,18 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void continueTheSeek() {
+        final long command = mItemCommand;
         final boolean hasAScrollTarget = mLayoutManagerBridge.hasAScrollTarget();
+        if (!isCurrentItemCommand(command)) return;
         if (!hasAScrollTarget) {
             setState(State.notMoving);
             return;
         }
 
-        mScrollToPosition = mLayoutManagerBridge.clampToAdapter(mScrollToPosition);
-        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(mScrollToPosition);
+        final int target = mLayoutManagerBridge.clampToAdapter(mScrollToPosition);
+        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(target);
+        if (!isCurrentItemCommand(command)) return;
+        mScrollToPosition = target;
         if (isDrawn) {
             landOnTheTarget();
             return;
@@ -358,8 +381,99 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final boolean hasAScrollTarget = mLayoutManagerBridge.hasAScrollTarget();
         if (!hasAScrollTarget) return;
 
-        mScrollToPosition = mLayoutManagerBridge.clampToAdapter(position);
-        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(mScrollToPosition);
+        cancelItemSeek();
+        beginSeekTo(mLayoutManagerBridge.clampToAdapter(position));
+    }
+
+    final boolean smoothScrollToItemId(
+            final AbstractAdapterView<?, ?> host, final long id, final SnapAlignment alignment) {
+        final long command = mItemCommand;
+        if (mState == State.scrolling || !mLayoutManagerBridge.hasAScrollTarget()) return false;
+        final StableSeek request = new StableSeek(host, id);
+        if (!request.resolve() || !isCurrentItemCommand(command)) return false;
+        cancelItemSeek();
+        mStableSeek = request;
+        request.mLayout.cancelReveal();
+        mKeepItemAlignment = true;
+        request.mLayout.setSeekLine(alignment);
+        aimAtStableSeek(request);
+        return true;
+    }
+
+    private void refreshStableSeek(final StableSeek request) {
+        final boolean valid = request.resolve() && mLayoutManagerBridge.hasAScrollTarget();
+        if (request != mStableSeek) return;
+        if (!valid) {
+            cancelItemSeek();
+            mKeepItemAlignment = true;
+            return;
+        }
+        aimAtStableSeek(request);
+    }
+
+    private void aimAtStableSeek(final StableSeek request) {
+        beginSeekTo(request.mPosition);
+        if (mState == State.notMoving && mStableSeek == request) completeStableSeek();
+    }
+
+    private void completeStableSeek() {
+        final StableSeek request = mStableSeek;
+        if (!request.isCurrent()) {
+            mFrameScheduler.requestAnimationFrame();
+            return;
+        }
+        mStableSeek = null;
+        request.mLayout.setSeekLine(null);
+        request.mLayout.selectStableSeekTarget(request.mPosition);
+    }
+
+    // An adapter or layout callback can synchronously issue a newer scroll command.
+    private boolean isCurrentItemCommand(final long command) {
+        return command == mItemCommand;
+    }
+
+    final void cancelItemSeek() {
+        mItemCommand++;
+        mKeepItemAlignment = false;
+        final StableSeek request = mStableSeek;
+        if (request == null) return;
+        mStableSeek = null;
+        request.mLayout.setSeekLine(null);
+        resetMotion(0);
+    }
+
+    private static final class StableSeek {
+        private final AbstractAdapterView<?, ?> mHost;
+        private final Adapter mAdapter;
+        private final LayoutManager<?> mLayout;
+        private final long mId;
+        private int mGeneration;
+        private int mPosition = LayoutManager.INVALID_POSITION;
+
+        StableSeek(final AbstractAdapterView<?, ?> host, final long id) {
+            mHost = host;
+            mAdapter = host.getAdapter();
+            mLayout = host.sceneLayout();
+            mId = id;
+        }
+
+        boolean isCurrent() {
+            return mHost.getAdapter() == mAdapter && mLayout.bindingGeneration() == mGeneration;
+        }
+
+        boolean resolve() {
+            mGeneration = mLayout.bindingGeneration();
+            if (mAdapter == null || mHost.getAdapter() != mAdapter) return false;
+            mPosition = mLayout.getAdapterViewManager().findStableId(mId, mPosition);
+            return isCurrent() && mPosition >= 0;
+        }
+    }
+
+    private void beginSeekTo(final int position) {
+        final long command = mItemCommand;
+        mScrollToPosition = position;
+        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(position);
+        if (!isCurrentItemCommand(command)) return;
         if (isDrawn) {
             landOnTheTarget();
         } else {
@@ -368,8 +482,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void landOnTheTarget() {
+        final long command = mItemCommand;
         final int distance =
                 mLayoutManagerBridge.getScrollToPositionDistance(mViewGroup, mScrollToPosition);
+        if (!isCurrentItemCommand(command)) return;
         final boolean isAlreadyThere = distance == 0;
         if (isAlreadyThere) {
             restOnTheTarget();
@@ -389,8 +505,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void seekTheTarget() {
+        final long command = mItemCommand;
         final int seekDistance =
                 mLayoutManagerBridge.getSeekDistance(mViewGroup, mScrollToPosition);
+        if (!isCurrentItemCommand(command)) return;
         setState(State.seekingTo);
         mItemTarget = mScrollToPosition;
         mScrollAnimator.seekBy(seekDistance);
@@ -417,9 +535,15 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     final Animation discreteScroll(final int displacement) {
+        cancelItemSeek();
+        return resetMotion(displacement);
+    }
+
+    private Animation resetMotion(final int displacement) {
         mScrollAnimator.forceFinished(true);
         mPendingScrollDisplacement = 0;
         mState = State.notMoving;
+        mItemTarget = LayoutManager.INVALID_POSITION;
         mAnimation.newAnimation(false);
         mAnimation.setSeekTarget(Animation.NO_SEEK_TARGET);
         mAnimation.setDisplacement(displacement);
