@@ -494,16 +494,8 @@ public final class PatternLayoutManagerTest {
     @Test
     @Config(sdk = 35)
     public void aSupersedingPlacementDoesNotAnnounceAChapterThatWasAlreadyInView() {
-        final HeadingRows first = new HeadingRows(5);
-        final HeadingRows second = new HeadingRows(5);
-        final RecordingLookup lookup =
-                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
-        mountPinned(true, new ConcatAdapter(first, second), lookup);
-        mView.scrollBy(0, 177);
-        final View heading = mLayout.findViewByPosition(5);
-        assertThat(heading).isNotNull();
+        final View heading = mountWithNextChapterVisible(5);
         final int initialEdge = heading.getTop() - mView.getPaddingTop();
-        assertThat(initialEdge).isPositive();
         final TargetEvents events = new TargetEvents();
         heading.setAccessibilityDelegate(events);
         assertThat(
@@ -526,6 +518,45 @@ public final class PatternLayoutManagerTest {
         assertThat(mLayout.findViewByPosition(5)).isSameAs(heading);
         assertThat(heading.getTop()).isEqualTo(mView.getPaddingTop());
         assertThat(events.mAnnouncements).isOne();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void aSmoothScrollSupersedesBothThePendingChapterPlacementAndItsAnnouncement() {
+        final View heading = mountWithNextChapterVisible(40);
+        final long before = mLayout.getScrollOffsetPixels();
+        final TargetEvents events = new TargetEvents();
+        heading.setAccessibilityDelegate(events);
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+
+        mView.smoothScrollToPosition(32);
+        assertThat(mLayout.isSmoothScrolling()).isTrue();
+        layout(196, 172);
+
+        assertThat(events.mAnnouncements).isZero();
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo(before);
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS);
+        assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_IDLE);
+        final View target = mLayout.findViewByPosition(32);
+        assertThat(target).isNotNull();
+        assertThat(target.getTop()).isLessThan(mView.getHeight() - mView.getPaddingBottom());
+        assertThat(target.getBottom()).isGreaterThan(mView.getPaddingTop());
+    }
+
+    private View mountWithNextChapterVisible(final int nextChapterSize) {
+        final HeadingRows first = new HeadingRows(5);
+        final HeadingRows second = new HeadingRows(nextChapterSize);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        mView.scrollBy(0, 177);
+        final View heading = mLayout.findViewByPosition(5);
+        assertThat(heading).isNotNull();
+        assertThat(heading.getTop()).isGreaterThan(mView.getPaddingTop());
+        return heading;
     }
 
     private static final class TargetEvents extends View.AccessibilityDelegate {

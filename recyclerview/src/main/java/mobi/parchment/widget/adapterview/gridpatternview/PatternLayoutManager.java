@@ -803,6 +803,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void startSmoothScroll(final RecyclerView.SmoothScroller scroller) {
         final int target = scroller.getTargetPosition();
+        if (target != RecyclerView.NO_POSITION
+                && mChapterAccessibility.pending(mLayoutIndex) >= 0) {
+            mChapterAccessibility.clear();
+            mPendingPosition = RecyclerView.NO_POSITION;
+        }
         super.startSmoothScroll(scroller);
         mSmoothItemTarget = target;
     }
