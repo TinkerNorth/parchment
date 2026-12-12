@@ -104,6 +104,8 @@ For a row containing a pooling-aware child, such as a `ComposeView`, return a `m
 
 Return a layout such as `SectionLayout.grid(2).withPinnedHeader(titleHeightPx)` for the immediate chapter adapter. Its first RecyclerView holder draws across the full content breadth and stays at the leading padded edge until the chapter pushes it away. The body begins at child position one. The same title holder receives touch, focus and accessibility actions while pinned. [Heading setup and sizing](../docs/USAGE.md#pin-a-section-heading)
 
+Use `RecyclerTileExposure.observe(recyclerView, .5, 600, listener)` to observe attached holder geometry and continuous dwell. It supports AndroidX layout managers and accounts for the patterned manager’s pinned header. Close the returned subscription with its screen or component. [Tile visibility and dwell](../docs/USAGE.md#tile-visibility-and-dwell)
+
 ### Section headers, footers and decoration
 
 Use `withHeader` for an in-flow first holder and `withFooter` to give the last holder its own full-breadth band. A nested `ConcatAdapter` can supply title, body and footer adapters as one immediate chapter. A `SectionDecoration` paints its visible occupied area, including unfilled grid cells. Application `RecyclerView.ItemDecoration` instances can coexist with the section treatment. [Chapter field guide example](../docs/USAGE.md#give-a-chapter-a-header-footer-and-background)

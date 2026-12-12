@@ -17,6 +17,11 @@
         <item quantity="one">%1$d coastal print</item>
         <item quantity="other">%1$d coastal prints</item>
     </plurals>
+    <string name="viewed_prints_status">%1$s · %2$d in view</string>
+    <plurals name="viewed_coastal_prints">
+        <item quantity="one">Viewed %d print</item>
+        <item quantity="other">Viewed %d prints</item>
+    </plurals>
     <string name="demo_status">Selected %1$s  ·  Tapped %2$s</string>
     <string name="demo_motion">%1$s  ·  Δ %2$d px  ·  Total %3$d px</string>
     <string name="demo_nothing">—</string>

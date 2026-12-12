@@ -571,6 +571,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return true;
     }
 
+    View pinnedExposureView() {
+        return mPinnedHeader == null ? null : findViewByPosition(mPinnedHeader.mPosition);
+    }
+
     boolean isPositionVisible(final int position) {
         if (position < 0 || position >= mCount || viewport() == 0) return false;
         if (mPinnedHeader != null && position == mPinnedHeader.mPosition) return true;

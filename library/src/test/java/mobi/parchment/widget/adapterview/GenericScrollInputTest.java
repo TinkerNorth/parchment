@@ -193,7 +193,7 @@ public final class GenericScrollInputTest {
         return list.getPositionForView(row) * ROW - (vertical ? row.getTop() : row.getLeft());
     }
 
-    private static boolean send(
+    static boolean send(
             final View view,
             final int source,
             final int axis,
