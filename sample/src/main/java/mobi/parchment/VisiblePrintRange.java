@@ -47,7 +47,7 @@ final class VisiblePrintRange implements View.OnClickListener, OnViewportChanged
         }
         mRange.setVisibility(View.VISIBLE);
         mRange.setText(
-                mRange.getResources()
+                host.getResources()
                         .getString(
                                 R.string.visible_range,
                                 state.getFirstVisiblePosition(),
