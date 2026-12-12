@@ -132,7 +132,20 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         mSectionLookupChanged = false;
         mRetrySections = false;
         invalidatePixelIndex();
-        if (regroup) endGridReflow();
+        if (regroup) endGridReflow(newSections);
+    }
+
+    @Override
+    protected boolean headingKeepsEdge(
+            final int heading, final int edge, final int body, final int bodyStart) {
+        final PatternChapterIndex index = chapters();
+        if (!index.hasPinnedHeaders() || body >= index.itemCount()) return false;
+        final PatternChapterIndex.Pixels pixels = measuredChapters(index, measuredPatternBreadth());
+        final long scroll =
+                pixels.start(index.groupForPosition(body))
+                        - (bodyStart - (long) getStartSizePadding());
+        final PatternChapterIndex.PinnedHeader pin = pixels.pinnedHeaderAt(scroll);
+        return pin != null && pin.mPosition == heading && pin.placedStart(scroll) - scroll == edge;
     }
 
     @Override
@@ -158,7 +171,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 : ViewGroupUtilities.getViewGroupMeasuredWidthPadding(mViewGroup);
     }
 
-    private int policyCellStart(final int position, final int edgeFromPadding) {
+    @Override
+    protected int policyCellStart(final int position, final int edgeFromPadding) {
         final PatternChapterIndex index = chapters();
         if (index.itemCount() == 0) return getStartSizePadding();
         final int bounded = Math.min(position, index.itemCount() - 1);
@@ -628,6 +642,13 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    protected void regroupPinnedChildren(final View retained) {
+        if (retained != null) mPinned.remove(retained);
+        releasePinnedChildren();
+        if (retained != null) mPinned.add(retained);
+    }
+
+    @Override
     protected View takePinnedChildForUpdate() {
         mHeadingZ.clear();
         return mPinned.isEmpty() ? null : mPinned.remove(mPinned.size() - 1);
@@ -1026,16 +1047,6 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 mPinned.remove(index);
             }
         }
-    }
-
-    private static boolean hasAccessibilityFocus(final View view) {
-        if (view.isAccessibilityFocused()) return true;
-        if (!(view instanceof ViewGroup)) return false;
-        final ViewGroup group = (ViewGroup) view;
-        for (int index = 0; index < group.getChildCount(); index++) {
-            if (hasAccessibilityFocus(group.getChildAt(index))) return true;
-        }
-        return false;
     }
 
     private void includeRequiredPosition(final int position, final int first, final int count) {

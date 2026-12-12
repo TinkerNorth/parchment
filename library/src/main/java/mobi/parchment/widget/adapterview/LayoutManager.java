@@ -76,6 +76,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private View mPressedView;
     private Long mSelectedId;
     private UpdateTarget mUpdateAnchor;
+    private RuntimeLayoutAnchor mRuntimeAnchor;
+    private int mLastLayoutStartPadding;
     private StableLayoutManagerState mPendingRestore;
     private UpdateTarget mFocusTarget;
     private UpdateTarget mShelfFocus;
@@ -560,7 +562,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final View focusedRow = mViewGroup.getFocusedChild();
         rememberGridTargets();
         cancelGridMotion();
-        if (!scrapDrawnRowsForUpdate(null)) releaseDrawnCells();
+        if (!regroupDrawnRows(null, true)) releaseDrawnCells();
         if (focused != null && focusedRow != null && focusedRow.getParent() == null) {
             focused.requestLayout();
         }
@@ -573,6 +575,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final Cell anchor = gridAnchorCell(visibleFocus);
         mUpdateAnchor = gridAnchorOf(anchor, visibleFocus);
         mOffset = getPlacedSceneStart(anchor);
+        if (usesViewportTiles()) {
+            mRuntimeAnchor =
+                    RuntimeLayoutAnchor.capture(
+                            this, visibleFocus, mUpdateAnchor, mLastLayoutStartPadding);
+        }
     }
 
     private UpdateTarget focusToRestore(final UpdateTarget visibleFocus) {
@@ -590,6 +597,34 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     protected final void endGridReflow() {
+        endGridReflow(false);
+    }
+
+    protected final void endGridReflow(final boolean newPolicy) {
+        final RuntimeLayoutAnchor anchor = mRuntimeAnchor;
+        if (newPolicy && anchor != null && anchor.mItem.getPosition() >= 0) {
+            final UpdateTarget body = anchor.mItem;
+            final int position = body.getPosition();
+            final int bodyStart = policyCellStart(position, anchor.mEdge);
+            final UpdateTarget heading = anchor.mHeading;
+            final boolean useHeading =
+                    heading != null
+                            && heading.getPosition() >= 0
+                            && !headingKeepsEdge(
+                                    heading.getPosition(),
+                                    anchor.mHeadingEdge,
+                                    position,
+                                    bodyStart);
+            final UpdateTarget chosen = useHeading ? heading : body;
+            final int start =
+                    useHeading
+                            ? policyCellStart(heading.getPosition(), anchor.mHeadingEdge)
+                            : bodyStart;
+            if (mRuntimeAnchor == anchor && body.getPosition() == position) {
+                mUpdateAnchor = UpdateTarget.copy(chosen);
+                mOffset = start;
+            }
+        }
         if (mUpdateAnchor != null) {
             mStartCellPosition = getCellPosition(mUpdateAnchor.getPosition());
         }
@@ -598,6 +633,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     protected int revealCellStart(final int position) {
         return getStartSizePadding();
+    }
+
+    protected boolean headingKeepsEdge(
+            final int heading, final int edge, final int body, final int bodyStart) {
+        return false;
+    }
+
+    protected int policyCellStart(final int position, final int edgeFromPadding) {
+        return getStartSizePadding() + edgeFromPadding;
+    }
+
+    protected static boolean hasAccessibilityFocus(final View view) {
+        return RuntimeLayoutAnchor.focusedDescendant(view) != null;
     }
 
     private Cell gridAnchorCell(final UpdateTarget focus) {
@@ -634,18 +682,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final View row = mViewGroup.getFocusedChild();
         if (row == null || row == getPinnedHeading()) return null;
         final View focused = row.findFocus();
-        if (focused == null) return null;
-        final Rect bounds = new Rect();
-        focused.getDrawingRect(bounds);
-        mViewGroup.offsetDescendantRectToMyCoords(focused, bounds);
-        if (!bounds.intersect(row.getLeft(), row.getTop(), row.getRight(), row.getBottom()))
-            return null;
-        return gridRectIntersectsViewport(bounds.left, bounds.top, bounds.right, bounds.bottom)
-                ? UpdateTarget.forDrawnView(row, this)
-                : null;
+        return visibleGridDescendant(row, focused) ? UpdateTarget.forDrawnView(row, this) : null;
     }
 
-    private boolean gridRectIntersectsViewport(
+    final boolean visibleGridDescendant(final View row, final View descendant) {
+        if (descendant == null || descendant.getVisibility() != View.VISIBLE) return false;
+        final Rect bounds = new Rect();
+        descendant.getDrawingRect(bounds);
+        mViewGroup.offsetDescendantRectToMyCoords(descendant, bounds);
+        return bounds.intersect(row.getLeft(), row.getTop(), row.getRight(), row.getBottom())
+                && gridRectIntersectsViewport(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+
+    final boolean gridRectIntersectsViewport(
             final int left, final int top, final int right, final int bottom) {
         final boolean padded = mViewGroup.getClipToPadding();
         return right > left
@@ -1001,6 +1050,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int animationId = animation.getId();
         final boolean continuedAnimation = animationId == mAnimationId;
 
+        mLastLayoutStartPadding = getStartSizePadding();
         if (!continuedAnimation && !mCells.isEmpty()) {
             startAnimation(animation, newSize, displacement);
         } else if (continuedAnimation) {
@@ -1903,6 +1953,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     protected void releasePinnedChildren() {}
 
+    protected void regroupPinnedChildren(final View retained) {
+        releasePinnedChildren();
+    }
+
     /** Transfers a retained row to the same update scrap as the viewport rows. */
     protected View takePinnedChildForUpdate() {
         return null;
@@ -2621,6 +2675,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void clearUpdateTargets() {
+        mRuntimeAnchor = null;
         mUpdateAnchor = null;
         mFocusTarget = null;
     }
@@ -2663,8 +2718,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void rebuildAfterUpdate(final AdapterUpdate update, final boolean transferBindings) {
         rememberUpdateTargets(update == null);
-        if (transferBindings) {
-            if (!scrapDrawnRowsForUpdate(update)) return;
+        if (transferBindings || (mRuntimeAnchor != null && mRuntimeAnchor.mAccessibleRow != null)) {
+            if (!regroupDrawnRows(update, transferBindings)) return;
         } else {
             releaseDrawnCells();
         }
@@ -2675,33 +2730,40 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewGroup.requestLayout();
     }
 
-    private boolean scrapDrawnRowsForUpdate(final AdapterUpdate update) {
-        return regroupDrawnRows(update, true);
-    }
-
     private boolean regroupDrawnRows(final AdapterUpdate update, final boolean transferBindings) {
         if (mCellHost == null) return true;
         final int generation = mAdapterViewManager.bindingGeneration();
         mAdapterViewManager.finishJump();
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
-        if (hasPinnedChildren() || getPinnedHeading() != null) {
+        final View serviceRow = mRuntimeAnchor == null ? null : mRuntimeAnchor.mAccessibleRow;
+        final int retainedPosition =
+                mAdapterViewManager.reflowPosition(
+                        mViewGroup, serviceRow, update, !transferBindings);
+        if (generation != mAdapterViewManager.bindingGeneration()) return false;
+        final View retained = retainedPosition == INVALID_POSITION ? null : serviceRow;
+        if (retained != null || hasPinnedChildren() || getPinnedHeading() != null) {
             View pinned;
             while ((pinned = takePinnedChildForUpdate()) != null) {
-                if (!scrapRowForUpdate(pinned, update, generation, transferBindings)) return false;
+                if (pinned != retained
+                        && !scrapRowForUpdate(pinned, update, generation, transferBindings))
+                    return false;
             }
-            releasePinnedChildren();
+            regroupPinnedChildren(retained);
             if (generation != mAdapterViewManager.bindingGeneration()) return false;
         }
         for (final Cell cell : mCells) {
             final int count = getCellViewCount(cell);
             for (int index = 0; index < count; index++) {
                 final View view = getCellView(cell, index);
-                if (!scrapRowForUpdate(view, update, generation, transferBindings)) return false;
+                if (view != retained
+                        && !scrapRowForUpdate(view, update, generation, transferBindings))
+                    return false;
             }
         }
         mCells.clear();
         mPositions.clear();
-        mCellHost = null;
+        if (retained == null) mCellHost = null;
+        else mPositions.put(retained, retainedPosition);
         return true;
     }
 
@@ -2710,7 +2772,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final AdapterUpdate update,
             final int generation,
             final boolean transferBindings) {
-        final boolean rebound = rebindBeforeRegrouping(view, update);
+        final boolean rebound = transferBindings && rebindBeforeRegrouping(view, update);
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
         mCellHost.removeViewInAdapterView(view);
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
@@ -2740,6 +2802,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void remapUpdateTargets(final AdapterUpdate update) {
+        if (mRuntimeAnchor != null) {
+            mRuntimeAnchor.mItem.apply(update, mAdapterViewManager, true);
+            if (mRuntimeAnchor.mHeading != null)
+                mRuntimeAnchor.mHeading.apply(update, mAdapterViewManager, false);
+        }
         if (mAdapterViewManager.isEmpty()) {
             clearUpdateTargets();
             mStartCellPosition = 0;
@@ -2755,6 +2822,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void restoreFocusAfterUpdate() {
+        mRuntimeAnchor = null;
         if (mUpdateAnchor == null) return;
         mUpdateAnchor = null;
         if (mFocusTarget == null) return;
@@ -3019,6 +3087,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         final Cell outgoingCell = getNearestCellToSnapPosition(size);
         if (outgoingCell != null && getRepresentativePosition(outgoingCell) != INVALID_POSITION) {
+            mRuntimeAnchor = null;
             mAdapterViewManager.beginJump(mPositions.size(), bindingsAreCurrent);
             final int incomingCellOffset = getJumpCellOffset(position, outgoingCell);
             final int outgoingSnapDistance =

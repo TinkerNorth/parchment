@@ -536,6 +536,13 @@ final class PatternChapterIndex {
             return measured(chapter).mGeometry[mIndex.definitionIndex(chapter, group)];
         }
 
+        long start(final int group) {
+            final int chapter = atOrBefore(mIndex.mChapterGroups, group);
+            if (group == mIndex.groupCount()) return mChapterStarts[chapter];
+            final int local = group - mIndex.mChapterGroups[chapter];
+            return mChapterStarts[chapter] + beforeGroup(measured(chapter).mStarts, local);
+        }
+
         long scrollForTile(
                 final int position, final int edgeFromPadding, final int viewportExtent) {
             if (mIndex.itemCount() == 0) return 0;
@@ -546,13 +553,6 @@ final class PatternChapterIndex {
             final long content = start(mIndex.groupCount()) - mMeasured[0].mSpacing;
             final long maximum = Math.max(0, content - Math.max(0, viewportExtent));
             return Math.max(0, Math.min(maximum, tileStart - edgeFromPadding));
-        }
-
-        long start(final int group) {
-            final int chapter = atOrBefore(mIndex.mChapterGroups, group);
-            if (group == mIndex.groupCount()) return mChapterStarts[chapter];
-            final int local = group - mIndex.mChapterGroups[chapter];
-            return mChapterStarts[chapter] + beforeGroup(measured(chapter).mStarts, local);
         }
 
         /**
