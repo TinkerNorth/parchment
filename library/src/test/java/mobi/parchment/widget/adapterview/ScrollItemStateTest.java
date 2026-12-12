@@ -15,6 +15,8 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.time.Duration;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.SnapSettleTest.SettleListView;
 import org.junit.Test;
@@ -128,7 +130,26 @@ public final class ScrollItemStateTest {
         assertEquals(count, observer.mCount);
     }
 
+    @Test
+    public void aSharedListenerRoutesSimultaneousTargetsByTheirSourceCollections() {
+        open(R.layout.settle_list_start);
+        final SettleListView other =
+                (SettleListView) View.inflate(mView.getContext(), R.layout.settle_list_start, null);
+        other.setAdapter(mRows);
+        mScreen.addView(other, new FrameLayout.LayoutParams(300, 300));
+        shadowOf(Looper.getMainLooper()).idle();
+        final Events observer = new Events();
+        mView.setOnScrollListener(observer);
+        other.setOnScrollListener(observer);
+
+        mView.smoothScrollToPosition(8);
+        other.smoothScrollToPosition(27);
+        assertEquals(8, observer.mStates.get(mView).getTargetPosition());
+        assertEquals(27, observer.mStates.get(other).getTargetPosition());
+    }
+
     private static final class Events implements OnScrollListener {
+        final Map<AbstractAdapterView<?, ?>, ScrollItemState> mStates = new IdentityHashMap<>();
         ScrollItemState mLast;
         int mCount;
 
@@ -143,7 +164,7 @@ public final class ScrollItemStateTest {
         public void onScrollItemsChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
             assertEquals(view.getScrollItemState(), state);
-            assertTrue(!state.equals(mLast));
+            assertTrue(!state.equals(mStates.put(view, state)));
             mLast = state;
             mCount++;
         }

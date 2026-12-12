@@ -63,18 +63,18 @@ final class DemoStatus
     public void onScrollItemsChanged(
             final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
         if (!mShowItems) return;
+        final Resources resources = view.getResources();
         mMotion.setText(
-                mMotion.getResources()
-                        .getString(
-                                R.string.demo_scroll_items,
-                                ordinal(state.getCurrentPosition()),
-                                ordinal(state.getTargetPosition()),
-                                ordinal(state.getSettledPosition())));
+                resources.getString(
+                        R.string.demo_scroll_items,
+                        ordinal(resources, state.getCurrentPosition()),
+                        ordinal(resources, state.getTargetPosition()),
+                        ordinal(resources, state.getSettledPosition())));
     }
 
-    private String ordinal(final int position) {
+    private static String ordinal(final Resources resources, final int position) {
         return position == AdapterView.INVALID_POSITION
-                ? mMotion.getResources().getString(R.string.demo_nothing)
+                ? resources.getString(R.string.demo_nothing)
                 : Integer.toString(position);
     }
 
