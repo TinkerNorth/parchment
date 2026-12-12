@@ -11,8 +11,13 @@ import android.content.Context;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.FrameLayout;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import mobi.parchment.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -55,20 +60,61 @@ public final class ChapterAccessibilityTest {
     }
 
     @Test
-    @Config(sdk = 24)
-    public void earlierReadersReceiveTheReachedHeadingsRealLabel() {
-        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        final Heading heading = new Heading(activity);
-        final Announcements parent = new Announcements(activity);
-        activity.setContentView(parent);
-        parent.addView(heading);
-        shadowOf((AccessibilityManager) activity.getSystemService(Context.ACCESSIBILITY_SERVICE))
-                .setEnabled(true);
+    @Config(sdk = {24, 33})
+    public void earlierReadersPreferTheAccessibleDescriptionThenTextAndSkipEmptyHeadings() {
+        final Announcements parent = attachHeading();
+        final Heading heading = parent.mHeading;
         heading.setContentDescription("Winter field notes");
+        heading.mText = "Winter";
         mChapters.arrived(0, heading);
-        assertEquals("Winter field notes", parent.mAnnouncement);
+        heading.setContentDescription(null);
+        heading.mText = "Autumn";
+        mChapters.arrived(0, heading);
+        heading.mText = "";
+        mChapters.arrived(0, heading);
+        assertEquals(Arrays.asList("Winter field notes", "Autumn"), parent.mAnnouncements);
         assertEquals(0, heading.mTargetEvents);
     }
+
+    @Test
+    @Config(sdk = 33)
+    public void aProviderWithoutAHostNodeLeavesTheReachedHeadingSilent() {
+        final Announcements parent = attachHeading();
+        final Heading heading = parent.mHeading;
+        heading.setAccessibilityDelegate(new MissingNode());
+        mChapters.arrived(0, heading);
+        assertEquals(Collections.emptyList(), parent.mAnnouncements);
+        assertEquals(0, heading.mTargetEvents);
+    }
+
+    @Test
+    @Config(sdk = {34, 35})
+    public void readersWithTargetedScrollingReceiveOneTargetAndNoLegacySpeech() {
+        final Announcements parent = attachHeading();
+        final Heading heading = parent.mHeading;
+        heading.setContentDescription("Winter field notes");
+        mChapters.arrived(0, heading);
+        assertEquals(Collections.emptyList(), parent.mAnnouncements);
+        assertEquals(1, heading.mTargetEvents);
+    }
+
+    private static Announcements attachHeading() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final Announcements parent = new Announcements(activity);
+        activity.setContentView(parent);
+        shadowOf((AccessibilityManager) activity.getSystemService(Context.ACCESSIBILITY_SERVICE))
+                .setEnabled(true);
+        return parent;
+    }
+
+    private static final class MissingNode extends View.AccessibilityDelegate {
+        @Override
+        public AccessibilityNodeProvider getAccessibilityNodeProvider(final View host) {
+            return new NoHostNodeProvider();
+        }
+    }
+
+    private static final class NoHostNodeProvider extends AccessibilityNodeProvider {}
 
     private static PatternChapterIndex sections(final int a, final int b, final int c) {
         final GridPatternItemDefinition square = new GridPatternItemDefinition(0, 0, 1, 1);
@@ -83,9 +129,16 @@ public final class ChapterAccessibilityTest {
 
     private static final class Heading extends View {
         private int mTargetEvents;
+        private CharSequence mText;
 
-        Heading(final Activity activity) {
-            super(activity);
+        Heading(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setText(mText);
         }
 
         @Override
@@ -96,10 +149,14 @@ public final class ChapterAccessibilityTest {
     }
 
     private static final class Announcements extends FrameLayout {
-        private CharSequence mAnnouncement;
+        private final List<String> mAnnouncements = new ArrayList<>();
+
+        private final Heading mHeading;
 
         Announcements(final Context context) {
             super(context);
+            mHeading = new Heading(context);
+            addView(mHeading);
         }
 
         @Override
@@ -107,7 +164,7 @@ public final class ChapterAccessibilityTest {
         public boolean requestSendAccessibilityEvent(
                 final View child, final AccessibilityEvent event) {
             if (event.getEventType() == AccessibilityEvent.TYPE_ANNOUNCEMENT)
-                mAnnouncement = event.getText().get(0);
+                mAnnouncements.add(event.getText().get(0).toString());
             return super.requestSendAccessibilityEvent(child, event);
         }
     }

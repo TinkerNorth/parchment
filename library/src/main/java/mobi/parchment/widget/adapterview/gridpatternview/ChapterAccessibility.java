@@ -86,16 +86,18 @@ final class ChapterAccessibility {
         }
     }
 
+    // Before API 34 readers lack targeted scroll events. Before API 33 nodes are pooled.
     @SuppressWarnings("deprecation")
     private static void announceLegacyHeading(final View heading) {
         final AccessibilityNodeInfo node = heading.createAccessibilityNodeInfo();
+        if (node == null) return;
         try {
             final CharSequence description = node.getContentDescription();
             final CharSequence label =
                     TextUtils.isEmpty(description) ? node.getText() : description;
             if (!TextUtils.isEmpty(label)) heading.announceForAccessibility(label);
         } finally {
-            node.recycle();
+            if (Build.VERSION.SDK_INT < 33) node.recycle();
         }
     }
 
