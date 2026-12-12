@@ -93,6 +93,23 @@ For keyed pairing, enable stable IDs on both adapters. Each key is the ID of the
 
 The bridge projects from a committed layout in an attached window. `PatternSnapHelper` registers at the padded start. The default for free scrolling is center alignment. Set an explicit alignment when using a custom snap policy. Passing null to `setPlanes` removes that plane. Switching the foreground to an unsupported layout manager leaves the foreground usable and suspends background projection until a compatible layout commits.
 
+## Check multiple rows
+
+A native collection can keep a set of checked stable model IDs alongside keyboard focus and its primary selected item. Supply an adapter with unique, stable IDs and opt in with `view.setMultiSelectEnabled(true)`. The host sets `state_activated` on checked row roots so an ordinary state-list drawable can show the selection. The application's item-click listener still receives the click.
+
+| Input | Result |
+| --- | --- |
+| Activate a row or press Ctrl+Space on the focused row | Toggle that row. |
+| Shift+arrow | Extend or shrink a range as keyboard focus moves to the physical neighbor. The range contains enabled items between its endpoints in adapter order. |
+| Ctrl+Shift+arrow | Extend a range while keeping the previous checked set. |
+| Ctrl+arrow | Move the keyboard cursor and retain checked rows. |
+| Ctrl+A or Escape | Check every enabled row, or clear all checks. |
+| Shift+click | Select a range from the last toggled row. |
+| Accessibility select or clear selection | Change that row's checked state. Move and swipe actions remain available. |
+
+Call `setItemChecked(position, checked)` to update a row, `clearChoices()` to clear the set, and `getCheckedItemIds()` for a snapshot. A listener registered through `setOnCheckedItemsChangedListener` receives membership changes. Reorders keep the checked model IDs, removal drops the missing ID, and a view with an Android view ID restores the checked set during recreation. Plain arrow navigation moves focus while preserving existing checks. Within a focused text editor, Android handles text-selection shortcuts.
+
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
