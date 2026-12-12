@@ -329,6 +329,43 @@ public class MenuNavigationTest {
         assertThat(winter.getTop()).isEqualTo(gallery.getPaddingTop() + viewport / 4);
     }
 
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void chapterSliderReachesBothOpeningsAndFollowsTheEditedWinterStart() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Chapter mosaics").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final mobi.parchment.widget.adapterview.SectionScrubber bar =
+                demo.findViewById(R.id.chapter_seek);
+        final ViewGroup.LayoutParams compact = gallery.getLayoutParams();
+        compact.height = 300;
+        gallery.setLayoutParams(compact);
+        shadowOf(Looper.getMainLooper()).idle();
+        final long winter = gallery.getItemIdAtPosition(4);
+        assertThat(
+                        bar.performAccessibilityAction(
+                                android.view.accessibility.AccessibilityNodeInfo
+                                        .ACTION_SCROLL_FORWARD,
+                                null))
+                .isTrue();
+        assertThat(assertWinterLead(gallery, 4, winter).getTop())
+                .isEqualTo(gallery.getPaddingTop());
+        demo.findViewById(R.id.demo_edit_chapter).performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertThat(bar.scrubToKey(9)).isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(gallery.getFirstVisiblePosition()).isZero();
+        assertThat(bar.scrubToKey(12)).isTrue();
+        assertThat(assertWinterLead(gallery, 5, winter).getTop())
+                .isEqualTo(gallery.getPaddingTop());
+        assertThat(bar.getCurrentSection().getLabel()).isEqualTo("Winter");
+    }
+
     private static View assertWinterLead(
             final GridPatternView<?> gallery, final int position, final long stableId) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));

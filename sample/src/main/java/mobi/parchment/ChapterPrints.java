@@ -9,8 +9,14 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.TextView;
+import java.util.Arrays;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.IncrementalAdapter;
+import mobi.parchment.widget.adapterview.OnScrollListener;
+import mobi.parchment.widget.adapterview.ScrollItemState;
+import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.SectionScrubber;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
@@ -23,6 +29,59 @@ final class ChapterPrints extends IncrementalAdapter
     private final GridPatternView<?> mGrid;
     private boolean mExtra;
     private DemoStatus mStatus;
+    private ChapterNavigation mNavigation;
+
+    void bindScrubber(final SectionScrubber control) {
+        mNavigation = new ChapterNavigation(mGrid, control);
+        mNavigation.update(winterStart());
+    }
+
+    private static final class ChapterNavigation
+            implements SectionScrubber.OnSectionScrubListener, OnScrollListener {
+        private static final long AUTUMN_KEY = 9;
+        private static final long WINTER_KEY = 12;
+        private final GridPatternView<?> mGrid;
+        private final SectionScrubber mScrubber;
+
+        ChapterNavigation(final GridPatternView<?> grid, final SectionScrubber scrubber) {
+            mGrid = grid;
+            mScrubber = scrubber;
+            mScrubber.setOnSectionScrubListener(this);
+            mGrid.setOnScrollListener(this);
+        }
+
+        void update(final int winterStart) {
+            final Resources resources = mGrid.getResources();
+            mScrubber.setSections(
+                    Arrays.asList(
+                            new SectionScrubber.Section(
+                                    AUTUMN_KEY, resources.getString(R.string.chapter_autumn), 0),
+                            new SectionScrubber.Section(
+                                    WINTER_KEY,
+                                    resources.getString(R.string.chapter_winter),
+                                    winterStart)));
+        }
+
+        @Override
+        public void onScrubTo(final SectionScrubber.Section section) {
+            mGrid.scrollToPositionWithOffset(section.getFirstPosition(), 0);
+        }
+
+        @Override
+        public void onScrollItemsChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+            mScrubber.showPosition(view.getFirstVisiblePosition());
+        }
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            mScrubber.showPosition(view.getFirstVisiblePosition());
+        }
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
+    }
 
     ChapterPrints(final CoastAdapter prints, final GridPatternView<?> grid, final boolean extra) {
         mPrints = prints;
@@ -57,6 +116,7 @@ final class ChapterPrints extends IncrementalAdapter
         mGrid.setPatternChapterStarts(winter);
         if (mExtra) notifyItemRangeInserted(AUTUMN.length, 1);
         else notifyItemRangeRemoved(AUTUMN.length, 1);
+        if (mNavigation != null) mNavigation.update(winter);
         showAction((Button) view);
         mStatus.refreshAfterEdit(getCount(), mGrid.getSelectedItemPosition());
         final ViewTreeObserver observer = mGrid.getViewTreeObserver();
