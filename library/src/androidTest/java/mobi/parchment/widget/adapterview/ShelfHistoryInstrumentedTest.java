@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,10 +31,14 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
@@ -59,6 +64,212 @@ public final class ShelfHistoryInstrumentedTest {
     @Test
     public void recyclerFeedReturnsToTheSameCardPixelAndControl() {
         mActivity.getScenario().onActivity(new Reuse(true));
+    }
+
+    @Test
+    public void nativeFeedReturnsToTheSecondaryControlAtItsTvKeyline() throws InterruptedException {
+        focusedLine(false);
+    }
+
+    @Test
+    public void recyclerFeedReturnsToTheSecondaryControlAtItsTvKeyline()
+            throws InterruptedException {
+        focusedLine(true);
+    }
+
+    @Test
+    public void recyclerPatternAlignsTheActualRemoteFocusedButtonFromTheRightReadingEdge()
+            throws InterruptedException {
+        final PatternShelf operation = new PatternShelf();
+        mActivity.getScenario().onActivity(operation);
+        assertTrue(
+                "Pattern focused the initial card",
+                operation.mPresented.await(5, TimeUnit.SECONDS));
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+        mActivity.getScenario().onActivity(operation);
+        assertTrue(
+                "Pattern presented the focused control",
+                operation.mPresented.await(5, TimeUnit.SECONDS));
+        mActivity.getScenario().onActivity(operation);
+        assertTrue(
+                "Pattern presented the new reading direction",
+                operation.mPresented.await(5, TimeUnit.SECONDS));
+        mActivity.getScenario().onActivity(operation);
+    }
+
+    private static final class PatternShelf implements ActivityAction<Screen> {
+        private RecyclerView mGallery;
+        private PatternLayoutManager mManager;
+        private int mPhase;
+        private CountDownLatch mPresented;
+
+        @Override
+        public void perform(final Screen activity) {
+            if (mPhase++ == 0) {
+                final GridPatternItemDefinition square = new GridPatternItemDefinition(0, 0, 1, 1);
+                final GridPatternGroupDefinition row =
+                        new GridPatternGroupDefinition(false, Collections.singletonList(square));
+                mManager =
+                        new PatternLayoutManager(
+                                RecyclerView.HORIZONTAL, 0, 1, Collections.singletonList(row));
+                mManager.setUseLogicalDirection(true);
+                mManager.setFocusAlignment(new SnapAlignment(.75, .5));
+                mGallery = new RecyclerView(activity);
+                mGallery.setPadding(8, 0, 16, 0);
+                mGallery.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                mGallery.setLayoutManager(mManager);
+                mGallery.setAdapter(new PatternCards());
+                final FrameLayout root = new FrameLayout(activity);
+                activity.setContentView(root);
+                root.addView(mGallery, new FrameLayout.LayoutParams(WIDTH, HEIGHT, Gravity.CENTER));
+                mManager.scrollToPositionWithOffset(12, 0);
+                measure(mGallery);
+                final View primary = mManager.findViewByPosition(12).findViewById(PRIMARY);
+                assertTrue(primary.requestFocusFromTouch());
+            } else if (mPhase >= 3) {
+                final View focused = mGallery.findFocus();
+                assertNotNull(focused);
+                assertEquals(SECONDARY, focused.getId());
+                assertEquals(
+                        12,
+                        mGallery.getChildAdapterPosition(mGallery.findContainingItemView(focused)));
+                final Rect bounds = new Rect();
+                focused.getDrawingRect(bounds);
+                mGallery.offsetDescendantRectToMyCoords(focused, bounds);
+                if (mPhase == 3) {
+                    assertEquals(WIDTH - 16 - (WIDTH - 8 - 16) * 3 / 4, bounds.centerX());
+                    mGallery.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    mGallery.requestLayout();
+                } else {
+                    assertEquals(8 + (WIDTH - 8 - 16) * 3 / 4, bounds.centerX());
+                    return;
+                }
+            }
+            mPresented = new CountDownLatch(1);
+            mGallery.postOnAnimation(new Presented(mGallery, mPresented));
+        }
+    }
+
+    private static final class PatternCards extends RecyclerView.Adapter<Holder> {
+        private final Cards mCards = new Cards(101, false);
+
+        @Override
+        public int getItemCount() {
+            return mCards.getCount();
+        }
+
+        @Override
+        public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
+            final View card = mCards.getView(0, null, parent);
+            card.setLayoutParams(new RecyclerView.LayoutParams(CARD, HEIGHT));
+            return new Holder(card);
+        }
+
+        @Override
+        public void onBindViewHolder(final Holder holder, final int position) {
+            mCards.bind(holder.itemView, position);
+        }
+    }
+
+    private void focusedLine(final boolean recycler) throws InterruptedException {
+        final TvShelf operation = new TvShelf(recycler);
+        for (int phase = 0; phase < 4; phase++) {
+            operation.mPhase = phase;
+            operation.mPresented = new CountDownLatch(1);
+            mActivity.getScenario().onActivity(operation);
+            assertTrue(
+                    "Shelf completed two frames", operation.mPresented.await(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private static final class TvShelf implements ActivityAction<Screen> {
+        private final boolean mRecycler;
+        private Feed mFeed;
+        private Shelf mShelf;
+        private int mPhase;
+        private CountDownLatch mPresented;
+
+        TvShelf(final boolean recycler) {
+            mRecycler = recycler;
+        }
+
+        @Override
+        public void perform(final Screen activity) {
+            if (mPhase == 0) {
+                mFeed = activity.open(mRecycler, false, false);
+                mShelf = mFeed.show(0);
+                mShelf.mShelf.setFocusAlignment(new SnapAlignment(.75, .5));
+                positionAndFocus(mShelf, 5, 13);
+                remote(mShelf.mShelf, KeyEvent.KEYCODE_DPAD_UP, PRIMARY);
+                remote(mShelf.mShelf, KeyEvent.KEYCODE_DPAD_DOWN, SECONDARY);
+            } else if (mPhase == 1) {
+                checkLine();
+                positionAndFocus(mFeed.show(1), 9, 27);
+                mFeed.show(2);
+                mFeed.show(3);
+                mShelf = mFeed.show(0);
+                mShelf.mShelf.setFocusAlignment(new SnapAlignment(.75, .5));
+                assertTrue(
+                        "Shelf re-entry restores remembered control",
+                        mShelf.mShelf.requestFocus(View.FOCUS_FORWARD));
+                assertEquals(SECONDARY, mShelf.mShelf.findFocus().getId());
+                assertEquals(6, mShelf.mShelf.getPositionForView(mShelf.mShelf.findFocus()));
+            } else {
+                checkLine();
+                assertTrue("Outer holder reused", mFeed.mReuses > 0);
+                if (mPhase == 2) {
+                    mShelf.mShelf.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                    mShelf.mShelf.requestLayout();
+                }
+            }
+            final View root = activity.getWindow().getDecorView();
+            root.postOnAnimation(new Presented(root, mPresented));
+        }
+
+        private static void remote(final ListView<Cards> host, final int key, final int expected) {
+            host.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+            host.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+            assertEquals("D-pad reaches real card control", expected, host.findFocus().getId());
+        }
+
+        private void checkLine() {
+            final Shelf visible = mFeed.visible(KEYS[0]);
+            assertNotNull("The active shelf is still visible", visible);
+            final View focused = visible.mShelf.findFocus();
+            assertNotNull("The returning shelf retains keyboard focus", focused);
+            mShelf = visible;
+            assertEquals(SECONDARY, focused.getId());
+            assertEquals(6, mShelf.mShelf.getPositionForView(focused));
+            final Rect bounds = new Rect();
+            focused.getDrawingRect(bounds);
+            mShelf.mShelf.offsetDescendantRectToMyCoords(focused, bounds);
+            final int line = mPhase == 3 ? WIDTH / 4 : WIDTH * 3 / 4;
+            assertEquals("Focused control center", line, bounds.centerX());
+            assertEquals(
+                    "Programmatic selection stays independent",
+                    6,
+                    mShelf.mShelf.getSelectedItemId());
+        }
+    }
+
+    private static final class Presented implements Runnable {
+        private final View mRoot;
+        private final CountDownLatch mLatch;
+        private boolean mNext;
+
+        Presented(final View root, final CountDownLatch latch) {
+            mRoot = root;
+            mLatch = latch;
+        }
+
+        @Override
+        public void run() {
+            if (mNext) mLatch.countDown();
+            else {
+                mNext = true;
+                mRoot.postOnAnimation(this);
+            }
+        }
     }
 
     private static final class Reuse implements ActivityAction<Screen> {
@@ -637,6 +848,7 @@ public final class ShelfHistoryInstrumentedTest {
                     LayoutInflater.from(context)
                             .inflate(R.layout.instrumented_orientation_horizontal, this, false);
             mShelf = inflated.findViewById(R.id.parchment_view);
+            mShelf.setUseLogicalDirection(true);
             mShelf.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             addView(mShelf, new LayoutParams(WIDTH, HEIGHT));
         }
@@ -682,7 +894,7 @@ public final class ShelfHistoryInstrumentedTest {
     }
 
     private static final class Holder extends RecyclerView.ViewHolder {
-        Holder(final Shelf row) {
+        Holder(final View row) {
             super(row);
         }
     }
@@ -760,12 +972,19 @@ public final class ShelfHistoryInstrumentedTest {
                     final Button button = new Button(parent.getContext());
                     button.setId(id);
                     button.setFocusableInTouchMode(true);
-                    card.addView(button, new LinearLayout.LayoutParams(CARD, HEIGHT / 2));
+                    final LinearLayout.LayoutParams size =
+                            new LinearLayout.LayoutParams(id == SECONDARY ? 48 : CARD, HEIGHT / 2);
+                    size.gravity = Gravity.LEFT;
+                    card.addView(button, size);
                 }
             } else card = (LinearLayout) recycled;
+            bind(card, position);
+            return card;
+        }
+
+        void bind(final View card, final int position) {
             ((Button) card.findViewById(PRIMARY)).setText(mKey + "/" + getItemId(position));
             ((Button) card.findViewById(SECONDARY)).setText("More");
-            return card;
         }
     }
 }

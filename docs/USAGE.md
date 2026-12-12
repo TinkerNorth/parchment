@@ -1036,6 +1036,14 @@ Call `setUseLogicalDirection(true)` on a native list, grid, mosaic or AndroidX p
 
 In RTL, adapter position zero begins at the padded right edge and increasing positions run left. A sparse pattern mirrors its scroll-axis coordinates while the contents of each tile retain their normal Android layout. The left D-pad key follows neighbors on the left, and accessibility forward follows adapter order. The end anchor continues to select the final band. Enabling reverse layout as well reverses adapter order a second time. A configured or one-request `SnapAlignment` measures viewport and cell fractions from the right in RTL, and a positive offset moves toward the left. Runtime layout-direction changes retain the visible position and its signed inset. A running seek ends with `INTERRUPTED` when the effective direction flips. The pixel APIs continue to measure a target from the physical padded left and to report positive movement toward the right. Vertical collections and physical-mode horizontal collections retain their existing geometry.
 
+### Align a keyboard-focused shelf control
+
+Call `setFocusAlignment(new SnapAlignment(.5, .5))` on a native collection or an AndroidX pattern manager to center the actual focused descendant along the padded scroll axis. The viewport fraction selects the reading line. The second fraction selects the point on the focused control, which can be a button inside a larger card. The optional signed pixel offset shifts that line. A horizontal host using logical RTL measures from the padded right edge. The collection’s reachable edges limit travel.
+
+Focus movement coalesces within one frame. The collection checks the current keyboard focus after layout, including when its viewport resizes. Touch scrolling and selection keep their existing owners. Pass `null` to clear the focus line and cancel any queued alignment.
+
+The **Coastal shelves** sample combines a centered focus line with `ShelfStateStore`. Focus a print’s field-note button, move to another shelf, then re-enter the first. The store restores the card and its button by shelf identity. The focus line aligns the restored button on its own shelf.
+
 ## Snapping
 
 `parchment_snapToPosition="true"` settles the nearest cell on `parchment_snapPosition`

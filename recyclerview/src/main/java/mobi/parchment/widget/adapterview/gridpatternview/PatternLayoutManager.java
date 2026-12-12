@@ -22,7 +22,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import mobi.parchment.widget.adapterview.FocusKeylineController;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 
 /** Finite, repeating Parchment tile groups for an AndroidX RecyclerView. */
 public final class PatternLayoutManager extends RecyclerView.LayoutManager
@@ -73,6 +75,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private Integer mPendingEdge;
     private long mItemVersion;
     private PatternScrollRequest mScrollRequest;
+    private FocusKeylineController mFocusKeyline;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
 
@@ -223,6 +226,54 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mUseLogicalDirection = enabled;
         mCommittedScenes = null;
         requestLayout();
+    }
+
+    /**
+     * Aligns the actual keyboard-focused descendant on the padded scroll axis. Null clears the
+     * line.
+     */
+    public void setFocusAlignment(final SnapAlignment alignment) {
+        if (mFocusKeyline != null) mFocusKeyline.cancel();
+        mFocusKeyline = alignment == null ? null : new PatternFocusKeyline(this, alignment);
+        if (mFocusKeyline != null) mFocusKeyline.request(mHost.get());
+    }
+
+    @Override
+    public boolean onRequestChildFocus(
+            final RecyclerView parent,
+            final RecyclerView.State state,
+            final View child,
+            final View focused) {
+        if (mFocusKeyline == null || focused == null || parent.isInTouchMode())
+            return super.onRequestChildFocus(parent, state, child, focused);
+        mFocusKeyline.request(parent);
+        return true;
+    }
+
+    private static final class PatternFocusKeyline extends FocusKeylineController {
+        private final PatternLayoutManager mLayout;
+
+        PatternFocusKeyline(final PatternLayoutManager layout, final SnapAlignment alignment) {
+            super(alignment);
+            mLayout = layout;
+        }
+
+        @Override
+        protected int distance(final ViewGroup host, final View focused) {
+            final RecyclerView view = (RecyclerView) host;
+            if (view.getLayoutManager() != mLayout
+                    || view.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return 0;
+            final boolean rtl =
+                    mLayout.mUseLogicalDirection
+                            && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            return distance(host, focused, mLayout.mVertical, rtl);
+        }
+
+        @Override
+        protected void scroll(final ViewGroup host, final int distance) {
+            if (mLayout.mVertical) host.scrollBy(0, distance);
+            else host.scrollBy(distance, 0);
+        }
     }
 
     /** Places increasing adapter positions toward the physical top or left. */
@@ -393,6 +444,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mChapterAccessibility.clear();
         mItemAccessibility.detach();
         mSectionDrawing.detach(host);
+        if (mFocusKeyline != null) mFocusKeyline.cancel();
         super.onDetachedFromWindow(host, recycler);
         mCommittedScenes = null;
         if (mRetrySections != null) removeCallbacks(mRetrySections);
@@ -557,6 +609,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         rememberAnchor();
         mRestoredTile = RecyclerView.NO_POSITION;
+        if (mFocusKeyline != null && host != null) mFocusKeyline.afterLayout(host);
         final int heading = mChapterAccessibility.pending(mLayoutIndex);
         if (heading >= 0)
             mChapterAccessibility.arrived(

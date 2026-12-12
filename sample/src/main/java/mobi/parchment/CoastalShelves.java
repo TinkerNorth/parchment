@@ -15,9 +15,11 @@ import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.SharedRowPool;
 import mobi.parchment.widget.adapterview.SharedRowPoolProvider;
 import mobi.parchment.widget.adapterview.ShelfStateStore;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
 final class CoastalShelves extends BaseAdapter {
+    private static final SnapAlignment FOCUS_LINE = new SnapAlignment(.5, .5);
     private final ShelfStateStore mState = new ShelfStateStore();
     private final Prints[] mShelves;
     private final SharedRowPool mCards = new SharedRowPool(6);
@@ -75,6 +77,7 @@ final class CoastalShelves extends BaseAdapter {
         final TextView title = row.findViewById(R.id.coastal_shelf_title);
         title.setText(prints.getItem(0));
         final ListView<Prints> shelf = row.findViewById(R.id.coastal_shelf);
+        if (recycled == null) shelf.setFocusAlignment(FOCUS_LINE);
         shelf.setOnItemClickListener(prints);
         mState.bind(prints.mId, shelf, prints);
         return row;

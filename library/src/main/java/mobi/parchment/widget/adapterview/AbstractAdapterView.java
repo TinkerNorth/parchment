@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -46,6 +47,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private OnItemSelectedListener mOnItemSelectedListener;
     private ADAPTER mAdapter;
     private ShelfStateStore.Binding mShelfBinding;
+    private FocusKeylineController mFocusKeyline;
     private ShelfStateStore.Binding mInstallingShelfBinding;
     private ADAPTER mInstallingShelfAdapter;
     private AdapterViewInitializer<Cell> mAdapterViewInitializer;
@@ -201,6 +203,40 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    /**
+     * Aligns the actual keyboard-focused descendant on the padded scroll axis. Null clears the
+     * line.
+     */
+    public void setFocusAlignment(final SnapAlignment alignment) {
+        if (mFocusKeyline != null) mFocusKeyline.cancel();
+        mFocusKeyline = alignment == null ? null : new NativeFocusKeyline(alignment);
+        if (mFocusKeyline != null) mFocusKeyline.request(this);
+    }
+
+    private static final class NativeFocusKeyline extends FocusKeylineController {
+        NativeFocusKeyline(final SnapAlignment alignment) {
+            super(alignment);
+        }
+
+        @Override
+        protected int distance(final ViewGroup host, final View focused) {
+            final AbstractAdapterView<?, ?> view = (AbstractAdapterView<?, ?>) host;
+            if (view.mPassive
+                    || view.getScrollItemState().getScrollState() != ScrollState.idle
+                    || view.mAdapterViewInitializer.getChildTouchListener().isAFingerDown())
+                return 0;
+            final LayoutManager<?> layout = view.sceneLayout();
+            return distance(host, focused, layout.isVerticalScroll(), layout.logicalRtl());
+        }
+
+        @Override
+        protected void scroll(final ViewGroup host, final int distance) {
+            // A shelf arranged before its parent attaches already has committed child bounds.
+            // Android resets isLaidOut on attachment, even when those bounds are still in use.
+            ((AbstractAdapterView<?, ?>) host).moveViewportByPixels(distance);
+        }
+    }
+
     final void restoreShelfFocus() {
         sceneLayout().restoreShelfFocus();
     }
@@ -222,6 +258,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void requestChildFocus(final View child, final View focused) {
         super.requestChildFocus(child, focused);
+        if (mFocusKeyline != null && focused != null && focused.isFocused())
+            mFocusKeyline.request(this);
         final ShelfStateStore.Binding binding = mShelfBinding;
         if (binding == null || focused == null || !focused.isFocused()) return;
         final LayoutManager<Cell> layout = sceneLayout();
@@ -246,6 +284,37 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final boolean hasSceneHost() {
         return mSceneHost != null;
+    }
+
+    @Override
+    @RequiresApi(26)
+    public boolean restoreDefaultFocus() {
+        // A newly laid-out parent can recheck default focus after a keyed shelf has restored it.
+        if (isInLayout()
+                && !isInTouchMode()
+                && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS) {
+            final View current = findFocus();
+            if (current != null
+                    && current != this
+                    && current.isShown()
+                    && inFocusedKeylineShelf(current)
+                    && current.requestFocus()) return true;
+        }
+        return super.restoreDefaultFocus();
+    }
+
+    private boolean inFocusedKeylineShelf(final View focused) {
+        for (ViewParent parent = focused.getParent();
+                parent != this && parent != null;
+                parent = parent.getParent()) {
+            if (parent instanceof AbstractAdapterView) {
+                final AbstractAdapterView<?, ?> shelf = (AbstractAdapterView<?, ?>) parent;
+                if (shelf.mFocusKeyline != null
+                        && shelf.mShelfBinding != null
+                        && shelf.mShelfBinding.store().ownsFocus(shelf)) return true;
+            }
+        }
+        return false;
     }
 
     protected final LayoutManager<Cell> sceneLayout() {
@@ -519,8 +588,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * distances reveal content farther down or to the right. A zero delta leaves motion alone.
      */
     public int scrollByPixels(final int distance) {
-        if (distance == 0 || mPassive || !isLaidOut() || isInLayout() || !isAttachedToWindow())
-            return 0;
+        return isLaidOut() ? moveViewportByPixels(distance) : 0;
+    }
+
+    private int moveViewportByPixels(final int distance) {
+        if (distance == 0 || mPassive || isInLayout() || !isAttachedToWindow()) return 0;
         final LayoutManager<Cell> layout = sceneLayout();
         final long previous = layout.viewportRequest();
         if (getCount() == 0 || previous != layout.viewportRequest()) return 0;
@@ -676,6 +748,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected void onDetachedFromWindow() {
+        if (mFocusKeyline != null) mFocusKeyline.cancel();
         mGenericScroll.reset();
         mEdges.finish();
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
@@ -1001,7 +1074,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int top,
             final int right,
             final int bottom) {
-        if (!mPassive) layoutFrame(left, top, right, bottom, false);
+        if (!mPassive) {
+            layoutFrame(left, top, right, bottom, false);
+            if (mFocusKeyline != null) mFocusKeyline.afterLayout(this);
+        }
     }
 
     private int layoutFrame(
