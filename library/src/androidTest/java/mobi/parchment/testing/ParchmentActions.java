@@ -74,7 +74,7 @@ public final class ParchmentActions {
         public final void perform(final UiController ui, final View host) {
             final long start = SystemClock.uptimeMillis();
             final long deadline = start + Math.min(mTimeout, Long.MAX_VALUE - start);
-            final Result result = begin(host, deadline);
+            final Result result = begin(ui, host, deadline);
             try {
                 while (true) {
                     final String failure = result.failure();
@@ -99,7 +99,7 @@ public final class ParchmentActions {
                     .build();
         }
 
-        abstract Result begin(View host, long deadline);
+        abstract Result begin(UiController ui, View host, long deadline);
     }
 
     interface Result {
@@ -192,7 +192,7 @@ public final class ParchmentActions {
         }
 
         @Override
-        Result begin(final View host, final long deadline) {
+        Result begin(final UiController ui, final View host, final long deadline) {
             final Receipt receipt = new Receipt();
             final boolean accepted;
             if (host instanceof ListView<?>)
@@ -215,7 +215,7 @@ public final class ParchmentActions {
         }
 
         @Override
-        Result begin(final View host, final long deadline) {
+        Result begin(final UiController ui, final View host, final long deadline) {
             return new Resting((AbstractAdapterView<?, ?>) host);
         }
     }
@@ -254,7 +254,7 @@ public final class ParchmentActions {
         }
 
         @Override
-        Result begin(final View host, final long deadline) {
+        Result begin(final UiController ui, final View host, final long deadline) {
             final AbstractAdapterView<?, ?> view = (AbstractAdapterView<?, ?>) host;
             final Adapter adapter = view.getAdapter();
             if (adapter != null && !adapter.hasStableIds())

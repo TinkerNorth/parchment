@@ -6,6 +6,7 @@ package mobi.parchment.testing;
 import android.os.SystemClock;
 import android.view.View;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.test.espresso.UiController;
 import androidx.test.espresso.ViewAction;
 import mobi.parchment.widget.adapterview.StableIdLookup;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
@@ -35,6 +36,8 @@ public final class PatternActions {
     }
 
     private static final class Seek extends ParchmentActions.Action {
+        private static final int MAX_BATCH_ROWS = 1024;
+        private static final long MAX_BATCH_MILLIS = 4;
         private final long mId;
 
         Seek(final long id, final long timeout) {
@@ -43,7 +46,7 @@ public final class PatternActions {
         }
 
         @Override
-        ParchmentActions.Result begin(final View view, final long deadline) {
+        ParchmentActions.Result begin(final UiController ui, final View view, final long deadline) {
             final RecyclerView host = (RecyclerView) view;
             final RecyclerView.LayoutManager layout = host.getLayoutManager();
             if (!(layout instanceof PatternLayoutManager))
@@ -51,8 +54,10 @@ public final class PatternActions {
             final RecyclerView.Adapter<?> adapter = host.getAdapter();
             if (adapter == null || !adapter.hasStableIds())
                 throw fail(host, "The adapter must supply stable IDs");
-            final int position = positionFor(adapter, mId, deadline);
-            if (position < 0 || host.getAdapter() != adapter)
+            final int position = positionFor(ui, host, layout, adapter, deadline);
+            if (host.getAdapter() != adapter || host.getLayoutManager() != layout)
+                throw fail(host, "The collection changed during stable item lookup");
+            if (position < 0 || SystemClock.uptimeMillis() >= deadline)
                 throw fail(
                         host, "Stable item " + mId + " was unavailable within the lookup deadline");
             final Arrival arrival = new Arrival(mId);
@@ -62,20 +67,34 @@ public final class PatternActions {
             return arrival;
         }
 
-        private static int positionFor(
-                final RecyclerView.Adapter<?> adapter, final long id, final long deadline) {
+        private int positionFor(
+                final UiController ui,
+                final RecyclerView host,
+                final RecyclerView.LayoutManager layout,
+                final RecyclerView.Adapter<?> adapter,
+                final long deadline) {
             if (adapter instanceof StableIdLookup) {
-                final int position = ((StableIdLookup) adapter).positionForStableId(id);
+                final int position = ((StableIdLookup) adapter).positionForStableId(mId);
                 return position >= 0
                                 && position < adapter.getItemCount()
-                                && adapter.getItemId(position) == id
+                                && adapter.getItemId(position) == mId
                         ? position
                         : RecyclerView.NO_POSITION;
             }
             final int count = adapter.getItemCount();
-            for (int i = 0; i < count && SystemClock.uptimeMillis() < deadline; i++) {
-                if (i >= adapter.getItemCount()) break;
-                if (adapter.getItemId(i) == id) return i;
+            long batchStart = SystemClock.uptimeMillis();
+            for (int i = 0; i < count; i++) {
+                final long now = SystemClock.uptimeMillis();
+                if (now >= deadline) break;
+                if (now - batchStart >= MAX_BATCH_MILLIS || (i > 0 && i % MAX_BATCH_ROWS == 0)) {
+                    ui.loopMainThreadForAtLeast(1);
+                    batchStart = SystemClock.uptimeMillis();
+                    if (batchStart >= deadline
+                            || !host.isAttachedToWindow()
+                            || host.getLayoutManager() != layout) break;
+                }
+                if (host.getAdapter() != adapter || i >= adapter.getItemCount()) break;
+                if (adapter.getItemId(i) == mId) return i;
             }
             return RecyclerView.NO_POSITION;
         }
@@ -116,7 +135,7 @@ public final class PatternActions {
         }
 
         @Override
-        ParchmentActions.Result begin(final View view, final long deadline) {
+        ParchmentActions.Result begin(final UiController ui, final View view, final long deadline) {
             return new Resting((RecyclerView) view);
         }
     }
@@ -162,7 +181,7 @@ public final class PatternActions {
         }
 
         @Override
-        ParchmentActions.Result begin(final View view, final long deadline) {
+        ParchmentActions.Result begin(final UiController ui, final View view, final long deadline) {
             final RecyclerView host = (RecyclerView) view;
             final RecyclerView.Adapter<?> adapter = host.getAdapter();
             if (adapter != null && !adapter.hasStableIds())

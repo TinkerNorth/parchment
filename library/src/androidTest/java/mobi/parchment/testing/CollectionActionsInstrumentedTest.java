@@ -5,6 +5,7 @@ package mobi.parchment.testing;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -62,6 +63,25 @@ public final class CollectionActionsInstrumentedTest {
                         PatternActions.scrollToStableId(id, 12000),
                         PatternActions.awaitSettled(2000),
                         PatternActions.awaitVisibleTile(id, .5, 120, 2000));
+    }
+
+    @Test
+    public void aLargeLookupProcessesAnAdapterReplacementBeforeReadingTheOldTail() {
+        final ReplacingRows rows = new ReplacingRows();
+        mScreen.getScenario().onActivity(rows);
+        final PerformException failure = assertThrows(PerformException.class, new MissingPrint());
+        assertFalse("The search read the obsolete adapter to its end", rows.mReadTail);
+        assertTrue(failure.getCause().getMessage().contains("changed"));
+        onView(withId(R.id.consumer_actions_pattern))
+                .perform(PatternActions.scrollToStableId(id(19), 12000));
+    }
+
+    private static final class MissingPrint implements ThrowingRunnable {
+        @Override
+        public void run() {
+            onView(withId(R.id.consumer_actions_pattern))
+                    .perform(PatternActions.scrollToStableId(77, 8000));
+        }
     }
 
     @Test
@@ -191,7 +211,36 @@ public final class CollectionActionsInstrumentedTest {
         }
     }
 
-    private static final class RecyclerRows extends RecyclerView.Adapter<Holder> {
+    private static final class ReplacingRows extends RecyclerRows
+            implements ActivityAction<HarnessActivity>, Runnable {
+        private RecyclerView mHost;
+        private volatile boolean mReadTail;
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mHost = activity.findViewById(R.id.consumer_actions_pattern);
+            mHost.setAdapter(this);
+        }
+
+        @Override
+        public int getItemCount() {
+            return 100_000;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            if (position == 20) mHost.post(this);
+            if (position == getItemCount() - 1) mReadTail = true;
+            return super.getItemId(position);
+        }
+
+        @Override
+        public void run() {
+            mHost.setAdapter(new RecyclerRows());
+        }
+    }
+
+    private static class RecyclerRows extends RecyclerView.Adapter<Holder> {
         RecyclerRows() {
             setHasStableIds(true);
         }

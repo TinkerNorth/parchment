@@ -48,6 +48,6 @@ onView(withId(R.id.prints)).perform(
         PatternActions.awaitVisibleTile(printId, .5, 150, 2000));
 ```
 
-The patterned action resolves the ID on the current adapter, uses the manager’s positional scroll with completion, then checks the attached tile’s actual ID. Implement `StableIdLookup` for direct lookup in a large adapter. Other stable adapters are searched within the supplied timeout. A change to the adapter during a seek can make that request fail.
+The patterned action resolves the ID on the current adapter, uses the manager’s positional scroll with completion, then checks the attached tile’s actual ID. Implement `StableIdLookup` for direct lookup in a large adapter. For other stable adapters, the action searches in batches and gives the main thread time to process queued events between batches. Lookup and motion share the supplied timeout. A change to the adapter during a seek can make that request fail.
 
 Both visibility actions use the collection’s clipping and exposure observation. The fraction ranges from 0 to 1. A threshold of 0 still requires visible pixels. Dwell and timeout values are milliseconds. The action pumps the main looper while waiting and releases its observation when it finishes or fails. Each action’s failure reports its operation, host and reason. The runnable [instrumentation cases](../library/src/androidTest/java/mobi/parchment/testing/CollectionActionsInstrumentedTest.java) cover an interrupted seek and a partly visible tile.
