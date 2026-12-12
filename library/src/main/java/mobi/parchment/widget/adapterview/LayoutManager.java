@@ -1620,7 +1620,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewGroup.requestLayout();
     }
 
-    private boolean logicalRtl() {
+    final boolean logicalRtl() {
         return mUseLogicalDirection && mViewGroup.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     }
 
