@@ -71,4 +71,7 @@
     <string name="pixel_stop">Stop</string>
     <string name="pixel_result">Offset %1$d px · Last nudge %2$d px</string>
     <string name="pixel_unavailable">Waiting for a measured layout</string>
+    <string name="visible_range">Visible prints %1$d–%2$d · %3$d px</string>
+    <string name="pause_range">Pause visible range</string>
+    <string name="resume_range">Resume visible range</string>
 </resources>

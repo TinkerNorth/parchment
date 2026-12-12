@@ -35,8 +35,10 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
@@ -128,6 +130,107 @@ public final class PatternLayoutManagerTest {
                 final View host, final AccessibilityNodeInfoCompat info) {
             super.onInitializeAccessibilityNodeInfo(host, info);
             info.setStateDescription("Coastal chapter");
+        }
+    }
+
+    @Test
+    public void independentViewportSnapshotsFollowPatternMotionAndPaddedResizesOnBothAxes() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            mRows.mCount = 100;
+            setup(vertical);
+            final Viewports first = new Viewports();
+            final Viewports second = new Viewports();
+            mLayout.addOnViewportChangedListener(first);
+            mLayout.addOnViewportChangedListener(second);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            final ViewportState initial = first.latest();
+            assertThat(initial.getItemCount()).isEqualTo(100);
+            assertThat(initial.isVertical()).isEqualTo(vertical);
+            assertThat(initial.getWidthPixels()).isEqualTo(mView.getWidth() - 12);
+            final int calls = first.mValues.size();
+            mLayout.removeOnViewportChangedListener(first);
+            mView.scrollBy(vertical ? 0 : 32, vertical ? 32 : 0);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            assertThat(second.latest().getScrollOffsetPixels()).isEqualTo(32);
+            assertThat(initial.getScrollOffsetPixels()).isZero();
+            assertThat(first.mValues).hasSize(calls);
+            mView.setPadding(16, 3, 7, 9);
+            ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS);
+            assertThat(second.latest().getWidthPixels()).isEqualTo(mView.getWidth() - 23);
+            mLayout.removeOnViewportChangedListener(second);
+        }
+    }
+
+    @Test
+    public void movingTheManagerReportsTheNewHostEvenWhenItsCommittedViewportMatches() {
+        mRows.mCount = 100;
+        setup(true);
+        final Viewports reader = new Viewports();
+        mLayout.addOnViewportChangedListener(reader);
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        final ViewportState before = reader.latest();
+        assertThat(reader.mHosts).containsOnly(mView);
+        assertThat(before.getItemCount()).isEqualTo(100);
+
+        final RecyclerView replacement = new RecyclerView(mActivity);
+        moveManagerTo(replacement);
+        ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS);
+        assertThat(reader.latest()).isEqualTo(before);
+        assertThat(reader.mHosts.get(reader.mHosts.size() - 1)).isSameAs(replacement);
+    }
+
+    @Test
+    public void movingTheManagerInsideACallbackSendsRemainingObserversOnlyTheNewHost() {
+        mRows.mCount = 100;
+        setup(true);
+        final RecyclerView replacement = new RecyclerView(mActivity);
+        final Viewports reader = new Viewports();
+        mLayout.addOnViewportChangedListener(new MoveManager(this, replacement));
+        mLayout.addOnViewportChangedListener(reader);
+        ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS);
+
+        assertThat(reader.mHosts).doesNotContain(mView);
+        assertThat(reader.mHosts).contains(replacement);
+        assertThat(reader.latest().getItemCount()).isEqualTo(100);
+    }
+
+    private void moveManagerTo(final RecyclerView replacement) {
+        mView.setLayoutManager(null);
+        mActivity.setContentView(replacement);
+        replacement.setPadding(5, 3, 7, 9);
+        replacement.setItemAnimator(null);
+        replacement.setLayoutManager(mLayout);
+        replacement.setAdapter(mRows);
+    }
+
+    private static final class MoveManager implements OnViewportChangedListener {
+        private final PatternLayoutManagerTest mFixture;
+        private final RecyclerView mReplacement;
+
+        MoveManager(final PatternLayoutManagerTest fixture, final RecyclerView replacement) {
+            mFixture = fixture;
+            mReplacement = replacement;
+        }
+
+        @Override
+        public void onViewportChanged(final View host, final ViewportState value) {
+            mFixture.mLayout.removeOnViewportChangedListener(this);
+            mFixture.moveManagerTo(mReplacement);
+        }
+    }
+
+    private static final class Viewports implements OnViewportChangedListener {
+        private final List<View> mHosts = new ArrayList<>();
+        private final List<ViewportState> mValues = new ArrayList<>();
+
+        @Override
+        public void onViewportChanged(final View host, final ViewportState value) {
+            mHosts.add(host);
+            mValues.add(value);
+        }
+
+        ViewportState latest() {
+            return mValues.get(mValues.size() - 1);
         }
     }
 
