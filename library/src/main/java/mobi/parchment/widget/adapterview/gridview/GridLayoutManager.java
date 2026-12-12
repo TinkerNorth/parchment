@@ -340,7 +340,8 @@ public class GridLayoutManager extends LayoutManager<Group> {
             return;
         }
         final int lane = mSpans.lane(position);
-        getScrollDirectionManager().setDrawBounds(bounds, 0, 1, lane, lane + mSpans.span(position));
+        if (isVerticalScroll()) bounds.set(lane, 0, lane + mSpans.span(position), 1);
+        else bounds.set(0, lane, 1, lane + mSpans.span(position));
     }
 
     public int getNumberOfViewsPerCell() {
@@ -466,11 +467,7 @@ public class GridLayoutManager extends LayoutManager<Group> {
         final int size = getViewSize(view);
         final int start = groupStart + getSizeOffset(groupSize, size, spacing);
         final int end = start + size;
-        if (isVerticalScroll()) {
-            view.layout(breadthStart, start, breadthEnd, end);
-        } else {
-            view.layout(start, breadthStart, end, breadthEnd);
-        }
+        getScrollDirectionManager().layout(view, start, end, breadthStart, breadthEnd);
     }
 
     private long layoutBreadth(final int breadth) {
@@ -484,6 +481,12 @@ public class GridLayoutManager extends LayoutManager<Group> {
         final long slot = slotBoundary(mSpans.lane(position), breadth);
         final int aligned = getBreadthOffset(reservedBreadth(position, breadth), viewBreadth);
         return (int) (getStartBreadthPadding() + slot + aligned);
+    }
+
+    @Override
+    protected int memberEnd(final Group group, final int index) {
+        final int member = getViewSize(getCellView(group, index));
+        return getSizeOffset(getCellSize(group), member, getCellSpacing()) + member;
     }
 
     private int getSizeOffset(final int parentSize, final int childSize, final int cellSpacing) {
@@ -537,14 +540,16 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     public int getCellStart(final Group group) {
-        if (isVerticalScroll()) return group.getTop();
-        return group.getLeft();
+        return isVerticalScroll()
+                ? getScrollDirectionManager().start(group.getTop(), group.getBottom())
+                : getScrollDirectionManager().start(group.getLeft(), group.getRight());
     }
 
     @Override
     public int getCellEnd(final Group group) {
-        if (isVerticalScroll()) return group.getBottom();
-        return group.getRight();
+        return isVerticalScroll()
+                ? getScrollDirectionManager().end(group.getTop(), group.getBottom())
+                : getScrollDirectionManager().end(group.getLeft(), group.getRight());
     }
 
     @Override

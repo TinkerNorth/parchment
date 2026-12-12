@@ -2,6 +2,8 @@
 <resources>
 
     <declare-styleable name="AbstractAdapterView">
+        <attr name="parchment_reverseLayout" format="boolean"/>
+        <attr name="parchment_stackFromEnd" format="boolean"/>
         <attr name="parchment_alignCircularItems" format="boolean"/>
         <attr name="android:focusable"/>
         <attr name="android:nestedScrollingEnabled"/>

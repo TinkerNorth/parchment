@@ -37,6 +37,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private ItemTransitions mItemTransitions;
     private TailFollow<Cell> mTailFollow;
     private boolean mIsFirstLayout = true;
+    private boolean mStackFromEnd;
     private UpdateTarget mPendingReveal;
     private Integer mRevealEdge;
     private long mRevealRequest;
@@ -324,6 +325,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final boolean single,
             final boolean wrap,
             final int line) {
+        mScrollDirectionManager.setViewport(
+                mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup));
         final long generation = mSceneGeometry.generation();
         final int padding = getStartSizePadding();
         final int clipStart = sceneClipStart();
@@ -383,8 +386,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         if (!mSceneIsolated || mCells.isEmpty()) return;
         final int end = mOffset + getCellSize(mCells.get(0));
-        if (isVerticalScroll()) canvas.clipRect(0, mOffset, mViewGroup.getWidth(), end);
-        else canvas.clipRect(mOffset, 0, end, mViewGroup.getHeight());
+        final int from = mScrollDirectionManager.start(mOffset, end);
+        final int to = mScrollDirectionManager.end(mOffset, end);
+        if (isVerticalScroll()) canvas.clipRect(0, from, mViewGroup.getWidth(), to);
+        else canvas.clipRect(from, 0, to, mViewGroup.getHeight());
     }
 
     private int sceneClipEnd() {
@@ -643,6 +648,27 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     protected long cellStartForEdge(final int position, final int edgeFromPadding) {
         return (long) getStartSizePadding() + edgeFromPadding;
+    }
+
+    /** Logical trailing edge of the real target inside its cell, before the cell is placed. */
+    protected int itemEndInCell(final int position) {
+        final int ordinal = getCellPosition(position);
+        final int first = getFirstAdapterPositionInCell(ordinal);
+        if (!mCells.isEmpty()) {
+            final long index = getCellIndexOf(ordinal);
+            if (isDrawn(index)) return memberEnd(mCells.get((int) index), position - first);
+        }
+        final int generation = bindingGeneration();
+        final Cell probe = getLayoutCell(first);
+        final int end = memberEnd(probe, position - first);
+        for (int index = 0; index < getCellViewCount(probe); index++) {
+            mAdapterViewManager.recycleMeasured(getCellView(probe, index), generation);
+        }
+        return end;
+    }
+
+    protected int memberEnd(final Cell cell, final int index) {
+        return getViewSize(getCellView(cell, index));
     }
 
     private static int drawingCoordinate(final long value) {
@@ -1012,6 +1038,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final boolean movementFrame) {
         restoreWhenDataArrives();
         final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
+        mScrollDirectionManager.setViewport(size);
         final boolean revealing = mPendingReveal != null;
         final int revealDisplacement = revealing ? prepareReveal(size) : 0;
         mCellHost = adapterViewHandler;
@@ -1048,11 +1075,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 mIsFirstLayout = false;
                 final Move move = Move.none;
 
-                final Cell cell = getLayoutCell(0);
+                if (mStackFromEnd) mStartCellPosition = getCellPosition(getAdapterCount() - 1);
+                final Cell cell = getLayoutCell(getFirstAdapterPositionInCell(mStartCellPosition));
                 final int cellSize = getCellSize(cell);
                 mOffset =
-                        mSnapPositionInterface.getAbsoluteSnapPosition(
-                                this, hasExplicitReadingLine() ? newSize : size, cellSize, move);
+                        mStackFromEnd
+                                ? size - getEndSizePadding() - cellSize
+                                : mSnapPositionInterface.getAbsoluteSnapPosition(
+                                        this,
+                                        hasExplicitReadingLine() ? newSize : size,
+                                        cellSize,
+                                        move);
                 recycleViews(cell);
             }
         }
@@ -1196,17 +1229,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public int getStartSizePadding() {
-        if (isVerticalScroll()) {
-            return mViewGroup.getPaddingTop();
-        }
-        return mViewGroup.getPaddingLeft();
+        return scrollPadding(!mScrollDirectionManager.reversed());
     }
 
     public int getEndSizePadding() {
-        if (isVerticalScroll()) {
-            return mViewGroup.getPaddingBottom();
-        }
-        return mViewGroup.getPaddingRight();
+        return scrollPadding(mScrollDirectionManager.reversed());
+    }
+
+    private int scrollPadding(final boolean leading) {
+        if (isVerticalScroll())
+            return leading ? mViewGroup.getPaddingTop() : mViewGroup.getPaddingBottom();
+        return leading ? mViewGroup.getPaddingLeft() : mViewGroup.getPaddingRight();
     }
 
     public int getStartBreadthPadding() {
@@ -1258,11 +1291,24 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
 
+        if (shortContentAtEnd(size)) {
+            final Cell last = mCells.get(mCells.size() - 1);
+            applyOverScrollCorrection(
+                    size, breadth, getStartSizePadding() + size - getCellEnd(last));
+            return;
+        }
         final int forwardCorrection = getMoveForwardOverDrawAdjust(size, 0);
         applyOverScrollCorrection(size, breadth, forwardCorrection);
 
         final int backwardCorrection = getMoveBackwardOverDrawAdjust(size, 0);
         applyOverScrollCorrection(size, breadth, backwardCorrection);
+    }
+
+    private boolean shortContentAtEnd(final int size) {
+        if (!mStackFromEnd || mStartCellPosition != 0) return false;
+        final Cell last = mCells.get(mCells.size() - 1);
+        return getLastPositionInDrawnCell(last) == getAdapterCount() - 1
+                && (long) getCellEnd(last) - getCellStart(mCells.get(0)) <= size;
     }
 
     private void applyOverScrollCorrection(
@@ -1307,7 +1353,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (hasNoItems) return 0;
         final boolean theJumpSupersedesTheFrame = isAJumpStoppingAnAnimation();
         if (theJumpSupersedesTheFrame) return 0;
-        return animation.getDisplacement();
+        return axisDelta(animation.getDisplacement());
     }
 
     private void stopWhenAJumpIsOwed() {
@@ -1460,7 +1506,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (cell != 0 && (!preparePixelIndex() || generation != bindingGeneration()))
             return AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
         final long start = cell == 0 ? 0L : getIndexedCellStart(cell);
-        return start + getStartSizePadding() - edge;
+        final long logical = start + getStartSizePadding() - edge;
+        return mScrollDirectionManager.reversed() ? -logical : logical;
     }
 
     final int currentScrollItem() {
@@ -1546,6 +1593,41 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int overDrawAdjust = getOverDrawAdjust(isCircularScroll, size, displacement);
         mOffset += displacement + overDrawAdjust;
         return overDrawAdjust;
+    }
+
+    final void initializeCellOrder(final boolean reverse, final boolean stackFromEnd) {
+        if (this instanceof SpatialLayout) return;
+        mScrollDirectionManager.setReversed(reverse);
+        mStackFromEnd = stackFromEnd;
+    }
+
+    final void setReverseLayout(final boolean reversed) {
+        if (this instanceof SpatialLayout || reversed == mScrollDirectionManager.reversed()) return;
+        resetForCellOrder();
+        mScrollDirectionManager.setReversed(reversed);
+    }
+
+    final void setStackFromEnd(final boolean enabled) {
+        if (this instanceof SpatialLayout || enabled == mStackFromEnd) return;
+        resetForCellOrder();
+        mStackFromEnd = enabled;
+    }
+
+    private void resetForCellOrder() {
+        cancelReveal();
+        if (mViewGroup instanceof AbstractAdapterView)
+            ((AbstractAdapterView<?, ?>) mViewGroup).cancelForGridReflow();
+        releaseDrawnCells();
+        clearUpdateTargets();
+        mAlignmentTarget = INVALID_POSITION;
+        mStartCellPosition = 0;
+        mIsFirstLayout = true;
+        if (mSceneGeometry != null) mSceneGeometry.reconfigured();
+        mViewGroup.requestLayout();
+    }
+
+    final int axisDelta(final int distance) {
+        return mScrollDirectionManager.delta(distance);
     }
 
     final void alignCircularItems() {
@@ -1677,7 +1759,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     int accessibilityForwardDirection() {
-        return 1;
+        return axisDelta(1);
     }
 
     boolean canScrollForInput(final int direction) {
@@ -1685,6 +1767,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int size = getSizeInsidePadding(mViewGroup);
         if (size <= 0) return false;
         if (isCircular()) return getCellCount() > 1 || getCellSizeTotal() > size;
+        if (shortContentAtEnd(size)) return false;
         if (direction > 0) {
             final Cell last = mCells.get(mCells.size() - 1);
             final int lastPosition = getLastPositionInDrawnCell(last);
@@ -1727,7 +1810,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected void getItemBoundsInCell(final int position, final Rect bounds) {
         final int cell = getCellPosition(position);
         final int lane = position - getFirstAdapterPositionInCell(cell);
-        mScrollDirectionManager.setDrawBounds(bounds, 0, 1, lane, lane + 1);
+        if (isVerticalScroll()) bounds.set(lane, 0, lane + 1, 1);
+        else bounds.set(0, lane, 1, lane + 1);
     }
 
     final void bringCellIntoLayout(final int position) {
@@ -3057,7 +3141,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 focused == null ? null : UpdateTarget.forDrawnView(focused, this);
         final int descendant = focusedDescendantId();
         int cell = getCellPosition(position);
-        long offset = edge == null ? revealCellStart(position) : cellStartForEdge(position, edge);
+        long offset;
+        if (edge == null) offset = revealCellStart(position);
+        else if (mScrollDirectionManager.reversed()) {
+            offset = (long) end - edge - itemEndInCell(position);
+        } else offset = cellStartForEdge(position, edge);
         if (edge != null
                 && !(this instanceof SpatialLayout)
                 && (offset < 0 || offset >= size)
@@ -3276,9 +3364,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (isPassive()) return new LayoutManagerState<>(parcelable, 0, 0);
         if (mPendingRestore != null) return mPendingRestore.withSuperState(parcelable);
         if (!mAdapterViewManager.hasStableIds() && !savesItemPositionAnchor()) {
-            return new LayoutManagerState<>(parcelable, mOffset, mStartCellPosition);
+            return new LayoutManagerState<>(parcelable, mOffset, savedStartCell());
         }
         return savedItemState(parcelable, false);
+    }
+
+    private int savedStartCell() {
+        return mIsFirstLayout && mStackFromEnd ? INVALID_POSITION : mStartCellPosition;
     }
 
     final StableLayoutManagerState captureShelfState() {
@@ -3319,7 +3411,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int descendantId =
                 shelf ? mShelfDescendantId : drawn ? focusedDescendantId() : mFocusedDescendantId;
         return new StableLayoutManagerState(
-                parcelable, offset, mStartCellPosition, anchor, selection, focus, descendantId);
+                parcelable, offset, savedStartCell(), anchor, selection, focus, descendantId);
     }
 
     final void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
@@ -3408,21 +3500,24 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final boolean replacingDrawnRows = !mCells.isEmpty();
         releaseDrawnCells();
         clearUpdateTargets();
-        mOffset = state.getOffset();
-        mStartCellPosition = state.getStartCellPosition();
-        mIsFirstLayout = false;
+        restoreViewportStart(state);
         mPendingRestore =
                 state instanceof StableLayoutManagerState ? (StableLayoutManagerState) state : null;
         if (replacingDrawnRows) mViewGroup.requestLayout();
+    }
+
+    private void restoreViewportStart(final LayoutManagerState<?> state) {
+        mOffset = state.getOffset();
+        final int start = state.getStartCellPosition();
+        mIsFirstLayout = start == INVALID_POSITION;
+        mStartCellPosition = mIsFirstLayout ? 0 : start;
     }
 
     private void restoreWhenDataArrives() {
         if (mPendingRestore == null || mAdapterViewManager.isEmpty()) return;
         final StableLayoutManagerState state = mPendingRestore;
         mPendingRestore = null;
-        mOffset = state.getOffset();
-        mStartCellPosition = state.getStartCellPosition();
-        mIsFirstLayout = false;
+        restoreViewportStart(state);
         mUpdateAnchor = state.anchor();
         mFocusTarget = state.focus();
         mFocusedDescendantId = state.descendantId();
@@ -3510,13 +3605,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final float startPosition = mStartCellPosition;
         final float offset = mOffset;
 
+        final float logical;
         if (averageVisibleCellSize < maxAverageCellSize) {
-            return averageVisibleCellSize * startPosition - offset;
+            logical = averageVisibleCellSize * startPosition - offset;
         } else {
             final float viewSize = Math.max(getCellSize(cell), 1);
             final float ratio = maxAverageCellSize / viewSize;
-            return maxAverageCellSize * startPosition - offset * ratio;
+            logical = maxAverageCellSize * startPosition - offset * ratio;
         }
+        return mScrollDirectionManager.reversed()
+                ? Math.max(0, getScrollBarRange() - getScrollBarExtent() - logical)
+                : logical;
     }
 
     public View getViewForPosition(final int position) {
