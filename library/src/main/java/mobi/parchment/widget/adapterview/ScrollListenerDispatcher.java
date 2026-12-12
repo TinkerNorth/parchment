@@ -7,11 +7,21 @@ public final class ScrollListenerDispatcher {
 
     public static final int NO_DISPLACEMENT = 0;
 
+    private ScrollItemState mLastItems;
     private OnScrollListener mOnScrollListener;
     private ScrollState mDispatchedScrollState = ScrollState.idle;
 
     public void setOnScrollListener(final OnScrollListener onScrollListener) {
+        if (mOnScrollListener != onScrollListener) mLastItems = null;
         mOnScrollListener = onScrollListener;
+    }
+
+    void dispatchItems(final AbstractAdapterView<?, ?> view) {
+        if (mOnScrollListener == null) return;
+        final ScrollItemState items = view.getScrollItemState();
+        if (items.equals(mLastItems)) return;
+        mLastItems = items;
+        mOnScrollListener.onScrollItemsChanged(view, items);
     }
 
     public boolean hasUndispatchedScrollState(final ScrollState scrollState) {

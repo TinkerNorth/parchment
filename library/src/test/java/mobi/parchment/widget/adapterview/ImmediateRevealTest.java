@@ -105,6 +105,10 @@ public final class ImmediateRevealTest {
         assertThat(tile.getLeft()).isEqualTo(before);
         assertThat(list.getSelectedItemPosition()).isEqualTo(8);
         assertThat(list.getSelectedItemId()).isEqualTo(selectedId);
+        final ScrollItemState state = list.getScrollItemState();
+        assertThat(state.getScrollState()).isEqualTo(ScrollState.idle);
+        assertThat(state.getCurrentPosition()).isGreaterThanOrEqualTo(0);
+        assertThat(state.getSettledPosition()).isEqualTo(state.getCurrentPosition());
     }
 
     @Test

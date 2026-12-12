@@ -186,6 +186,25 @@ public class MenuNavigationTest {
         assertThat(scroll.canScrollVertically(1)).isTrue();
     }
 
+    @Test
+    public void pagerIndicatorShowsThePendingAndCommittedPlateSeparately() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, menu.getString(Preset.viewPager.getTitleResourceId())).performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final ListView<?> pager = demo.findViewById(R.id.parchment_view);
+        final TextView indicator = demo.findViewById(R.id.demo_motion);
+        assertThat(indicator.getVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(indicator.getText().toString()).isEqualTo("Current 0 · Target 0 · Settled 0");
+        pager.smoothScrollToPosition(6);
+        assertThat(indicator.getText().toString()).isEqualTo("Current 0 · Target 6 · Settled 0");
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
+        assertThat(indicator.getText().toString()).isEqualTo("Current 6 · Target 6 · Settled 6");
+    }
+
     private static View cardWithTitle(final MenuActivity menu, final String title) {
         final ViewGroup items = menu.findViewById(R.id.menu_items);
         for (int index = 0; index < items.getChildCount(); index++) {

@@ -48,6 +48,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private AdapterViewInitializer<Cell> mAdapterViewInitializer;
 
     private final AnimationFrameRunnable mAnimationFrameRunnable = new AnimationFrameRunnable(this);
+    private ScrollItemState mItemState = ScrollItemState.EMPTY;
+    private int mLastSettledItem = INVALID_POSITION;
+    private boolean mHasScrollLayout;
     private final ScrollListenerDispatcher mScrollListenerDispatcher =
             new ScrollListenerDispatcher();
     private boolean mAnimationFrameRequested;
@@ -356,6 +359,33 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return adapter.getItemId(selectedPosition);
     }
 
+    /** Returns the viewport item, active motion target and last item committed at rest. */
+    public ScrollItemState getScrollItemState() {
+        if (!mHasScrollLayout || mPassive) return ScrollItemState.EMPTY;
+        final LayoutManager<Cell> layout = sceneLayout();
+        final int current = layout.currentScrollItem();
+        if (current == INVALID_POSITION) return ScrollItemState.EMPTY;
+        final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
+        final int target = animator.itemTarget(current);
+        final ScrollState motion = ScrollState.from(animator.getState());
+        if (!mItemState.matches(current, target, mLastSettledItem, motion)) {
+            mItemState = new ScrollItemState(current, target, mLastSettledItem, motion);
+        }
+        return mItemState;
+    }
+
+    private void commitScrollItems(final ScrollState state) {
+        mHasScrollLayout = !mPassive && getChildCount() != 0;
+        if (state == ScrollState.idle)
+            mLastSettledItem =
+                    mHasScrollLayout ? sceneLayout().currentScrollItem() : INVALID_POSITION;
+    }
+
+    private void clearScrollItems() {
+        mLastSettledItem = INVALID_POSITION;
+        mHasScrollLayout = false;
+    }
+
     protected final void setCellSnapAlignment(final SnapAlignment alignment) {
         if (sceneLayout().setCellSnapAlignment(alignment)) requestLayout();
     }
@@ -384,6 +414,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
         childTouchListener.smoothScrollToPosition(position);
+        mScrollListenerDispatcher.dispatchItems(this);
     }
 
     /** Enables checked rows backed by unique stable IDs. Row activation toggles the checked ID. */
@@ -469,6 +500,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mGenericScroll.reset();
         mEdges.finish();
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
+        clearScrollItems();
         mNestedDrag.stopFling();
         cancelItemInteractions();
         super.onDetachedFromWindow();
@@ -624,6 +656,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mNestedDrag.stopFling();
         cancelPrefetch();
         cancelItemInteractions();
+        clearScrollItems();
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.replaceAdapter(adapter);
@@ -636,6 +669,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void onAdapterDataSetChanged() {
+        clearScrollItems();
         if (mCheckedItems != null) mCheckedItems.updated(null);
         mNestedDrag.stopFling();
         cancelPrefetch();
@@ -831,8 +865,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
+        commitScrollItems(scrollStateAtTheEnd);
         mScrollListenerDispatcher.dispatch(
                 this, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
+        mScrollListenerDispatcher.dispatchItems(this);
         return frameDisplacement;
     }
 
@@ -1008,7 +1044,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         getRight(),
                         getBottom(),
                         !isLayoutRequested());
+        commitScrollItems(ScrollState.idle);
         mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
+        mScrollListenerDispatcher.dispatchItems(this);
         invalidate();
         return applied;
     }
@@ -1308,6 +1346,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
+            if (mView.mLastSettledItem != INVALID_POSITION)
+                mView.mLastSettledItem = update.mapPosition(mView.mLastSettledItem);
+            mView.mHasScrollLayout = false;
             if (mView.mCheckedItems != null) mView.mCheckedItems.updated(update);
             mView.mNestedDrag.stopFling();
             mView.refreshAdapterFocus();

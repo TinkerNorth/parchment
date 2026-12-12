@@ -96,6 +96,27 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void checkedRemovalCallbacksSeeNoCommittedViewportUntilTheNextLayout() {
+        mList.setMultiSelectEnabled(true);
+        mList.setItemChecked(1, true);
+        mList.setItemChecked(2, true);
+        final List<ScrollItemState> states = new ArrayList<>();
+        mList.setOnCheckedItemsChangedListener(host -> states.add(host.getScrollItemState()));
+        assertThat(mList.getScrollItemState().getSettledPosition()).isZero();
+
+        mRows.mIds.remove(2);
+        mRows.notifyItemRangeRemoved(2, 1);
+        layout();
+        assertThat(mList.getScrollItemState().getSettledPosition()).isZero();
+        mRows.mIds.remove(1);
+        mRows.notifyDataSetChanged();
+        layout();
+
+        assertThat(states).containsExactly(ScrollItemState.EMPTY, ScrollItemState.EMPTY);
+        assertThat(mList.getScrollItemState().getSettledPosition()).isZero();
+    }
+
+    @Test
     public void modifierRangesExtendAndContractAroundTheirOriginalKey() {
         mList.setMultiSelectEnabled(true);
         mList.setSelection(1);

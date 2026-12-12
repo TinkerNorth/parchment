@@ -35,6 +35,8 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.ScrollItemState;
+import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
@@ -127,6 +129,61 @@ public final class PatternLayoutManagerTest {
             super.onInitializeAccessibilityNodeInfo(host, info);
             info.setStateDescription("Coastal chapter");
         }
+    }
+
+    @Test
+    public void attachedSnapHelperTracksRealFlingsWithoutRecordingQueriesAsActions() {
+        mRows.mCount = 45;
+        setup(true);
+        mView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(112, 212));
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
+        final PatternSnapHelper snap = new PatternSnapHelper();
+        assertThat(snap.getScrollItemState()).isEqualTo(ScrollItemState.EMPTY);
+        snap.attachToRecyclerView(mView);
+        final ScrollItemState rest = snap.getScrollItemState();
+        assertThat(rest.getCurrentPosition()).isZero();
+        assertThat(rest.getSettledPosition()).isZero();
+        final int forecast = snap.findTargetSnapPosition(mLayout, 0, 1200);
+        assertThat(forecast).isEqualTo(2);
+        assertThat(snap.getScrollItemState()).isEqualTo(rest);
+        assertThat(mView.fling(0, 1200)).isTrue();
+        final ScrollItemState moving = snap.getScrollItemState();
+        assertThat(moving.getScrollState()).isEqualTo(ScrollState.settling);
+        assertThat(moving.getTargetPosition()).isEqualTo(forecast);
+        assertThat(moving.getSettledPosition()).isZero();
+        ShadowLooper.idleMainLooper(3, TimeUnit.SECONDS);
+        assertThat(snap.getScrollItemState().getSettledPosition())
+                .as(
+                        "actual snap position %s at %s, offset %s, motion %s",
+                        mLayout.getPosition(snap.findSnapView(mLayout)),
+                        mView.getHeight(),
+                        mView.computeVerticalScrollOffset(),
+                        mView.getScrollState())
+                .isEqualTo(forecast);
+        assertThat(rest.getCurrentPosition()).isZero();
+        snap.attachToRecyclerView(null);
+        assertThat(snap.getScrollItemState()).isEqualTo(ScrollItemState.EMPTY);
+    }
+
+    @Test
+    public void horizontalSnapHelperReadsReplacedSmoothTargetsAndImmediateStops() {
+        mRows.mCount = 45;
+        setup(false);
+        final PatternSnapHelper snap = new PatternSnapHelper();
+        snap.attachToRecyclerView(mView);
+        mView.smoothScrollToPosition(29);
+        assertThat(snap.getScrollItemState().getTargetPosition()).isEqualTo(29);
+        mView.smoothScrollToPosition(11);
+        assertThat(snap.getScrollItemState().getTargetPosition()).isEqualTo(11);
+        mView.stopScroll();
+        final ScrollItemState stopped = snap.getScrollItemState();
+        assertThat(stopped.getScrollState()).isEqualTo(ScrollState.idle);
+        assertThat(stopped.getSettledPosition()).isEqualTo(stopped.getCurrentPosition());
+        assertThat(stopped.getTargetPosition()).isEqualTo(stopped.getCurrentPosition());
+        mRows.mCount = 0;
+        mRows.notifyDataSetChanged();
+        layout(false);
+        assertThat(snap.getScrollItemState()).isEqualTo(ScrollItemState.EMPTY);
     }
 
     @Test
