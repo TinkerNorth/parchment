@@ -44,6 +44,8 @@ finite content edges bound the final scroll distance. Standard RecyclerView
 state restoration retains the group anchor and its offset when data arrive
 after the first layout.
 
+For the terminal outcome of a single animated scroll, use `layout.smoothScrollToPosition(position, completion)` on an attached patterned RecyclerView. The boolean result indicates acceptance. A host with layout suppressed declines the request. The listener receives completion after the final deceleration, or an interruption, replacement or target removal. Granular edits update the target position while it travels. [Per-request contract](../docs/USAGE.md#completion-for-an-animated-request)
+
 Use `layout.scrollToPositionWithOffset(position, edge)` to place a tile at a signed pixel distance from the padded top or left. Finite content clamps the result. Read the committed `long` coordinate with `layout.getScrollOffsetPixels()` and check for `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` while geometry is unavailable. Use `recyclerView.scrollBy(dx, dy)` for a nudge, read its consumption from `onScrolled`, and call `recyclerView.stopScroll()` to interrupt motion.
 
 Keep the attached `PatternSnapHelper` if an indicator needs current, target and settled adapter positions. Read `helper.getScrollItemState()` in a RecyclerView scroll or layout callback. Programmatic smooth scrolling exposes the accepted target. A fling exposes its accepted group boundary. Pixel-only movement with an unknown destination reports `RecyclerView.NO_POSITION`. The settled item remains the previous resting group until motion ends. Calling `findTargetSnapPosition` to inspect a potential fling leaves the current snapshot unchanged. [Item state contract](../docs/USAGE.md#current-target-and-settled-items)

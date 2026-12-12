@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import mobi.parchment.widget.adapterview.ScrollCompletion;
 
 /** Finite, repeating Parchment tile groups for an AndroidX RecyclerView. */
 public final class PatternLayoutManager extends RecyclerView.LayoutManager
@@ -69,6 +70,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private int mPendingPosition = RecyclerView.NO_POSITION;
     private int mPendingEdge;
     private long mItemVersion;
+    private PatternScrollRequest mScrollRequest;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
 
@@ -334,6 +336,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onDetachedFromWindow(
             final RecyclerView host, final RecyclerView.Recycler recycler) {
+        finishRequest(ScrollCompletion.Outcome.INTERRUPTED);
         if (mPolicyAnchor != null) mPolicyAnchor = RecyclerPolicyAnchor.read(mPolicyAnchor.save());
         mHeadingZ.clear();
         mChapterAccessibility.clear();
@@ -354,6 +357,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
         if (mAdapter == adapter) return;
+        finishRequest(ScrollCompletion.Outcome.INTERRUPTED);
         mItemVersion++;
         mCommittedScenes = null;
         if (mAdapter != null) mPolicyAnchor = null;
@@ -777,6 +781,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void requestPlacement(final int position, final int edgeFromPadding) {
+        if (mScrollRequest != null) {
+            finishRequest(ScrollCompletion.Outcome.REPLACED);
+            final RecyclerView host = mHost.get();
+            if (host != null) host.stopScroll();
+        }
         mPendingEdge = edgeFromPadding;
         mPolicyAnchor = null;
         mPendingPosition = Math.max(0, position);
@@ -803,6 +812,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void startSmoothScroll(final RecyclerView.SmoothScroller scroller) {
         final int target = scroller.getTargetPosition();
+        if (mScrollRequest != null && !mScrollRequest.owns(scroller))
+            finishRequest(ScrollCompletion.Outcome.REPLACED);
         if (target != RecyclerView.NO_POSITION
                 && mChapterAccessibility.pending(mLayoutIndex) >= 0) {
             mChapterAccessibility.clear();
@@ -815,9 +826,52 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onScrollStateChanged(final int state) {
         super.onScrollStateChanged(state);
+        if (mScrollRequest != null) mScrollRequest.stateChanged(state);
         if (state != RecyclerView.SCROLL_STATE_SETTLING || !isSmoothScrolling()) {
             mSmoothItemTarget = RecyclerView.NO_POSITION;
         }
+    }
+
+    /**
+     * Animates to a tile and reports the terminal outcome of that accepted request on the main
+     * looper.
+     */
+    public boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
+        final RecyclerView host = mHost.get();
+        if (host == null
+                || !host.isAttachedToWindow()
+                || host.getLayoutManager() != this
+                || host.isLayoutSuppressed()
+                || host.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING
+                || host.getAdapter() == null) return false;
+        final int count = host.getAdapter().getItemCount();
+        if (count == 0) return false;
+        final int target = Math.max(0, Math.min(position, count - 1));
+        if (completion == null) {
+            host.smoothScrollToPosition(target);
+            return true;
+        }
+        finishRequest(ScrollCompletion.Outcome.REPLACED);
+        mScrollRequest = new PatternScrollRequest(this, host, target, completion);
+        mScrollRequest.start();
+        return true;
+    }
+
+    long distanceToTileStart(final int position) {
+        if (position < 0 || position >= mCount) return 0;
+        return Math.abs(tileStart(position) - mOffset);
+    }
+
+    long scrollDestination(final int delta) {
+        return clamp(mOffset + delta);
+    }
+
+    void finished(final PatternScrollRequest request) {
+        if (mScrollRequest == request) mScrollRequest = null;
+    }
+
+    private void finishRequest(final ScrollCompletion.Outcome outcome) {
+        if (mScrollRequest != null) mScrollRequest.finish(outcome);
     }
 
     long itemVersion() {

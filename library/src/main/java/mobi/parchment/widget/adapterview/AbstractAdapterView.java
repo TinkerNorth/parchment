@@ -471,9 +471,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPassive) return;
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         if (!layout.requestReveal(position, edgeFromPadding)) return;
-        mNestedDrag.stopFling();
         cancelPrefetch();
-        mAdapterViewInitializer.getChildTouchListener().discreteScroll(0);
+        mAdapterViewInitializer
+                .getChildTouchListener()
+                .discreteScroll(0, ScrollCompletion.Outcome.REPLACED);
+        mNestedDrag.stopFling();
         if (isInLayout()) layout.postRequestLayout();
         else requestLayout();
     }
@@ -540,9 +542,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     protected final boolean seekStableItem(final long itemId, final SnapAlignment alignment) {
+        return seekStableItem(itemId, alignment, null);
+    }
+
+    protected final boolean seekStableItem(
+            final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
         if (mPassive) return false;
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
-        final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment);
+        final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment, completion);
         if (accepted) {
             mNestedDrag.stopFling();
             mScrollListenerDispatcher.dispatchItems(this);
@@ -551,13 +558,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     public void smoothScrollToPosition(final int position) {
-        if (mPassive) return;
-        mAdapterViewInitializer.getLayoutManager().cancelReveal();
-        mNestedDrag.stopFling();
-        final ChildTouchGestureListener childTouchListener =
-                mAdapterViewInitializer.getChildTouchListener();
-        childTouchListener.smoothScrollToPosition(position);
-        mScrollListenerDispatcher.dispatchItems(this);
+        smoothScrollToPosition(position, null);
+    }
+
+    /** Starts an animated seek and reports once on the main looper for each accepted request. */
+    public boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
+        if (mPassive) return false;
+        final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
+        final boolean accepted = animator.smoothScrollToPosition(position, completion);
+        if (accepted) {
+            mAdapterViewInitializer.getLayoutManager().cancelReveal();
+            mNestedDrag.stopFling();
+            mScrollListenerDispatcher.dispatchItems(this);
+        }
+        return accepted;
     }
 
     /** Enables checked rows backed by unique stable IDs. Row activation toggles the checked ID. */
@@ -616,7 +630,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void setSelection(final int position) {
         if (mPassive) return;
         mAdapterViewInitializer.getLayoutManager().cancelReveal();
-        mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
+        mAdapterViewInitializer
+                .getChildTouchListener()
+                .cancelItemSeek(ScrollCompletion.Outcome.REPLACED);
         mNestedDrag.stopFling();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         cancelPrefetch();
@@ -815,6 +831,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void onAdapterDataSetChanged() {
+        mAdapterViewInitializer.getChildTouchListener().updateTrackedPosition(this, null);
         clearScrollItems();
         if (mCheckedItems != null) mCheckedItems.updated(null);
         mNestedDrag.stopFling();
@@ -1195,8 +1212,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (measurePixels
                 && (request != layout.viewportRequest()
                         || generation != layout.bindingGeneration())) return 0;
-        final Animation animation =
-                mAdapterViewInitializer.getChildTouchListener().discreteScroll(displacement);
+        final ChildTouchGestureListener motion = mAdapterViewInitializer.getChildTouchListener();
+        final ScrollCompletion.Outcome outcome =
+                measurePixels
+                        ? ScrollCompletion.Outcome.REPLACED
+                        : ScrollCompletion.Outcome.INTERRUPTED;
+        final Animation animation = motion.discreteScroll(displacement, outcome);
         final int frame =
                 layOutCells(
                         layout,
@@ -1513,6 +1534,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
+            mView.mAdapterViewInitializer
+                    .getChildTouchListener()
+                    .updateTrackedPosition(mView, update);
             if (mView.mLastSettledItem != INVALID_POSITION)
                 mView.mLastSettledItem = update.mapPosition(mView.mLastSettledItem);
             mView.mHasScrollLayout = false;
