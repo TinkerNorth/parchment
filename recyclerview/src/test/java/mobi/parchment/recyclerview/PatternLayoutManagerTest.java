@@ -16,10 +16,13 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.DefaultItemAnimator;
@@ -51,6 +54,80 @@ public final class PatternLayoutManagerTest {
     private final Rows mRows = new Rows();
     private final RecyclerView mView = new RecyclerView(mActivity);
     private PatternLayoutManager mLayout;
+
+    @Test
+    public void enablingAccessibilityAfterBindingPreservesTheApplicationsHeadingDelegateAndFocus() {
+        final AccessibilityManager service = mActivity.getSystemService(AccessibilityManager.class);
+        shadowOf(service).setEnabled(false);
+        mLayout = manager(true);
+        mLayout.setSectionLayoutLookup(
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48)));
+        final HeadingRows rows = new HeadingRows(20);
+        mount(true, rows);
+        final View heading = mLayout.findViewByPosition(0);
+        final Button button = heading.findViewById(android.R.id.button1);
+        assertThat(button.requestFocus()).isTrue();
+        final CoastalHeadingDelegate application = new CoastalHeadingDelegate();
+        ViewCompat.setAccessibilityDelegate(heading, application);
+        assertThat(heading.createAccessibilityNodeInfo().getCollectionItemInfo()).isNull();
+
+        shadowOf(service).setEnabled(true);
+        shadowOf(Looper.getMainLooper()).idle();
+        layout(true);
+        final AccessibilityNodeInfo info = heading.createAccessibilityNodeInfo();
+        assertThat(info.getCollectionItemInfo()).isNotNull();
+        assertThat(info.getCollectionItemInfo().getColumnSpan()).isEqualTo(2);
+        assertThat(info.getStateDescription().toString()).isEqualTo("Coastal chapter");
+        assertThat(mLayout.findViewByPosition(0)).isSameAs(heading);
+        assertThat(mView.findFocus()).isSameAs(button);
+        final int binds = rows.mHeaderBinds;
+        mView.requestLayout();
+        layout(true);
+        assertThat(rows.mHeaderBinds).isEqualTo(binds);
+        mView.setAdapter(null);
+        assertThat(ViewCompat.getAccessibilityDelegate(heading)).isSameAs(application);
+    }
+
+    @Test
+    public void aReusedManagerRefreshesOnlyItsCurrentRecyclerWhenAServiceStarts() {
+        final AccessibilityManager service = mActivity.getSystemService(AccessibilityManager.class);
+        shadowOf(service).setEnabled(false);
+        setup(true);
+        mActivity.setContentView(new FrameLayout(mActivity));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(mView.isAttachedToWindow()).isFalse();
+        layout(true);
+        assertThat(mView.isLayoutRequested()).isFalse();
+        shadowOf(service).setEnabled(true);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(mView.isLayoutRequested()).isFalse();
+        shadowOf(service).setEnabled(false);
+        mView.setLayoutManager(null);
+        final RecyclerView other = new RecyclerView(mActivity);
+        mActivity.setContentView(other);
+        other.setLayoutManager(mLayout);
+        other.setAdapter(new Rows());
+        final int spec = View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY);
+        other.measure(spec, spec);
+        other.layout(0, 0, 200, 200);
+        final View first = mLayout.findViewByPosition(0);
+        assertThat(first.createAccessibilityNodeInfo().getCollectionItemInfo()).isNull();
+        shadowOf(service).setEnabled(true);
+        shadowOf(Looper.getMainLooper()).idle();
+        other.measure(spec, spec);
+        other.layout(0, 0, 200, 200);
+        assertThat(first.createAccessibilityNodeInfo().getCollectionItemInfo()).isNotNull();
+        assertThat(mLayout.findViewByPosition(0)).isSameAs(first);
+    }
+
+    private static final class CoastalHeadingDelegate extends AccessibilityDelegateCompat {
+        @Override
+        public void onInitializeAccessibilityNodeInfo(
+                final View host, final AccessibilityNodeInfoCompat info) {
+            super.onInitializeAccessibilityNodeInfo(host, info);
+            info.setStateDescription("Coastal chapter");
+        }
+    }
 
     @Test
     public void verticalSectionPinsTheRealHeadingThroughPushOffAndReverse() {
