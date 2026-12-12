@@ -36,6 +36,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private long mRequestedVersion;
     private WeakReference<RecyclerView> mHost = new WeakReference<>(null);
     private RecyclerView.Adapter<?> mAdapter;
+    private final RecyclerItemAccessibility mItemAccessibility = new RecyclerItemAccessibility();
     private SectionLayoutLookup<? super RecyclerView.Adapter<?>> mLookup;
     private final RecyclerSections.Watch mSectionWatch = new RecyclerSections.Watch();
     private RecyclerSections.Read mSectionRead;
@@ -308,6 +309,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onAttachedToWindow(final RecyclerView host) {
         super.onAttachedToWindow(host);
+        mItemAccessibility.attach(host);
         mSectionDrawing.attach(host);
         rememberHost(host);
         updateAdapter(host.getAdapter());
@@ -328,6 +330,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final RecyclerView host, final RecyclerView.Recycler recycler) {
         if (mPolicyAnchor != null) mPolicyAnchor = RecyclerPolicyAnchor.read(mPolicyAnchor.save());
         mHeadingZ.clear();
+        mItemAccessibility.detach();
         mSectionDrawing.detach(host);
         super.onDetachedFromWindow(host, recycler);
         mCommittedScenes = null;
@@ -676,7 +679,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 child = insertionIndex(child, bodies, position);
                 final View retained = child < bodies ? getChildAt(child) : null;
                 if (retained == null || getPosition(retained) != position) {
-                    final View entering = recycler.getViewForPosition(position);
+                    final View entering = mItemAccessibility.obtain(recycler, position);
                     addView(entering, child);
                     bodies++;
                     heading++;
@@ -707,7 +710,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int start = (int) (contentStart - mOffset);
         final View heading = getChildAt(child);
         if (heading == null || getPosition(heading) != position) {
-            final View entering = recycler.getViewForPosition(position);
+            final View entering = mItemAccessibility.obtain(recycler, position);
             addView(entering, child);
             layoutTile(entering, geometry(group).tile(0), start);
             return entering;

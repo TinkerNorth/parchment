@@ -8,13 +8,18 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.Context;
 import android.graphics.Rect;
+import android.os.ConditionVariable;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -27,8 +32,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
@@ -73,8 +81,97 @@ public final class StickyHeaderInstrumentedTest {
         exercise(true, false);
     }
 
+    @Test
+    @SdkSuppress(minSdkVersion = 31)
+    public void startingAServiceAfterBindingExposesTheAlreadyFocusedRecyclerHeading()
+            throws InterruptedException {
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final AccessibilityManager accessibility = accessibility(instrumentation);
+        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
+        awaitServiceState(accessibility, false);
+        final Gallery gallery = new Gallery(true, true);
+        mRule.getScenario().onActivity(gallery);
+        instrumentation.waitForIdleSync();
+        final ServiceLayout layout = new ServiceLayout(gallery, accessibility);
+        mRule.getScenario().onActivity(layout);
+        final UiAutomation service = instrumentation.getUiAutomation();
+        assertTrue(
+                "The bound collection lays out when accessibility starts",
+                layout.mCommitted.await(5, TimeUnit.SECONDS));
+        mRule.getScenario().onActivity(new PushOff(gallery));
+        instrumentation.waitForIdleSync();
+        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        assertNotNull(root);
+        final VisibleHeading visible = new VisibleHeading();
+        visible.visit(root, false);
+        assertEquals(1, visible.mHeadingCount);
+        assertEquals(1, visible.mButtonCount);
+        assertTrue(visible.mButton.isFocused());
+    }
+
+    private static AccessibilityManager accessibility(final Instrumentation instrumentation) {
+        return (AccessibilityManager)
+                instrumentation.getTargetContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+    }
+
+    private static void awaitServiceState(
+            final AccessibilityManager manager, final boolean enabled) {
+        final ServiceState state = new ServiceState(enabled);
+        manager.addAccessibilityStateChangeListener(state);
+        try {
+            state.onAccessibilityStateChanged(manager.isEnabled());
+            assertTrue(
+                    "The app observes the requested accessibility service state",
+                    state.mReady.block(5000));
+        } finally {
+            manager.removeAccessibilityStateChangeListener(state);
+        }
+    }
+
+    private static final class ServiceState
+            implements AccessibilityManager.AccessibilityStateChangeListener {
+        private final boolean mExpected;
+        private final ConditionVariable mReady = new ConditionVariable();
+
+        ServiceState(final boolean expected) {
+            mExpected = expected;
+        }
+
+        @Override
+        public void onAccessibilityStateChanged(final boolean enabled) {
+            if (enabled == mExpected) mReady.open();
+        }
+    }
+
+    private static final class ServiceLayout
+            implements ActivityAction<HarnessActivity>, ViewTreeObserver.OnGlobalLayoutListener {
+        private final Gallery mGallery;
+        private final AccessibilityManager mAccessibility;
+        private final CountDownLatch mCommitted = new CountDownLatch(1);
+
+        ServiceLayout(final Gallery gallery, final AccessibilityManager accessibility) {
+            mGallery = gallery;
+            mAccessibility = accessibility;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            assertTrue(mGallery.mButton.hasFocus());
+            mGallery.mHost.getViewTreeObserver().addOnGlobalLayoutListener(this);
+        }
+
+        @Override
+        public void onGlobalLayout() {
+            if (!mAccessibility.isEnabled()) return;
+            mGallery.mHost.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            mCommitted.countDown();
+        }
+    }
+
     private void exercise(final boolean recycler, final boolean vertical) {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final UiAutomation service = instrumentation.getUiAutomation();
+        awaitServiceState(accessibility(instrumentation), true);
         final Gallery gallery = new Gallery(recycler, vertical);
         mRule.getScenario().onActivity(gallery);
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();

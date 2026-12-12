@@ -93,6 +93,23 @@ For keyed pairing, enable stable IDs on both adapters. Each key is the ID of the
 
 The bridge projects from a committed layout in an attached window. `PatternSnapHelper` registers at the padded start. The default for free scrolling is center alignment. Set an explicit alignment when using a custom snap policy. Passing null to `setPlanes` removes that plane. Switching the foreground to an unsupported layout manager leaves the foreground usable and suspends background projection until a compatible layout commits.
 
+## Check multiple rows
+
+A native collection can keep a set of checked stable model IDs alongside keyboard focus and its primary selected item. Supply an adapter with unique, stable IDs and opt in with `view.setMultiSelectEnabled(true)`. The host sets `state_activated` on checked row roots so an ordinary state-list drawable can show the selection. The application's item-click listener still receives the click.
+
+| Input | Result |
+| --- | --- |
+| Activate a row or press Ctrl+Space on the focused row | Toggle that row. |
+| Shift+arrow | Extend or shrink a range as keyboard focus moves to the physical neighbor. The range contains enabled items between its endpoints in adapter order. |
+| Ctrl+Shift+arrow | Extend a range while keeping the previous checked set. |
+| Ctrl+arrow | Move the keyboard cursor and retain checked rows. |
+| Ctrl+A or Escape | Check every enabled row, or clear all checks. |
+| Shift+click | Select a range from the last toggled row. |
+| Accessibility select or clear selection | Change that row's checked state. Move and swipe actions remain available. |
+
+Call `setItemChecked(position, checked)` to update a row, `clearChoices()` to clear the set, and `getCheckedItemIds()` for a snapshot. A listener registered through `setOnCheckedItemsChangedListener` receives membership changes. Reorders keep the checked model IDs, removal drops the missing ID, and a view with an Android view ID restores the checked set during recreation. Plain arrow navigation moves focus while preserving existing checks. Within a focused text editor, Android handles text-selection shortcuts.
+
+
 ## Adapter updates and reuse
 
 All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
@@ -542,7 +559,30 @@ Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical
 
 ## Scrolling programmatically
 
-All three views support programmatic selection and scrolling. With
+Call `scrollToPosition` on a native collection to reveal an item immediately on
+the next layout. It stops an active fling or animated seek and leaves selection
+alone, including on a collection configured to select on snap. A fully visible
+item stays in place. A partially visible item moves just far enough to fit
+between the padded edges. An item larger than the viewport stays in place when
+it already covers that space. A completely offscreen item moves to the padded
+leading edge, subject to the content bounds. A patterned section with a pinned
+heading makes room for the heading when revealing a body tile. A focused row that stays visible
+keeps its focused control.
+
+```java
+listView.scrollToPosition(42);
+```
+
+A request can precede the first layout when the adapter already has items.
+Finite collections clamp the index and circular collections wrap it. The last
+request wins. Pending targets follow granular edits or stable identity on a
+refresh. Removing the item or replacing its adapter cancels the request.
+Empty collections and passive parallax backgrounds ignore it. In the sample,
+open **Go to print** and choose **Reveal now**. A RecyclerView already exposes
+its own `scrollToPosition`; the optional pattern layout manager places the
+requested tile at the leading edge within the available scroll range.
+
+With
 `parchment_snapToPosition` enabled, `setSelection` jumps to the cell holding
 the requested item at the next layout and selects it without animation. With
 snapping disabled, it selects the item if its view is already drawn. On a finite list the requested position is clamped to the
@@ -817,10 +857,11 @@ For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero` or `multiBro
 | `parchment_orientation` | `horizontal` or `vertical` | Scroll direction |
 | `parchment_cellSpacing` | dimension | Space between cells; outer padding comes from `android:padding*` |
 | `parchment_isCircularScroll` | boolean | Wrap from the last item back to the first |
+| `parchment_alignCircularItems` | boolean | Use the configured snap position or a custom reading line in a circular collection. Defaults to false. |
 | `parchment_snapToPosition` | boolean | Settle on a cell after a scroll or fling |
 | `parchment_snapPosition` | `center`, `start`, `end`, `onScreen` | Where a cell settles |
 | `parchment_selectOnSnap` | boolean | Fire `OnItemSelectedListener` when a snap completes |
-| `parchment_selectWhileScrolling` | boolean | Follow the nearest item while moving under start, center, or end snap. Circular scrolling uses onScreen and keeps the explicit selection. |
+| `parchment_selectWhileScrolling` | boolean | Follow the nearest item while moving under start, center, or end snap. Default circular scrolling uses onScreen and keeps the explicit selection. |
 | `parchment_scrollWithinContent` | boolean | Keep the content inside the view: the first cell stops at the start edge and the last at the end edge; see Snapping |
 | `parchment_isViewPager` | boolean | One page per gesture, ViewPager style |
 | `parchment_viewPagerInterval` | integer, or `viewport` | How far one ViewPager gesture pages. `viewport` (or `0`, or unset, the default) advances every cell that fits the viewport whole; `N` advances exactly N cells. Values below zero are read as `viewport` |
@@ -931,13 +972,28 @@ including when the tapped or selected tile starts inside that group. An extreme
 offset leaves at least one pixel of a nonempty target in the padded viewport.
 `parchment_scrollWithinContent` also applies the content bounds and keeps an
 underfilled strip wholly inside the viewport. Pass `null` to return to the configured snap
-rule. Circular hosts keep their circular behavior. A paired foreground with
+rule. Circular hosts accept a custom line when `parchment_alignCircularItems` is enabled. A paired foreground with
 `ParallaxOptions.Alignment.SNAP` projects these fractions into each plane's own
 viewport. The explicit paired alignments use their own reading lines.
 
 
-`parchment_selectOnSnap` selects the cell a snap lands on. Under `onScreen`, which
-circular scrolling forces, every cell fully inside the view is at the snap
+For a circular gallery that settles its first and last prints on the same
+padded center line, use the settings from the **Circular scroll** example.
+
+```xml
+parchment:parchment_isCircularScroll="true"
+parchment:parchment_alignCircularItems="true"
+parchment:parchment_snapToPosition="true"
+parchment:parchment_snapPosition="center"
+```
+
+With the opt-in, `start`, `center`, `end`, or a custom `SnapAlignment`
+applies across the seam. Selections, item IDs and accessibility rows refer to
+the original finite adapter. A short collection can leave space at the edges.
+The default circular behavior uses the minimum movement to reveal the item.
+
+`parchment_selectOnSnap` selects the cell a snap lands on. Under `onScreen`,
+every cell fully inside the view is at the snap
 position, so a stop selects only when one cell alone is there: the cell pushed
 against an end, or the only cell that fits the view. A tap's selection otherwise
 stands.

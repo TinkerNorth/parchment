@@ -29,7 +29,10 @@ final class CollectionAccessibility {
         final long line = mLayout.getCollectionLine(cell);
         final long row = (mLayout.isVerticalScroll() ? line : 0) + mBounds.top;
         final long column = (mLayout.isVerticalScroll() ? 0 : line) + mBounds.left;
-        final boolean selected = position == mView.getSelectedItemPosition();
+        final boolean selected =
+                mView.isMultiSelectEnabled()
+                        ? mView.isItemChecked(position)
+                        : position == mView.getSelectedItemPosition();
         final boolean heading = mLayout.isCollectionHeading(position);
         if (heading && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.setHeading(true);
         info.setCollectionItemInfo(
@@ -48,7 +51,12 @@ final class CollectionAccessibility {
         final int breadth = cells == 0 ? 0 : mLayout.getCollectionBreadth();
         final boolean vertical = mLayout.isVerticalScroll();
         info.setCollectionInfo(
-                collectionInfo(vertical ? length : breadth, vertical ? breadth : length));
+                collectionInfo(
+                        vertical ? length : breadth,
+                        vertical ? breadth : length,
+                        mView.isMultiSelectEnabled()
+                                ? CollectionInfo.SELECTION_MODE_MULTIPLE
+                                : CollectionInfo.SELECTION_MODE_SINGLE));
         final boolean forward = mView.isEnabled() && mLayout.canScrollForInput(1);
         final boolean backward = mView.isEnabled() && mLayout.canScrollForInput(-1);
         info.setScrollable(forward || backward);
@@ -107,11 +115,12 @@ final class CollectionAccessibility {
     }
 
     @SuppressWarnings("deprecation") // API 21–29 expose only the pooled factory.
-    private static CollectionInfo collectionInfo(final int rows, final int columns) {
+    private static CollectionInfo collectionInfo(
+            final int rows, final int columns, final int mode) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return new CollectionInfo(rows, columns, false, CollectionInfo.SELECTION_MODE_SINGLE);
+            return new CollectionInfo(rows, columns, false, mode);
         }
-        return CollectionInfo.obtain(rows, columns, false, CollectionInfo.SELECTION_MODE_SINGLE);
+        return CollectionInfo.obtain(rows, columns, false, mode);
     }
 
     private static int bounded(final long coordinate) {

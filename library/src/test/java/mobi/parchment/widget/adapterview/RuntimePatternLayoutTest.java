@@ -156,6 +156,23 @@ public final class RuntimePatternLayoutTest {
     }
 
     @Test
+    public void anExplicitRevealDuringReflowUsesTheNewTileInsetAndKeepsSelection() {
+        for (final boolean revealFirst : new boolean[] {true, false}) {
+            mount(true, false, false);
+            positionAndFocus();
+            mGrid.setSelection(10);
+            if (revealFirst) mGrid.scrollToPosition(65);
+            change(mosaic());
+            if (!revealFirst) mGrid.scrollToPosition(65);
+            layout(120, 180);
+            assertEquals(0, edge(65));
+            assertEquals(110, mGrid.getSelectedItemId());
+            layout(120, 180);
+            assertEquals(0, edge(65));
+        }
+    }
+
+    @Test
     public void anExplicitSelectionJumpDuringAPolicySwitchWinsOverTheOldVisibleFocus() {
         mount(true, false, true);
         host().scrollForInput(-1217);

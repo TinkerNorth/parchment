@@ -187,11 +187,11 @@ public final class DemoActivity extends Activity {
     protected void onSaveInstanceState(final Bundle outState) {
         super.onSaveInstanceState(outState);
         if (mFieldNotes != null) outState.putBundle(STATE_FIELD_NOTES, mFieldNotes.saveState());
+        if (mGallerySections != null)
+            outState.putBoolean(STATE_CONTACT_SHEET, mGallerySections.usesContactSheet());
         if (mSnapLine != null) outState.putBoolean(STATE_READING_LINE, mSnapLine.mQuarter);
         if (mCoastalCarousel != null)
             outState.putBoolean(STATE_MULTI_BROWSE, mCoastalCarousel.multiBrowse());
-        if (mGallerySections != null)
-            outState.putBoolean(STATE_CONTACT_SHEET, mGallerySections.usesContactSheet());
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
             outState.putBoolean(STATE_EXTRA_AUTUMN_PRINT, mChapterPrints.hasExtraPrint());
@@ -226,6 +226,8 @@ public final class DemoActivity extends Activity {
             final PlaygroundOptions options, final Preset preset) {
         final ViewGroup container = findViewById(R.id.demo_container);
         final Context themedContext = PlaygroundTheme.contextFor(this, options);
+        if (preset == Preset.circularScroll)
+            themedContext.getTheme().applyStyle(R.style.Playground_AlignedLoop, true);
         final LayoutInflater inflater = LayoutInflater.from(themedContext);
         final ViewKind viewKind = options.getViewKind();
         final int layout =
@@ -349,6 +351,7 @@ public final class DemoActivity extends Activity {
                                         : R.string.coastal_go_to)
                         .setView(content)
                         .setPositiveButton(R.string.demo_scroll, null)
+                        .setNeutralButton(R.string.demo_reveal, null)
                         .setNegativeButton(R.string.demo_close, null)
                         .create();
         dialog.setOnShowListener(new GoToPlate(dialog, view, positionView));
@@ -411,6 +414,7 @@ public final class DemoActivity extends Activity {
                     mInput.getResources()
                             .getString(R.string.demo_position_range, mView.getCount() - 1));
             mDialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(this);
+            mDialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(this);
         }
 
         @Override
@@ -423,7 +427,11 @@ public final class DemoActivity extends Activity {
                                 .getString(R.string.demo_position_range, lastPosition));
                 return;
             }
-            mView.smoothScrollToPosition(position);
+            if (button == mDialog.getButton(DialogInterface.BUTTON_NEUTRAL)) {
+                mView.scrollToPosition(position);
+            } else {
+                mView.smoothScrollToPosition(position);
+            }
             mDialog.dismiss();
         }
 

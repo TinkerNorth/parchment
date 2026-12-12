@@ -59,6 +59,17 @@ public class DemoScrollToTest {
                                 quarter ? R.string.snap_use_center : R.string.snap_use_quarter));
         final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(activity);
         view.setSelection(6);
+        layoutAtCurrentSize(view);
+        final int viewWidth = view.getWidth();
+        final View tile = view.getSelectedView();
+        final int padded = viewWidth - view.getPaddingLeft() - view.getPaddingRight();
+        assertThat(tile.getLeft())
+                .isEqualTo(
+                        view.getPaddingLeft()
+                                + (int) ((quarter ? .25 : .5) * padded - .5 * tile.getWidth()));
+    }
+
+    private static void layoutAtCurrentSize(final View view) {
         final int viewWidth = view.getWidth();
         final int viewHeight = view.getHeight();
         final int width = View.MeasureSpec.makeMeasureSpec(viewWidth, View.MeasureSpec.EXACTLY);
@@ -66,12 +77,29 @@ public class DemoScrollToTest {
         view.forceLayout();
         view.measure(width, height);
         view.layout(0, 0, viewWidth, viewHeight);
-        final View tile = view.getSelectedView();
-        final int padded = viewWidth - view.getPaddingLeft() - view.getPaddingRight();
-        assertThat(tile.getLeft())
-                .isEqualTo(
-                        view.getPaddingLeft()
-                                + (int) ((quarter ? .25 : .5) * padded - .5 * tile.getWidth()));
+    }
+
+    @Test
+    public void circularPrintsCenterTheRealLastAndFirstCardsAndOfferTheirXml() {
+        final DemoActivity activity = demo(Preset.circularScroll);
+        final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(activity);
+        final int count = view.getAdapter().getCount();
+        for (final int requested : new int[] {count - 1, count}) {
+            view.setSelection(requested);
+            layoutAtCurrentSize(view);
+            assertThat(view.getSelectedItemPosition()).isEqualTo(requested % count);
+            final View card = view.getSelectedView();
+            assertThat(card).isNotNull();
+            final int available = view.getWidth() - view.getPaddingLeft() - view.getPaddingRight();
+            assertThat(card.getLeft())
+                    .isEqualTo(view.getPaddingLeft() + (available - card.getWidth()) / 2);
+        }
+        assertThat(
+                        mobi.parchment.playground.PlaygroundXml.of(
+                                Preset.circularScroll.getOptions(),
+                                activity.getResources(),
+                                Preset.circularScroll))
+                .contains("parchment:parchment_alignCircularItems=\"true\"");
     }
 
     @Test
@@ -96,6 +124,28 @@ public class DemoScrollToTest {
         idleMainLooper();
 
         assertThat(startOf(view, A_LATER_POSITION)).isEqualTo(view.getPaddingLeft());
+    }
+
+    @Test
+    public void revealingALaterPrintSkipsAnimationAndPreservesSelection() {
+        final DemoActivity activity = demo(Preset.listView);
+        final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(activity);
+        final int selected = view.getSelectedItemPosition();
+        openScrollTo(activity);
+        final AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        final EditText input = dialog.findViewById(R.id.demo_scroll_to_position);
+        input.setText(Integer.toString(A_LATER_POSITION));
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+        view.forceLayout();
+        final int width =
+                View.MeasureSpec.makeMeasureSpec(view.getWidth(), View.MeasureSpec.EXACTLY);
+        final int height =
+                View.MeasureSpec.makeMeasureSpec(view.getHeight(), View.MeasureSpec.EXACTLY);
+        view.measure(width, height);
+        view.layout(view.getLeft(), view.getTop(), view.getRight(), view.getBottom());
+        assertThat(startOf(view, A_LATER_POSITION)).isEqualTo(view.getPaddingLeft());
+        assertThat(view.getSelectedItemPosition()).isEqualTo(selected);
+        assertThat(dialog.isShowing()).isFalse();
     }
 
     @Test
