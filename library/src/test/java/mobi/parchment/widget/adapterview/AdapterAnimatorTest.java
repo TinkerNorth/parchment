@@ -4,8 +4,10 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -942,7 +944,8 @@ public class AdapterAnimatorTest {
                 null,
                 new TestAdapter(),
                 REFUSES_EVERY_FRAME);
-        mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
+        final List<ScrollCompletion.Outcome> outcomes = new ArrayList<>();
+        assertThat(mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL, outcomes::add)).isTrue();
         assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.seekingTo);
 
         ShadowSystemClock.advanceBy(Duration.ofMillis(ONE_FRAME));
@@ -950,6 +953,9 @@ public class AdapterAnimatorTest {
 
         assertThat(mAdapterAnimator.getState()).isNotEqualTo(AdapterAnimator.State.seekingTo);
         runToRest();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(mLayoutManager.getViewForPosition(SEVENTH_CELL)).isNull();
+        assertThat(outcomes).containsExactly(ScrollCompletion.Outcome.INTERRUPTED);
     }
 
     @Test

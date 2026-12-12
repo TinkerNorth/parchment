@@ -339,7 +339,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final boolean hasAScrollTarget = mLayoutManagerBridge.hasAScrollTarget();
         if (!isCurrentItemCommand(command)) return;
         if (!hasAScrollTarget) {
-            setState(State.notMoving);
+            interruptUnreachedSeek();
             return;
         }
 
@@ -356,7 +356,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final boolean nothingMoved = mLayoutManagerBridge.getFrameDisplacement() == 0;
         final boolean theLayoutRefusedTheFrame = theSeekMoved && nothingMoved;
         if (theLayoutRefusedTheFrame) {
-            setState(State.notMoving);
+            interruptUnreachedSeek();
             return;
         }
 
@@ -364,6 +364,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final int remainingDistance = mScrollAnimator.getRemainingDistance();
         final boolean theRunwayIsShort = remainingDistance < runway;
         if (theRunwayIsShort) seekTheTarget();
+    }
+
+    private void interruptUnreachedSeek() {
+        cancelItemSeek(ScrollCompletion.Outcome.INTERRUPTED);
+        setState(State.notMoving);
     }
 
     public Animation getAnimation() {

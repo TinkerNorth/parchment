@@ -599,7 +599,7 @@ Pass a `ScrollCompletion` to `view.smoothScrollToPosition(position, completion)`
 | Outcome | When it is reported |
 | --- | --- |
 | `COMPLETED` | The seek reached its resting position, including a constrained finite edge. |
-| `INTERRUPTED` | Touch, an explicit stop, detachment or adapter replacement interrupted the seek. |
+| `INTERRUPTED` | Touch, an explicit stop, detachment, adapter replacement or a layout unable to advance interrupted the seek. |
 | `REPLACED` | A newer scroll command took ownership. |
 | `TARGET_REMOVED` | The adapter removed the target before the request could arrive. |
 

@@ -8,7 +8,7 @@ public interface ScrollCompletion {
     enum Outcome {
         /** The target reached its resting location. */
         COMPLETED,
-        /** An input gesture, stop, detachment, or adapter replacement ended the motion. */
+        /** The host stopped before the target arrived, including a layout unable to advance. */
         INTERRUPTED,
         /** The host accepted a newer scroll command. */
         REPLACED,
