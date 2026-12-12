@@ -35,7 +35,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 OnClickListener,
                 OnSelectedListener,
                 AdapterViewHandler,
-                AnimationFrameScheduler {
+                AnimationFrameScheduler,
+                ViewportObservers.Source {
 
     /** A drawable finite content origin is unavailable. Valid pixel offsets can be negative. */
     public static final long UNKNOWN_SCROLL_OFFSET = Long.MIN_VALUE;
@@ -51,6 +52,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private AdapterViewInitializer<Cell> mAdapterViewInitializer;
 
     private final AnimationFrameRunnable mAnimationFrameRunnable = new AnimationFrameRunnable(this);
+    private ViewportObservers mViewportObservers;
+    private ViewportState mViewportState = ViewportState.EMPTY;
     private ScrollItemState mItemState = ScrollItemState.EMPTY;
     private int mLastSettledItem = INVALID_POSITION;
     private boolean mHasScrollLayout;
@@ -425,6 +428,59 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return adapter.getItemId(selectedPosition);
     }
 
+    /** A snapshot of the committed padded viewport, visible endpoints and motion. */
+    @Override
+    public ViewportState getViewportState() {
+        if (mPassive || !isAttachedToWindow() || !isLaidOut() || isLayoutRequested())
+            return ViewportState.EMPTY;
+        final LayoutManager<Cell> layout = sceneLayout();
+        final int generation = layout.bindingGeneration();
+        final int count = getCount();
+        if (generation != layout.bindingGeneration()) return ViewportState.EMPTY;
+        final int first = count == 0 ? INVALID_POSITION : layout.getFirstVisibleAdapterPosition();
+        final int last = count == 0 ? INVALID_POSITION : layout.getLastVisibleAdapterPosition();
+        final View leading = first < 0 ? null : layout.getViewForPosition(first);
+        final boolean vertical = layout.isVerticalScroll();
+        final int edge;
+        if (leading == null) edge = 0;
+        else if (vertical) edge = leading.getTop() - getPaddingTop();
+        else edge = leading.getLeft() - getPaddingLeft();
+        final long offset = count == 0 ? UNKNOWN_SCROLL_OFFSET : layout.exactScrollOffset();
+        final int width = Math.max(0, getWidth() - getPaddingLeft() - getPaddingRight());
+        final int height = Math.max(0, getHeight() - getPaddingTop() - getPaddingBottom());
+        final ScrollState motion =
+                ScrollState.from(mAdapterViewInitializer.getChildTouchListener().getState());
+        if (isLayoutRequested() || generation != layout.bindingGeneration())
+            return ViewportState.EMPTY;
+        mViewportState =
+                ViewportState.capture(
+                        mViewportState,
+                        first,
+                        last,
+                        edge,
+                        count,
+                        width,
+                        height,
+                        offset,
+                        vertical,
+                        motion);
+        return mViewportState;
+    }
+
+    public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
+        if (listener == null) return;
+        if (mViewportObservers == null) mViewportObservers = new ViewportObservers(this);
+        mViewportObservers.add(this, listener);
+    }
+
+    public void removeOnViewportChangedListener(final OnViewportChangedListener listener) {
+        if (mViewportObservers != null) mViewportObservers.remove(listener);
+    }
+
+    private void viewportChanged() {
+        if (mViewportObservers != null) mViewportObservers.changed(this);
+    }
+
     /** Returns the viewport item, active motion target and last item committed at rest. */
     public ScrollItemState getScrollItemState() {
         if (!mHasScrollLayout || mPassive) return ScrollItemState.EMPTY;
@@ -441,6 +497,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void commitScrollItems(final ScrollState state) {
+        viewportChanged();
         mHasScrollLayout = !mPassive && getChildCount() != 0;
         if (state == ScrollState.idle)
             mLastSettledItem =
@@ -448,6 +505,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void clearScrollItems() {
+        viewportChanged();
         mLastSettledItem = INVALID_POSITION;
         mHasScrollLayout = false;
     }
@@ -571,6 +629,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment, completion);
         if (accepted) {
             mNestedDrag.stopFling();
+            viewportChanged();
             mScrollListenerDispatcher.dispatchItems(this);
         }
         return accepted;
@@ -588,6 +647,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (accepted) {
             mAdapterViewInitializer.getLayoutManager().cancelReveal();
             mNestedDrag.stopFling();
+            viewportChanged();
             mScrollListenerDispatcher.dispatchItems(this);
         }
         return accepted;
@@ -986,6 +1046,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
         childTouchListener.requestFrameForUndispatchedScrollState();
+    }
+
+    /** Registers an independent scroll listener. Repeated registration is idempotent. */
+    public void addOnScrollListener(final OnScrollListener listener) {
+        mScrollListenerDispatcher.add(listener);
+        mAdapterViewInitializer.getChildTouchListener().requestFrameForUndispatchedScrollState();
+    }
+
+    /** Removes the independent registration for this listener. */
+    public void removeOnScrollListener(final OnScrollListener listener) {
+        mScrollListenerDispatcher.remove(listener);
     }
 
     @Override

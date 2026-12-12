@@ -678,7 +678,7 @@ scrubber.setSections(Arrays.asList(
         new SectionScrubber.Section(12, "Winter", firstWinterPrint)));
 ```
 
-For AndroidX, call the pattern manager’s `scrollToPositionWithOffset` in the listener. Feed the first visible adapter position to `scrubber.showPosition(position)` from the screen’s scroll observer to keep the thumb in sync. This updates the indicator without requesting movement or selection. `scrubToKey(key)` requests the current opening of an available chapter and reports whether it dispatched a jump. The host’s finite bounds still constrain the final offset.
+For AndroidX, call the pattern manager’s `scrollToPositionWithOffset` in the listener. Register an independent listener with `addOnViewportChangedListener` and pass `state.getFirstVisiblePosition()` to `scrubber.showPosition` to keep the thumb in sync with the committed layout. This updates the indicator without requesting movement or selection. `scrubToKey(key)` requests the current opening of an available chapter and reports whether it dispatched a jump. The host’s finite bounds still constrain the final offset.
 
 Keys must be unique across all entries. List populated chapters in increasing order of first position. A first position of `-1` marks an empty chapter. During a drag the thumb keeps the chapter order under the finger and resolves each stable key against the latest snapshot. If the active opening moves, the listener receives its new position. A removed or empty chapter receives no further requests. An empty snapshot disables the control when the active gesture ends. Disabling or detaching the scrubber cancels the drag immediately.
 
@@ -719,6 +719,20 @@ set the resulting target position on an AndroidX `LinearSmoothScroller`, and
 start it through the layout manager. Its `calculateDtToFit` hook can align the
 cell to a padded reading line. Re-resolve the ID after adapter mutations if
 the request should follow the same item.
+
+## Independent viewport observers
+
+Register each component with `addOnViewportChangedListener(listener)` on a native collection or a patterned RecyclerView layout manager. Remove that instance with `removeOnViewportChangedListener(listener)` when the component stops observing. Registrations use object identity. Registering the same listener twice delivers one callback.
+
+Each listener receives the current `ViewportState` on the main looper, then receives distinct snapshots after layout or motion. Changes within one looper turn can coalesce. The callback runs outside layout and may change its own registration or issue a scroll request. Read `getViewportState()` for the same immutable value on demand.
+
+- `getWidthPixels()` and `getHeightPixels()` measure the space inside the host padding. A size change can produce a callback while the gallery is at rest.
+- `getFirstVisiblePosition()` and `getLastVisiblePosition()` give layout endpoints. A circular list can wrap from the final position to zero. A patterned group can span several positions, including tiles outside the clipped area.
+- `getFirstVisibleEdgePixels()` gives the first item's physical top or left edge measured from the start padding. A partly clipped item can have a negative edge.
+- `getItemCount()`, `isVertical()`, `getScrollState()` and `getScrollOffsetPixels()` report the collection size, axis, motion and signed offset. The exact offset uses `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` when the layout cannot determine its pixel origin.
+- An unavailable layout yields `ViewportState.EMPTY`. A laid-out empty collection retains its viewport dimensions and has endpoint positions of −1.
+
+Native views also support independent synchronous displacement and motion events. Use `addOnScrollListener(listener)` and `removeOnScrollListener(listener)`. The existing `setOnScrollListener(listener)` still replaces the primary listener. A listener registered both ways receives one event until both registrations end. On AndroidX use RecyclerView’s existing additive scroll listeners. The **Scroll listener** catalog example lets you pause the visible range while its displacement readout continues updating.
 
 ## Scroll listener
 

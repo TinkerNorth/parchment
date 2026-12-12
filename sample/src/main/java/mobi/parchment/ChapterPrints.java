@@ -11,13 +11,11 @@ import android.widget.Button;
 import android.widget.TextView;
 import java.util.Arrays;
 import mobi.parchment.sample.R;
-import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.IncrementalAdapter;
-import mobi.parchment.widget.adapterview.OnScrollListener;
-import mobi.parchment.widget.adapterview.ScrollItemState;
-import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.SectionScrubber;
 import mobi.parchment.widget.adapterview.SnapAlignment;
+import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
 final class ChapterPrints extends IncrementalAdapter
@@ -37,7 +35,7 @@ final class ChapterPrints extends IncrementalAdapter
     }
 
     private static final class ChapterNavigation
-            implements SectionScrubber.OnSectionScrubListener, OnScrollListener {
+            implements SectionScrubber.OnSectionScrubListener, OnViewportChangedListener {
         private static final long AUTUMN_KEY = 9;
         private static final long WINTER_KEY = 12;
         private final GridPatternView<?> mGrid;
@@ -47,7 +45,7 @@ final class ChapterPrints extends IncrementalAdapter
             mGrid = grid;
             mScrubber = scrubber;
             mScrubber.setOnSectionScrubListener(this);
-            mGrid.setOnScrollListener(this);
+            mGrid.addOnViewportChangedListener(this);
         }
 
         void update(final int winterStart) {
@@ -68,19 +66,9 @@ final class ChapterPrints extends IncrementalAdapter
         }
 
         @Override
-        public void onScrollItemsChanged(
-                final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
-            mScrubber.showPosition(view.getFirstVisiblePosition());
+        public void onViewportChanged(final View host, final ViewportState state) {
+            mScrubber.showPosition(state.getFirstVisiblePosition());
         }
-
-        @Override
-        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
-            mScrubber.showPosition(view.getFirstVisiblePosition());
-        }
-
-        @Override
-        public void onScrollStateChanged(
-                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
     }
 
     ChapterPrints(final CoastAdapter prints, final GridPatternView<?> grid, final boolean extra) {

@@ -70,6 +70,21 @@ public final class ReverseOrderTest {
     }
 
     @Test
+    public void viewportReportsThePhysicalEdgeAndSignedTravelInReverseOrder() {
+        final ListView<BaseAdapter> view = list(true, false);
+        final AbstractAdapterView<?, ?> host = view;
+        final ViewportState initial = host.getViewportState();
+        assertThat(initial.getFirstVisiblePosition()).isZero();
+        assertThat(initial.getFirstVisibleEdgePixels()).isEqualTo(180);
+        assertThat(host.scrollForInput(40)).isEqualTo(40);
+        final ViewportState moved = host.getViewportState();
+        assertThat(moved.getFirstVisibleEdgePixels())
+                .isEqualTo(row(view, 0).getTop() - view.getPaddingTop());
+        assertThat(moved.getScrollOffsetPixels()).isEqualTo(-40);
+        assertThat(initial.getScrollOffsetPixels()).isZero();
+    }
+
+    @Test
     public void physicalMovementFocusAndAccessibilityReachIncreasingAndDecreasingPositions() {
         final ListView<BaseAdapter> view = list(true, false);
         final AbstractAdapterView<?, ?> host = view;

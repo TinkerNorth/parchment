@@ -22,7 +22,11 @@ import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
+import mobi.parchment.widget.adapterview.OnScrollListener;
+import mobi.parchment.widget.adapterview.ScrollItemState;
+import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -364,6 +368,31 @@ public class MenuNavigationTest {
         assertThat(assertWinterLead(gallery, 5, winter).getTop())
                 .isEqualTo(gallery.getPaddingTop());
         assertThat(bar.getCurrentSection().getLabel()).isEqualTo("Winter");
+
+        final GalleryListener other = new GalleryListener();
+        gallery.setOnScrollListener(other);
+        gallery.scrollToPositionWithOffset(0, 0);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(gallery.getFirstVisiblePosition()).isZero();
+        assertThat(other.mSnapshots).isPositive();
+        assertThat(bar.getCurrentSection().getLabel()).isEqualTo("Autumn");
+    }
+
+    private static final class GalleryListener implements OnScrollListener {
+        int mSnapshots;
+
+        @Override
+        public void onScrollItemsChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+            mSnapshots++;
+        }
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {}
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
     }
 
     private static View assertWinterLead(

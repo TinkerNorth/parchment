@@ -172,12 +172,14 @@ public final class CollectionInteractionInstrumentedTest
             measure();
             final View first = manager.findViewByPosition(0);
             assertEquals(SIZE, vertical ? first.getBottom() : first.getRight());
+            final int start = vertical ? first.getTop() : first.getLeft();
             final long down = SystemClock.uptimeMillis();
             event(gallery, down, 0, MotionEvent.ACTION_DOWN, 75, vertical);
             event(gallery, down, 24, MotionEvent.ACTION_MOVE, 145, vertical);
             event(gallery, down, 38, MotionEvent.ACTION_MOVE, 155, vertical);
             final int moved = vertical ? first.getTop() : first.getLeft();
             assertTrue("forward drag, vertical=" + vertical, moved > SIZE - ITEM);
+            assertEquals(start - moved, manager.getViewportState().getScrollOffsetPixels());
             event(gallery, down, 55, MotionEvent.ACTION_MOVE, 120, vertical);
             assertEquals(moved - 35, vertical ? first.getTop() : first.getLeft());
             event(gallery, down, 65, MotionEvent.ACTION_CANCEL, 120, vertical);
@@ -211,10 +213,14 @@ public final class CollectionInteractionInstrumentedTest
             assertEquals(
                     vertical ? SIZE - 23 : SIZE - 19,
                     vertical ? first.getBottom() : first.getRight());
+            final int start = vertical ? first.getTop() : first.getLeft();
+            final int padding = vertical ? view.getPaddingTop() : view.getPaddingLeft();
+            assertEquals(start - padding, view.getViewportState().getFirstVisibleEdgePixels());
             final long down = SystemClock.uptimeMillis();
             event(view, down, 0, MotionEvent.ACTION_DOWN, 75, vertical);
             event(view, down, 20, MotionEvent.ACTION_MOVE, 150, vertical);
             final int outward = vertical ? first.getTop() : first.getLeft();
+            assertEquals(start - outward, view.getViewportState().getScrollOffsetPixels());
             event(view, down, 55, MotionEvent.ACTION_MOVE, 120, vertical);
             assertEquals(outward - 30, vertical ? first.getTop() : first.getLeft());
             event(view, down, 60, MotionEvent.ACTION_CANCEL, 120, vertical);

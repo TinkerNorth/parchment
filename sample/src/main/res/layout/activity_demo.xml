@@ -76,6 +76,12 @@
                 android:accessibilityLiveRegion="polite"
                 android:visibility="gone" />
             <TextView
+                android:id="@+id/demo_visible_range"
+                style="@style/SuiteCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+            <TextView
                 android:id="@+id/demo_status"
                 style="@style/SuiteCaption"
                 android:layout_width="match_parent"

@@ -12,6 +12,7 @@ All notable changes to Parchment, newest first. The format follows
 - Native collections and the patterned AndroidX layout manager can report one terminal outcome for each accepted animated scroll. The sample’s **Go to print** action displays the result of its request.
 - Consumer instrumentation tests can seek a stable item, wait for a collection to settle and assert continuous tile visibility. [Espresso actions](docs/TESTING.md)
 
+- Native collections support additive scroll listeners. Native and patterned RecyclerView hosts report immutable viewport snapshots to independent observers, including changes from layout and resize.
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.
 - Added opt-in logical horizontal coordinates, focus navigation and snap alignment to the native collection views and AndroidX pattern manager.
