@@ -51,7 +51,7 @@ jobs:
         run: bash scripts/codeql-build.sh
 
       - name: Compile the Compose consumer for analysis
-        run: ./gradlew --no-configuration-cache --no-build-cache -p examples/compose clean compileDebugKotlin
+        run: scripts/gradle-with-maven-retry.sh --no-configuration-cache --no-build-cache -p examples/compose clean compileDebugKotlin
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
