@@ -8,6 +8,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.Parcelable;
@@ -39,6 +40,7 @@ import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -60,6 +62,156 @@ public final class PatternLayoutManagerTest {
     private final Rows mRows = new Rows();
     private final RecyclerView mView = new RecyclerView(mActivity);
     private PatternLayoutManager mLayout;
+
+    @Test
+    public void tvLineFollowsTheFocusedButtonInsideAHorizontalPattern() {
+        final View focused = mountFocusButtons();
+        assertThat(focused.requestFocusFromTouch()).isTrue();
+        mLayout.setFocusAlignment(new SnapAlignment(.5, .5, 4));
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertThat(focusedLeft(focused)).isEqualTo(5 + 100 - 10 + 4);
+    }
+
+    @Test
+    public void aKeyboardMoveDuringRecyclerSettlingAlignsTheButtonWhenMotionEnds() {
+        final View focused = focusDuringSettling(null);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertThat(focusedLeft(focused)).isEqualTo(5 + 100 - 10 + 4);
+    }
+
+    @Test
+    public void clearingTheKeyboardLineWhileSettlingFinishesTheOriginalPixelScroll() {
+        final View focused = focusDuringSettling(new ClearKeyboardLine());
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertThat(focusedLeft(focused)).isEqualTo(5 + 67 - 40);
+    }
+
+    @Test
+    public void explicitTilePlacementWinsOverDeferredKeyboardAlignmentDuringResize() {
+        final View focused = focusDuringSettling(new PlaceTile());
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertThat(focusedLeft(focused)).isEqualTo(5 + 67);
+    }
+
+    @Test
+    public void anotherPixelScrollFromIdleReplacesTheDeferredKeyboardLine() {
+        final View focused = focusDuringSettling(null);
+        mView.addOnScrollListener(new ScrollAgain());
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertThat(focusedLeft(focused)).isEqualTo(5 + 67 - 40 + 15);
+    }
+
+    private static final class ScrollAgain extends RecyclerView.OnScrollListener {
+        @Override
+        public void onScrollStateChanged(final RecyclerView view, final int state) {
+            if (state != RecyclerView.SCROLL_STATE_IDLE) return;
+            view.removeOnScrollListener(this);
+            view.smoothScrollBy(-15, 0, null, 200);
+        }
+    }
+
+    private final class ClearKeyboardLine implements Runnable {
+        @Override
+        public void run() {
+            assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_SETTLING);
+            mLayout.setFocusAlignment(null);
+        }
+    }
+
+    private final class PlaceTile implements Runnable {
+        @Override
+        public void run() {
+            assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_SETTLING);
+            mView.setLayoutParams(new FrameLayout.LayoutParams(252, 112));
+            mLayout.scrollToPositionWithOffset(12, 0);
+            mView.stopScroll();
+        }
+    }
+
+    private View focusDuringSettling(final Runnable nextFrame) {
+        final View focused = mountFocusButtons();
+        mLayout.setFocusAlignment(new SnapAlignment(.5, .5, 4));
+        mView.addOnScrollListener(new MoveFocus(focused, nextFrame));
+        mView.smoothScrollBy(40, 0, null, 400);
+        assertThat(mView.findFocus()).isSameAs(focused);
+        return focused;
+    }
+
+    private static final class MoveFocus extends RecyclerView.OnScrollListener {
+        private final View mFocused;
+        private final Runnable mNextFrame;
+
+        MoveFocus(final View focused, final Runnable nextFrame) {
+            mFocused = focused;
+            mNextFrame = nextFrame;
+        }
+
+        @Override
+        public void onScrollStateChanged(final RecyclerView view, final int state) {
+            assertThat(state).isEqualTo(RecyclerView.SCROLL_STATE_SETTLING);
+            view.removeOnScrollListener(this);
+            assertThat(mFocused.requestFocusFromTouch()).isTrue();
+            if (mNextFrame != null) view.postOnAnimation(mNextFrame);
+        }
+    }
+
+    private View mountFocusButtons() {
+        mLayout = single(false);
+        mount(false, new FocusButtons());
+        mView.setLayoutParams(new FrameLayout.LayoutParams(212, 112));
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        mLayout.scrollToPositionWithOffset(12, 0);
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        return mLayout.findViewByPosition(12).findViewById(321);
+    }
+
+    private int focusedLeft(final View focused) {
+        assertThat(mView.findFocus()).isSameAs(focused);
+        final Rect bounds = new Rect();
+        focused.getDrawingRect(bounds);
+        mView.offsetDescendantRectToMyCoords(focused, bounds);
+        return bounds.left;
+    }
+
+    @Test
+    public void anExplicitChapterMoveRetainsItsHeadingAfterPendingKeyboardAlignment() {
+        final HeadingRows first = new HeadingRows(9);
+        final HeadingRows second = new HeadingRows(9);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        final Button original = mLayout.findViewByPosition(0).findViewById(android.R.id.button1);
+        assertThat(original.requestFocusFromTouch()).isTrue();
+        mLayout.setFocusAlignment(new SnapAlignment(.75, .5));
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        layout(196, 172);
+        final long arrival = mLayout.getScrollOffsetPixels();
+        assertThat(arrival).isPositive();
+        assertThat(mLayout.findViewByPosition(9).getTop()).isEqualTo(7);
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo(arrival);
+        assertThat(mLayout.findViewByPosition(9).getTop()).isEqualTo(7);
+        assertThat(advertises(mobi.parchment.R.id.parchment_previous_chapter)).isTrue();
+    }
+
+    private static final class FocusButtons extends Rows {
+        @Override
+        public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
+            final android.widget.FrameLayout row =
+                    new android.widget.FrameLayout(parent.getContext());
+            final android.widget.Button button = new android.widget.Button(parent.getContext());
+            button.setId(321);
+            button.setFocusableInTouchMode(true);
+            final android.widget.FrameLayout.LayoutParams placement =
+                    new android.widget.FrameLayout.LayoutParams(20, 40);
+            placement.leftMargin = 67;
+            row.addView(button, placement);
+            return new Holder(row);
+        }
+    }
 
     @Test
     public void aLiveHorizontalDirectionChangeInterruptsAnOldRequestAndAllowsANewArrival() {

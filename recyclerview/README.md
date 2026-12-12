@@ -72,9 +72,15 @@ a saved visible tile, or up to two tiles on the starting row or column.
 AndroidX schedules prefetch and uses the host's view cache and recycled view
 pool. Call `layoutManager.setItemPrefetchEnabled(false)` to disable it.
 
-Horizontal coordinates follow the physical left edge and increase to the right,
-including in RTL layouts. Vertical patterns increase downwards. The module
-supports finite data and nonnegative spacing. It uses AndroidX focus search,
+By default, pattern groups run rightward on horizontal shelves, including in RTL,
+and downward on vertical collections. Call `setUseLogicalDirection(true)` to
+start a horizontal RTL pattern at the padded right edge and run groups leftward.
+`setReverseLayout(true)` reverses the group order on either axis. D-pad arrows
+move focus toward the pressed direction. Use `setFocusAlignment` to place the
+focused control on a reading line. Signed pixel placement still measures from
+the padded top or left, and positive scroll deltas reveal content down or right.
+
+The module supports finite data and nonnegative spacing. It uses AndroidX focus search,
 reports logical row and column spans for accessibility, and accepts standard
 RecyclerView adapters, including ListAdapter and ConcatAdapter.
 

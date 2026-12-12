@@ -22,9 +22,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import mobi.parchment.widget.adapterview.FocusKeylineController;
 import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.ViewportObservers;
 import mobi.parchment.widget.adapterview.ViewportState;
 
@@ -77,6 +79,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private Integer mPendingEdge;
     private long mItemVersion;
     private PatternScrollRequest mScrollRequest;
+    private FocusKeylineController mFocusKeyline;
+    private boolean mFocusAwaitingIdle;
     private ViewportObservers mViewportObservers;
     private ViewportState mViewportState = ViewportState.EMPTY;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
@@ -229,6 +233,65 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mUseLogicalDirection = enabled;
         mCommittedScenes = null;
         requestLayout();
+    }
+
+    /**
+     * Aligns the actual keyboard-focused descendant on the padded scroll axis. Null clears the
+     * line.
+     */
+    public void setFocusAlignment(final SnapAlignment alignment) {
+        cancelFocusAlignment();
+        mFocusKeyline = alignment == null ? null : new PatternFocusKeyline(this, alignment);
+        if (mFocusKeyline != null) mFocusKeyline.request(mHost.get());
+    }
+
+    private void cancelFocusAlignment() {
+        mFocusAwaitingIdle = false;
+        if (mFocusKeyline != null) mFocusKeyline.cancel();
+    }
+
+    @Override
+    public boolean onRequestChildFocus(
+            final RecyclerView parent,
+            final RecyclerView.State state,
+            final View child,
+            final View focused) {
+        if (mFocusKeyline == null || focused == null || parent.isInTouchMode())
+            return super.onRequestChildFocus(parent, state, child, focused);
+        mFocusKeyline.request(parent);
+        return true;
+    }
+
+    private static final class PatternFocusKeyline extends FocusKeylineController {
+        private final PatternLayoutManager mLayout;
+
+        PatternFocusKeyline(final PatternLayoutManager layout, final SnapAlignment alignment) {
+            super(alignment);
+            mLayout = layout;
+        }
+
+        @Override
+        protected int distance(final ViewGroup host, final View focused) {
+            final RecyclerView view = (RecyclerView) host;
+            if (view.getLayoutManager() != mLayout) return 0;
+            final int state = view.getScrollState();
+            if (state != RecyclerView.SCROLL_STATE_IDLE) {
+                // RecyclerView can still be revealing a child when the next D-pad event arrives.
+                mLayout.mFocusAwaitingIdle =
+                        state == RecyclerView.SCROLL_STATE_SETTLING && !mLayout.isSmoothScrolling();
+                return 0;
+            }
+            final boolean rtl =
+                    mLayout.mUseLogicalDirection
+                            && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            return distance(host, focused, mLayout.mVertical, rtl);
+        }
+
+        @Override
+        protected void scroll(final ViewGroup host, final int distance) {
+            if (mLayout.mVertical) host.scrollBy(0, distance);
+            else host.scrollBy(distance, 0);
+        }
     }
 
     /** Places increasing adapter positions toward the physical top or left. */
@@ -400,6 +463,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mChapterAccessibility.clear();
         mItemAccessibility.detach();
         mSectionDrawing.detach(host);
+        cancelFocusAlignment();
         viewportChanged();
         super.onDetachedFromWindow(host, recycler);
         mCommittedScenes = null;
@@ -528,7 +592,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 mLayoutVersion == mRequestedVersion ? mPolicyAnchor : null;
         final int policyPosition =
                 policy == null ? RecyclerView.NO_POSITION : policy.resolve(mAdapter, mCount);
-        if (mPendingPosition != RecyclerView.NO_POSITION) {
+        final boolean placingTile = mPendingPosition != RecyclerView.NO_POSITION;
+        if (placingTile) {
             final int position = Math.min(last, mPendingPosition);
             final int group = mLayoutIndex.groupForPosition(position);
             final PatternGeometry.Tile tile =
@@ -566,6 +631,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         rememberAnchor();
         mRestoredTile = RecyclerView.NO_POSITION;
+        if (mFocusKeyline != null && host != null) {
+            mFocusKeyline.afterLayout(host);
+            // Reattaching a scrap view can report its existing focus as a new request.
+            if (placingTile) cancelFocusAlignment();
+        }
         final int heading = mChapterAccessibility.pending(mLayoutIndex);
         if (heading >= 0)
             mChapterAccessibility.arrived(
@@ -888,6 +958,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void requestPosition(final int position, final Integer edgeFromPadding) {
+        cancelFocusAlignment();
         if (mScrollRequest != null) {
             finishRequest(ScrollCompletion.Outcome.REPLACED);
             final RecyclerView host = mHost.get();
@@ -985,6 +1056,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     @Override
     public void startSmoothScroll(final RecyclerView.SmoothScroller scroller) {
+        cancelFocusAlignment();
         final int target = scroller.getTargetPosition();
         if (mScrollRequest != null && !mScrollRequest.owns(scroller))
             finishRequest(ScrollCompletion.Outcome.REPLACED);
@@ -1001,6 +1073,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void onScrollStateChanged(final int state) {
         super.onScrollStateChanged(state);
         if (mScrollRequest != null) mScrollRequest.stateChanged(state);
+        if (state != RecyclerView.SCROLL_STATE_IDLE) {
+            cancelFocusAlignment();
+        } else if (mFocusAwaitingIdle) {
+            mFocusAwaitingIdle = false;
+            mFocusKeyline.request(mHost.get());
+        }
         viewportChanged();
         if (state != RecyclerView.SCROLL_STATE_SETTLING || !isSmoothScrolling()) {
             mSmoothItemTarget = RecyclerView.NO_POSITION;
