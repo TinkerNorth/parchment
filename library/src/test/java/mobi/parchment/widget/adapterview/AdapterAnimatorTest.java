@@ -353,6 +353,124 @@ public class AdapterAnimatorTest {
     }
 
     @Test
+    public void anAcceptedSeekDuringTouchReleaseReachesItsOwnRow() {
+        final SeekingCountAdapter rows = boundedSnapList();
+        mAdapterAnimator.onDown(down());
+        mAdapterAnimator.onScroll(down(), moveTo(A_DRAG), A_DRAG, 0f);
+        frame();
+        assertThat(mLayoutManager.getViewForPosition(FIRST_CELL).getLeft()).isNegative();
+        rows.mSeekOnNextCount = true;
+        mAdapterAnimator.onUp();
+        assertCountSeekLanded(rows);
+    }
+
+    @Test
+    public void anAcceptedSeekDuringTapMeasurementReachesItsOwnRow() {
+        final SeekingCountAdapter rows = boundedSnapList();
+        final View tapped = mLayoutManager.getViewForPosition(THIRD_CELL);
+        mAdapterAnimator.onDown(down());
+        rows.mSeekOnNextCount = true;
+        assertThat(mAdapterAnimator.onSingleTapUp(up(), tapped)).isTrue();
+        assertCountSeekLanded(rows);
+    }
+
+    @Test
+    public void anAcceptedSeekWhileProjectingATapReachesItsOwnRow() {
+        final SeekingCountAdapter rows = boundedSnapList();
+        rows.mTarget = THIRD_CELL;
+        final ProjectingCountBridge bridge = new ProjectingCountBridge(rows);
+        useAnimatorBridge(bridge, false);
+        final View tapped = mLayoutManager.getViewForPosition(FIRST_CELL);
+        mAdapterAnimator.onDown(down());
+        bridge.mSeekOnProjection = true;
+        assertThat(mAdapterAnimator.onSingleTapUp(up(), tapped)).isTrue();
+        assertThat(bridge.mSeekOnProjection).isFalse();
+        assertCountSeekLanded(rows);
+    }
+
+    @Test
+    public void anAcceptedSeekWhileProjectingAReleaseReachesItsOwnRow() {
+        final SeekingCountAdapter rows = boundedSnapList();
+        rows.mTarget = THIRD_CELL;
+        final ProjectingCountBridge bridge = new ProjectingCountBridge(rows);
+        useAnimatorBridge(bridge, false);
+        mAdapterAnimator.onDown(down());
+        mAdapterAnimator.onScroll(down(), moveTo(A_DRAG), A_DRAG, 0f);
+        frame();
+        bridge.mSeekOnProjection = true;
+        mAdapterAnimator.onUp();
+        assertThat(bridge.mSeekOnProjection).isFalse();
+        assertCountSeekLanded(rows);
+    }
+
+    private final class ProjectingCountBridge extends LayoutManagerBridge {
+        private final SeekingCountAdapter mRows;
+        private boolean mSeekOnProjection;
+
+        ProjectingCountBridge(final SeekingCountAdapter rows) {
+            super(AdapterAnimatorTest.this.mLayoutManager);
+            mRows = rows;
+        }
+
+        @Override
+        int projectedScrollItem(final ViewGroup host, final int displacement) {
+            if (mSeekOnProjection) {
+                mSeekOnProjection = false;
+                mRows.mSeekOnNextCount = true;
+            }
+            return super.projectedScrollItem(host, displacement);
+        }
+    }
+
+    private SeekingCountAdapter boundedSnapList() {
+        return boundedSnapList(false);
+    }
+
+    private SeekingCountAdapter boundedSnapList(final boolean isViewPager) {
+        final SeekingCountAdapter rows = new SeekingCountAdapter();
+        layOutList(
+                true,
+                SnapPosition.center,
+                isViewPager,
+                VIEWPORT_PAGING,
+                ADAPTER_SIZE,
+                NO_SELECT_ON_SNAP,
+                SCROLL_WITHIN_CONTENT,
+                NOT_CIRCULAR,
+                null,
+                rows);
+        return rows;
+    }
+
+    private void assertCountSeekLanded(final SeekingCountAdapter rows) {
+        assertThat(rows.mSeekOnNextCount).isFalse();
+        runToRest();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(rows.mReceipts).containsExactly("new COMPLETED");
+        final View target = mLayoutManager.getViewForPosition(rows.mTarget);
+        assertThat(target).isNotNull();
+        assertThat(target.getLeft()).isEqualTo(CENTRED_CELL_START);
+    }
+
+    private final class SeekingCountAdapter extends TestAdapter {
+        private int mTarget = SEVENTH_CELL;
+        private final List<String> mReceipts = new ArrayList<>();
+        private boolean mSeekOnNextCount;
+
+        @Override
+        public int getCount() {
+            if (mSeekOnNextCount) {
+                mSeekOnNextCount = false;
+                assertThat(
+                                mAdapterAnimator.smoothScrollToPosition(
+                                        mTarget, new Receipt(mReceipts, "new")))
+                        .isTrue();
+            }
+            return super.getCount();
+        }
+    }
+
+    @Test
     public void anAnimationThatEndsThisFrameOffTheSnapPosition_handsOffToItsSnapInTheSameFrame() {
         layOutCenterSnappingList();
         mAdapterAnimator.setAnimateToDistance(-45);
@@ -499,6 +617,52 @@ public class AdapterAnimatorTest {
         mAdapterAnimator.onFling(down(), up(), velocity, 0f);
         mAdapterAnimator.onUp();
         runToRest();
+    }
+
+    @Test
+    public void anAcceptedSeekDuringFlingMeasurementReachesItsOwnRow() {
+        assertCountSeekSurvivesFling(false);
+    }
+
+    @Test
+    public void anAcceptedSeekDuringPageFlingMeasurementReachesItsOwnRow() {
+        assertCountSeekSurvivesFling(true);
+    }
+
+    @Test
+    public void anAcceptedSeekDuringFlingProjectionReachesItsOwnRow() {
+        assertCountSeekSurvivesFlingProjection(false);
+    }
+
+    @Test
+    public void anAcceptedSeekDuringPageFlingProjectionReachesItsOwnRow() {
+        assertCountSeekSurvivesFlingProjection(true);
+    }
+
+    private void assertCountSeekSurvivesFling(final boolean isViewPager) {
+        final SeekingCountAdapter rows = boundedSnapList(isViewPager);
+        rows.mTarget = THIRD_CELL;
+        mAdapterAnimator.onDown(down());
+        rows.mSeekOnNextCount = true;
+        flingAndCheckCountSeek(rows);
+    }
+
+    private void assertCountSeekSurvivesFlingProjection(final boolean isViewPager) {
+        final SeekingCountAdapter rows = boundedSnapList(isViewPager);
+        rows.mTarget = THIRD_CELL;
+        final ProjectingCountBridge bridge = new ProjectingCountBridge(rows);
+        useAnimatorBridge(bridge, isViewPager);
+        mAdapterAnimator.onDown(down());
+        bridge.mSeekOnProjection = true;
+        flingAndCheckCountSeek(rows);
+        assertThat(bridge.mSeekOnProjection).isFalse();
+    }
+
+    private void flingAndCheckCountSeek(final SeekingCountAdapter rows) {
+        assertThat(mAdapterAnimator.onFling(down(), up(), FLING_VELOCITY, 0f)).isTrue();
+        assertThat(rows.mSeekOnNextCount).isFalse();
+        assertThat(mAdapterAnimator.itemTarget(FIRST_CELL)).isEqualTo(rows.mTarget);
+        assertCountSeekLanded(rows);
     }
 
     @Test
@@ -1103,6 +1267,27 @@ public class AdapterAnimatorTest {
     }
 
     @Test
+    public void aReplacementDuringSeekStepMeasurementLandsAtItsOwnReadingLine() {
+        layOutCenterSnappingList();
+        final ReplacingBridge bridge = new ReplacingBridge();
+        useAnimatorBridge(bridge, false);
+        assertThat(
+                        mAdapterAnimator.smoothScrollToPosition(
+                                SEVENTH_CELL, new Receipt(bridge.mReceipts, "old")))
+                .isTrue();
+        bridge.mReplaceDuringStep = true;
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_WHOLE_ANIMATION));
+        frame();
+        runToRest();
+        shadowOf(Looper.getMainLooper()).idle();
+
+        assertThat(bridge.mReceipts).containsExactly("old REPLACED", "new COMPLETED");
+        final View target = mLayoutManager.getViewForPosition(SECOND_CELL);
+        assertThat(target).isNotNull();
+        assertThat(target.getLeft()).isEqualTo(CENTRED_CELL_START);
+    }
+
+    @Test
     public void aSeekStartedWhileCheckingDrawnRowsCannotBeOverwrittenByTheOuterSeek() {
         checkReentrantMeasurement(SEVENTH_CELL, true);
     }
@@ -1129,9 +1314,20 @@ public class AdapterAnimatorTest {
     private final class ReplacingBridge extends LayoutManagerBridge {
         private final List<String> mReceipts = new ArrayList<>();
         private boolean mReplaceOnNextFrame;
+        private boolean mReplaceDuringStep;
 
         ReplacingBridge() {
             super(AdapterAnimatorTest.this.mLayoutManager);
+        }
+
+        @Override
+        public boolean hasAScrollTarget() {
+            final boolean supported = super.hasAScrollTarget();
+            if (mReplaceDuringStep) {
+                mReplaceDuringStep = false;
+                mAdapterAnimator.smoothScrollToPosition(SECOND_CELL, new Receipt(mReceipts, "new"));
+            }
+            return supported;
         }
 
         @Override
@@ -1527,7 +1723,7 @@ public class AdapterAnimatorTest {
         }
     }
 
-    public static final class TestAdapter extends BaseAdapter {
+    public static class TestAdapter extends BaseAdapter {
         private int mAdapterSize;
 
         public void setAdapterSize(final int adapterSize) {

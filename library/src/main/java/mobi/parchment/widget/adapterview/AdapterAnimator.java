@@ -101,27 +101,34 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         cancelItemSeek();
         setState(State.flinging);
         if (mIsViewPager) {
-            final int viewPageDistance =
+            final long command = mItemCommand;
+            final int distance =
                     mLayoutManagerBridge.getViewPagerScrollDistance(
                             velocityX, velocityY, mAnimation);
-            mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, viewPageDistance);
-            mScrollAnimator.snapTo(viewPageDistance);
-        } else {
-            mScrollAnimator.flingBy(velocityX, velocityY);
-            // The parent and child share this trajectory. The child snaps after their consumption.
-            if (!sharedDistance) endTheFlingOnASnapPosition();
+            if (!isCurrentItemCommand(command)) return true;
+            final int target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, distance);
+            snapIfCurrent(command, target, distance);
+            return true;
         }
 
+        mScrollAnimator.flingBy(velocityX, velocityY);
+        // The parent and child share this trajectory. The child snaps after their consumption.
+        if (!sharedDistance) endTheFlingOnASnapPosition();
         mFrameScheduler.requestAnimationFrame();
         return true;
     }
 
     private void endTheFlingOnASnapPosition() {
+        final long command = mItemCommand;
         final int finalOffset = mScrollAnimator.getFinalOffset();
         final int adjustment = mLayoutManagerBridge.getFlingSnapAdjustment(mViewGroup, finalOffset);
+        if (!isCurrentItemCommand(command)) return;
         final int target = finalOffset + adjustment;
-        if (mLayoutManagerBridge.snapsToItem())
-            mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, target);
+        if (mLayoutManagerBridge.snapsToItem()) {
+            final int position = mLayoutManagerBridge.projectedScrollItem(mViewGroup, target);
+            if (!isCurrentItemCommand(command)) return;
+            mItemTarget = position;
+        }
         if (mLayoutManagerBridge.hasPatternFlingTarget()) {
             mScrollAnimator.settleFlingAt(target);
         } else if (adjustment != 0) {
@@ -173,13 +180,15 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         cancelItemSeek();
         if (mLayoutManagerBridge == null) return onSingleTapUp(motionEvent);
 
+        final long command = mItemCommand;
         final int scrollDistance = mLayoutManagerBridge.onSingleTapUp(mViewGroup, view);
+        if (!isCurrentItemCommand(command)) return true;
         setState(State.flinging);
-
-        if (mLayoutManagerBridge.snapsToItem())
-            mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, scrollDistance);
-        mScrollAnimator.snapTo(scrollDistance);
-        mFrameScheduler.requestAnimationFrame();
+        final int target =
+                mLayoutManagerBridge.snapsToItem()
+                        ? mLayoutManagerBridge.projectedScrollItem(mViewGroup, scrollDistance)
+                        : LayoutManager.INVALID_POSITION;
+        snapIfCurrent(command, target, scrollDistance);
 
         return true;
     }
@@ -232,12 +241,19 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         // This snaps to the position when the animation is finished.
         if (state != State.notMoving || mLayoutManagerBridge == null || mKeepItemAlignment) return;
 
+        final long command = mItemCommand;
         final int scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
-        if (scrollDistance == 0) return;
+        if (scrollDistance == 0 || !isCurrentItemCommand(command)) return;
 
         moveToState(State.snapingTo);
-        mItemTarget = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
-        mScrollAnimator.snapTo(scrollDistance);
+        final int target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
+        snapIfCurrent(command, target, scrollDistance);
+    }
+
+    private void snapIfCurrent(final long command, final int target, final int distance) {
+        if (!isCurrentItemCommand(command)) return;
+        mItemTarget = target;
+        mScrollAnimator.snapTo(distance);
         mFrameScheduler.requestAnimationFrame();
     }
 
@@ -267,12 +283,14 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (mScrollAnimator.isFinished()) setState(State.notMoving);
         if (mState == State.notMoving) return;
 
-        mComputedOffsetReady = mScrollAnimator.computeScrollOffset();
-        if (!mComputedOffsetReady) return;
+        if (!mScrollAnimator.computeScrollOffset()) return;
 
+        final long command = mItemCommand;
         final int currentOffset = mScrollAnimator.getCurrrentOffset();
         final int step = currentOffset - mPreviousDisplacement;
         final int displacement = getDisplacementOf(step);
+        if (!isCurrentItemCommand(command)) return;
+        mComputedOffsetReady = true;
         mAnimation.setDisplacement(displacement);
         mPreviousDisplacement = currentOffset;
     }
