@@ -137,6 +137,8 @@ public final class DemoActivity extends Activity {
         }
         if (mChapterPrints != null) {
             mChapterPrints.bindEditor(findViewById(R.id.demo_edit_chapter), status);
+            final ViewStub stub = findViewById(R.id.demo_chapter_scrubber);
+            mChapterPrints.bindScrubber(stub.inflate().findViewById(R.id.chapter_seek));
         }
 
         if (preset == Preset.masonryPrints) {

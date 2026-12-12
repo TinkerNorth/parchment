@@ -60,7 +60,7 @@ different license: the project is Apache-2.0 end-to-end.
   named for the behaviour; a comment is the last resort for a constraint
   that cannot be tested (a platform quirk, a build-tool limitation), states
   why in one or two lines, and never narrates what the next line does.
-- Public API includes the standalone collection views and their XML attributes,
+- Public API includes the standalone collection views, `SectionScrubber`, their XML attributes,
   `GridPatternItemDefinition`, `SectionLayout`, `SectionLayoutLookup`,
   `ItemAspectRatios`, `MasonryItemAspectRatios`, and the adapters
   documented in [Adapter updates](docs/ADAPTER_UPDATES.md). Anything else in `mobi.parchment.widget.adapterview`

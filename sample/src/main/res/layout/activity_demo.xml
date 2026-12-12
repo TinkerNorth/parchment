@@ -28,6 +28,12 @@
         android:visibility="gone" />
 
     <ViewStub
+        android:id="@+id/demo_chapter_scrubber"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout="@layout/chapter_scrubber" />
+
+    <ViewStub
         android:id="@+id/demo_pixel_controls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

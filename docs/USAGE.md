@@ -633,6 +633,38 @@ The name follows `AbsListView`, which `android.widget.AdapterView` does not
 declare, so as with `setOnScrollListener` nothing here overrides or shadows a
 platform method.
 
+### Scrub to a named chapter
+
+Place a `mobi.parchment.widget.adapterview.SectionScrubber` beside the collection and give it a view ID and an accessible name such as “Gallery chapter”. Each entry supplies a stable key, a display label and the current first adapter position. Publish a new snapshot after a chapter edit.
+
+```java
+final class OpenChapter implements SectionScrubber.OnSectionScrubListener {
+    private final GridPatternView<?> gallery;
+
+    OpenChapter(final GridPatternView<?> gallery) {
+        this.gallery = gallery;
+    }
+
+    @Override
+    public void onScrubTo(final SectionScrubber.Section section) {
+        gallery.scrollToPositionWithOffset(section.getFirstPosition(), 0);
+    }
+}
+
+scrubber.setOnSectionScrubListener(new OpenChapter(gallery));
+scrubber.setSections(Arrays.asList(
+        new SectionScrubber.Section(9, "Autumn", 0),
+        new SectionScrubber.Section(12, "Winter", firstWinterPrint)));
+```
+
+For AndroidX, call the pattern manager’s `scrollToPositionWithOffset` in the listener. Feed the first visible adapter position to `scrubber.showPosition(position)` from the screen’s scroll observer to keep the thumb in sync. This updates the indicator without requesting movement or selection. `scrubToKey(key)` requests the current opening of an available chapter and reports whether it dispatched a jump. The host’s finite bounds still constrain the final offset.
+
+Keys must be unique across all entries. List populated chapters in increasing order of first position. A first position of `-1` marks an empty chapter. During a drag the thumb keeps the chapter order under the finger and resolves each stable key against the latest snapshot. If the active opening moves, the listener receives its new position. A removed or empty chapter receives no further requests. An empty snapshot disables the control when the active gesture ends. Disabling or detaching the scrubber cancels the drag immediately.
+
+Snapshot storage scales with chapter count. A first-visible update uses a binary search and key lookup uses a hash map.
+
+Directional keys and accessibility forward/back actions advance one chapter at a time. Accessibility services can read the active label and use Android’s range action to reach either endpoint. Android restores the active key when the view ID and the updated chapter snapshot are available. In the sample’s **Chapter mosaics** gallery, scrub between Autumn and Winter, add an Autumn print and revisit Winter.
+
 ### Seeking an item by ID
 
 A native `ListView`, `GridView` or `GridPatternView` with a stable-ID adapter
