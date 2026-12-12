@@ -95,7 +95,16 @@ public final class RuntimeLayoutInstrumentedTest {
     @Test
     public void aLayoutRequestedByAnAttachingChildAppearsAtTheOriginalPrintEdge()
             throws TimeoutException {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final UiAutomation service = instrumentation.getUiAutomation();
+        final AccessibilityManager access =
+                (AccessibilityManager)
+                        instrumentation
+                                .getTargetContext()
+                                .getSystemService(Context.ACCESSIBILITY_SERVICE);
+        final long deadline = SystemClock.uptimeMillis() + 5000;
+        while (!access.isEnabled() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(10);
+        assertTrue("Accessibility is enabled before the gallery binds", access.isEnabled());
         final Gallery gallery = new Gallery(true, true, false);
         mActivity.getScenario().onActivity(gallery);
         mActivity.getScenario().onActivity(new SwitchDuringAttach(gallery));
