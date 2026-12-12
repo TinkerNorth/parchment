@@ -29,6 +29,26 @@ public final class PixelScrollTest {
     private final FrameLayout mScreen = new FrameLayout(mActivity);
 
     @Test
+    public void reversedOffsetsUseThePhysicalItemEdgeAndPhysicalSignedLongs() {
+        final IndexedRows rows = new IndexedRows(50000000);
+        final ListView<?> list = open(R.layout.surface_vertical_padded_list_view, rows);
+        list.setReverseLayout(true);
+        layout(list);
+        final int requested = 41000000;
+        list.scrollToPositionWithOffset(requested, -13);
+        layout(list);
+        assertThat(row(list, requested).getTop()).isEqualTo(17);
+        final long origin = -4100000000L + 153;
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(origin);
+        assertThat(list.scrollByPixels(12)).isEqualTo(12);
+        assertThat(row(list, requested).getTop()).isEqualTo(5);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(origin + 12);
+        assertThat(list.scrollByPixels(-19)).isEqualTo(-19);
+        assertThat(row(list, requested).getTop()).isEqualTo(24);
+        assertThat(rows.mBinds).isLessThan(28);
+    }
+
+    @Test
     public void actualForwardAndBackwardConsumptionMatchesTheDrawnContentAndFiniteBounds() {
         final ListView<?> list =
                 open(R.layout.surface_vertical_padded_list_view, new IndexedRows(10));

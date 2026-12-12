@@ -80,10 +80,7 @@ final class RecyclerPolicyAnchor {
                 keyboard != null ? keyboard.mRow : accessible != null ? accessible : first;
         if (tile == null) return null;
         layout.getDecoratedBoundsWithMargins(tile, bounds);
-        final int edge =
-                layout.canScrollVertically()
-                        ? bounds.top - viewport.top
-                        : bounds.left - viewport.left;
+        final int edge = layout.leadingInset(bounds, viewport);
         return new RecyclerPolicyAnchor(
                 host,
                 tile,

@@ -27,6 +27,8 @@ public final class PlaygroundTheme {
         apply(theme, options.getGravity().getStyleResourceId());
         apply(theme, options.getRatio().getStyleResourceId());
         applyIf(theme, options.isSnapToPosition(), R.style.Playground_SnapToPosition);
+        applyIf(theme, options.reverseLayout(), R.style.Playground_ReverseLayout);
+        applyIf(theme, options.stackFromEnd(), R.style.Playground_StackFromEnd);
         applyIf(theme, options.isCircularScroll(), R.style.Playground_CircularScroll);
         applyIf(theme, options.isViewPager(), R.style.Playground_ViewPager);
         applyIf(theme, options.selectOnSnap(), R.style.Playground_SelectOnSnap);

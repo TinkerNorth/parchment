@@ -12,6 +12,46 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 public class ScrollDirectionManager {
 
     private final boolean mIsVerticalScroll;
+    private boolean mReversed;
+    private int mViewport;
+
+    final void setReversed(final boolean reversed) {
+        mReversed = reversed;
+    }
+
+    final void setViewport(final int extent) {
+        mViewport = extent;
+    }
+
+    public final boolean reversed() {
+        return mReversed;
+    }
+
+    final int delta(final int distance) {
+        return mReversed
+                ? (distance == Integer.MIN_VALUE ? Integer.MAX_VALUE : -distance)
+                : distance;
+    }
+
+    public int start(final int start, final int end) {
+        return mReversed ? mViewport - end : start;
+    }
+
+    public int end(final int start, final int end) {
+        return mReversed ? mViewport - start : end;
+    }
+
+    public void layout(
+            final View child,
+            final int start,
+            final int end,
+            final int breadthStart,
+            final int breadthEnd) {
+        final int leading = start(start, end);
+        final int trailing = end(start, end);
+        if (mIsVerticalScroll) child.layout(breadthStart, leading, breadthEnd, trailing);
+        else child.layout(leading, breadthStart, trailing, breadthEnd);
+    }
 
     public ScrollDirectionManager(final boolean isVerticalScroll) {
         mIsVerticalScroll = isVerticalScroll;
@@ -27,20 +67,22 @@ public class ScrollDirectionManager {
 
     public void offsetView(final View view, final int displacement) {
         if (isVerticalScroll()) {
-            view.offsetTopAndBottom(displacement);
+            view.offsetTopAndBottom(delta(displacement));
         } else {
-            view.offsetLeftAndRight(displacement);
+            view.offsetLeftAndRight(delta(displacement));
         }
     }
 
     public int getViewStart(final View view) {
-        if (isVerticalScroll()) return view.getTop();
-        return view.getLeft();
+        return mIsVerticalScroll
+                ? start(view.getTop(), view.getBottom())
+                : start(view.getLeft(), view.getRight());
     }
 
     public int getViewEnd(final View view) {
-        if (isVerticalScroll()) return view.getBottom();
-        return view.getRight();
+        return mIsVerticalScroll
+                ? end(view.getTop(), view.getBottom())
+                : end(view.getLeft(), view.getRight());
     }
 
     public int getViewSize(final View view) {
@@ -132,9 +174,11 @@ public class ScrollDirectionManager {
             final int breadthStart,
             final int breadthEnd) {
         if (isVerticalScroll()) {
-            setVerticalDrawBounds(bounds, start, end, breadthStart, breadthEnd);
+            setVerticalDrawBounds(
+                    bounds, start(start, end), end(start, end), breadthStart, breadthEnd);
         } else {
-            setHorizontalDrawBounds(bounds, start, end, breadthStart, breadthEnd);
+            setHorizontalDrawBounds(
+                    bounds, start(start, end), end(start, end), breadthStart, breadthEnd);
         }
     }
 

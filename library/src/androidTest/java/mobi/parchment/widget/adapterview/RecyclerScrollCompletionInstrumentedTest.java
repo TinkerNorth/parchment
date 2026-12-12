@@ -44,12 +44,20 @@ public final class RecyclerScrollCompletionInstrumentedTest {
 
     @Test
     public void aLateFrameStillLandsOnTheRequestedTileInBothAxes() throws InterruptedException {
-        checkLateFrame(true);
-        checkLateFrame(false);
+        checkLateFrame(true, false);
+        checkLateFrame(false, false);
     }
 
-    private void checkLateFrame(final boolean vertical) throws InterruptedException {
-        final Setup gallery = new Setup(vertical);
+    @Test
+    public void aLateFrameLandsAtThePhysicalLeadingEdgeInBothReversedAxes()
+            throws InterruptedException {
+        checkLateFrame(true, true);
+        checkLateFrame(false, true);
+    }
+
+    private void checkLateFrame(final boolean vertical, final boolean reverse)
+            throws InterruptedException {
+        final Setup gallery = new Setup(vertical, reverse);
         mActivity.getScenario().onActivity(gallery);
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         final LateFrame request = new LateFrame(gallery);
@@ -84,7 +92,11 @@ public final class RecyclerScrollCompletionInstrumentedTest {
 
         @Override
         public void onScrolled(final RecyclerView host, final int dx, final int dy) {
-            if (mGallery.mLayout.getScrollOffsetPixels() < mTileStart - 900) return;
+            final long progress =
+                    mGallery.mReverse
+                            ? -mGallery.mLayout.getScrollOffsetPixels()
+                            : mGallery.mLayout.getScrollOffsetPixels();
+            if (progress < mTileStart - 900) return;
             host.removeOnScrollListener(this);
             mDelayed = true;
             // Delay this rendering frame long enough for an unchecked interim seek to cross the
@@ -112,7 +124,13 @@ public final class RecyclerScrollCompletionInstrumentedTest {
             assertEquals(RecyclerView.SCROLL_STATE_IDLE, mGallery.mHost.getScrollState());
             final View target = mGallery.mLayout.findViewByPosition(LateFrame.POSITION);
             assertNotNull(target);
-            if (mGallery.mVertical) {
+            if (mGallery.mReverse) {
+                final int expected =
+                        mGallery.mVertical
+                                ? mGallery.mHost.getPaddingTop()
+                                : mGallery.mHost.getPaddingLeft();
+                assertEquals(expected, mGallery.mVertical ? target.getTop() : target.getLeft());
+            } else if (mGallery.mVertical) {
                 assertEquals(
                         mGallery.mHost.getHeight() - mGallery.mHost.getPaddingBottom(),
                         target.getBottom());
@@ -135,6 +153,7 @@ public final class RecyclerScrollCompletionInstrumentedTest {
 
     private static final class Setup implements ActivityScenario.ActivityAction<HarnessActivity> {
         private final boolean mVertical;
+        private final boolean mReverse;
         private final Rows mRows = new Rows();
         private final CountDownLatch mDone = new CountDownLatch(2);
         private final List<String> mEvents = new ArrayList<>();
@@ -142,7 +161,12 @@ public final class RecyclerScrollCompletionInstrumentedTest {
         private RecyclerView mHost;
 
         Setup(final boolean vertical) {
+            this(vertical, false);
+        }
+
+        Setup(final boolean vertical, final boolean reverse) {
             mVertical = vertical;
+            mReverse = reverse;
         }
 
         @Override
@@ -159,6 +183,7 @@ public final class RecyclerScrollCompletionInstrumentedTest {
             mHost = new RecyclerView(a);
             mHost.setPadding(5, 3, 7, 9);
             mHost.setItemAnimator(null);
+            mLayout.setReverseLayout(mReverse);
             mHost.setLayoutManager(mLayout);
             mHost.setAdapter(mRows);
             final FrameLayout screen = new FrameLayout(a);

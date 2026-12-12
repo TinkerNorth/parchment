@@ -42,6 +42,16 @@ public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
         setCellSnapAlignment(alignment);
     }
 
+    /** Reverses the physical scroll axis while keeping adapter positions and identities. */
+    public final void setReverseLayout(final boolean reverse) {
+        setCellOrderReversed(reverse);
+    }
+
+    /** Starts a fresh viewport at the final adapter cell when enabled. */
+    public final void setStackFromEnd(final boolean enabled) {
+        setCellStackFromEnd(enabled);
+    }
+
     /**
      * Animates to an existing stable item ID using the supplied reading line for this request. Pass
      * null to use the configured snap rule. Returns true when the request is accepted.

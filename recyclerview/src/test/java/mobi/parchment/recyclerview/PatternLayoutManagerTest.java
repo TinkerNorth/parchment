@@ -60,6 +60,20 @@ public final class PatternLayoutManagerTest {
     private PatternLayoutManager mLayout;
 
     @Test
+    public void reversingInterruptsOneRequestAndReportsARealArrivalInTheNewOrder() {
+        mRows.mCount = 80;
+        setup(true);
+        final List<String> receipts = new ArrayList<>();
+        requestCompletion(48, receipts, "initial");
+        mLayout.setReverseLayout(true);
+        layout(true);
+        requestCompletion(35, receipts, "reversed");
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        assertThat(mLayout.findViewByPosition(35)).isNotNull();
+        assertThat(receipts).containsExactly("initial INTERRUPTED", "reversed COMPLETED");
+    }
+
+    @Test
     public void aSuppressedRecyclerViewDeclinesRequestsUntilScrollingResumes() {
         mRows.mCount = 80;
         setup(true);
@@ -166,6 +180,27 @@ public final class PatternLayoutManagerTest {
         @Override
         public void onFinished(final Outcome outcome) {
             mReceipts.add(mName + " " + outcome.name());
+        }
+    }
+
+    @Test
+    public void reversedPixelsPlaceTheActualSparseTileAtAPhysicalInset() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            mRows.mCount = 300;
+            mLayout = manager(vertical);
+            mLayout.setReverseLayout(true);
+            mount(vertical);
+            final int target = 31;
+            mLayout.scrollToPositionWithOffset(target, -13);
+            layout(vertical);
+            final View tile = mLayout.findViewByPosition(target);
+            final int physical = (vertical ? 3 : 5) - 13;
+            assertThat(vertical ? tile.getTop() : tile.getLeft()).isEqualTo(physical);
+            final long before = mLayout.getScrollOffsetPixels();
+            assertThat(before).isNegative();
+            mView.scrollBy(vertical ? 0 : 7, vertical ? 7 : 0);
+            assertThat(mLayout.getScrollOffsetPixels()).isEqualTo(before + 7);
+            assertThat(vertical ? tile.getTop() : tile.getLeft()).isEqualTo(physical - 7);
         }
     }
 
@@ -294,6 +329,87 @@ public final class PatternLayoutManagerTest {
         mView.smoothScrollToPosition(pos);
         mView.stopScroll();
         assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_IDLE);
+    }
+
+    @Test
+    public void reverseOrderAndTailAnchorWorkIndependentlyOnBothAxes() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            for (final boolean reverse : new boolean[] {true, false}) {
+                for (final boolean tail : new boolean[] {true, false}) {
+                    mRows.mCount = 10;
+                    mLayout = single(vertical);
+                    mLayout.setReverseLayout(reverse);
+                    mLayout.setStackFromEnd(tail);
+                    mount(vertical);
+                    final int item = tail ? 9 : 0;
+                    final View anchored = mLayout.findViewByPosition(item);
+                    final int start = vertical ? 3 : 5;
+                    final int end = vertical ? 203 : 205;
+                    assertThat(vertical ? anchored.getTop() : anchored.getLeft())
+                            .isEqualTo(reverse == tail ? start : end - 100);
+                    final int away = (reverse == tail ? 1 : -1) * 51;
+                    mView.scrollBy(vertical ? 0 : away, vertical ? away : 0);
+                    assertThat(vertical ? anchored.getTop() : anchored.getLeft())
+                            .isEqualTo((reverse == tail ? start : end - 100) - away);
+                    mView.scrollBy(vertical ? 0 : -away, vertical ? -away : 0);
+                    assertThat(mLayout.getPosition(anchored)).isEqualTo(item);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void restoringAnEmptyGalleryKeepsItsInitialEndAnchorUntilItemsArrive() {
+        mRows.mCount = 0;
+        mLayout = single(true);
+        mLayout.setStackFromEnd(true);
+        mount(true);
+        final Parcelable saved = mLayout.onSaveInstanceState();
+        mLayout = single(true);
+        mLayout.setStackFromEnd(true);
+        mLayout.onRestoreInstanceState(saved);
+        mView.setLayoutManager(mLayout);
+        layout(true);
+        mRows.mCount = 20;
+        mRows.notifyDataSetChanged();
+        layout(true);
+        final View last = mLayout.findViewByPosition(19);
+        assertThat(last).isNotNull();
+        assertThat(last.getBottom()).isEqualTo(203);
+    }
+
+    @Test
+    public void endAnchoredShortContentStaysAtThePaddedEdgeAndRestoredHistoryWins() {
+        mLayout = single(true);
+        mLayout.setStackFromEnd(true);
+        mRows.mCount = 1;
+        mount(true);
+        assertBounds(0, 5, 103, 105, 203);
+        mRows.mCount = 20;
+        mRows.notifyDataSetChanged();
+        layout(true);
+        mView.scrollToPosition(5);
+        layout(true);
+        mView.scrollBy(0, 33);
+        final Parcelable saved = mLayout.onSaveInstanceState();
+        mLayout = single(true);
+        mLayout.setStackFromEnd(true);
+        mLayout.onRestoreInstanceState(saved);
+        mView.setLayoutManager(mLayout);
+        layout(true);
+        assertThat(mLayout.findViewByPosition(5).getTop()).isEqualTo(-30);
+    }
+
+    private static PatternLayoutManager single(final boolean vertical) {
+        final GridPatternGroupDefinition row =
+                new GridPatternGroupDefinition(
+                        vertical,
+                        Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        return new PatternLayoutManager(
+                vertical ? RecyclerView.VERTICAL : RecyclerView.HORIZONTAL,
+                0,
+                1,
+                Collections.singletonList(row));
     }
 
     @Test
@@ -577,6 +693,36 @@ public final class PatternLayoutManagerTest {
                     View.MeasureSpec.makeMeasureSpec(196, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(172, View.MeasureSpec.EXACTLY));
             mCollection.layout(0, 0, 196, 172);
+        }
+    }
+
+    @Test
+    public void reversedChapterActionsTrackTheRealHeadingOnBothAxes() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            final HeadingRows first = new HeadingRows(9);
+            final HeadingRows second = new HeadingRows(9);
+            final RecordingLookup lookup =
+                    new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+            mountPinned(vertical, new ConcatAdapter(first, second), lookup);
+            mLayout.setReverseLayout(true);
+            final int width = vertical ? 196 : 172;
+            final int height = vertical ? 172 : 196;
+            layout(width, height);
+            final int next = mobi.parchment.R.id.parchment_next_chapter;
+            final int previous = mobi.parchment.R.id.parchment_previous_chapter;
+            assertThat(advertises(AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD)).isTrue();
+            assertThat(advertises(next)).isTrue();
+            assertThat(mView.performAccessibilityAction(next, null)).isTrue();
+            layout(width, height);
+            final View heading = mLayout.findViewByPosition(9);
+            assertThat(heading).isNotNull();
+            assertThat(heading.getLocalVisibleRect(new android.graphics.Rect())).isTrue();
+            assertThat(advertises(previous)).isTrue();
+            assertThat(advertises(next)).isFalse();
+            assertThat(mView.performAccessibilityAction(previous, null)).isTrue();
+            layout(width, height);
+            assertThat(mLayout.findViewByPosition(0)).isNotNull();
+            assertThat(advertises(previous)).isFalse();
         }
     }
 

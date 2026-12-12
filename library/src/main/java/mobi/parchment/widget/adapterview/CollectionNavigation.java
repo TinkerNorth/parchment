@@ -29,9 +29,11 @@ final class CollectionNavigation {
                 key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
         if (!horizontal && !vertical || !mView.isEnabled() || !mLayout.hasAScrollTarget())
             return false;
-        final boolean forward =
+        final boolean physicalForward =
                 key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_DOWN;
         final boolean along = vertical == mLayout.isVerticalScroll();
+        final boolean forward =
+                along && mLayout.axisDelta(1) < 0 ? !physicalForward : physicalForward;
         final View focused = mView.findFocus();
         final int focusedPosition = mView.getPositionForView(focused);
         final int direction = focusDirection(key);

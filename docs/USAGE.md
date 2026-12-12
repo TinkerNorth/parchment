@@ -619,7 +619,7 @@ On a native collection, `scrollByPixels(distance)` returns the signed distance c
 
 `scrollToPositionWithOffset(position, edge)` places the leading edge of a real item relative to the top or left padding on the next layout. For example, `grid.scrollToPositionWithOffset(42, -12)` places tile 42 twelve pixels before the padded start, subject to finite bounds. The pending item follows the same edits and stable IDs as an immediate reveal. A masked carousel positions the exposed edge within its reachable range.
 
-`getScrollOffsetPixels()` returns a signed `long` in physical scroll-axis pixels. Check for `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` before displaying it. Center or end alignment can give the first item a negative offset. The masked carousel’s RTL offsets decrease as it advances through the adapter. Native patterned, masonry and justified layouts know their scroll coordinates. A finite list can use exact adapter extent metadata. A native layout with no prefix index can report its coordinate while its first cell is drawn. Circular collections, passive backgrounds and a viewport awaiting layout report the sentinel.
+`getScrollOffsetPixels()` returns a signed `long` in physical scroll-axis pixels. Check for `AbstractAdapterView.UNKNOWN_SCROLL_OFFSET` before displaying it. Center or end alignment can give the first item a negative offset. In a reversed layout, or a masked carousel in RTL, advancing through adapter order decreases the reported offset. An explicit item offset still measures the actual tile from the physical padded top or left. Native patterned, masonry and justified layouts know their scroll coordinates. A finite list can use exact adapter extent metadata. A native layout with no prefix index can report its coordinate while its first cell is drawn. Circular collections, passive backgrounds and a viewport awaiting layout report the sentinel.
 
 The **Pixel controls** sample nudges an actual print, reports how far the viewport moved, and places print 6 at a 24 px reading edge. A patterned RecyclerView supports the same offset query and item placement on its layout manager. Use AndroidX `RecyclerView.scrollBy(dx, dy)` and `stopScroll()` for motion, and read the consumed delta in `OnScrollListener.onScrolled`.
 
@@ -941,6 +941,8 @@ For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero` or `multiBro
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `parchment_orientation` | `horizontal` or `vertical` | Scroll direction |
+| `parchment_reverseLayout` | boolean | Place increasing adapter positions toward the top or left |
+| `parchment_stackFromEnd` | boolean | Open at the last band and align short content at the end of the layout |
 | `parchment_cellSpacing` | dimension | Space between cells; outer padding comes from `android:padding*` |
 | `parchment_isCircularScroll` | boolean | Wrap from the last item back to the first |
 | `parchment_alignCircularItems` | boolean | Use the configured snap position or a custom reading line in a circular collection. Defaults to false. |
@@ -1013,6 +1015,19 @@ GridPatternView:
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `parchment_ratio` | float | Aspect ratio of one grid cell |
+
+### Reverse order and start at the end
+
+Native `ListView`, `GridView`, `GridPatternView` and the AndroidX `PatternLayoutManager` expose `setReverseLayout(boolean)` and `setStackFromEnd(boolean)`. Both default to false. In the sample's custom setup, choose **Reverse item order** and **Start at the last item** independently.
+
+| Reverse order | Start at last | Initial anchor for an ordinary finite vertical list |
+| --- | --- | --- |
+| Off | Off | First row at the padded top |
+| On | Off | First row at the padded bottom |
+| Off | On | Last row at the padded bottom |
+| On | On | Last row at the padded top |
+
+In a horizontal collection, top and bottom become left and right. The final band may contain fewer items than other bands. Reversing the scroll axis preserves real adapter positions, stable IDs and cross-axis lanes. A downward or rightward focus key follows the physical screen. The accessibility forward action advances through adapter order. An explicit `SnapAlignment` still uses physical viewport and cell fractions. Changing either setting starts a fresh layout with the chosen anchor. A saved viewport takes precedence during restoration. If the activity is recreated before its first items arrive, the configured initial anchor still applies when they load. Reapply programmatic options when creating the replacement view or manager.
 
 ## Snapping
 

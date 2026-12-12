@@ -36,6 +36,8 @@ final class PlaygroundForm {
     private final RadioGroup mSnapPosition;
     private final TextView mSnapPositionHint;
     private final CheckBox mScrollWithinContent;
+    private final CheckBox mReverseLayout;
+    private final CheckBox mStackFromEnd;
     private final CheckBox mCircularScroll;
     private final CheckBox mViewPager;
     private final TextView mViewPagerHint;
@@ -60,6 +62,8 @@ final class PlaygroundForm {
         mSnapPosition = activity.findViewById(R.id.playground_snap_position);
         mSnapPositionHint = activity.findViewById(R.id.playground_snap_position_hint);
         mScrollWithinContent = activity.findViewById(R.id.playground_scroll_within_content);
+        mReverseLayout = activity.findViewById(R.id.playground_reverse_layout);
+        mStackFromEnd = activity.findViewById(R.id.playground_stack_from_end);
         mCircularScroll = activity.findViewById(R.id.playground_circular_scroll);
         mViewPager = activity.findViewById(R.id.playground_view_pager);
         mViewPagerHint = activity.findViewById(R.id.playground_view_pager_hint);
@@ -84,6 +88,8 @@ final class PlaygroundForm {
         mSnapToPosition.setChecked(options.isSnapToPosition());
         check(mSnapPosition, options.getSnapPosition());
         mScrollWithinContent.setChecked(options.scrollWithinContent());
+        mReverseLayout.setChecked(options.reverseLayout());
+        mStackFromEnd.setChecked(options.stackFromEnd());
         mCircularScroll.setChecked(options.isCircularScroll());
         mViewPager.setChecked(options.isViewPager());
         check(mViewPagerInterval, options.getViewPagerInterval());
@@ -105,6 +111,8 @@ final class PlaygroundForm {
                 .snapToPosition(mSnapToPosition.isChecked())
                 .snapPosition(checked(mSnapPosition, SnapPositionOption.values()))
                 .scrollWithinContent(mScrollWithinContent.isChecked())
+                .reverseLayout(mReverseLayout.isChecked())
+                .stackFromEnd(mStackFromEnd.isChecked())
                 .isCircularScroll(mCircularScroll.isChecked())
                 .isViewPager(mViewPager.isChecked())
                 .viewPagerInterval(checked(mViewPagerInterval, ViewPagerIntervalOption.values()))
@@ -147,6 +155,8 @@ final class PlaygroundForm {
         mSnapToPosition.setOnCheckedChangeListener(refreshOnCheck);
         mSnapPosition.setOnCheckedChangeListener(refreshOnGroupCheck);
         mScrollWithinContent.setOnCheckedChangeListener(refreshOnCheck);
+        mReverseLayout.setOnCheckedChangeListener(refreshOnCheck);
+        mStackFromEnd.setOnCheckedChangeListener(refreshOnCheck);
         mCircularScroll.setOnCheckedChangeListener(refreshOnCheck);
         mViewPager.setOnCheckedChangeListener(refreshOnCheck);
         mViewPagerInterval.setOnCheckedChangeListener(refreshOnGroupCheck);

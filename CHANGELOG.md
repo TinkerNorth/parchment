@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.
+- Added independent reverse-order and end-anchor options to native lists, grids and mosaics and the AndroidX pattern manager.
 
 - Native lists, grids and patterns can animate to a stable item ID with a per-request `SnapAlignment`. In **Chapter mosaics**, **Return to Winter’s opening print** follows the same print after an Autumn edit.
 

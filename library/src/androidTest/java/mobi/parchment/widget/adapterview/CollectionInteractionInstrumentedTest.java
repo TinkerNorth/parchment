@@ -28,8 +28,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.util.Arrays;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -58,6 +60,104 @@ public final class CollectionInteractionInstrumentedTest
         mActivity = activity;
         mParent = new NestedParent(activity);
         activity.content().addView(mParent, SIZE, SIZE);
+    }
+
+    @UiThreadTest
+    @Test
+    public void reversedRecyclerPatternFollowsDragAndFocusInBothDirections() {
+        mParent.mAccepts = false;
+        for (final boolean vertical : new boolean[] {true, false}) {
+            mParent.removeAllViews();
+            final GridPatternGroupDefinition band =
+                    new GridPatternGroupDefinition(
+                            vertical,
+                            Arrays.asList(
+                                    new GridPatternItemDefinition(0, 0, 1, 1),
+                                    new GridPatternItemDefinition(
+                                            vertical ? 0 : 1, vertical ? 1 : 0, 1, 1),
+                                    new GridPatternItemDefinition(
+                                            vertical ? 0 : 2, vertical ? 2 : 0, 1, 1)));
+            final PatternLayoutManager manager =
+                    new PatternLayoutManager(
+                            vertical ? RecyclerView.VERTICAL : RecyclerView.HORIZONTAL,
+                            0,
+                            1,
+                            java.util.Collections.singletonList(band));
+            manager.setReverseLayout(true);
+            final RecyclerView gallery = new RecyclerView(mActivity);
+            gallery.setLayoutManager(manager);
+            gallery.setAdapter(new TouchRows());
+            gallery.setItemAnimator(null);
+            mParent.addView(gallery, SIZE, SIZE);
+            measure();
+            final View first = manager.findViewByPosition(0);
+            assertEquals(SIZE, vertical ? first.getBottom() : first.getRight());
+            final long down = SystemClock.uptimeMillis();
+            event(gallery, down, 0, MotionEvent.ACTION_DOWN, 75, vertical);
+            event(gallery, down, 24, MotionEvent.ACTION_MOVE, 145, vertical);
+            event(gallery, down, 38, MotionEvent.ACTION_MOVE, 155, vertical);
+            final int moved = vertical ? first.getTop() : first.getLeft();
+            assertTrue("forward drag, vertical=" + vertical, moved > SIZE - ITEM);
+            event(gallery, down, 55, MotionEvent.ACTION_MOVE, 120, vertical);
+            assertEquals(moved - 35, vertical ? first.getTop() : first.getLeft());
+            event(gallery, down, 65, MotionEvent.ACTION_CANCEL, 120, vertical);
+            for (int i = 0; i < gallery.getChildCount(); i++)
+                gallery.getChildAt(i).setFocusableInTouchMode(true);
+            focus(first);
+            final View next = first.focusSearch(vertical ? View.FOCUS_UP : View.FOCUS_LEFT);
+            assertTrue("forward focus, vertical=" + vertical, next.requestFocus());
+            assertEquals(3, gallery.getChildAdapterPosition(next));
+            final View previous = next.focusSearch(vertical ? View.FOCUS_DOWN : View.FOCUS_RIGHT);
+            assertTrue("backward focus, vertical=" + vertical, previous.requestFocus());
+            assertEquals(0, gallery.getChildAdapterPosition(previous));
+        }
+    }
+
+    @UiThreadTest
+    @Test
+    public void reversedRowsFollowBothPhysicalDragAndKeyboardDirectionsOnEachAxis() {
+        mParent.mAccepts = false;
+        for (final boolean vertical : new boolean[] {true, false}) {
+            mParent.removeAllViews();
+            final mobi.parchment.widget.adapterview.listview.ListView<BaseAdapter> view =
+                    inflate(
+                            vertical
+                                    ? R.layout.instrumented_surface_list
+                                    : R.layout.instrumented_orientation_horizontal);
+            view.setPadding(7, 13, 19, 23);
+            view.setReverseLayout(true);
+            bind(view, 30, true);
+            final View first = view.getChildAt(0);
+            assertEquals(
+                    vertical ? SIZE - 23 : SIZE - 19,
+                    vertical ? first.getBottom() : first.getRight());
+            final long down = SystemClock.uptimeMillis();
+            event(view, down, 0, MotionEvent.ACTION_DOWN, 75, vertical);
+            event(view, down, 20, MotionEvent.ACTION_MOVE, 150, vertical);
+            final int outward = vertical ? first.getTop() : first.getLeft();
+            event(view, down, 55, MotionEvent.ACTION_MOVE, 120, vertical);
+            assertEquals(outward - 30, vertical ? first.getTop() : first.getLeft());
+            event(view, down, 60, MotionEvent.ACTION_CANCEL, 120, vertical);
+            final int forward = vertical ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_LEFT;
+            final int back = vertical ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_RIGHT;
+            focus(first);
+            for (int position = 1; position <= 6; position++) {
+                assertTrue(press(view, forward));
+                assertEquals(position, view.getPositionForView(view.findFocus()));
+            }
+            for (int position = 5; position >= 0; position--) {
+                assertTrue(press(view, back));
+                assertEquals(position, view.getPositionForView(view.findFocus()));
+            }
+            assertTrue(
+                    view.performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null));
+            assertTrue(view.getFirstVisiblePosition() > 0);
+            assertTrue(
+                    view.performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null));
+            assertEquals(0, view.getFirstVisiblePosition());
+        }
     }
 
     @UiThreadTest

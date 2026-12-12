@@ -123,6 +123,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (input.getBoolean(
                     R.styleable.AbstractAdapterView_parchment_alignCircularItems, false))
                 layout.alignCircularItems();
+            layout.initializeCellOrder(
+                    input.getBoolean(
+                            R.styleable.AbstractAdapterView_parchment_reverseLayout, false),
+                    input.getBoolean(
+                            R.styleable.AbstractAdapterView_parchment_stackFromEnd, false));
             mTouchFocusable = isFocusableInTouchMode();
             setNestedScrollingEnabled(
                     input.getBoolean(
@@ -443,6 +448,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private void clearScrollItems() {
         mLastSettledItem = INVALID_POSITION;
         mHasScrollLayout = false;
+    }
+
+    protected final void setCellOrderReversed(final boolean reverse) {
+        sceneLayout().setReverseLayout(reverse);
+    }
+
+    protected final void setCellStackFromEnd(final boolean enabled) {
+        sceneLayout().setStackFromEnd(enabled);
     }
 
     protected final void setCellSnapAlignment(final SnapAlignment alignment) {
@@ -1089,7 +1102,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int applied = layoutManager.getFrameDisplacement();
         if (mSceneHost != null) mSceneHost.onForegroundCommitted();
         if (applied != 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
-        return applied;
+        return layoutManager.axisDelta(applied);
     }
 
     @Override
@@ -1158,8 +1171,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int end = start + layout.getSizeInsidePadding(this);
         final int before = start - axis.getViewStart(child);
         final int after = end - axis.getViewEnd(child);
-        if (before > 0) scrollForInput(before);
-        else if (after < 0) scrollForInput(after);
+        if (before > 0) scrollForInput(layout.axisDelta(before));
+        else if (after < 0) scrollForInput(layout.axisDelta(after));
         if (!child.requestFocus(direction)) requestFocus();
     }
 
@@ -1180,7 +1193,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final boolean canScrollInDirection(final int direction) {
-        return !mPassive && mAdapterViewInitializer.getLayoutManager().canScrollForInput(direction);
+        return !mPassive && sceneLayout().canScrollForInput(sceneLayout().axisDelta(direction));
     }
 
     @Override

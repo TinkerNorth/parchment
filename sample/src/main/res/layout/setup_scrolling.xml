@@ -10,6 +10,20 @@
         android:text="@string/playground_scrolling" />
 
     <CheckBox
+        android:id="@+id/playground_reverse_layout"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_reverse_layout"
+        style="@style/SetupChoice" />
+
+    <CheckBox
+        android:id="@+id/playground_stack_from_end"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/playground_stack_from_end"
+        style="@style/SetupChoice" />
+
+    <CheckBox
         android:id="@+id/playground_circular_scroll"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

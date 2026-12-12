@@ -13,6 +13,8 @@
     parchment:parchment_divider="?attr/playground_divider"
     parchment:parchment_dividerSize="?attr/playground_dividerSize"
     parchment:parchment_gravity="?attr/playground_gravity"
+    parchment:parchment_reverseLayout="?attr/playground_reverseLayout"
+    parchment:parchment_stackFromEnd="?attr/playground_stackFromEnd"
     parchment:parchment_isCircularScroll="?attr/playground_isCircularScroll"
     parchment:parchment_isViewPager="?attr/playground_isViewPager"
     parchment:parchment_numberOfViewsPerCell="?attr/playground_numberOfViewsPerCell"
