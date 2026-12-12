@@ -22,6 +22,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowChoreographer;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(qualifiers = "mdpi")
@@ -106,6 +107,29 @@ public final class IndependentScrollObserversTest {
         assertThat(media.latest().getScrollOffsetPixels()).isEqualTo(27);
         assertThat(media.latest().getFirstVisibleEdgePixels()).isEqualTo(-27);
         assertThat(media.mValues).hasSize(calls + 1);
+    }
+
+    @Test
+    public void observersSeeTheAcceptedSeekBeforeItsFirstMovingFrame() {
+        final Viewports reader = new Viewports();
+        mList.addOnViewportChangedListener(reader);
+        shadowOf(Looper.getMainLooper()).idle();
+        final ViewportState initial = reader.latest();
+        assertThat(initial.getScrollState()).isEqualTo(ScrollState.idle);
+        final boolean paused = ShadowChoreographer.isPaused();
+        try {
+            ShadowChoreographer.setPaused(true);
+            assertThat(mList.smoothScrollToItemId(40, new SnapAlignment(0, 0))).isTrue();
+            shadowOf(Looper.getMainLooper()).idle();
+            final ViewportState accepted = reader.latest();
+            assertThat(accepted.getScrollState()).isEqualTo(ScrollState.settling);
+            assertThat(accepted.getScrollOffsetPixels()).isEqualTo(initial.getScrollOffsetPixels());
+            mList.stopScroll();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(reader.latest().getScrollState()).isEqualTo(ScrollState.idle);
+        } finally {
+            ShadowChoreographer.setPaused(paused);
+        }
     }
 
     @Test
@@ -217,6 +241,11 @@ public final class IndependentScrollObserversTest {
     }
 
     private static final class Rows extends BaseAdapter {
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
         @Override
         public int getCount() {
             return 60;
