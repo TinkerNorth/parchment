@@ -44,7 +44,7 @@ final class TileClipping {
         mToParent.reset();
         for (View current = host; current != null; current = parent(current)) {
             if (current.getAlpha() <= 0f) return false;
-            if (readClip(current)) {
+            if (readClip(current, mClip)) {
                 if (!mToParent.invert(mToHost)) return false;
                 mAncestorClip.set(mClip);
                 mToHost.mapRect(mAncestorClip);
@@ -62,11 +62,11 @@ final class TileClipping {
         return true;
     }
 
-    private boolean readClip(final View view) {
-        if (Build.VERSION.SDK_INT >= 23) return view.getClipBounds(mClip);
+    static boolean readClip(final View view, final Rect bounds) {
+        if (Build.VERSION.SDK_INT >= 23) return view.getClipBounds(bounds);
         final Rect clip = view.getClipBounds();
         if (clip == null) return false;
-        mClip.set(clip);
+        bounds.set(clip);
         return true;
     }
 
@@ -82,7 +82,7 @@ final class TileClipping {
             if (child.getVisibility() != View.VISIBLE
                     || child.getAlpha() <= 0f
                     || mVisible.isEmpty()) return false;
-            if (readClip(child)
+            if (readClip(child, mClip)
                     && !mVisible.intersect(mClip.left, mClip.top, mClip.right, mClip.bottom))
                 return false;
             final ViewParent parent = child.getParent();

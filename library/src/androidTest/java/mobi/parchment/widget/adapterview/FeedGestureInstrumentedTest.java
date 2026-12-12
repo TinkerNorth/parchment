@@ -7,16 +7,26 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Instrumentation;
+import android.app.UiAutomation;
 import android.content.Context;
 import android.database.MatrixCursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.os.ConditionVariable;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import android.widget.SimpleCursorAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -91,6 +101,226 @@ public final class FeedGestureInstrumentedTest {
         send(actions.mView, down, MotionEvent.ACTION_UP, 245, 150);
         assertEquals(1, actions.mFrom);
         assertEquals(View.FOCUS_RIGHT, actions.mDirection);
+    }
+
+    @Test
+    public void aLongPressOutsideTheGripDeliversTheRowLongClickWithoutReordering() {
+        final GripRecord gallery = gripGallery();
+        try (final Press press = gallery.press(150, 1)) {
+            assertTrue("The row's long click was not delivered", gallery.mLongClick.block(5000));
+            press.moveTo(2);
+            press.release();
+        }
+        assertEquals(1, gallery.mLongClickPosition);
+        assertEquals(-1, gallery.mFrom);
+    }
+
+    @Test
+    public void theGripPaintsOnlyTheCurrentDropRowAndClearsItOnCancelAndDrop() {
+        final GripRecord gallery = gripGallery();
+        try (final Press press = gallery.press(40, 1)) {
+            gallery.awaitPickup();
+            press.moveTo(0);
+            gallery.awaitFeedback(0, true);
+            press.moveTo(2);
+            gallery.awaitFeedback(2, true);
+            gallery.awaitFeedback(0, false);
+        }
+        gallery.awaitFeedback(2, false);
+        assertEquals(-1, gallery.mFrom);
+
+        try (final Press press = gallery.press(40, 1)) {
+            gallery.awaitPickup();
+            press.moveTo(2);
+            gallery.awaitFeedback(2, true);
+            assertEquals(1, gallery.mPaintedFrom);
+            assertEquals(2, gallery.mPaintedTo);
+            assertEquals(gallery.mPaintedTo, gallery.mPaintedRowPosition);
+            press.release();
+        }
+        assertEquals(gallery.mPaintedFrom, gallery.mFrom);
+        assertEquals(gallery.mPaintedTo, gallery.mTo);
+        gallery.awaitFeedback(2, false);
+    }
+
+    private GripRecord gripGallery() {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                ParchmentViewHarness.attach(
+                        mRule.getScenario(), R.layout.instrumented_surface_list, 300, 300);
+        harness.apply(new CenterGallery());
+        harness.setAdapter(new GripRows(ApplicationProvider.getApplicationContext()));
+        final GripRecord record = new GripRecord(harness);
+        harness.apply(record);
+        return record;
+    }
+
+    private static final class CenterGallery
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setLayoutParams(
+                    new FrameLayout.LayoutParams(
+                            view.getWidth(), view.getHeight(), Gravity.CENTER));
+        }
+    }
+
+    private static final class Press implements AutoCloseable {
+        private final GripRecord mGallery;
+        private final long mDown = SystemClock.uptimeMillis();
+        private final int mX;
+        private int mY;
+        private boolean mReleased;
+
+        Press(final GripRecord gallery, final int x, final int position) {
+            mGallery = gallery;
+            mX = x;
+            mY = gallery.rowCenter(position);
+            gallery.touch(mDown, MotionEvent.ACTION_DOWN, mX, mY);
+        }
+
+        void moveTo(final int position) {
+            mY = mGallery.rowCenter(position);
+            mGallery.touch(mDown, MotionEvent.ACTION_MOVE, mX, mY);
+        }
+
+        void release() {
+            mGallery.touch(mDown, MotionEvent.ACTION_UP, mX, mY);
+            mReleased = true;
+        }
+
+        @Override
+        public void close() {
+            if (!mReleased) mGallery.touch(mDown, MotionEvent.ACTION_CANCEL, mX, mY);
+        }
+    }
+
+    private static final class GripRows extends ArrayAdapter<String> {
+        GripRows(final Context context) {
+            super(
+                    context,
+                    android.R.layout.simple_list_item_1,
+                    new String[] {"One", "Two", "Three"});
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            if (recycled != null) return recycled;
+            final FrameLayout row = new FrameLayout(parent.getContext());
+            row.setLayoutParams(new ViewGroup.LayoutParams(300, 100));
+            row.setBackgroundColor(Color.WHITE);
+            final View grip = new View(parent.getContext());
+            grip.setTag(GripRows.class);
+            grip.setBackgroundColor(Color.BLUE);
+            final FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(40, 40);
+            bounds.leftMargin = 24;
+            bounds.topMargin = 30;
+            row.addView(grip, bounds);
+            return row;
+        }
+    }
+
+    private static final class GripRecord extends Record
+            implements AdapterView.OnItemLongClickListener {
+        private final ParchmentViewHarness<ListView<BaseAdapter>> mHarness;
+        private final Instrumentation mInstrument = InstrumentationRegistry.getInstrumentation();
+        private final UiAutomation mScreen = mInstrument.getUiAutomation();
+        private final ConditionVariable mLongClick = new ConditionVariable();
+        private final ConditionVariable mGripRequested = new ConditionVariable();
+        private final int[] mOrigin = new int[2];
+        private final Paint mPaint = new Paint();
+        private int mLongClickPosition = -1;
+        private volatile int mPaintedFrom, mPaintedTo, mPaintedRowPosition;
+
+        GripRecord(final ParchmentViewHarness<ListView<BaseAdapter>> harness) {
+            mHarness = harness;
+            mPaint.setColor(Color.MAGENTA);
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            super.setUp(view);
+            view.setOnItemLongClickListener(this);
+            view.getLocationOnScreen(mOrigin);
+        }
+
+        @Override
+        public View getDragHandle(final View row, final int position) {
+            mGripRequested.open();
+            return row.findViewWithTag(GripRows.class);
+        }
+
+        @Override
+        public void onDrawDropTarget(
+                final Canvas canvas, final View target, final int from, final int to) {
+            mPaintedFrom = from;
+            mPaintedTo = to;
+            mPaintedRowPosition = mView.getPositionForView(target);
+            canvas.drawRect(8, -8, 24, 8, mPaint);
+        }
+
+        @Override
+        public boolean onItemLongClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mLongClickPosition = position;
+            mLongClick.open();
+            return true;
+        }
+
+        int rowCenter(final int position) {
+            return mHarness.children().topOfAdapterPosition(position) + 50;
+        }
+
+        Press press(final int x, final int position) {
+            mGripRequested.close();
+            return new Press(this, x, position);
+        }
+
+        void awaitPickup() {
+            assertTrue("The long press never reached the drag handle", mGripRequested.block(5000));
+            mInstrument.waitForIdleSync();
+        }
+
+        void touch(final long down, final int action, final int x, final int y) {
+            final MotionEvent event =
+                    MotionEvent.obtain(
+                            down,
+                            SystemClock.uptimeMillis(),
+                            action,
+                            mOrigin[0] + x,
+                            mOrigin[1] + y,
+                            0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try {
+                assertTrue(
+                        "Android rejected " + MotionEvent.actionToString(action),
+                        mScreen.injectInputEvent(event, true));
+                mInstrument.waitForIdleSync();
+            } finally {
+                event.recycle();
+            }
+        }
+
+        void awaitFeedback(final int position, final boolean visible) {
+            final int x = mOrigin[0] + 16;
+            final int top = mOrigin[1] + mHarness.children().topOfAdapterPosition(position);
+            final long deadline = SystemClock.uptimeMillis() + 5000;
+            while (SystemClock.uptimeMillis() < deadline) {
+                final Bitmap screen = mScreen.takeScreenshot();
+                if (screen != null) {
+                    try {
+                        final boolean painted = screen.getPixel(x, top + 4) == Color.MAGENTA;
+                        final boolean leaked =
+                                top >= 4 && screen.getPixel(x, top - 4) == Color.MAGENTA;
+                        if (painted == visible && !leaked) return;
+                    } finally {
+                        screen.recycle();
+                    }
+                }
+                SystemClock.sleep(16);
+            }
+            throw new AssertionError(
+                    "Drop feedback on row " + position + " should be visible=" + visible);
+        }
     }
 
     private Record attach() {
@@ -186,7 +416,7 @@ public final class FeedGestureInstrumentedTest {
         }
     }
 
-    private static final class Record
+    private static class Record
             implements OnItemGestureListener,
                     ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
         ListView<BaseAdapter> mView;

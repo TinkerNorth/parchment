@@ -354,7 +354,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return adapterContent(layoutManager.getViewForPosition(selectedPosition));
     }
 
-    private View adapterContent(final View row) {
+    final View adapterContent(final View row) {
         return mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
     }
 
@@ -1194,6 +1194,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             super.dispatchDraw(canvas);
             cellDivider.draw(canvas, layoutManager);
             layoutManager.drawSectionDecorations(canvas, true);
+            if (mItemGestures != null) mItemGestures.drawDropTarget(canvas);
         } finally {
             if (passive) canvas.restoreToCount(save);
         }

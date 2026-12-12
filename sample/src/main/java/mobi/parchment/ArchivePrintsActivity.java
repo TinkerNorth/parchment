@@ -4,6 +4,8 @@
 package mobi.parchment;
 
 import android.app.Activity;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -22,6 +24,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     private final ArrayList<Integer> mOrder = new ArrayList<>();
     private final Prints mPrints = new Prints();
     private String[] mTitles;
+    private Drawable mInsertionLine;
     private int mOpen = NONE;
     private int mArchived = NONE;
     private int mNext = NONE;
@@ -30,6 +33,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_archive_prints);
+        mInsertionLine = getDrawable(R.drawable.archive_insertion);
         mTitles = getResources().getStringArray(R.array.atlas_details);
         if (state == null) {
             for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
@@ -138,6 +142,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
                             : convert;
             final int print = getItem(position);
             final boolean open = mOpen == print;
+            row.findViewById(R.id.archive_grip).setVisibility(open ? View.GONE : View.VISIBLE);
             row.<TextView>findViewById(R.id.archive_print_title).setText(mTitles[print]);
             final Button toggle = row.findViewById(R.id.archive_toggle);
             toggle.setText(open ? R.string.archive_cancel : R.string.archive_actions);
@@ -159,6 +164,22 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         @Override
         public boolean canDrag(final int position) {
             return true;
+        }
+
+        @Override
+        public View getDragHandle(final View row, final int position) {
+            return mOpen == getItem(position) ? null : row.findViewById(R.id.archive_grip);
+        }
+
+        @Override
+        public void onDrawDropTarget(
+                final Canvas canvas, final View target, final int from, final int to) {
+            final int height = mInsertionLine.getIntrinsicHeight();
+            final int top = to < from ? 0 : target.getHeight() - height;
+            final int left = target.getPaddingLeft() + height;
+            mInsertionLine.setBounds(
+                    left, top, left + mInsertionLine.getIntrinsicWidth(), top + height);
+            mInsertionLine.draw(canvas);
         }
 
         @Override
@@ -184,8 +205,15 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
 
         @Override
         public boolean onMove(final int from, final int to) {
+            final ListView<?> list = findViewById(R.id.parchment_view);
+            final View first = list.getChildAt(0);
+            final int anchor = first == null ? NONE : list.getPositionForView(first);
+            final int top = first == null ? 0 : first.getTop() - list.getPaddingTop();
             mOrder.add(to, mOrder.remove(from));
             notifyItemRangeMoved(from, to, 1);
+            if (anchor >= Math.min(from, to) && anchor <= Math.max(from, to)) {
+                list.scrollToPositionWithOffset(anchor, top);
+            }
             return true;
         }
     }
