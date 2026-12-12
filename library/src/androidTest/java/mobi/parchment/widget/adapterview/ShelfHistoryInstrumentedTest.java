@@ -98,6 +98,17 @@ public final class ShelfHistoryInstrumentedTest {
             assertEquals("Returning to shelf 101 after cross-key holder reuse", before, after);
             assertEquals("Fresh shelf 303", "0@0", thirdStart);
             assertEquals("Fresh shelf 404", "0@0", fourthStart);
+
+            final ListView<Cards> shelf = returning.mShelf;
+            final int initial = card(shelf, 6).getLeft();
+            shelf.setUseLogicalDirection(true);
+            shelf.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            measure(shelf);
+            assertEquals(WIDTH - initial, card(shelf, 6).getRight());
+            final View focus = shelf.findFocus();
+            assertNotNull("The returning shelf still owns keyboard focus in RTL", focus);
+            assertEquals(SECONDARY, focus.getId());
+            assertEquals(6, shelf.getItemIdAtPosition(shelf.getPositionForView(focus)));
         }
     }
 

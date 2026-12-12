@@ -27,6 +27,32 @@ public class PlaygroundFormTest {
     private static final int NOTHING_LEFT_OVER = 0;
 
     @Test
+    public void aCustomHorizontalGalleryUsesItsReadingDirectionAndExportsTheOption() {
+        final PlaygroundActivity setup = controller().get();
+        check(setup, R.id.playground_orientation, R.id.playground_orientation_horizontal);
+        setChecked(setup, R.id.playground_use_logical_direction, true);
+        setup.findViewById(R.id.playground_show).performClick();
+        final android.content.Intent intent =
+                org.robolectric.Shadows.shadowOf(setup).getNextStartedActivity();
+        final DemoActivity demo =
+                Robolectric.buildActivity(DemoActivity.class, intent).setup().get();
+        final mobi.parchment.widget.adapterview.AbstractAdapterView<?, ?> gallery =
+                demo.findViewById(R.id.parchment_view);
+        gallery.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        final int spec = View.MeasureSpec.makeMeasureSpec(450, View.MeasureSpec.EXACTLY);
+        gallery.measure(spec, spec);
+        gallery.layout(0, 0, 450, 450);
+        final View first = gallery.getChildAt(0);
+        assertThat(gallery.getPositionForView(first)).isZero();
+        assertThat(first.getRight()).isEqualTo(450 - gallery.getPaddingRight());
+        assertThat(gallery.getChildAt(1).getRight()).isLessThanOrEqualTo(first.getLeft());
+        assertThat(
+                        mobi.parchment.playground.PlaygroundXml.of(
+                                new PlaygroundForm(setup).read(), setup.getResources()))
+                .contains("parchment_useLogicalDirection=\"true\"");
+    }
+
+    @Test
     public void reverseOrderAndTailAnchorReachTheRealDemoAndItsXmlAfterRecreation() {
         final ActivityController<PlaygroundActivity> setup = controller();
         check(setup.get(), R.id.playground_orientation, R.id.playground_orientation_vertical);

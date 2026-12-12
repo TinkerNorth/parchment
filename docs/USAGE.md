@@ -941,6 +941,7 @@ For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero` or `multiBro
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `parchment_orientation` | `horizontal` or `vertical` | Scroll direction |
+| `parchment_useLogicalDirection` | boolean | Follow the horizontal host’s resolved Android layout direction |
 | `parchment_reverseLayout` | boolean | Place increasing adapter positions toward the top or left |
 | `parchment_stackFromEnd` | boolean | Open at the last band and align short content at the end of the layout |
 | `parchment_cellSpacing` | dimension | Space between cells; outer padding comes from `android:padding*` |
@@ -1028,6 +1029,12 @@ Native `ListView`, `GridView`, `GridPatternView` and the AndroidX `PatternLayout
 | On | On | Last row at the padded top |
 
 In a horizontal collection, top and bottom become left and right. The final band may contain fewer items than other bands. Reversing the scroll axis preserves real adapter positions, stable IDs and cross-axis lanes. A downward or rightward focus key follows the physical screen. The accessibility forward action advances through adapter order. An explicit `SnapAlignment` still uses physical viewport and cell fractions. Changing either setting starts a fresh layout with the chosen anchor. A saved viewport takes precedence during restoration. If the activity is recreated before its first items arrive, the configured initial anchor still applies when they load. Reapply programmatic options when creating the replacement view or manager.
+
+### Horizontal reading direction
+
+Call `setUseLogicalDirection(true)` on a native list, grid, mosaic or AndroidX pattern manager to follow the horizontal host’s resolved layout direction. Native XML also accepts `parchment_useLogicalDirection="true"`. Enable `android:supportsRtl="true"` in the application manifest. The sample’s **Follow horizontal reading direction** option applies this policy to a custom gallery.
+
+In RTL, adapter position zero begins at the padded right edge and increasing positions run left. A sparse pattern mirrors its scroll-axis coordinates while the contents of each tile retain their normal Android layout. The left D-pad key follows neighbors on the left, and accessibility forward follows adapter order. The end anchor continues to select the final band. Enabling reverse layout as well reverses adapter order a second time. A configured or one-request `SnapAlignment` measures viewport and cell fractions from the right in RTL, and a positive offset moves toward the left. Runtime layout-direction changes retain the visible position and its signed inset. A running seek ends with `INTERRUPTED` when the effective direction flips. The pixel APIs continue to measure a target from the physical padded left and to report positive movement toward the right. Vertical collections and physical-mode horizontal collections retain their existing geometry.
 
 ## Snapping
 

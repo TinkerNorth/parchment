@@ -56,6 +56,11 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
         setCellSnapAlignment(alignment);
     }
 
+    /** Uses the host's layout direction for horizontal content and reading lines. */
+    public final void setUseLogicalDirection(final boolean enabled) {
+        setLogicalCellDirection(enabled);
+    }
+
     /** Reverses the physical scroll axis while keeping adapter positions and identities. */
     public final void setReverseLayout(final boolean reverse) {
         setCellOrderReversed(reverse);

@@ -13,10 +13,16 @@ public class ScrollDirectionManager {
 
     private final boolean mIsVerticalScroll;
     private boolean mReversed;
+    private boolean mReverseReadingLine;
     private int mViewport;
 
-    final void setReversed(final boolean reversed) {
-        mReversed = reversed;
+    final void setOrder(final boolean reverse, final boolean logicalRtl) {
+        mReverseReadingLine = reverse;
+        mReversed = reverse != logicalRtl;
+    }
+
+    final boolean reversedFromReadingLine() {
+        return mReverseReadingLine;
     }
 
     final void setViewport(final int extent) {
