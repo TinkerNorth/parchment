@@ -493,6 +493,16 @@ Multi-browse fits as many large cards as the preferred width allows inside the p
 
 Supply ordinary adapter views. The carousel measures each card at its large size and clips its visible portion at the center. Text keeps its line layout during a drag. Place a button near the horizontal center if it should be reachable in the preview. Touch, keyboard focus and accessibility bounds follow the exposed region. In RTL, the initial preview appears on the left. Stable adapter IDs preserve the focused card through a resize or an insertion before it.
 
+### Tile visibility and dwell
+
+Use `observeTileExposure(minimumFraction, dwellMillis, listener)` on a native collection. On AndroidX use `RecyclerTileExposure.observe(recyclerView, minimumFraction, dwellMillis, listener)`. Keep the returned `TileExposureSubscription` and close it when the consuming component stops observing.
+
+The main-thread listener receives `onTileEntered(tile)` after a bound item has continuously met its threshold. It receives `onTileExited(tile)` when the visible fraction falls below the threshold. A deadline rechecks geometry even if the viewport is idle. A zero threshold still requires positive area. Separate consumers can register different fractions and dwell times.
+
+`TileExposure` gives the adapter position, nullable stable ID, visible fraction, and a copy of the visible bounds in physical pixels relative to the host. The fraction is the area of the clipped tile divided by the full tile's area. Host padding, parent clipping, carousel crops and a Parchment pinned header affect it. The bounds describe axis-aligned tile geometry. A tile which leaves the viewport reports zero area on exit.
+
+Stable identities follow their tiles across adapter edits. A new adapter starts a new set of visits. Positional adapters start a new visit after a data change. A circular gallery can draw the same identity twice. Its greatest visible fraction counts once. The **Masonry prints** sample shows how many unique coastal prints have remained at least half visible for 600 ms and how many still meet that threshold. Entering and exiting tiles update the current count. The lifetime count survives activity recreation.
+
 ### Exploring the sample app
 
 The catalog includes examples for the standalone layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.

@@ -52,6 +52,8 @@ public final class DemoActivity extends Activity {
     private static final String STATE_FIELD_NOTES = "fieldNotes";
     private FieldNotes mFieldNotes;
     private static final String STATE_MULTI_BROWSE = "carouselMultiBrowse";
+    private static final String STATE_VIEWED_PRINTS = "viewedCoastalPrints";
+    private ViewedPrints mViewedPrints;
     private CoastalCarousel mCoastalCarousel;
     private ChapterPrints mChapterPrints;
     private CoastalShelves mCoastalShelves;
@@ -128,6 +130,16 @@ public final class DemoActivity extends Activity {
             mChapterPrints.bindEditor(findViewById(R.id.demo_edit_chapter), status);
         }
 
+        if (preset == Preset.masonryPrints) {
+            mViewedPrints =
+                    new ViewedPrints(
+                            view,
+                            findViewById(R.id.demo_motion),
+                            savedInstanceState == null
+                                    ? null
+                                    : savedInstanceState.getLongArray(STATE_VIEWED_PRINTS));
+        }
+
         mXmlDialog = createXmlDialog(options, preset);
         findViewById(R.id.demo_show_xml).setOnClickListener(new ShowDialog(mXmlDialog));
         if (wasShown(savedInstanceState, STATE_IS_XML_SHOWN)) {
@@ -188,6 +200,7 @@ public final class DemoActivity extends Activity {
         if (mSnapLine != null) outState.putBoolean(STATE_READING_LINE, mSnapLine.mQuarter);
         if (mCoastalCarousel != null)
             outState.putBoolean(STATE_MULTI_BROWSE, mCoastalCarousel.multiBrowse());
+        if (mViewedPrints != null) outState.putLongArray(STATE_VIEWED_PRINTS, mViewedPrints.save());
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
             outState.putBoolean(STATE_EXTRA_AUTUMN_PRINT, mChapterPrints.hasExtraPrint());
@@ -200,6 +213,7 @@ public final class DemoActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (mCoastalShelves != null) mCoastalShelves.close();
+        if (mViewedPrints != null) mViewedPrints.close();
         mXmlDialog.dismiss();
         mScrollToDialog.dismiss();
         super.onDestroy();

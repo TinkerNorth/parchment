@@ -83,6 +83,37 @@ public final class MaskedCarouselTest {
     }
 
     @Test
+    public void previewExposureUsesTheFullAdapterCardAsItsDenominator() {
+        mount(false);
+        final Object info =
+                org.robolectric.util.ReflectionHelpers.getField(mCarousel, "mAttachInfo");
+        org.robolectric.util.ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE);
+        final PreviewExposure events = new PreviewExposure();
+        final TileExposureSubscription watch = mCarousel.observeTileExposure(0, 0, events);
+        shadowOf(Looper.getMainLooper()).idle();
+        final TileExposure preview = events.mPreview;
+        assertNotNull(preview);
+        assertEquals(tile(1).getWidth(), preview.getVisibleBounds().width());
+        assertEquals(
+                (double) tile(1).getWidth() / source(1).getWidth(),
+                preview.getVisibleFraction(),
+                .000001);
+        watch.close();
+    }
+
+    private static final class PreviewExposure implements OnTileExposureListener {
+        private TileExposure mPreview;
+
+        @Override
+        public void onTileEntered(final TileExposure tile) {
+            if (tile.getPosition() == 1) mPreview = tile;
+        }
+
+        @Override
+        public void onTileExited(final TileExposure tile) {}
+    }
+
+    @Test
     public void realHitAndAccessibilityBoundsAgreeWithTheExposedPreviewAndGap() {
         mount(false);
         tap(264);

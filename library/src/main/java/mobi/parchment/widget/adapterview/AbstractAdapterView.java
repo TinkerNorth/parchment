@@ -341,6 +341,61 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
     }
 
+    /** Observe continuous visibility of actual bound adapter tiles on the main thread. */
+    public TileExposureSubscription observeTileExposure(
+            final double minimumFraction,
+            final long dwellMillis,
+            final OnTileExposureListener listener) {
+        return TileExposureSubscription.observe(
+                this, new NativeExposure(this), minimumFraction, dwellMillis, listener);
+    }
+
+    private static final class NativeExposure implements TileExposureSubscription.Source {
+        private final AbstractAdapterView<?, ?> mHost;
+
+        NativeExposure(final AbstractAdapterView<?, ?> host) {
+            mHost = host;
+        }
+
+        @Override
+        public Object adapter() {
+            return mHost.mPassive ? null : mHost.getAdapter();
+        }
+
+        @Override
+        public long revision() {
+            return mHost.sceneLayout().bindingGeneration();
+        }
+
+        @Override
+        public boolean ready() {
+            return !mHost.mPassive && !mHost.isLayoutRequested() && mHost.isLaidOut();
+        }
+
+        @Override
+        public View pinned() {
+            return mHost.sceneLayout().getPinnedHeading();
+        }
+
+        @Override
+        public int position(final View child) {
+            return mHost.mAdapterViewInitializer.getAdapterViewManager().boundPosition(child);
+        }
+
+        @Override
+        public Long stableId(final View child) {
+            return mHost.mAdapterViewInitializer.getAdapterViewManager().recordedId(child);
+        }
+
+        @Override
+        public View content(final View child) {
+            return mHost.adapterContent(child);
+        }
+
+        @Override
+        public void release() {}
+    }
+
     @Override
     public boolean performItemClick(final View row, final int position, final long id) {
         return super.performItemClick(adapterContent(row), position, id);

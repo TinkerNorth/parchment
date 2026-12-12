@@ -103,6 +103,51 @@ public class DemoScrollToTest {
     }
 
     @Test
+    public void masonryCountsTheSameCoastalPrintOnlyOnceAfterSustainedVisibility() {
+        final ActivityController<DemoActivity> controller = controller(Preset.masonryPrints);
+        final DemoActivity activity = controller.get();
+        final AbstractAdapterView<?, ?> host = parchmentView(activity);
+        final TextView readout = activity.findViewById(R.id.demo_motion);
+        final Object attachment =
+                org.robolectric.util.ReflectionHelpers.getField(host, "mAttachInfo");
+        org.robolectric.util.ReflectionHelpers.setField(
+                attachment, "mWindowVisibility", View.VISIBLE);
+        host.requestLayout();
+        idleMainLooper();
+        assertThat(readout.getText().toString()).isEqualTo("Viewed 0 prints · 0 in view");
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(750));
+        final int initialVisible = currentPrints(readout);
+        assertThat(initialVisible).isPositive();
+        final String initial = viewedPrints(readout);
+        host.smoothScrollToPosition(12);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));
+        assertThat(currentPrints(readout)).isLessThan(initialVisible);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(750));
+        final String later = viewedPrints(readout);
+        assertThat(later).isNotEqualTo(initial);
+        assertThat(currentPrints(readout)).isPositive();
+        host.smoothScrollToPosition(0);
+        idleMainLooper();
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(750));
+        assertThat(viewedPrints(readout)).isEqualTo(later);
+        controller.recreate();
+        final TextView restored = controller.get().findViewById(R.id.demo_motion);
+        assertThat(viewedPrints(restored)).isEqualTo(later);
+        assertThat(currentPrints(restored)).isZero();
+    }
+
+    private static String viewedPrints(final TextView readout) {
+        final String status = readout.getText().toString();
+        return status.substring(0, status.indexOf(" · "));
+    }
+
+    private static int currentPrints(final TextView readout) {
+        final String status = readout.getText().toString();
+        return Integer.parseInt(
+                status.substring(status.indexOf(" · ") + 3, status.indexOf(" in view")));
+    }
+
+    @Test
     public void theScrollToAction_opensADialogOfferingTheLastPosition() {
         final DemoActivity activity = demo(Preset.listView);
 

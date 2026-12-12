@@ -18,6 +18,7 @@ All notable changes to Parchment, newest first. The format follows
 - Native freely scrolling lists can follow appended messages within a configurable pixel distance of the previous end.
 - The **Editable field notes** catalog example keeps each field’s draft, cursor and selection when its row is recycled or the screen is recreated. [Editable-row recipe](docs/ADAPTER_UPDATES.md#keep-editable-rows-by-field-id)
 
+- Collections can report a tile’s clipped bounds, visible fraction and stable identity after a continuous dwell period. The Masonry prints catalog counts unique prints viewed for at least 600 ms.
 - A section can pin its first adapter item with `SectionLayout.withPinnedHeader(extentPx)` on the native patterned host or RecyclerView. The **Pinned gallery titles** example keeps the active chapter’s field-note button in reach.
 - Native collections now scroll with a mouse wheel, horizontal trackpad gestures and rotary encoders. Shift + wheel scrolls a horizontal collection.
 - Android 12 and newer can capture long screenshots of finite vertical collections and return the reader to their original position.
