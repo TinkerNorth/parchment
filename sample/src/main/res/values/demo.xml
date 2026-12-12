@@ -77,4 +77,7 @@
     <string name="demo_seek_interrupted">Interrupted before print %1$d</string>
     <string name="demo_seek_replaced">Another scroll replaced the request for print %1$d</string>
     <string name="demo_seek_removed">Removed print %1$d</string>
+    <string name="visible_range">Visible prints %1$d–%2$d · %3$d px</string>
+    <string name="pause_range">Pause visible range</string>
+    <string name="resume_range">Resume visible range</string>
 </resources>
