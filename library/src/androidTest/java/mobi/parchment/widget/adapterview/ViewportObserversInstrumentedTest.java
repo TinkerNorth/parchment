@@ -75,6 +75,87 @@ public final class ViewportObserversInstrumentedTest {
         assertEquals(0, fixture.mMedia.mLast.getScrollOffsetPixels());
     }
 
+    @Test
+    public void theForecastMatchesTheNextRealHolderAndReleasesItsSpeculativeRequest() {
+        final PatternFixture gallery = new PatternFixture();
+        mActivity.getScenario().onActivity(gallery);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final Forecast forecast = new Forecast(gallery);
+        mActivity.getScenario().onActivity(forecast);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final MediaTarget first = forecast.mRequested.get(0);
+        assertEquals(Long.MIN_VALUE + first.getPosition(), first.getItemId());
+        mActivity.getScenario().onActivity(new RevealForecast(gallery, first));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertTrue(forecast.mCancelled.contains(first));
+        mActivity.getScenario().onActivity(new EndForecast(forecast));
+        assertEquals(forecast.mRequested.size(), forecast.mCancelled.size());
+    }
+
+    private static final class Forecast
+            implements ActivityScenario.ActivityAction<HarnessActivity>, OnUpcomingMediaListener {
+        private final PatternFixture mGallery;
+        private final java.util.List<MediaTarget> mRequested = new java.util.ArrayList<>();
+        private final java.util.List<MediaTarget> mCancelled = new java.util.ArrayList<>();
+        private MediaForecastSubscription mWatch;
+
+        Forecast(final PatternFixture gallery) {
+            mGallery = gallery;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mWatch =
+                    mobi.parchment.widget.adapterview.gridpatternview.RecyclerUpcomingMedia.observe(
+                            mGallery.mList, this);
+        }
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {
+            mRequested.add(target);
+        }
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            mCancelled.add(target);
+        }
+    }
+
+    private static final class RevealForecast
+            implements ActivityScenario.ActivityAction<HarnessActivity> {
+        private final PatternFixture mGallery;
+        private final MediaTarget mTarget;
+
+        RevealForecast(final PatternFixture gallery, final MediaTarget target) {
+            mGallery = gallery;
+            mTarget = target;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            assertTrue(mGallery.mLayout.findViewByPosition(mTarget.getPosition()) == null);
+            mGallery.mList.scrollBy(0, 145);
+            final View row = mGallery.mLayout.findViewByPosition(mTarget.getPosition());
+            assertEquals(mTarget.getItemId(), mGallery.mList.getChildViewHolder(row).getItemId());
+            assertEquals(mTarget.getWidthPixels(), row.getWidth());
+            assertEquals(mTarget.getHeightPixels(), row.getHeight());
+        }
+    }
+
+    private static final class EndForecast
+            implements ActivityScenario.ActivityAction<HarnessActivity> {
+        private final Forecast mForecast;
+
+        EndForecast(final Forecast forecast) {
+            mForecast = forecast;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mForecast.mWatch.close();
+        }
+    }
+
     private static final class PatternFixture
             implements ActivityScenario.ActivityAction<HarnessActivity> {
         private final Watch mToolbar = new Watch();
@@ -115,6 +196,15 @@ public final class ViewportObserversInstrumentedTest {
     }
 
     private static final class Rows extends RecyclerView.Adapter<Holder> {
+        Rows() {
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return Long.MIN_VALUE + position;
+        }
+
         @Override
         public int getItemCount() {
             return 80;

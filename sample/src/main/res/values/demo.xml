@@ -74,4 +74,6 @@
     <string name="visible_range">Visible prints %1$d–%2$d · %3$d px</string>
     <string name="pause_range">Pause visible range</string>
     <string name="resume_range">Resume visible range</string>
+    <string name="media_next_print">Next print %1$d · %2$d × %3$d px</string>
+    <string name="media_no_next">No upcoming prints</string>
 </resources>

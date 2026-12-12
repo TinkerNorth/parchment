@@ -55,6 +55,7 @@ public final class DemoActivity extends Activity {
     private static final String STATE_MULTI_BROWSE = "carouselMultiBrowse";
     private static final String STATE_VIEWED_PRINTS = "viewedCoastalPrints";
     private ViewedPrints mViewedPrints;
+    private UpcomingPrints mUpcomingPrints;
     private CoastalCarousel mCoastalCarousel;
     private static final String STATE_CONTACT_SHEET = "galleryContactSheet";
     private GallerySections mGallerySections;
@@ -137,6 +138,11 @@ public final class DemoActivity extends Activity {
                                     adapter.getCount()));
         }
         view.setAdapter(adapter);
+        if (preset == Preset.justifiedPrints) {
+            mUpcomingPrints =
+                    new UpcomingPrints(
+                            view, (CoastAdapter) adapter, findViewById(R.id.demo_visible_range));
+        }
         if (preset == Preset.pixelControls) {
             final ViewStub stub = findViewById(R.id.demo_pixel_controls);
             new PixelScrollControls(view, stub.inflate(), findViewById(R.id.demo_motion));
@@ -232,6 +238,7 @@ public final class DemoActivity extends Activity {
     protected void onDestroy() {
         if (mCoastalShelves != null) mCoastalShelves.close();
         if (mViewedPrints != null) mViewedPrints.close();
+        if (mUpcomingPrints != null) mUpcomingPrints.close();
         mXmlDialog.dismiss();
         mScrollToDialog.dismiss();
         super.onDestroy();

@@ -421,6 +421,56 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return adapter.getItemId(selectedPosition);
     }
 
+    /** Requests and cancels upcoming stable media as the physical viewport moves. */
+    public MediaForecastSubscription observeUpcomingMedia(final OnUpcomingMediaListener listener) {
+        return MediaForecastSubscription.observe(this, new NativeMedia(this), listener);
+    }
+
+    private static final class NativeMedia
+            implements MediaForecastSubscription.Source, OnScrollListener {
+        private final AbstractAdapterView<?, ?> mHost;
+        private MediaForecastSubscription mObservation;
+
+        NativeMedia(final AbstractAdapterView<?, ?> host) {
+            mHost = host;
+        }
+
+        @Override
+        public void start(final MediaForecastSubscription observation) {
+            mObservation = observation;
+            mHost.addOnScrollListener(this);
+        }
+
+        @Override
+        public void stop() {
+            mHost.removeOnScrollListener(this);
+            mObservation = null;
+        }
+
+        @Override
+        public Object adapter() {
+            return mHost.getAdapter();
+        }
+
+        @Override
+        public boolean collect(final int direction, final MediaForecastSubscription sink) {
+            final Adapter adapter = mHost.getAdapter();
+            return adapter != null
+                    && !mHost.mPassive
+                    && !mHost.isLayoutRequested()
+                    && mHost.sceneLayout().collectUpcomingMedia(direction, adapter, sink);
+        }
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int delta) {
+            mObservation.changed(-Integer.signum(delta));
+        }
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
+    }
+
     /** A snapshot of the committed padded viewport, visible endpoints and motion. */
     @Override
     public ViewportState getViewportState() {

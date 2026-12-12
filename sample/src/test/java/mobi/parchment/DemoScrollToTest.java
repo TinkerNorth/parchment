@@ -40,6 +40,19 @@ public class DemoScrollToTest {
     private static final String NO_POSITION = "";
 
     @Test
+    public void justifiedPrintsDisplaysTheActualNextDecodeTargetAndItsNewRequestAfterScroll() {
+        final DemoActivity activity = demo(Preset.justifiedPrints);
+        final AbstractAdapterView<?, ?> host = parchmentView(activity);
+        final TextView readout = activity.findViewById(R.id.demo_visible_range);
+        idleMainLooper();
+        final String initial = readout.getText().toString();
+        assertThat(initial).matches("Next print [0-9]+ · [0-9]+ × [0-9]+ px");
+        host.scrollByPixels(host.getHeight());
+        idleMainLooper();
+        assertThat(readout.getText().toString()).startsWith("Next print ").isNotEqualTo(initial);
+    }
+
+    @Test
     public void pausingTheViewportReadoutKeepsTheMotionReadoutLive() {
         final DemoActivity activity = demo(Preset.scrollListener);
         final AbstractAdapterView<?, ?> gallery = parchmentView(activity);

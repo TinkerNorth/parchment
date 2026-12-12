@@ -667,6 +667,16 @@ start it through the layout manager. Its `calculateDtToFit` hook can align the
 cell to a padded reading line. Re-resolve the ID after adapter mutations if
 the request should follow the same item.
 
+## Upcoming media
+
+Register `observeUpcomingMedia(listener)` on a native collection, or `RecyclerUpcomingMedia.observe(recyclerView, listener)` on a patterned AndroidX collection. The listener receives `onMediaRequested(MediaTarget)` for up to two upcoming stable items selected from the adjacent layout area. Each target has its signed item ID, global adapter position and target width and height in physical pixels. The collection reads adapter metadata without binding future views. Image loading stays in the application.
+
+The forecast begins in the layout’s forward direction. Physical scrolling selects the next area in the direction of movement. A reversal, a geometry change, a new adapter, or an item entering the viewport can retire a request. `onMediaCancelled(target)` receives the same target instance. Close the `MediaForecastSubscription` to clear all remaining work. Callbacks run on the main thread and can close the subscription.
+
+Patterned and spatial hosts report tile slot dimensions. On AndroidX the slot includes any item margins or decorations. A masked carousel requests the full artwork width behind its preview. Intrinsic dimensions are `MediaTarget.UNKNOWN_SIZE` until the layout can predict them. A regular grid can predict its cross-axis lane size. A native list with an `ItemExtentProvider` or `FixedItemExtentProvider` can report its known scrolling-axis extent. A positional adapter without stable IDs yields an empty forecast.
+
+The **Justified prints** catalog displays the next print and its target size. Its Glide preloads share the visible artwork’s downsampling, crop framing and resource model. When the forecast cancels a target, the sample clears its speculative Glide request.
+
 ## Independent viewport observers
 
 Register each component with `addOnViewportChangedListener(listener)` on a native collection or a patterned RecyclerView layout manager. Remove that instance with `removeOnViewportChangedListener(listener)` when the component stops observing. Registrations use object identity. Registering the same listener twice delivers one callback.

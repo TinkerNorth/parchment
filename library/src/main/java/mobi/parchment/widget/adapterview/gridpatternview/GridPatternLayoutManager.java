@@ -112,6 +112,13 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    protected int mediaDimension(final int position, final boolean width) {
+        return width
+                ? getChildWidthMeasureSpecSize(position)
+                : getChildHeightMeasureSpecSize(position);
+    }
+
+    @Override
     public void measure(
             final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
         applyChapterConfiguration();

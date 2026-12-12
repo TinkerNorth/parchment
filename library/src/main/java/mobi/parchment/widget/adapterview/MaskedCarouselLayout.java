@@ -72,6 +72,26 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    protected int initialMediaDirection() {
+        return rtl() ? -1 : 1;
+    }
+
+    @Override
+    protected int upcomingPosition(final int displacement, final int end, final int previous) {
+        final int step = (displacement < 0) != rtl() ? 1 : -1;
+        if (previous != INVALID_POSITION) return previous + step;
+        final View edge = mCells.get(step > 0 ? mCells.size() - 1 : 0);
+        return getPosition(edge) + step;
+    }
+
+    @Override
+    protected int mediaDimension(final int position, final boolean width) {
+        return width
+                ? getChildWidthMeasureSpecSize(position)
+                : getChildHeightMeasureSpecSize(position);
+    }
+
+    @Override
     public void measure(final ViewGroup parent, final int widthSpec, final int heightSpec) {
         final int width =
                 Math.max(
