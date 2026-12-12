@@ -153,20 +153,24 @@ public class AdapterAnimatorTest {
         mLayoutManager =
                 new ListLayoutManager(
                         mViewGroup, onSelectedListener, mAdapterViewManager, attributes);
+        useAnimatorBridge(bridgeFor(mLayoutManager, refusesEveryFrame), isViewPager);
+        final int measureSpec =
+                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
+        mViewGroup.measure(measureSpec, measureSpec);
+        mViewGroup.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+        assertThat(mViewGroup.isLayoutRequested()).isFalse();
+    }
+
+    private void useAnimatorBridge(final LayoutManagerBridge bridge, final boolean isViewPager) {
         mAdapterAnimator =
                 new AdapterAnimator(
                         mViewGroup,
                         mFrameScheduler,
                         isViewPager,
                         false,
-                        bridgeFor(mLayoutManager, refusesEveryFrame),
+                        bridge,
                         ViewConfiguration.get(mContext),
                         mScrollListenerDispatcher);
-        final int measureSpec =
-                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
-        mViewGroup.measure(measureSpec, measureSpec);
-        mViewGroup.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
-        assertThat(mViewGroup.isLayoutRequested()).isFalse();
     }
 
     private static LayoutManagerBridge bridgeFor(
@@ -1069,6 +1073,37 @@ public class AdapterAnimatorTest {
     }
 
     @Test
+    public void aReplacementDuringTheNextFrameMovesToItsOwnTarget() {
+        layOutCenterSnappingList();
+        final class ReplacingBridge extends LayoutManagerBridge {
+            boolean replace;
+
+            ReplacingBridge() {
+                super(AdapterAnimatorTest.this.mLayoutManager);
+            }
+
+            @Override
+            public int clampToAdapter(final int position) {
+                final int target = super.clampToAdapter(position);
+                if (replace && position == SEVENTH_CELL) {
+                    replace = false;
+                    mAdapterAnimator.smoothScrollToPosition(SECOND_CELL);
+                }
+                return target;
+            }
+        }
+        final ReplacingBridge bridge = new ReplacingBridge();
+        useAnimatorBridge(bridge, false);
+        mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
+        bridge.replace = true;
+        runToRest();
+
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL)).isNotNull();
+        assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
+                .isEqualTo(CENTRED_CELL_START);
+    }
+
+    @Test
     public void aSeekStartedWhileCheckingDrawnRowsCannotBeOverwrittenByTheOuterSeek() {
         checkReentrantMeasurement(SEVENTH_CELL, true);
     }
@@ -1112,15 +1147,7 @@ public class AdapterAnimatorTest {
                         return distance;
                     }
                 };
-        mAdapterAnimator =
-                new AdapterAnimator(
-                        mViewGroup,
-                        mFrameScheduler,
-                        false,
-                        false,
-                        bridge,
-                        ViewConfiguration.get(mContext),
-                        mScrollListenerDispatcher);
+        useAnimatorBridge(bridge, false);
         mFrameScheduler.mRequests = 0;
         mAdapterAnimator.smoothScrollToPosition(target);
         assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.notMoving);

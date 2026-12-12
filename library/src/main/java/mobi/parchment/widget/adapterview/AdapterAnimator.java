@@ -323,14 +323,18 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void continueTheSeek() {
+        final long command = mItemCommand;
         final boolean hasAScrollTarget = mLayoutManagerBridge.hasAScrollTarget();
+        if (!isCurrentItemCommand(command)) return;
         if (!hasAScrollTarget) {
             setState(State.notMoving);
             return;
         }
 
-        mScrollToPosition = mLayoutManagerBridge.clampToAdapter(mScrollToPosition);
-        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(mScrollToPosition);
+        final int target = mLayoutManagerBridge.clampToAdapter(mScrollToPosition);
+        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(target);
+        if (!isCurrentItemCommand(command)) return;
+        mScrollToPosition = target;
         if (isDrawn) {
             landOnTheTarget();
             return;
