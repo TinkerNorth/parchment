@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.ScrollCompletionTest.Receipt;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
@@ -1346,10 +1347,15 @@ public class SnapSettleTest {
         final SeekRows rows = new SeekRows(mActivity, 50);
         view.setAdapter(rows);
         layOutAtRest(view);
-        rows.mDuringLookup = new NestedItemSeek(view, 1013, true);
-        assertThat(view.smoothScrollToItemId(1033, new SnapAlignment(0, 0))).isFalse();
+        final List<String> receipts = new ArrayList<>();
+        rows.mDuringLookup = new NestedItemSeek(view, 1013, true, new Receipt(receipts, "nested"));
+        assertThat(
+                        view.smoothScrollToItemId(
+                                1033, new SnapAlignment(0, 0), new Receipt(receipts, "outer")))
+                .isFalse();
         idleMainLooper();
         assertThat(topOfPosition(view, 13)).isEqualTo(75);
+        assertThat(receipts).containsExactly("nested COMPLETED");
     }
 
     @Test
@@ -1358,11 +1364,16 @@ public class SnapSettleTest {
         final SeekRows rows = new SeekRows(mActivity, 50);
         view.setAdapter(rows);
         layOutAtRest(view);
-        rows.mDuringLookup = new NestedItemSeek(view, -987, false);
+        final List<String> receipts = new ArrayList<>();
+        rows.mDuringLookup = new NestedItemSeek(view, -987, false, new Receipt(receipts, "nested"));
 
-        assertThat(view.smoothScrollToItemId(1033, new SnapAlignment(0, 0))).isTrue();
+        assertThat(
+                        view.smoothScrollToItemId(
+                                1033, new SnapAlignment(0, 0), new Receipt(receipts, "outer")))
+                .isTrue();
         idleMainLooper();
         assertThat(topOfPosition(view, 33)).isZero();
+        assertThat(receipts).containsExactly("outer COMPLETED");
     }
 
     @Test
@@ -1428,16 +1439,23 @@ public class SnapSettleTest {
         private final SettleListView mHost;
         private final long mId;
         private final boolean mExpectedAcceptance;
+        private final ScrollCompletion mCompletion;
 
-        NestedItemSeek(final SettleListView host, final long id, final boolean expectedAcceptance) {
+        NestedItemSeek(
+                final SettleListView host,
+                final long id,
+                final boolean expectedAcceptance,
+                final ScrollCompletion completion) {
             mHost = host;
             mId = id;
             mExpectedAcceptance = expectedAcceptance;
+            mCompletion = completion;
         }
 
         @Override
         public void run() {
-            final boolean accepted = mHost.smoothScrollToItemId(mId, new SnapAlignment(.25, 0));
+            final boolean accepted =
+                    mHost.smoothScrollToItemId(mId, new SnapAlignment(.25, 0), mCompletion);
             assertThat(accepted).isEqualTo(mExpectedAcceptance);
         }
     }
