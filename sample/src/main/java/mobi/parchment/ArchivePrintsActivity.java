@@ -89,6 +89,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         mNext = position < mOrder.size() ? mOrder.get(position) : NONE;
         mOpen = NONE;
         mPrints.notifyItemRangeRemoved(position, 1);
+        if (mOrder.size() == 1) mPrints.notifyItemRangeChanged(0, 1, null);
         showUndo();
     }
 
@@ -100,6 +101,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         mArchived = NONE;
         mNext = NONE;
         mPrints.notifyItemRangeInserted(position, 1);
+        if (mOrder.size() == 2) mPrints.notifyItemRangeChanged(1 - position, 1, null);
         showUndo();
     }
 
@@ -142,7 +144,8 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
                             : convert;
             final int print = getItem(position);
             final boolean open = mOpen == print;
-            row.findViewById(R.id.archive_grip).setVisibility(open ? View.GONE : View.VISIBLE);
+            row.findViewById(R.id.archive_grip)
+                    .setVisibility(showsGrip(position) ? View.VISIBLE : View.GONE);
             row.<TextView>findViewById(R.id.archive_print_title).setText(mTitles[print]);
             final Button toggle = row.findViewById(R.id.archive_toggle);
             toggle.setText(open ? R.string.archive_cancel : R.string.archive_actions);
@@ -163,12 +166,17 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
 
         @Override
         public boolean canDrag(final int position) {
-            return true;
+            final int count = getCount();
+            return count > 1 && position >= 0 && position < count;
+        }
+
+        private boolean showsGrip(final int position) {
+            return canDrag(position) && mOpen != getItem(position);
         }
 
         @Override
         public View getDragHandle(final View row, final int position) {
-            return mOpen == getItem(position) ? null : row.findViewById(R.id.archive_grip);
+            return showsGrip(position) ? row.findViewById(R.id.archive_grip) : null;
         }
 
         @Override
