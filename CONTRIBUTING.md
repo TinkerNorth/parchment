@@ -209,9 +209,13 @@ are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml)
 
 The hosted `instrumented-test-results` artifact includes `input-windows/timeline.log`.
 Find the failing test’s `TestRunner` entry and read the surrounding `input_focus`,
-keyguard, and display events to see which window received input. The accompanying
+keyguard, and display events to see which window held input focus. Compare the same
+timestamps in `dispatch.log` for the system’s active window, focus-request result,
+and input layers belonging to the test activity. The accompanying
 `before.txt` and `after.txt` record the focused app and display power at each end
-of the run. To collect the same files on a local emulator, run
+of the run. If the disposable emulator’s Pixel Launcher owns a system ANR dialog
+before the suite, CI restarts that launcher and records its input focus in
+`launcher-recovery.txt`. To collect the timeline on a local emulator, run
 `scripts/record-input-windows.sh scripts/android-gates.sh instrumented`.
 
 The library and sample lock their resolved debug and release runtime
