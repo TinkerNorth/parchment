@@ -141,6 +141,60 @@ public final class ArchivePrintsTest {
     }
 
     @Test
+    public void theLastPrintRegainsItsGripWhenUndoRestoresThePrintBeforeIt() {
+        verifyLastPrint(0);
+    }
+
+    @Test
+    public void theLastPrintRegainsItsGripWhenUndoRestoresThePrintAfterIt() {
+        verifyLastPrint(1);
+    }
+
+    private static void verifyLastPrint(final int archivePosition) {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen);
+        final OnItemGestureListener gestures = (OnItemGestureListener) list.getAdapter();
+        final int count = list.getCount();
+        final long last = list.getItemIdAtPosition(archivePosition == 0 ? count - 1 : 0);
+        for (int remaining = count; remaining > 1; remaining--) {
+            list.getChildAt(archivePosition).findViewById(R.id.archive_toggle).performClick();
+            layout(screen);
+            list.getChildAt(archivePosition).findViewById(R.id.archive_confirm).performClick();
+            layout(screen);
+            assertThat(list.getCount()).isEqualTo(remaining - 1);
+        }
+
+        final View only = list.getChildAt(0);
+        assertThat(list.getItemIdAtPosition(0)).isEqualTo(last);
+        assertThat(gestures.canDrag(0)).isFalse();
+        assertThat(gestures.getDragHandle(only, 0)).isNull();
+        assertThat(only.findViewById(R.id.archive_grip).getVisibility()).isEqualTo(View.GONE);
+        assertThat(only.findViewById(R.id.archive_toggle).isEnabled()).isTrue();
+
+        screen.findViewById(R.id.archive_undo).performClick();
+        layout(screen);
+        assertThat(list.getCount()).isEqualTo(2);
+        assertThat(list.getItemIdAtPosition(archivePosition == 0 ? 1 : 0)).isEqualTo(last);
+        for (int position = 0; position < 2; position++) {
+            final View row = list.getChildAt(position);
+            assertThat(gestures.canDrag(position)).isTrue();
+            assertThat(gestures.getDragHandle(row, position).getVisibility())
+                    .isEqualTo(View.VISIBLE);
+        }
+        final long second = list.getItemIdAtPosition(1);
+        assertThat(gestures.canDrag(-1)).isFalse();
+        assertThat(gestures.canDrag(list.getCount())).isFalse();
+        assertThat(
+                        list.getChildAt(1)
+                                .performAccessibilityAction(
+                                        mobi.parchment.R.id.parchment_move_earlier, null))
+                .isTrue();
+        layout(screen);
+        assertThat(list.getItemIdAtPosition(0)).isEqualTo(second);
+    }
+
+    @Test
     public void movingTheLeadingPrintKeepsTheVisibleSlotAndRevealsItsNewNeighbors() {
         final ArchivePrintsActivity screen =
                 Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
