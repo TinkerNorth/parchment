@@ -4,8 +4,10 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,7 +19,10 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.ScrollCompletionTest.Receipt;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
@@ -50,6 +55,16 @@ public final class StickyPatternLayoutTest {
     @Test
     @Config(sdk = 35)
     public void stoppingAChapterJumpBeforeLayoutDoesNotAnnounceAnAlreadyVisibleHeading() {
+        checkReplacedChapter(false);
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void anAcceptedStableSeekReplacesAChapterJumpBeforeItAnnouncesTheOldHeading() {
+        checkReplacedChapter(true);
+    }
+
+    private void checkReplacedChapter(final boolean stableSeek) {
         open(true);
         mView.setSectionLayoutLookup(new AllChapterLayouts());
         layout();
@@ -63,12 +78,19 @@ public final class StickyPatternLayoutTest {
                         mView.performAccessibilityAction(
                                 mobi.parchment.R.id.parchment_next_chapter, null))
                 .isTrue();
-        mView.stopScroll();
+        if (stableSeek) {
+            final long target = mSections.getItemId(21);
+            assertThat(mView.smoothScrollToItemId(target, null)).isTrue();
+        } else {
+            mView.stopScroll();
+        }
         mView.forceLayout();
         layout();
         assertThat(at(5)).isSameAs(heading);
         assertThat(events.mAnnouncements).isZero();
 
+        final List<String> receipts = new ArrayList<>();
+        assertThat(mView.smoothScrollToPosition(20, new Receipt(receipts, "moving"))).isTrue();
         assertThat(
                         mView.performAccessibilityAction(
                                 mobi.parchment.R.id.parchment_next_chapter, null))
@@ -77,6 +99,8 @@ public final class StickyPatternLayoutTest {
         assertThat(at(5)).isSameAs(heading);
         assertThat(heading.getTop()).isEqualTo(mView.getPaddingTop());
         assertThat(events.mAnnouncements).isOne();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(receipts).containsExactly("moving REPLACED");
     }
 
     private static final class AllChapterLayouts implements SectionLayoutLookup<Adapter> {

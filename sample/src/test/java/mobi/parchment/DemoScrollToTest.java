@@ -40,6 +40,29 @@ public class DemoScrollToTest {
     private static final String NO_POSITION = "";
 
     @Test
+    public void theAnimatedGoActionShowsTheRequestedPrintsOwnCompletion() {
+        final DemoActivity activity = demo(Preset.viewPager);
+        openScrollTo(activity);
+        scrollTo(ShadowDialog.getLatestDialog(), "6");
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4));
+        final java.util.ArrayList<View> results = new java.util.ArrayList<>();
+        activity.getWindow()
+                .getDecorView()
+                .findViewsWithText(results, "Reached print 6", View.FIND_VIEWS_WITH_TEXT);
+        assertThat(results).hasSize(1);
+        openScrollTo(activity);
+        scrollTo(ShadowDialog.getLatestDialog(), "12");
+        parchmentView(activity).stopScroll();
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4));
+        results.clear();
+        activity.getWindow()
+                .getDecorView()
+                .findViewsWithText(
+                        results, "Interrupted before print 12", View.FIND_VIEWS_WITH_TEXT);
+        assertThat(results).hasSize(1);
+    }
+
+    @Test
     public void centerSnapSwitchesToTheQuarterReadingLineAndRestoresItAfterRecreation() {
         final ActivityController<DemoActivity> controller = controller(Preset.snapping);
         showReadingLine(controller.get(), false);

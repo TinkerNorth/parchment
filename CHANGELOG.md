@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native collections and the patterned AndroidX layout manager can report one terminal outcome for each accepted animated scroll. The sample’s **Go to print** action displays the result of its request.
+
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 - Collections expose signed pixel movement, offset item placement, exact long coordinates where available, and an immediate stop. The **Pixel controls** sample shows how much a nudge consumed.
 

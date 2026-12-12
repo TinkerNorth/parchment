@@ -4,8 +4,10 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -17,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import mobi.parchment.widget.adapterview.ScrollCompletionTest.Receipt;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Before;
 import org.junit.Test;
@@ -942,7 +945,11 @@ public class AdapterAnimatorTest {
                 null,
                 new TestAdapter(),
                 REFUSES_EVERY_FRAME);
-        mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
+        final List<String> outcomes = new ArrayList<>();
+        assertThat(
+                        mAdapterAnimator.smoothScrollToPosition(
+                                SEVENTH_CELL, new Receipt(outcomes, "refused")))
+                .isTrue();
         assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.seekingTo);
 
         ShadowSystemClock.advanceBy(Duration.ofMillis(ONE_FRAME));
@@ -950,6 +957,9 @@ public class AdapterAnimatorTest {
 
         assertThat(mAdapterAnimator.getState()).isNotEqualTo(AdapterAnimator.State.seekingTo);
         runToRest();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(mLayoutManager.getViewForPosition(SEVENTH_CELL)).isNull();
+        assertThat(outcomes).containsExactly("refused INTERRUPTED");
     }
 
     @Test
@@ -1077,9 +1087,15 @@ public class AdapterAnimatorTest {
         layOutCenterSnappingList();
         final ReplacingBridge bridge = new ReplacingBridge();
         useAnimatorBridge(bridge, false);
-        mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
+        assertThat(
+                        mAdapterAnimator.smoothScrollToPosition(
+                                SEVENTH_CELL, new Receipt(bridge.mReceipts, "old")))
+                .isTrue();
         bridge.mReplaceOnNextFrame = true;
         runToRest();
+        shadowOf(Looper.getMainLooper()).idle();
+
+        assertThat(bridge.mReceipts).containsExactly("old REPLACED", "new COMPLETED");
 
         assertThat(mLayoutManager.getViewForPosition(SECOND_CELL)).isNotNull();
         assertThat(mLayoutManager.getViewForPosition(SECOND_CELL).getLeft())
@@ -1111,6 +1127,7 @@ public class AdapterAnimatorTest {
     }
 
     private final class ReplacingBridge extends LayoutManagerBridge {
+        private final List<String> mReceipts = new ArrayList<>();
         private boolean mReplaceOnNextFrame;
 
         ReplacingBridge() {
@@ -1122,7 +1139,7 @@ public class AdapterAnimatorTest {
             final int target = super.clampToAdapter(position);
             if (mReplaceOnNextFrame && position == SEVENTH_CELL) {
                 mReplaceOnNextFrame = false;
-                mAdapterAnimator.smoothScrollToPosition(SECOND_CELL);
+                mAdapterAnimator.smoothScrollToPosition(SECOND_CELL, new Receipt(mReceipts, "new"));
             }
             return target;
         }

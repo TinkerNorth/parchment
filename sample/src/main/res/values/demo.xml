@@ -71,4 +71,9 @@
     <string name="pixel_stop">Stop</string>
     <string name="pixel_result">Offset %1$d px · Last nudge %2$d px</string>
     <string name="pixel_unavailable">Waiting for a measured layout</string>
+    <string name="demo_seek_moving">Moving to print %1$d</string>
+    <string name="demo_seek_completed">Reached print %1$d</string>
+    <string name="demo_seek_interrupted">Interrupted before print %1$d</string>
+    <string name="demo_seek_replaced">Another scroll replaced the request for print %1$d</string>
+    <string name="demo_seek_removed">Removed print %1$d</string>
 </resources>
