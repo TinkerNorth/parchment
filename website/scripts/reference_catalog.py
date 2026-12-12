@@ -1,0 +1,588 @@
+"""Supported entry points and short contracts for the website's curated Java reference.
+
+A selector matches a field, a method family or one overload by short parameter types.
+Protected hooks require the full signature. None shows a declaration without a separate explanation.
+"""
+from dataclasses import dataclass
+from typing import Dict, Optional
+
+
+@dataclass(frozen=True)
+class Entry:
+    group: str
+    blurb: str
+    contracts: Dict[str, Optional[str]]
+    stable: bool = False
+    next_blurb: str = ""
+
+
+LAYOUT = "Layouts"
+SECTIONS = "Sections and shelves"
+PARALLAX = "Parallax"
+ADAPTERS = "Adapters and recycling"
+MOTION = "Scrolling and input"
+MEDIA = "Visibility and media"
+BRIDGE = "RecyclerView bridge"
+
+DIRECTION = {
+    "setUseLogicalDirection": "Follow Android’s layout direction for horizontal content and reading lines.",
+    "setReverseLayout": "Reverse the physical order while preserving adapter positions and item identities.",
+    "setStackFromEnd": "Start a fresh viewport at the final item. This does not reverse the item order.",
+}
+SNAP = {
+    **DIRECTION,
+    "setSnapAlignment": "Set a reading line for the cell. Pass null to restore the configured snap rule.",
+    "smoothScrollToItemId(long, SnapAlignment)":
+        "Seek a stable ID. Pass null for the current snap rule. A missing ID leaves an active seek running.",
+    "smoothScrollToItemId(long, SnapAlignment, ScrollCompletion)":
+        "Follow the same stable item through a reorder. Each accepted request reports one outcome.",
+}
+VIEWPORT = {
+    "setFocusAlignment": "Align the focused descendant on the padded scroll axis. Pass null to clear the line.",
+    "getViewportState": "Read a snapshot of the committed geometry and motion, including idle layout changes.",
+    "addOnViewportChangedListener": "Observe changes from scrolling, relayout and resize independently of other subscribers.",
+    "removeOnViewportChangedListener": "Pass the same listener instance that was registered.",
+    "getScrollOffsetPixels": "Read the exact signed offset, or UNKNOWN_SCROLL_OFFSET when the origin is unavailable.",
+    "scrollToPositionWithOffset": "Place the item at a signed pixel distance from the padded top or left. Content bounds can limit travel.",
+}
+MODE = {
+    "setOptions": "Apply an immutable set of presentation and scene mapping rules.",
+    "getOptions": "Read the current placement policies and scene map.",
+    "setMotionEnabled": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply.",
+}
+LOOKUP = "Return the current position of a stable ID, or −1 when the ID is absent."
+CHAPTERS = "Restart the pattern at strictly increasing adapter positions. Position zero is implicit."
+OBSERVE = "Report continuous visibility using a minimum visible fraction and dwell time in milliseconds. Close the subscription when finished."
+FORECAST = "Observe upcoming stable items and their target sizes. Close the subscription when the screen stops using it."
+
+CATALOG = {
+    "ListView": Entry(
+        LAYOUT, "Arrange adapter rows in a horizontal shelf or vertical list.",
+        {
+            "ListView": None,
+            "ListView(Context)": "Start with a vertical list. Use the XML orientation attribute for a horizontal shelf.",
+            **SNAP,
+            "setFollowTailThreshold": "Follow new rows if the old end was within this many pixels. Zero follows only at the end.",
+            "clearFollowTailThreshold": "Stop automatically following appended items.",
+        },
+        stable=True,
+        next_blurb="Build a list or shelf and optionally follow new rows near the end.",
+    ),
+    "GridView": Entry(
+        LAYOUT, "Arrange items into columns for vertical scrolling or rows for horizontal scrolling.",
+        {
+            "GridView": None,
+            "GridView(Context)": "Start with one lane. A vertical grid uses columns and a horizontal grid uses rows.",
+            **SNAP,
+            "setMinLaneSize": "Choose a positive minimum lane size in pixels. The next measurement fits as many lanes as possible. Spacing must be nonnegative.",
+            "setFixedLaneCount": "Replace adaptive sizing with a fixed count at the next measurement.",
+            "setSpanSizeLookup": "Pack items in adapter order using a span policy. Pass null to restore one lane per item.",
+            "getResolvedLaneCount": "Read the most recently measured count. Adaptive grids report one before the first measurement.",
+        },
+        stable=True,
+        next_blurb="Use a fixed or adaptive lane count and let individual items span multiple lanes.",
+    ),
+    "GridPatternView": Entry(
+        LAYOUT, "Repeat groups of differently sized tiles across a collection.",
+        {
+            "GridPatternView": None,
+            **SNAP,
+            "addGridPatternGroupDefinition": "Append a snapshot of the tile definitions. The groups repeat in the order added.",
+            "setPatternChapterStarts": CHAPTERS,
+            "setSectionLayoutLookup": "Choose a layout per child of a SectionAdapter. Reapply the lookup when the rules change.",
+            "clear": "Remove the pattern groups. The next layout uses one full-breadth item per row or column.",
+        }, stable=True,
+    ),
+    "AbstractAdapterView": Entry(
+        LAYOUT, "Shared collection methods for binding an adapter, changing selection and controlling scroll position.",
+        {
+            **VIEWPORT,
+            "UNKNOWN_SCROLL_OFFSET": "No exact finite content origin is available. Other negative offsets can be valid.",
+            "getCount": "Read the adapter count, or zero when no adapter is attached.",
+            "getFirstVisiblePosition": "Read the leading visible position. An empty collection reports zero.",
+            "getLastVisiblePosition": "Read the final visible position. No visible items gives INVALID_POSITION.",
+            "getSelectedItemPosition": "Read the primary selection, which may lie outside the visible window.",
+            "getAdapter": None,
+            "getSelectedView": "Read the selected row’s view if it is currently attached.",
+            "getSelectedItemId": "Read the selected adapter ID, or INVALID_ROW_ID when no selection is valid.",
+            "getPositionForView": "Resolve an attached row or one of its descendants to an adapter position.",
+            "observeTileExposure": OBSERVE,
+            "observeUpcomingMedia": FORECAST,
+            "getScrollItemState": "Read the current, target and most recently settled positions together.",
+            "scrollToPosition": "Reveal an item on the next layout without changing selection. A fully visible item stays in place.",
+            "scrollByPixels": "Move immediately and return the signed distance consumed. Positive values reveal content farther down or right.",
+            "stopScroll": "Stop a drag, fling, seek or pending reveal at the committed viewport.",
+            "smoothScrollToPosition(int)": "Animate to an adapter position using the collection’s positioning rules.",
+            "smoothScrollToPosition(int, ScrollCompletion)": "Return true on acceptance. Each accepted request reports one outcome on the main thread.",
+            "setMultiSelectEnabled": "Enable checked rows for an adapter with unique stable IDs. Activating a row toggles its checked state.",
+            "getCheckedItemIds": "Read a snapshot of checked IDs in selection order.",
+            "isItemChecked": "Check membership by the current adapter position.",
+            "setItemChecked": "Change the checked state of an enabled row while multi-selection is active.",
+            "clearChoices": "Clear checked IDs and any pending range.",
+            "setOnCheckedItemsChangedListener": "Observe changes after input, accessibility actions or item removal.",
+            "isMultiSelectEnabled": "Check whether the host maintains an independent set of checked IDs.",
+            "setSelection": "Set the primary adapter position. Use scrolling APIs to move independently of selection.",
+            "setEdgeEffectFactory": "Customize feedback at finite edges. Pass null to restore the platform effect.",
+            "setFlingFriction": "Set a positive friction coefficient for subsequent user flings.",
+            "setOverScrollMode": "Choose Android edge feedback for always, only when scrollable or never.",
+            "setItemViewCacheSize": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
+            "setItemPrefetchEnabled": "Allow row preparation when the current frame has enough time left.",
+            "setItemPrefetchCount": "Set the adjacent preparation budget to zero, one or two. Only the patterned viewport considers a second item.",
+            "setNestedFlingConnection": "Install a parent connection for fling frames after touch release. Pass null to remove it.",
+            "setNestedScrollingEnabled": "Let cooperating parents share scroll distance with this collection.",
+            "setAdapter": "Bind an Android adapter to supply collection items and recyclable views.",
+            "setOnItemGestureListener": "Enable row drags and swipes. The listener owns changes to the data and their notifications.",
+            "setItemAnimationsEnabled": "Animate visible rows after granular adapter changes. Animations are off by default.",
+            "setOnScrollListener": "Replace the primary listener for motion and displacement.",
+            "addOnScrollListener": "Subscribe without replacing the primary listener. Duplicate registration of the same listener delivers each event once.",
+            "removeOnScrollListener": "Remove the additional registration. A primary registration remains active.",
+            "setOnItemSelectedListener": None,
+            "setOnItemLongClickListener": None,
+        }, stable=True,
+    ),
+    "GridPatternItemDefinition": Entry(
+        LAYOUT, "Specify a tile’s top, left, height and width in grid units.",
+        {
+            "GridPatternItemDefinition": "Pass top, left, height and width in that order. Origins must be nonnegative and dimensions positive.",
+            "getTop": None, "getLeft": None, "getHeight": None, "getWidth": None,
+        }, stable=True,
+    ),
+    "GridPatternGroupDefinition": Entry(
+        LAYOUT, "Describe a repeating group of tiles and inspect its grid dimensions.",
+        {
+            "GridPatternGroupDefinition": "Pass true for vertical scrolling or false for horizontal scrolling, then the ordered tile definitions.",
+            "getNumberOfItems": "Count the accepted tiles in one occurrence of this group.",
+            "getGridPatternItemDefinitions": None,
+            "getWidth": "Read the group width in grid units, including leading empty columns.",
+            "getHeight": "Read the group height in grid units, including leading empty rows.",
+        }, stable=True,
+    ),
+    "GridSpanSizeLookup": Entry(
+        LAYOUT, "Choose how many lanes an item occupies for the current lane count.",
+        {"getSpanSize": "Return a value from one through the current lane count without binding a view."},
+    ),
+    "MasonryGridView": Entry(
+        LAYOUT, "Place the next photo in the shortest column of a vertical gallery.",
+        {
+            "MasonryGridView": None, "getLaneCount": None,
+            "setFixedLaneCount": "Set a positive fixed column count. The gallery reflows at the next measurement.",
+        },
+    ),
+    "JustifiedGridView": Entry(
+        LAYOUT, "Fit neighboring photos to a common row height using their aspect ratios.",
+        {
+            "JustifiedGridView": None,
+            "getTargetRowHeight": "Read the preferred row height in pixels. The default is 120dp.",
+            "setTargetRowHeight": "Set a positive target height in pixels. Actual heights can change to fill the available width.",
+        },
+    ),
+    "ItemAspectRatios": Entry(
+        LAYOUT, "Supply photo width divided by height without binding a view.",
+        {"getItemAspectRatio": "Return a finite positive width-to-height ratio. Notify the adapter when it changes. The default is one."},
+    ),
+    "MaskedCarouselView": Entry(
+        LAYOUT, "Show a horizontal strip with clipped previews that open as you scroll.",
+        {
+            "MaskedCarouselView": None, "getPreset": None,
+            "setPreset": "Switch between the hero and multi-browse arrangements while keeping the adapter.",
+            "getPreferredCardWidth": "Read the preferred multi-browse card width in pixels. The default is 180dp.",
+            "setPreferredCardWidth": "Set a positive width in pixels to determine how many large multi-browse cards fit.",
+        },
+    ),
+    "MaskedCarouselView.Preset": Entry(
+        LAYOUT, "Choose a single hero card or a wider multi-card arrangement.",
+        {"HERO": "Emphasize one card with a clipped preview beside it.",
+         "MULTI_BROWSE": "Fit several large cards across wider viewports."},
+    ),
+    "SectionAdapter": Entry(
+        SECTIONS, "Combine child adapters while controlling how stable IDs and view types are shared.",
+        {
+            "SectionAdapter(int, boolean)": "Reserve view types and optionally share stable IDs across the whole collection. View types stay isolated.",
+            "SectionAdapter(int, SectionAdapter.StableIdMode, SectionAdapter.ViewTypeMode)": "Reserve the sum of child type counts when isolated, or the largest count when shared.",
+            "NO_SECTION_KEY": "An unkeyed adapter or an adapter outside the immediate children has no section key.",
+            "getSectionCount": "Count all immediate children, including empty sections.",
+            "getSectionAdapter": "Find the immediate child at a section index.",
+            "getSectionKey": "Read the persistent key of an immediate child, or NO_SECTION_KEY.",
+            "insertSection(int, Adapter)": "Add an unkeyed section in NONE or SHARED stable ID mode.",
+            "insertSection(int, Adapter, int)": "Supply a unique nonnegative key. Keep it stable across reordering and recreation.",
+            "removeSection": "Remove the child at the supplied section index.",
+            "getCount": "Count items across all child adapters.",
+            "getItem": "Resolve a global adapter position to an item in its child section.",
+            "getItemId": "Read the composite row ID according to the configured stable ID mode.",
+            "hasStableIds": "Both SHARED and ISOLATED modes report stable IDs.",
+            "positionForStableId": LOOKUP,
+            "getViewTypeCount": "Read the type capacity reserved at construction.",
+            "getItemViewType": "Resolve the row’s composite view type using the configured isolation policy.",
+        }, stable=True,
+    ),
+    "SectionAdapter.StableIdMode": Entry(
+        SECTIONS, "Choose how the composite identifies rows across its child adapters.",
+        {
+            "NONE": "The composite reports unstable IDs.",
+            "SHARED": "Each child supplies stable IDs unique across the entire composite.",
+            "ISOLATED": "Child IDs are signed 32-bit values within persistent, explicitly keyed sections.",
+        }, stable=True,
+    ),
+    "SectionAdapter.ViewTypeMode": Entry(
+        SECTIONS, "Keep child view types separate or share compatible rows.",
+        {
+            "ISOLATED": "Give each section a separate set of row types.",
+            "SHARED": "Equal local type numbers must describe interchangeable rows in every section.",
+        }, stable=True,
+    ),
+    "SectionLayout": Entry(
+        SECTIONS, "Choose rows, a grid or a mosaic for each section and configure its headings and decoration.",
+        {
+            "rows": "Place one tile across the available width or height per band.",
+            "grid": "Divide the available breadth into the requested number of equal lanes.",
+            "mosaic": "Repeat the supplied groups. Each group needs at least one drawable tile.",
+            "withPinnedHeader": "Reserve the first item as a pinned heading with a fixed scroll-axis size in pixels.",
+            "withHeader": "Reserve the first item as a full-breadth heading that scrolls with the body.",
+            "withFooter": "Reserve the last item as a full-breadth footer with a fixed size in pixels.",
+            "withDecoration": "Add background and overlay drawing to this section.",
+        },
+    ),
+    "SectionLayoutLookup": Entry(
+        SECTIONS, "Select a layout for each immediate child adapter.",
+        {"layoutFor": "Choose the layout for the supplied child. Returning null uses the host’s fallback pattern."},
+    ),
+    "SectionDecoration": Entry(
+        SECTIONS, "Draw a background or overlay across the occupied area of a section.",
+        {
+            "drawBackground": "Paint behind the section’s visible content, including any unfilled grid cells.",
+            "drawOverlay": "Paint above the body. The active pinned heading is excluded from the overlay.",
+        },
+    ),
+    "SectionDrawBounds": Entry(
+        SECTIONS, "Read the visible rectangle in host pixels and the section’s range in content pixels.",
+        {
+            "getFirstPosition": "Read the first global adapter position, including any heading.",
+            "getItemCount": "Count the real items in this section, including headers and footers.",
+            "isVertical": None,
+            "getSectionStart": "Inclusive start along the content axis.",
+            "getSectionEnd": "Exclusive end before the gap to the next section.",
+            "getViewportStart": "Content coordinate at the padded leading edge for this occurrence.",
+            "getLeft": "Inclusive left edge in host pixels.",
+            "getTop": "Inclusive top edge in host pixels.",
+            "getRight": "Exclusive right edge in host pixels.",
+            "getBottom": "Exclusive bottom edge in host pixels.",
+        },
+    ),
+    "SectionScrubber": Entry(
+        SECTIONS, "Navigate named chapters by dragging a thumb or using the keyboard.",
+        {
+            "SectionScrubber": None,
+            "setSections": "Replace the snapshot. Use unique keys and increasing start positions for populated chapters.",
+            "getCurrentSection": "Read the active chapter, or null when no chapter is selected.",
+            "setOnSectionScrubListener": "Handle the selected chapter and navigate to its current opening item.",
+            "showPosition": "Follow manual scrolling without requesting another jump. During a drag, touch controls the thumb.",
+            "scrubToKey": "Request a chapter by its latest position. Returns false when unavailable or disabled.",
+        },
+    ),
+    "SectionScrubber.Section": Entry(
+        SECTIONS, "Associate a chapter key and label with its first adapter position.",
+        {
+            "Section": "Pass a stable key, a nonblank label and the first adapter position. Use −1 for an empty chapter.",
+            "getKey": None, "getLabel": None,
+            "getFirstPosition": "Read the first global adapter position or −1 for an empty chapter.",
+        },
+    ),
+    "SectionScrubber.OnSectionScrubListener": Entry(
+        SECTIONS, "Handle a request to navigate to a selected chapter.",
+        {"onScrubTo": "Use the current position of the selected key, including edits made during a drag."},
+    ),
+    "ShelfStateStore": Entry(
+        SECTIONS, "Remember and restore the reading position, selection and focus of each nested shelf.",
+        {
+            "ShelfStateStore": "Keep one store for the screen and share it across the screen’s shelves.",
+            "bind": "Supply a stable shelf key, its collection and inner adapter when binding the outer row.",
+            "saveState": "Include the returned Bundle in the screen’s saved instance state.",
+            "restoreState": "Restore saved history for the screen, including any shelves already bound.",
+            "forget": "Discard the saved state for a shelf key.",
+        },
+    ),
+    "ParallaxView": Entry(
+        PARALLAX, "Let one native foreground collection drive a decorative background collection.",
+        {"ParallaxView": None, **MODE}, stable=True,
+    ),
+    "ParallaxOptions": Entry(
+        PARALLAX, "Choose how foreground scenes and background artwork move together.",
+        {"DEFAULT": "Pair scenes by ordinal with linear motion, content bounds and centered underfill."}, stable=True,
+    ),
+    "ParallaxOptions.Builder": Entry(
+        PARALLAX, "Set scene alignment, edge handling, motion and mapping before building the options.",
+        {
+            "Builder": None,
+            "presentation": "Display neighboring scenes in a strip or isolate one scene at a time.",
+            "alignment": "Choose the corresponding reading lines in the two padded viewports.",
+            "edges": "Choose how finite strips approach their endpoints.",
+            "underfill": "Place a short strip as a unit, including its internal gaps.",
+            "fallback": "Choose whether to measure intervening cells when exact geometry is unavailable. Measurement may bind many rows.",
+            "seam": "Control the background as a circular foreground crosses from the final scene to the first.",
+            "interior": "Pan within oversized scenes or hold a single aligned position.",
+            "curve": "Choose linear or smoothstep interpolation between aligned positions.",
+            "handoff": "Choose the fraction at which the next scene takes over. The default is 0.5.",
+            "sceneMap": "Use an explicit correspondence. Pass null for ordinal pairing of equal-length sequences.",
+            "build": "Return an immutable snapshot of the current options.",
+        }, stable=True,
+    ),
+    "ParallaxSceneMap": Entry(
+        PARALLAX, "Pair foreground and background scenes using stable IDs or a positional mapping.",
+        {
+            "ParallaxSceneMap": "Pass parallel arrays of foreground and background IDs. Each ID identifies the first item of a scene.",
+            "byPosition": "Map each foreground ordinal to a background ordinal. Replace the map when the correspondence changes.",
+        }, stable=True,
+    ),
+    "IncrementalAdapter": Entry(
+        ADAPTERS, "Notify the collection about inserts, removals, moves and content changes.",
+        {
+            "notifyItemRangeChanged": "Send the start, count and optional payload after editing the model. A null payload requests a full bind.",
+            "notifyItemRangeInserted": "Report the starting position and count of newly inserted rows.",
+            "notifyItemRangeRemoved": "Report the former starting position and count of removed rows.",
+            "notifyItemRangeMoved": "The destination is the final starting index of the moved range.",
+            "getView": "Bind a non-null change payload to the current row. Newly visible items still need the ordinary full binder.",
+        }, stable=True,
+    ),
+    "AsyncListAdapter": Entry(
+        ADAPTERS, "Submit immutable snapshots for comparison on a worker and publication on the main thread.",
+        {
+            "protected AsyncListAdapter(Executor)":
+                "Pass an application-owned worker executor to super. Comparisons run there and the newest snapshot is published on the main thread.",
+            "protected abstract long getStableId(T)":
+                "Return an ID unique within the snapshot that stays constant for the lifetime of the item.",
+            "protected abstract boolean areContentsTheSame(T, T)":
+                "Compare the previous and submitted versions of the same stable item on the worker. Return true when the displayed content is unchanged.",
+            "protected Object getChangePayload(T, T)":
+                "Optionally compute a partial-bind payload on the worker for changed content. Returning null requests a full bind and is the default.",
+            "submitList": "Submit on the UI thread. The adapter copies the list container. Keep each model immutable and use unique stable IDs.",
+            "hasStableIds": "Every published item needs a stable ID.",
+            "getCount": "Read the published snapshot’s size. Pending submissions may still be comparing.",
+            "getItem": "Read an item from the published snapshot.",
+            "getItemId": "Read the stable ID of the item in the published snapshot.",
+            "positionForStableId": LOOKUP,
+        }, stable=True,
+    ),
+    "StableIdLookup": Entry(
+        ADAPTERS, "Find the current adapter position of a model by its stable ID.",
+        {"positionForStableId": LOOKUP}, stable=True,
+    ),
+    "ItemContentAdapter": Entry(
+        ADAPTERS, "Prepare reusable row content on a worker before binding the view.",
+        {
+            "getItemPreparationExecutor": "Supply an application-owned background executor.",
+            "getItemPreparationKey": "Capture the immutable content, revision and relevant configuration on the UI thread. Return null for ordinary binding.",
+            "prepareItemContent": "Use only the captured input on the worker. Respect cancellation and return null when no result is available.",
+            "bindPreparedItem": "Bind the current result on the main thread using the usual recyclable view.",
+        }, stable=True,
+    ),
+    "RowLifecycle": Entry(
+        ADAPTERS, "Release row resources when the view is unbound or leaves the recycler.",
+        {
+            "onRowUnbound": "Clear work belonging to the previous model. A detached row cached for the same item keeps its binding.",
+            "onRowReleased": "Release resources owned by the row after recycling or a removal animation. Reusing the instance starts a new lifecycle.",
+        }, stable=True,
+    ),
+    "SharedRowPool": Entry(
+        ADAPTERS, "Share compatible unbound rows across collections on the same screen.",
+        {
+            "SharedRowPool": "Set the total capacity. A row can be reused by a host with the same context instance.",
+            "clear": "Release the currently pooled rows while leaving the pool available for later offers.",
+            "close": "Release current rows and reject future offers when the screen ends.",
+        },
+    ),
+    "SharedRowPoolProvider": Entry(
+        ADAPTERS, "Choose a shared pool for an adapter view type.",
+        {"getSharedRowPool": "Return the same pool for interchangeable rows, or null to keep the type private."},
+    ),
+    "FixedItemExtentProvider": Entry(
+        ADAPTERS, "Supply a uniform row extent for direct list positioning.",
+        {"getFixedItemExtent": "Return the scroll-axis size in pixels without spacing. Return zero for unknown or variable extents."},
+        stable=True,
+    ),
+    "ItemExtentProvider": Entry(
+        ADAPTERS, "Report row sizes so the list can calculate distances without binding every row.",
+        {
+            "getItemExtent": "Return the row height or width in pixels without spacing. Use zero when unknown. Avoid measuring a view here.",
+            "getItemExtentPrefix": "Sum the extents before the exclusive end without spacing. Return −1 if the exact sum is unavailable.",
+            "getItemExtentGeneration()": "Change the generation when size metadata changes without an adapter notification.",
+            "getItemExtentGeneration(ViewGroup, boolean)": "Report the size generation for this viewport and orientation.",
+        }, stable=True,
+    ),
+    "SnapAlignment": Entry(
+        MOTION, "Align a fractional point on the item with a fractional point in the viewport.",
+        {
+            "SnapAlignment(double, double)": "Pass the padded viewport fraction first and the cell fraction second. Both range from zero to one.",
+            "SnapAlignment(double, double, int)": "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL.",
+        },
+    ),
+    "OnItemGestureListener": Entry(
+        MOTION, "Control which items can be dragged or swiped and handle the resulting action.",
+        {
+            "canDrag": "Decide whether the row can be picked up and moved.",
+            "getDragHandle": "Return the row or an enabled, visible descendant. Null declines touch pickup without disabling accessibility moves.",
+            "onDrawDropTarget": "Draw in the target’s clipped local coordinates without modifying data or views.",
+            "canSwipe": "Decide whether a row accepts a swipe in the supplied physical View.FOCUS_* direction.",
+            "getSwipeActionLabel": "Supply a localized action name. Null or an empty label uses the directional default.",
+            "onMove": "Move the row to its destination index and notify the adapter. Return true if accepted.",
+            "onSwipe": "Handle the completed swipe and return whether the action was accepted.",
+        }, stable=True,
+    ),
+    "AbstractAdapterView.OnCheckedItemsChangedListener": Entry(
+        MOTION, "Receive changes to the collection’s checked items.",
+        {"onCheckedItemsChanged": "Read the new membership from the supplied view using getCheckedItemIds()."},
+    ),
+    "CollectionEdgeEffectFactory": Entry(
+        MOTION, "Create Android edge feedback for a collection.",
+        {"createEdgeEffect": "Create a separate effect for each physical edge using Gravity.TOP, BOTTOM, LEFT or RIGHT, independent of adapter order."},
+    ),
+    "OnScrollListener": Entry(
+        MOTION, "Observe content movement and changes in the scroll state.",
+        {
+            "onScrollItemsChanged": "Read distinct current, target and settled item snapshots after layout or an accepted seek.",
+            "onScrolled": "Read signed content displacement in pixels. Positive moves content right or down, the opposite sign from RecyclerView deltas.",
+            "onScrollStateChanged": "Observe transitions between dragging, settling and idle.",
+        }, stable=True,
+    ),
+    "ScrollState": Entry(
+        MOTION, "Distinguish an idle collection, a drag and settling motion.",
+        {
+            "idle": "Motion has stopped.",
+            "dragging": "The user has moved the content beyond the touch threshold.",
+            "settling": "The collection is moving under a fling, snap or programmatic scroll.",
+        }, stable=True,
+    ),
+    "ScrollItemState": Entry(
+        MOTION, "Read the current, target and most recently settled item positions.",
+        {
+            "EMPTY": "No usable item position is available.",
+            "getCurrentPosition": "Read the item at the alignment line, or the first visible item on a free-scrolling collection.",
+            "getTargetPosition": "Read the accepted or provisional destination, or −1 when no destination is known.",
+            "getSettledPosition": "Read the previous resting item during motion, or −1 before the collection first comes to rest.",
+            "getScrollState": None,
+        },
+    ),
+    "ScrollCompletion": Entry(
+        MOTION, "Receive the terminal outcome of an accepted animated scroll request.",
+        {"onFinished": "Called once on the main thread for each accepted request. A callback may issue a new request."},
+    ),
+    "ScrollCompletion.Outcome": Entry(
+        MOTION, "Distinguish a completed seek from interruption, replacement or target removal.",
+        {
+            "COMPLETED": "The target reached its resting location.",
+            "INTERRUPTED": "Motion stopped before arrival, including when the layout could no longer advance.",
+            "REPLACED": "The host accepted a newer scroll command.",
+            "TARGET_REMOVED": "The accepted target disappeared during the seek.",
+        },
+    ),
+    "OnViewportChangedListener": Entry(
+        MOTION, "Observe viewport changes caused by scrolling, resizing or layout.",
+        {"onViewportChanged": "Read the new snapshot from the callback, including changes that occur while idle."},
+    ),
+    "ViewportState": Entry(
+        MOTION, "Inspect visible positions, viewport size, offset and motion in one snapshot.",
+        {
+            "EMPTY": "No committed viewport is available.",
+            "getFirstVisiblePosition": "Read the first visible adapter position, or −1 in an empty snapshot.",
+            "getLastVisiblePosition": "Read the last visible position. In a circular collection it can wrap past the first item.",
+            "getFirstVisibleEdgePixels": "Read the first visible item’s physical leading edge in pixels relative to padding, or zero if nothing is drawn.",
+            "getItemCount": "Read the adapter count at the time of the snapshot.",
+            "getWidthPixels": "Read the viewport width inside padding.",
+            "getHeightPixels": "Read the viewport height inside padding.",
+            "getScrollOffsetPixels": VIEWPORT["getScrollOffsetPixels"],
+            "isVertical": None, "getScrollState": None,
+        },
+    ),
+    "OnTileExposureListener": Entry(
+        MEDIA, "Handle tiles entering and leaving the configured visibility and dwell conditions.",
+        {
+            "onTileEntered": "The tile met the visible fraction for the full dwell interval.",
+            "onTileExited": "The previously reported tile no longer meets the visibility condition.",
+        },
+    ),
+    "TileExposure": Entry(
+        MEDIA, "Read a visible tile’s position, stable ID, clipped bounds and visible fraction.",
+        {
+            "getPosition": None,
+            "getStableId": "Read the stable model ID, or null for a positional adapter. Every signed long is a valid ID.",
+            "getVisibleBounds": "Read a copy of the clipped bounds. A tile that has left the collection has empty bounds.",
+            "getVisibleFraction": "Read the visible share of the tile’s area on a scale from zero to one.",
+        },
+    ),
+    "TileExposureSubscription": Entry(
+        MEDIA, "Manage a tile visibility observation.",
+        {"close": "Stop observing when the consuming component ends."},
+    ),
+    "OnUpcomingMediaListener": Entry(
+        MEDIA, "Request media for upcoming tiles and cancel work that no longer applies.",
+        {
+            "onMediaRequested": "Start speculative work for this item and target size. The listener owns the request.",
+            "onMediaCancelled": "Cancel work matching the prior request for this item and size.",
+        },
+    ),
+    "MediaTarget": Entry(
+        MEDIA, "Inspect the item ID, adapter position and target image size for a media request.",
+        {
+            "UNKNOWN_SIZE": "A dimension of −1 means the target size is unavailable.",
+            "getItemId": "Use the stable ID to associate speculative work with the model.",
+            "getPosition": "Read the global adapter position at the time of the request.",
+            "getWidthPixels": "Read the target width in physical pixels.",
+            "getHeightPixels": "Read the target height in physical pixels.",
+        },
+    ),
+    "MediaForecastSubscription": Entry(
+        MEDIA, "Manage upcoming media work for a collection.",
+        {"close": "Stop forecasting and cancel outstanding requests when the owner finishes."},
+    ),
+    "PatternLayoutManager": Entry(
+        BRIDGE, "Arrange AndroidX RecyclerView holders in repeating tile groups.",
+        {
+            **DIRECTION,
+            **VIEWPORT,
+            "PatternLayoutManager": "Supply orientation, nonnegative spacing in pixels, tile ratio and a list of repeating groups. The manager copies the definitions.",
+            "setPatternChapterStarts": CHAPTERS,
+            "setSectionLayoutLookup": "Select a layout for each immediate ConcatAdapter child.",
+            "scrollToPosition": "Reveal an individual tile even when it lies deep inside a wide group.",
+            "smoothScrollToPosition(int, ScrollCompletion)": "Return true when accepted. A successful arrival includes RecyclerView’s final deceleration.",
+            "smoothScrollToPosition(RecyclerView, RecyclerView.State, int)": "RecyclerView calls this layout hook for an animated position request.",
+        }, stable=True,
+    ),
+    "PatternSnapHelper": Entry(
+        BRIDGE, "Snap a patterned RecyclerView to a group boundary.",
+        {
+            "PatternSnapHelper": None,
+            "attachToRecyclerView": "Attach the helper to a patterned RecyclerView to settle at group starts.",
+            "getScrollItemState": "Read the current, accepted target and settled group positions.",
+            "calculateDistanceToFinalSnap": "Compute the remaining horizontal and vertical distances to the target group’s snap point.",
+            "findSnapView": "Choose the visible target nearest the group snap line.",
+            "findTargetSnapPosition": "Inspect the destination for a possible fling without starting it.",
+        }, stable=True,
+    ),
+    "RecyclerParallaxView": Entry(
+        BRIDGE, "Pair an AndroidX patterned foreground with a native Parchment background.",
+        {
+            "RecyclerParallaxView": None,
+            "setPlanes": "Supply the native background first and RecyclerView foreground second. Keep the axes aligned. Null removes a plane.",
+            **MODE,
+        },
+    ),
+    "RecyclerTileExposure": Entry(
+        BRIDGE, "Observe the visible fraction and dwell time of attached RecyclerView tiles.",
+        {"observe": OBSERVE},
+    ),
+    "RecyclerUpcomingMedia": Entry(
+        BRIDGE, "Forecast media for upcoming stable items in a patterned RecyclerView.",
+        {"observe": FORECAST},
+    ),
+    "AndroidXNestedFling": Entry(
+        BRIDGE, "Connect a native Parchment collection to an AndroidX nested scrolling parent.",
+        {"install": "Let the parent consume distance before and after each user fling frame. Use setNestedFlingConnection(null) to disconnect."},
+        stable=True,
+    ),
+    "PooledRowLayout": Entry(
+        BRIDGE, "Host pooling-aware content such as a ComposeView in a recyclable row.",
+        {
+            "PooledRowLayout": None,
+            "onRowReleased": "Dispatch AndroidX release to the remaining pooled descendants when Parchment releases this row.",
+        }, stable=True,
+    ),
+}

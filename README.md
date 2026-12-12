@@ -9,6 +9,15 @@ Horizontal and vertical **ListView**, **GridView**, **GridPatternView**, and a
 view recycler and layout engine. Snap positioning, circular scrolling, and
 repeating grid patterns are single XML attributes rather than add-on helpers.
 
+[Set up your app](https://parchment.tinkernorth.com/guides/start/) ·
+[Use RecyclerView](https://parchment.tinkernorth.com/guides/bridge/) ·
+[API reference](https://parchment.tinkernorth.com/api/) ·
+[Support Parchment](https://parchment.tinkernorth.com/donate/)
+
+The documentation opens on the published 2.4.0 release. Choose
+[Next](https://parchment.tinkernorth.com/next/) for unreleased features and
+instructions for trying them in a local build.
+
 Source builds also include two vertical photo galleries. Masonry places photos in the shortest column. Justified rows give neighboring photos a common height so each completed row fits the gallery width. [Masonry grids](docs/USAGE.md#masonry-photo-grids) · [Justified photo rows](docs/USAGE.md#justified-photo-rows)
 
 The **Coastal carousel** sample opens cropped previews of full-size prints as you swipe. Switch between a single hero and several large prints with the same adapter. [Masked photo carousels](docs/USAGE.md#masked-photo-carousels)

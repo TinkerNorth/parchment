@@ -1,0 +1,25 @@
+<section hidden class="lab">
+    <h2>Resize the grid</h2>
+    <p>
+        At mdpi, one extra dp can make room for another column. Compare the two widths or drag the
+        slider.
+    </p>
+    <div>
+        <label for="width">Available width</label>
+        <output id="size" for="width"></output>
+    </div>
+    <input id="width" type="range" min="200" max="700" value="416" />
+    <div class="choices">
+        <button type="button" data-width="415">
+            415 dp
+        </button>
+        <button type="button" data-width="416">
+            416 dp
+        </button>
+        <strong id="count" aria-live="polite"></strong>
+    </div>
+    <div class="tray">
+        <div id="tiles"></div>
+    </div>
+    <small>Browser illustration · 120dp minimum · 12dp gaps · 16dp padding on each side</small>
+</section>

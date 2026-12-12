@@ -1,0 +1,42 @@
+---
+import { repo, funding } from "../lib/paths.mjs";
+import Icon from "./Icon.astro";
+const { full = false } = Astro.props;
+const Heading = full ? "h1" : "h2";
+---
+
+<section class:list={["support", { full }]} aria-label="Support Parchment">
+    <div class="wrap">
+        <div class="eyebrow">
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                    fill="currentColor"
+                    d="M12 21S2 15 2 8a5.7 5.7 0 0 1 10-3 5.7 5.7 0 0 1 10 3c0 7-10 13-10 13Z"
+                />
+            </svg>{" "}
+            Tinker North
+        </div>
+        <Heading>Support Parchment</Heading>
+        <p>
+            Parchment is free and open source. If it saved you time, help Tinker North maintain the
+            library, test Android releases and keep these guides up to date.
+        </p>
+        <div class="funding">
+            {funding.map(({ name, url, description }, i) => (
+                <a href={url} rel="external">
+                    <div>
+                        <strong>{name}</strong>
+                        {i === 0 && <span>Recommended</span>}
+                    </div>
+                    <p>{description}</p>
+                    <Icon name="jump" />
+                </a>
+            ))}
+        </div>
+        <p>
+            You can also <a href={repo}>star the project</a>,{" "}
+            <a href={repo + "/issues/new/choose"}>report an issue</a> or{" "}
+            <a href="https://tinkernorth.com/donate/">learn more about supporting Tinker North</a>.
+        </p>
+    </div>
+</section>

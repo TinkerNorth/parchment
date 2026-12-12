@@ -1,0 +1,186 @@
+---
+import "../styles/site.css";
+import { pages, descriptionFor } from "../lib/content.mjs";
+import { to, repo, stable } from "../lib/paths.mjs";
+import Icon from "../components/Icon.astro";
+import Home from "../components/Home.astro";
+import Library from "../components/Library.astro";
+import Support from "../components/Support.astro";
+export function getStaticPaths() {
+    return pages.map((page) => ({
+        params: { path: page.path.slice(0, -1) || undefined },
+        props: { page },
+    }));
+}
+const { page } = Astro.props;
+const { kind, prefix, next } = page;
+const title = page.title + " · Parchment" + (next ? " Next" : "");
+const canonical = new URL(to(page.path), Astro.site);
+const other =
+    pages.find((p) => p.next !== next && p.kind === kind && p.id === page.id) ??
+    pages.find((p) => p.next !== next && p.kind === kind && !p.id);
+const nav = [
+    ["guides", "Guides"],
+    ["api", "API reference"],
+    ["samples", "Samples"],
+    ["releases", "Releases"],
+    ["donate", "Support"],
+];
+---
+
+<!doctype html>
+<html lang="en" data-base={to("")} data-version={next ? "next" : "stable"}>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta name="color-scheme" content="light dark" />
+        <title>{title}</title>
+        <meta name="description" content={descriptionFor(page)} />
+        {next && <meta name="robots" content="noindex, follow" />}
+        <link rel="canonical" href={canonical} />
+        <meta property="og:title" content={title} />
+        <meta property="og:type" content="website" />
+        <meta property="og:description" content={descriptionFor(page)} />
+        <meta property="og:url" content={canonical} />
+        <meta property="og:image" content={new URL(to("assets/light.webp"), Astro.site)} />
+        <link rel="icon" href={to("mark.svg")} type="image/svg+xml" />
+        <link
+            rel="preload"
+            href={to("assets/inter_regular.ttf")}
+            as="font"
+            type="font/ttf"
+            crossorigin="anonymous"
+        />
+        <script is:inline>
+            try {
+                if (
+                    localStorage.getItem("theme") === "dark" ||
+                    (!localStorage.getItem("theme") &&
+                        matchMedia("(prefers-color-scheme: dark)").matches)
+                )
+                    document.documentElement.classList.add("night");
+            } catch {}
+        </script>
+    </head>
+    <body>
+        <a href="#content" id="skip">
+            Skip to content
+        </a>
+        <header>
+            <div class="wrap topbar">
+                <a class="brand" href={to(prefix)}>
+                    <img src={to("mark.svg")} alt="" width="36" height="36" />
+                    Parchment
+                </a>
+                {other && (
+                    <details class="version">
+                        <summary
+                            aria-label={
+                                (next ? "Next" : stable) + " · Choose documentation version"
+                            }
+                        >
+                            {next ? "Next" : stable} <Icon name="down" />
+                        </summary>
+                        <div>
+                            <strong>{next ? "Next · Source preview" : stable + " · Stable"}</strong>
+                            <a href={to(other.path)}>
+                                {next ? stable + " · Stable" : "Next · Source preview"}
+                            </a>
+                        </div>
+                    </details>
+                )}
+                <nav aria-label="Main">
+                    {nav.map(([key, label]) => (
+                        <a
+                            href={to((key === "donate" ? "" : prefix) + key + "/")}
+                            aria-current={key === kind ? "page" : undefined}
+                        >
+                            {label}
+                        </a>
+                    ))}
+                </nav>
+                <button
+                    type="button"
+                    id="find"
+                    hidden
+                    aria-label="Search documentation"
+                    aria-keyshortcuts="Meta+k Control+k"
+                >
+                    <Icon name="search" />
+                    <span>Search</span>
+                    <kbd aria-hidden="true"></kbd>
+                </button>
+                <button
+                    type="button"
+                    class="tool"
+                    id="theme"
+                    hidden
+                    aria-label="Switch color theme"
+                >
+                    <Icon name="sun" />
+                    <Icon name="moon" />
+                </button>
+                <a class="tool" aria-label="Parchment on GitHub" href={repo}>
+                    <Icon name="git" />
+                </a>
+                <button
+                    type="button"
+                    class="tool"
+                    id="menu"
+                    hidden
+                    aria-expanded="false"
+                    aria-label="Toggle navigation"
+                >
+                    <Icon name="menu" />
+                </button>
+            </div>
+        </header>
+        <main id="content" tabindex="-1">
+            {!kind ? (
+                <>
+                    <Home page={page} />
+                    <Support />
+                </>
+            ) : kind === "donate" ? (
+                <Support full />
+            ) : (
+                <Library page={page} />
+            )}
+        </main>
+        <footer>
+            <div class="wrap foot">
+                <span>
+                    <a href="https://tinkernorth.com/">Tinker North</a> ·{" "}
+                    <a href={to("assets/Parchment-LICENSE.txt")}>Apache 2.0</a>
+                </span>
+                <span>
+                    <a href={to("donate/")}>Support Parchment</a>
+                    <a href={repo}>
+                        GitHub <Icon name="jump" />
+                    </a>
+                </span>
+            </div>
+        </footer>
+        <dialog id="finder" aria-labelledby="search-title">
+            <form method="dialog">
+                <label id="search-title" for="search">
+                    Search Parchment
+                </label>
+                <button>
+                    Close <kbd>Esc</kbd>
+                </button>
+            </form>
+            <input
+                type="search"
+                id="search"
+                autocomplete="off"
+                placeholder="Try RecyclerView, XML or prefetch"
+            />
+            <div id="hits" aria-live="polite"></div>
+        </dialog>
+        <div id="toast" role="status"></div>
+        <script>
+            import "../scripts/site.js";
+        </script>
+    </body>
+</html>

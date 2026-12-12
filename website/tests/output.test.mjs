@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import MarkdownIt from "markdown-it";
+import { nextRef, stable } from "../src/lib/paths.mjs";
+
+const site = new URL(process.env.SITE_URL || "https://parchment.tinkernorth.com/");
+if (!site.pathname.endsWith("/")) site.pathname += "/";
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const files = new Set(
+    readdirSync(dist, { recursive: true })
+        .filter((name) => statSync(join(dist, name)).isFile())
+        .map((name) => name.split(sep).join("/")),
+);
+const read = (name) => readFileSync(join(dist, name), "utf8");
+const { unescapeAll } = new MarkdownIt().utils;
+
+function inspect(html) {
+    const ids = new Set();
+    const links = new Set();
+    const references = new Set();
+    const canonicals = [];
+    let noIndex = false;
+    const markup = html.replace(/<!--[\s\S]*?-->|(<(script|style)\b[^>]*>)[\s\S]*?<\/\2>/gi, "$1");
+    for (const [tag, name] of markup.matchAll(/<([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+        const attrs = {};
+        for (const [, key, double, single, bare] of tag.matchAll(
+            /\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g,
+        )) {
+            attrs[key] = unescapeAll(double ?? single ?? bare);
+        }
+        if (attrs.id) ids.add(attrs.id);
+        if (name === "a" && attrs.href) links.add(attrs.href);
+        if (name === "meta" && attrs.name === "robots" && /\bnoindex\b/i.test(attrs.content))
+            noIndex = true;
+        if (name === "link" && attrs.rel === "canonical") canonicals.push(attrs.href);
+        if (attrs.href !== undefined) references.add(attrs.href);
+        if (attrs.src !== undefined) references.add(attrs.src);
+    }
+    return { html, ids, links, references, canonicals, noIndex };
+}
+
+const pages = new Map();
+for (const name of files) {
+    if (name.endsWith(".html"))
+        pages.set(name.replace(/(^|\/)index\.html$/, "$1"), inspect(read(name)));
+}
+
+test("the main routes exist on both tracks", () => {
+    for (const prefix of ["", "next/"]) {
+        for (const path of [
+            "",
+            "guides/",
+            "guides/start/",
+            "guides/bridge/",
+            "api/",
+            "samples/",
+            "releases/",
+        ]) {
+            assert.ok(pages.has(prefix + path), `Missing /${prefix}${path}`);
+        }
+    }
+    for (const path of ["donate/", "guides/grid/", "guides/adapters/", "next/guides/adaptive/"]) {
+        assert.ok(pages.has(path), `Missing /${path}`);
+    }
+});
+
+test("each page has exactly one canonical URL on its deployment path", () => {
+    assert.equal(site.protocol, "https:");
+    for (const [path, page] of pages) {
+        if (path === "404.html") continue;
+        assert.deepEqual(page.canonicals, [new URL(path, site).href], `Canonical on /${path}`);
+    }
+});
+
+test("only published pages are indexable and listed in the sitemap", () => {
+    assert.ok(pages.has("404.html"));
+    const expected = [];
+    for (const [path, page] of pages) {
+        const excluded = path === "404.html" || path.startsWith("next/");
+        assert.equal(page.noIndex, excluded, `Robots directive on /${path}`);
+        if (!excluded) expected.push(new URL(path, site).href);
+    }
+    const locations = [...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) =>
+        unescapeAll(url),
+    );
+    assert.deepEqual(locations.sort(), expected.sort());
+    assert.ok(read("robots.txt").includes(`Sitemap: ${new URL("sitemap.xml", site).href}`));
+});
+
+test("search covers each non-home content page in its own version", () => {
+    const entries = JSON.parse(read("search.json"));
+    const expected = [...pages.keys()].filter((path) => !["", "next/", "404.html"].includes(path));
+    assert.deepEqual(entries.map((item) => item.path).sort(), expected.sort());
+    for (const { path, title, version } of entries) {
+        assert.ok(title.trim(), `Missing title for /${path}`);
+        assert.equal(version, path.startsWith("next/") ? "next" : "stable", path);
+    }
+});
+
+test("internal links, assets and fragment targets resolve under the configured base", () => {
+    for (const [path, page] of pages) {
+        for (const ref of page.references) {
+            const context = `/${path} → ${ref}`;
+            assert.ok(ref.trim(), `Empty URL on /${path}`);
+            const url = new URL(ref, new URL(path, site));
+            if (url.origin !== site.origin) continue;
+            assert.ok(
+                url.pathname.startsWith(site.pathname),
+                `Outside deployment path: ${context}`,
+            );
+            const target = decodeURIComponent(url.pathname.slice(site.pathname.length));
+            const destination = pages.get(target);
+            if (!destination) {
+                assert.ok(
+                    files.has(target) && !target.endsWith(".html"),
+                    `Missing target: ${context}`,
+                );
+                continue;
+            }
+            const id = decodeURIComponent(url.hash.slice(1));
+            if (id && id.toLowerCase() !== "top") {
+                assert.ok(destination.ids.has(id), `Missing fragment: ${context}`);
+            }
+        }
+    }
+});
+
+test("public output contains no workstation or CI checkout paths", () => {
+    for (const name of files) {
+        if (!/\.(html|css|m?js|json|xml|svg|txt|map)$/.test(name)) continue;
+        const leak = read(name).match(
+            /file:\/\/\/|\/Users\/[^/]+\/|\/home\/runner\/work\/|\/private\/(tmp|var\/folders)\/|[A-Z]:\\Users\\/i,
+        );
+        assert.equal(leak?.[0], undefined, name);
+    }
+});
+
+test("installation coordinates distinguish published artifacts from the local source build", () => {
+    const coordinates = (html) =>
+        new Set(html.match(/mobi\.parchment:parchment(?:-recyclerview)?:[\w.+-]+/g));
+    const core = "mobi.parchment:parchment:";
+    const bridge = "mobi.parchment:parchment-recyclerview:";
+    assert.deepEqual(coordinates(pages.get("guides/start/").html), new Set([core + stable]));
+    assert.deepEqual(coordinates(pages.get("guides/bridge/").html), new Set([bridge + stable]));
+    const preview = pages.get("next/guides/start/").html;
+    assert.ok(preview.includes(nextRef), "Checkout command must pin the documented revision");
+    assert.ok(preview.includes("-Dmaven.repo.local="));
+    assert.ok(
+        pages.get("next/guides/bridge/").html.includes("start/#test-a-feature-from-your-own-app"),
+    );
+    for (const [path, page] of pages) {
+        if (path !== "next/guides/start/")
+            assert.doesNotMatch(page.html, /publishToMavenLocal/, path);
+    }
+    const local = preview.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
+    assert.ok(local, "Next needs a distinct local staging version");
+    assert.deepEqual(coordinates(preview), new Set([core + local, bridge + local]));
+    for (const [path, page] of pages) {
+        for (const coordinate of coordinates(page.html)) {
+            const version = path.startsWith("next/") ? local : stable;
+            assert.ok(
+                [core + version, bridge + version].includes(coordinate),
+                `/${path} shows ${coordinate}`,
+            );
+        }
+    }
+});
+
+test("donation links match the repository funding accounts", () => {
+    const yaml = readFileSync(new URL("../../.github/FUNDING.yml", import.meta.url), "utf8");
+    const providers = {
+        github: "https://github.com/sponsors/",
+        ko_fi: "https://ko-fi.com/",
+        buy_me_a_coffee: "https://buymeacoffee.com/",
+    };
+    const links = [...pages.get("donate/").links];
+    for (const [provider, prefix] of Object.entries(providers)) {
+        const handle = yaml.match(new RegExp(`^${provider}:\\s*\\[?([\\w-]+)\\]?\\s*$`, "m"))?.[1];
+        assert.ok(handle, `Missing funding account for ${provider}`);
+        assert.deepEqual(
+            links.filter((url) => url.startsWith(prefix)),
+            [prefix + handle],
+        );
+    }
+});
