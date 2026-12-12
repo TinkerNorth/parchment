@@ -197,6 +197,7 @@ public class HorizontalListViewTest {
                         "parchment_isCircularScroll",
                         "parchment_alignCircularItems",
                         "parchment_reverseLayout",
+                        "parchment_useLogicalDirection",
                         "parchment_stackFromEnd",
                         "parchment_snapToPosition",
                         "parchment_selectOnSnap",

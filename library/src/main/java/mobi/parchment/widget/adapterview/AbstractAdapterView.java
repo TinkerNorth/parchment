@@ -127,6 +127,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     input.getBoolean(
                             R.styleable.AbstractAdapterView_parchment_reverseLayout, false),
                     input.getBoolean(
+                            R.styleable.AbstractAdapterView_parchment_useLogicalDirection, false),
+                    input.getBoolean(
                             R.styleable.AbstractAdapterView_parchment_stackFromEnd, false));
             mTouchFocusable = isFocusableInTouchMode();
             setNestedScrollingEnabled(
@@ -448,6 +450,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private void clearScrollItems() {
         mLastSettledItem = INVALID_POSITION;
         mHasScrollLayout = false;
+    }
+
+    protected final void setLogicalCellDirection(final boolean enabled) {
+        sceneLayout().setUseLogicalDirection(enabled);
     }
 
     protected final void setCellOrderReversed(final boolean reverse) {

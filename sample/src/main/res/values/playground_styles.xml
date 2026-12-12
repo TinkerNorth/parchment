@@ -7,6 +7,7 @@
         <item name="playground_cellSpacing">0dp</item>
         <item name="playground_reverseLayout">false</item>
         <item name="playground_stackFromEnd">false</item>
+        <item name="playground_useLogicalDirection">false</item>
         <item name="playground_isCircularScroll">false</item>
         <item name="playground_snapToPosition">false</item>
         <item name="playground_snapPosition">onScreen</item>
@@ -74,6 +75,9 @@
     </style>
     <style name="Playground_StackFromEnd">
         <item name="playground_stackFromEnd">true</item>
+    </style>
+    <style name="Playground_UseLogicalDirection">
+        <item name="playground_useLogicalDirection">true</item>
     </style>
     <style name="Playground_CircularScroll">
         <item name="playground_isCircularScroll">true</item>

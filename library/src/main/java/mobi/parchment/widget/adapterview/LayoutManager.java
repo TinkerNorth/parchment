@@ -37,7 +37,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private ItemTransitions mItemTransitions;
     private TailFollow<Cell> mTailFollow;
     private boolean mIsFirstLayout = true;
-    private boolean mStackFromEnd;
+    private boolean mStackFromEnd, mReverseLayout, mUseLogicalDirection, mResolvingDirection;
     private UpdateTarget mPendingReveal;
     private Integer mRevealEdge;
     private long mRevealRequest;
@@ -121,13 +121,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         rememberAlignmentTarget(size);
         mAlignment = alignment;
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
+        updateSnapStrategy();
+        return true;
+    }
+
+    private void updateSnapStrategy() {
         final boolean bounded = !isCircular() && mLayoutManagerAttributes.scrollWithinContent();
         mSnapPositionInterface =
-                alignment == null
+                mAlignment == null
                         ? SnapPositionSelector.getSnapPositionInterface(
                                 getEffectiveSnapPosition(), bounded)
-                        : alignment.strategy(bounded);
-        return true;
+                        : mAlignment.strategy(bounded);
     }
 
     private void rememberAlignmentTarget(final int size) {
@@ -743,6 +747,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     public void measure(
             final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
+        resolveLogicalDirection();
         if (mSceneGeometry != null) {
             mSceneNeedsLayout = true;
             mSceneGeometry.measured();
@@ -1036,6 +1041,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int right,
             final int bottom,
             final boolean movementFrame) {
+        resolveLogicalDirection();
         restoreWhenDataArrives();
         final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
         mScrollDirectionManager.setViewport(size);
@@ -1595,16 +1601,53 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return overDrawAdjust;
     }
 
-    final void initializeCellOrder(final boolean reverse, final boolean stackFromEnd) {
+    final void initializeCellOrder(
+            final boolean reverse, final boolean logical, final boolean stackFromEnd) {
         if (this instanceof SpatialLayout) return;
-        mScrollDirectionManager.setReversed(reverse);
+        mReverseLayout = reverse;
+        mUseLogicalDirection = logical && !isVerticalScroll();
+        mScrollDirectionManager.setOrder(reverse, logicalRtl());
         mStackFromEnd = stackFromEnd;
+        if (mUseLogicalDirection && reverse) updateSnapStrategy();
+    }
+
+    final void setUseLogicalDirection(final boolean enabled) {
+        if (this instanceof SpatialLayout || isVerticalScroll() || enabled == mUseLogicalDirection)
+            return;
+        if (hasExplicitReadingLine()) rememberAlignmentTarget(getSizeInsidePadding(mViewGroup));
+        mUseLogicalDirection = enabled;
+        updateSnapStrategy();
+        mViewGroup.requestLayout();
+    }
+
+    private boolean logicalRtl() {
+        return mUseLogicalDirection && mViewGroup.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+    }
+
+    private void resolveLogicalDirection() {
+        final boolean rtl = logicalRtl();
+        if (mResolvingDirection || mScrollDirectionManager.reversed() == (mReverseLayout != rtl))
+            return;
+        final int padding = getStartSizePadding();
+        mResolvingDirection = true;
+        try {
+            // Mirroring preserves cell membership. Keep attached rows and their keyboard focus.
+            if (mCells.isEmpty() || isPassive()) beginGridReflow();
+            else cancelGridMotion();
+            mScrollDirectionManager.setOrder(mReverseLayout, logicalRtl());
+            if (!mIsFirstLayout) mOffset += getStartSizePadding() - padding;
+            endGridReflow();
+        } finally {
+            mResolvingDirection = false;
+        }
     }
 
     final void setReverseLayout(final boolean reversed) {
-        if (this instanceof SpatialLayout || reversed == mScrollDirectionManager.reversed()) return;
+        if (this instanceof SpatialLayout || reversed == mReverseLayout) return;
+        mReverseLayout = reversed;
         resetForCellOrder();
-        mScrollDirectionManager.setReversed(reversed);
+        mScrollDirectionManager.setOrder(mReverseLayout, logicalRtl());
+        if (mUseLogicalDirection) updateSnapStrategy();
     }
 
     final void setStackFromEnd(final boolean enabled) {
@@ -1647,7 +1690,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected final SnapPosition getEffectiveSnapPosition() {
         if (isCircular() && !(mAlignCircularItems && isSnapToPosition()))
             return SnapPosition.onScreen;
-        return mLayoutManagerAttributes.getSnapPosition();
+        final SnapPosition requested = mLayoutManagerAttributes.getSnapPosition();
+        if (mUseLogicalDirection && mReverseLayout) {
+            if (requested == SnapPosition.start) return SnapPosition.end;
+            if (requested == SnapPosition.end) return SnapPosition.start;
+        }
+        return requested;
     }
 
     public int getCellSizeTotal() {

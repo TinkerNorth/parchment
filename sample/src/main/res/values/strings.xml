@@ -23,6 +23,7 @@
     <string name="playground_scroll_within_content">Keep content inside the viewport</string>
     <string name="playground_scrolling">Scrolling</string>
     <string name="playground_reverse_layout">Reverse item order</string>
+    <string name="playground_use_logical_direction">Follow horizontal reading direction</string>
     <string name="playground_stack_from_end">Start at the last item</string>
     <string name="playground_circular_scroll">Circular scroll</string>
     <string name="playground_view_pager">Page on fling</string>

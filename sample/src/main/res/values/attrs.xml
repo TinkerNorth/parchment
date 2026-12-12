@@ -10,6 +10,7 @@
     <attr name="playground_cellSpacing" format="dimension" />
     <attr name="playground_reverseLayout" format="boolean" />
     <attr name="playground_stackFromEnd" format="boolean" />
+    <attr name="playground_useLogicalDirection" format="boolean" />
     <attr name="playground_isCircularScroll" format="boolean" />
     <attr name="playground_snapToPosition" format="boolean" />
     <attr name="playground_snapPosition" format="enum">

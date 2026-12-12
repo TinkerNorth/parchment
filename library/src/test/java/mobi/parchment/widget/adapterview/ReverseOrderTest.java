@@ -162,6 +162,73 @@ public final class ReverseOrderTest {
         assertThat(row(list, 17).getTop()).isEqualTo(12 + 65 - 40 + 7);
     }
 
+    @Test
+    public void logicalHorizontalDirectionComposesWithReversalAndRetainsPhysicalDefaults() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        for (final boolean logical : new boolean[] {false, true}) {
+            for (final boolean reverse : new boolean[] {false, true}) {
+                final ListView<BaseAdapter> gallery = horizontal(logical, reverse, true);
+                final View first = row(gallery, 0);
+                if (logical != reverse) assertThat(first.getRight()).isEqualTo(272);
+                else assertThat(first.getLeft()).isEqualTo(12);
+                final int difference = row(gallery, 1).getLeft() - first.getLeft();
+                assertThat(difference).isEqualTo(logical != reverse ? -80 : 80);
+            }
+        }
+    }
+
+    @Test
+    public void logicalDirectionChangesRetainTheFocusedItemAtItsSignedReadingInset() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        final ListView<BaseAdapter> gallery = horizontal(true, false, false);
+        gallery.scrollToPosition(19);
+        layout(gallery);
+        final AbstractAdapterView<?, ?> host = gallery;
+        host.scrollForInput(-17);
+        final View active = row(gallery, 19);
+        assertThat(active.requestFocusFromTouch()).isTrue();
+        final int inset = active.getLeft() - 12;
+        gallery.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        layout(gallery);
+        assertThat(gallery.getPositionForView(gallery.findFocus())).isEqualTo(19);
+        assertThat(272 - row(gallery, 19).getRight()).isEqualTo(inset);
+        assertThat(key(gallery, KeyEvent.KEYCODE_DPAD_LEFT)).isTrue();
+        assertThat(gallery.getPositionForView(gallery.findFocus())).isEqualTo(20);
+        gallery.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        layout(gallery);
+        assertThat(key(gallery, KeyEvent.KEYCODE_DPAD_LEFT)).isTrue();
+        assertThat(gallery.getPositionForView(gallery.findFocus())).isEqualTo(19);
+    }
+
+    @Test
+    public void logicalSnapFractionsAndPositiveOffsetMeasureFromTheRight() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        for (final boolean reverse : new boolean[] {true, false}) {
+            final ListView<BaseAdapter> gallery = horizontal(true, reverse, true);
+            gallery.setSnapAlignment(new SnapAlignment(.25, .5, 7));
+            gallery.setSelection(18);
+            layout(gallery);
+            assertThat(row(gallery, 18).getRight()).isEqualTo(272 - (65 - 40 + 7));
+        }
+    }
+
+    private ListView<BaseAdapter> horizontal(
+            final boolean logical, final boolean reverse, final boolean rtl) {
+        final ListView<BaseAdapter> gallery =
+                mActivity
+                        .getLayoutInflater()
+                        .inflate(mobi.parchment.test.R.layout.surface_list_view, mParent, false)
+                        .findViewById(mobi.parchment.test.R.id.surface_list_view);
+        gallery.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        gallery.setUseLogicalDirection(logical);
+        gallery.setReverseLayout(reverse);
+        attach(gallery, 12, 0, 28, 0);
+        return gallery;
+    }
+
     @SuppressWarnings("unchecked") // The XML creates a ListView whose adapter is set here.
     private ListView<BaseAdapter> list(final boolean reverse, final boolean end) {
         final ListView<BaseAdapter> list =
@@ -180,10 +247,19 @@ public final class ReverseOrderTest {
     }
 
     private void attach(final AbstractAdapterView<BaseAdapter, ?> view) {
+        attach(view, 0, 12, 0, 28);
+    }
+
+    private void attach(
+            final AbstractAdapterView<BaseAdapter, ?> view,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom) {
         mActivity.setContentView(mParent);
         mParent.removeAllViews();
         mParent.addView(view, new FrameLayout.LayoutParams(300, 300));
-        view.setPadding(0, 12, 0, 28);
+        view.setPadding(left, top, right, bottom);
         view.setAdapter(mCards);
         layout(view);
     }

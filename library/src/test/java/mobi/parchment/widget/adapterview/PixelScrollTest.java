@@ -29,6 +29,27 @@ public final class PixelScrollTest {
     private final FrameLayout mScreen = new FrameLayout(mActivity);
 
     @Test
+    public void aLogicalRtlSeekUsesThePhysicalLeftEdgeAndSignedPixelDelta() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        final IndexedRows rows = new IndexedRows(50000000);
+        final ListView<?> list = open(R.layout.reveal_selecting_horizontal, rows);
+        list.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        list.setUseLogicalDirection(true);
+        layout(list);
+        final int target = 41000000;
+        list.scrollToPositionWithOffset(target, -11);
+        layout(list);
+        assertThat(row(list, target).getLeft()).isEqualTo(5);
+        final long origin = list.getScrollOffsetPixels();
+        assertThat(origin).isEqualTo(-4100000000L + 171);
+        assertThat(list.scrollByPixels(-18)).isEqualTo(-18);
+        assertThat(row(list, target).getLeft()).isEqualTo(23);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(origin - 18);
+        assertThat(rows.mBinds).isLessThan(32);
+    }
+
+    @Test
     public void reversedOffsetsUseThePhysicalItemEdgeAndPhysicalSignedLongs() {
         final IndexedRows rows = new IndexedRows(50000000);
         final ListView<?> list = open(R.layout.surface_vertical_padded_list_view, rows);
