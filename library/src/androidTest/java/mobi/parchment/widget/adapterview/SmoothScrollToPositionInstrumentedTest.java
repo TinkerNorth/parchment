@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
@@ -116,6 +117,150 @@ public final class SmoothScrollToPositionInstrumentedTest {
                 "the target does not end at the view's end: " + after,
                 after.viewHeight(),
                 after.bottom(targetIndex));
+    }
+
+    @Test
+    public void stableIdSeekFollowsAnEditedAdapterAndRestoresTheConfiguredLineForTheNextSeek() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_settle_list_center,
+                        400,
+                        300);
+        final IndexedCards cards = new IndexedCards(context);
+        harness.setAdapter(cards);
+        harness.apply(new SeekAndInsert(cards));
+        assertEquals(80, harness.settle().topOfAdapterPosition(44));
+        assertEquals(2, cards.mTargetLookups);
+        harness.smoothScrollToPosition(15);
+        assertEquals(100, harness.settle().topOfAdapterPosition(15));
+    }
+
+    @Test
+    public void stoppingAnIdentitySeekDuringMotionDiscardsItsTargetBeforeAReorder() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(),
+                        R.layout.instrumented_settle_list_center,
+                        400,
+                        300);
+        final IndexedCards cards = new IndexedCards(context);
+        harness.setAdapter(cards);
+        final StopIdentitySeek stop = new StopIdentitySeek();
+        harness.apply(stop);
+        final LaidOutChildren stopped = harness.settle();
+        assertTrue(stop.mMoved);
+        assertEquals(1, cards.mTargetLookups);
+        assertTrue(isNotDrawn(stopped, 33));
+        harness.apply(new MoveTargetAfterStop(cards));
+        final LaidOutChildren after = harness.settle();
+        assertEquals(1, cards.mTargetLookups);
+        assertTrue(isNotDrawn(after, 44));
+        harness.smoothScrollToPosition(15);
+        assertEquals(100, harness.settle().topOfAdapterPosition(15));
+    }
+
+    private static final class StopIdentitySeek
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>>, OnScrollListener {
+        private boolean mMoved;
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setOnScrollListener(this);
+            assertTrue(view.smoothScrollToItemId(333, new SnapAlignment(.25, 0, 5)));
+        }
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int distance) {
+            if (distance == 0) return;
+            mMoved = true;
+            view.setOnScrollListener(null);
+            assertEquals(33, view.getScrollItemState().getTargetPosition());
+            view.stopScroll();
+            assertEquals(ScrollState.idle, view.getScrollItemState().getScrollState());
+            final ScrollItemState stopped = view.getScrollItemState();
+            assertEquals(stopped.getCurrentPosition(), stopped.getTargetPosition());
+            assertEquals(stopped.getCurrentPosition(), stopped.getSettledPosition());
+        }
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {}
+    }
+
+    private static final class MoveTargetAfterStop
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final IndexedCards mCards;
+
+        MoveTargetAfterStop(final IndexedCards cards) {
+            mCards = cards;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            mCards.mFirstId -= 11;
+            mCards.notifyDataSetChanged();
+        }
+    }
+
+    private static final class SeekAndInsert
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final IndexedCards mCards;
+
+        SeekAndInsert(final IndexedCards cards) {
+            mCards = cards;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            assertTrue(view.smoothScrollToItemId(333, new SnapAlignment(.25, 0, 5)));
+            mCards.mFirstId -= 11;
+            mCards.notifyDataSetChanged();
+        }
+    }
+
+    private static final class IndexedCards extends BaseAdapter implements StableIdLookup {
+        private final FixedSizeAdapter mRows;
+        private int mFirstId = 300;
+        private int mTargetLookups;
+
+        IndexedCards(final Context context) {
+            mRows = new FixedSizeAdapter(context, 100, MATCH_PARENT, 100);
+        }
+
+        @Override
+        public int getCount() {
+            return mRows.getCount();
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return getItemId(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return (long) mFirstId + position;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public int positionForStableId(final long id) {
+            if (id == 333) mTargetLookups++;
+            final long position = id - mFirstId;
+            return position >= 0 && position < getCount() ? (int) position : -1;
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            return mRows.getView(position, recycled, parent);
+        }
     }
 
     private static boolean isNotDrawn(final LaidOutChildren children, final int adapterPosition) {

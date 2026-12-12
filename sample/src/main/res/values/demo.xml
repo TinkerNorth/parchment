@@ -62,6 +62,7 @@
         <item name="android:ellipsize">end</item>
     </style>
     <string name="demo_scroll_items">Current %1$s · Target %2$s · Settled %3$s</string>
+    <string name="demo_winter_opening">Return to Winter’s opening print</string>
     <string name="pixel_controls_title">Pixel controls</string>
     <string name="pixel_controls_description">Nudge the prints, place print 6 at 24 px below the top, or stop a moving print.</string>
     <string name="pixel_backward">Back 48 px</string>
