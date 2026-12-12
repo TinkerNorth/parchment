@@ -8,7 +8,10 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
+import android.content.ContentResolver;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -23,6 +26,8 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.IOException;
+import java.io.InputStream;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
@@ -48,8 +53,37 @@ public final class FollowTailInstrumentedTest {
     }
 
     @Test
-    public void readingHistoryKeepsTheClippedMessageWhenTheComposerKeyboardOpensAndCloses() {
+    public void readingHistoryKeepsTheClippedMessageWhenTheComposerKeyboardOpensAndCloses()
+            throws IOException {
         final Instrumentation device = InstrumentationRegistry.getInstrumentation();
+        final ContentResolver settings = device.getTargetContext().getContentResolver();
+        final String preference = "show_ime_with_hard_keyboard";
+        final String original = Settings.Secure.getString(settings, preference);
+        try {
+            if (!"1".equals(original)) setKeyboardPreference(device, preference, "1");
+            exerciseComposer(device);
+        } finally {
+            if (!"1".equals(original)) setKeyboardPreference(device, preference, original);
+        }
+    }
+
+    private static void setKeyboardPreference(
+            final Instrumentation device, final String preference, final String value)
+            throws IOException {
+        final String command =
+                value == null
+                        ? "settings --user current delete secure " + preference
+                        : "settings --user current put secure " + preference + " " + value;
+        final ParcelFileDescriptor output = device.getUiAutomation().executeShellCommand(command);
+        try (InputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
+            // Deletion also prints the number of affected rows. Wait for the command to finish.
+            while (stream.read() != -1) {}
+        }
+        final ContentResolver settings = device.getTargetContext().getContentResolver();
+        assertEquals(value, Settings.Secure.getString(settings, preference));
+    }
+
+    private void exerciseComposer(final Instrumentation device) {
         final ComposerReader reader = new ComposerReader();
         mRule.getScenario().onActivity(reader::openFeed);
         reader.awaitViewport(device, false);
