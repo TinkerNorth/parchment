@@ -17,6 +17,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.ConditionVariable;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
@@ -105,12 +106,11 @@ public final class FeedGestureInstrumentedTest {
     @Test
     public void aLongPressOutsideTheGripDeliversTheRowLongClickWithoutReordering() {
         final GripRecord gallery = gripGallery();
-        final int sourceY = gallery.rowCenter(1);
-        final long down = SystemClock.uptimeMillis();
-        gallery.touch(down, MotionEvent.ACTION_DOWN, 150, sourceY);
-        assertTrue("The row's long click was not delivered", gallery.mLongClick.block(5000));
-        gallery.touch(down, MotionEvent.ACTION_MOVE, 150, gallery.rowCenter(2));
-        gallery.touch(down, MotionEvent.ACTION_UP, 150, gallery.rowCenter(2));
+        try (final Press press = gallery.press(150, 1)) {
+            assertTrue("The row's long click was not delivered", gallery.mLongClick.block(5000));
+            press.moveTo(2);
+            press.release();
+        }
         assertEquals(1, gallery.mLongClickPosition);
         assertEquals(-1, gallery.mFrom);
     }
@@ -118,23 +118,26 @@ public final class FeedGestureInstrumentedTest {
     @Test
     public void theGripPaintsOnlyTheCurrentDropRowAndClearsItOnCancelAndDrop() {
         final GripRecord gallery = gripGallery();
-        final long first = gallery.holdGrip(1);
-        gallery.touch(first, MotionEvent.ACTION_MOVE, 40, gallery.rowCenter(0));
-        gallery.awaitFeedback(0, true);
-        gallery.touch(first, MotionEvent.ACTION_MOVE, 40, gallery.rowCenter(2));
-        gallery.awaitFeedback(2, true);
-        gallery.awaitFeedback(0, false);
-        gallery.touch(first, MotionEvent.ACTION_CANCEL, 40, gallery.rowCenter(2));
+        try (final Press press = gallery.press(40, 1)) {
+            gallery.awaitPickup();
+            press.moveTo(0);
+            gallery.awaitFeedback(0, true);
+            press.moveTo(2);
+            gallery.awaitFeedback(2, true);
+            gallery.awaitFeedback(0, false);
+        }
         gallery.awaitFeedback(2, false);
         assertEquals(-1, gallery.mFrom);
 
-        final long second = gallery.holdGrip(1);
-        gallery.touch(second, MotionEvent.ACTION_MOVE, 40, gallery.rowCenter(2));
-        gallery.awaitFeedback(2, true);
-        assertEquals(1, gallery.mPaintedFrom);
-        assertEquals(2, gallery.mPaintedTo);
-        assertEquals(gallery.mPaintedTo, gallery.mPaintedRowPosition);
-        gallery.touch(second, MotionEvent.ACTION_UP, 40, gallery.rowCenter(2));
+        try (final Press press = gallery.press(40, 1)) {
+            gallery.awaitPickup();
+            press.moveTo(2);
+            gallery.awaitFeedback(2, true);
+            assertEquals(1, gallery.mPaintedFrom);
+            assertEquals(2, gallery.mPaintedTo);
+            assertEquals(gallery.mPaintedTo, gallery.mPaintedRowPosition);
+            press.release();
+        }
         assertEquals(gallery.mPaintedFrom, gallery.mFrom);
         assertEquals(gallery.mPaintedTo, gallery.mTo);
         gallery.awaitFeedback(2, false);
@@ -144,10 +147,51 @@ public final class FeedGestureInstrumentedTest {
         final ParchmentViewHarness<ListView<BaseAdapter>> harness =
                 ParchmentViewHarness.attach(
                         mRule.getScenario(), R.layout.instrumented_surface_list, 300, 300);
+        harness.apply(new CenterGallery());
         harness.setAdapter(new GripRows(ApplicationProvider.getApplicationContext()));
         final GripRecord record = new GripRecord(harness);
         harness.apply(record);
         return record;
+    }
+
+    private static final class CenterGallery
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        @Override
+        public void setUp(final ListView<BaseAdapter> view) {
+            view.setLayoutParams(
+                    new FrameLayout.LayoutParams(
+                            view.getWidth(), view.getHeight(), Gravity.CENTER));
+        }
+    }
+
+    private static final class Press implements AutoCloseable {
+        private final GripRecord mGallery;
+        private final long mDown = SystemClock.uptimeMillis();
+        private final int mX;
+        private int mY;
+        private boolean mReleased;
+
+        Press(final GripRecord gallery, final int x, final int position) {
+            mGallery = gallery;
+            mX = x;
+            mY = gallery.rowCenter(position);
+            gallery.touch(mDown, MotionEvent.ACTION_DOWN, mX, mY);
+        }
+
+        void moveTo(final int position) {
+            mY = mGallery.rowCenter(position);
+            mGallery.touch(mDown, MotionEvent.ACTION_MOVE, mX, mY);
+        }
+
+        void release() {
+            mGallery.touch(mDown, MotionEvent.ACTION_UP, mX, mY);
+            mReleased = true;
+        }
+
+        @Override
+        public void close() {
+            if (!mReleased) mGallery.touch(mDown, MotionEvent.ACTION_CANCEL, mX, mY);
+        }
     }
 
     private static final class GripRows extends ArrayAdapter<String> {
@@ -226,13 +270,14 @@ public final class FeedGestureInstrumentedTest {
             return mHarness.children().topOfAdapterPosition(position) + 50;
         }
 
-        long holdGrip(final int position) {
-            final long down = SystemClock.uptimeMillis();
+        Press press(final int x, final int position) {
             mGripRequested.close();
-            touch(down, MotionEvent.ACTION_DOWN, 40, rowCenter(position));
-            assertTrue("The long press reached the drag handle", mGripRequested.block(5000));
+            return new Press(this, x, position);
+        }
+
+        void awaitPickup() {
+            assertTrue("The long press never reached the drag handle", mGripRequested.block(5000));
             mInstrument.waitForIdleSync();
-            return down;
         }
 
         void touch(final long down, final int action, final int x, final int y) {
@@ -246,7 +291,9 @@ public final class FeedGestureInstrumentedTest {
                             0);
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             try {
-                mInstrument.sendPointerSync(event);
+                assertTrue(
+                        "Android rejected " + MotionEvent.actionToString(action),
+                        mScreen.injectInputEvent(event, true));
                 mInstrument.waitForIdleSync();
             } finally {
                 event.recycle();
