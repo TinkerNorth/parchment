@@ -27,6 +27,8 @@ npm run browser
 
 The output tests check links, fragments, search coverage, version boundaries, canonical URLs, the sitemap and funding accounts. Playwright serves `dist` on loopback and tests navigation, responsive layouts, keyboard controls, search and accessibility in both color schemes. Use `npm run preview` for manual inspection.
 
+To review a pull request without a local build, download the `documentation-preview` artifact from its documentation workflow within seven days. Extract the zip, then run `python3 -m http.server --bind 127.0.0.1 4391` in the directory containing `index.html`. Visit [the local preview](http://127.0.0.1:4391/).
+
 For the Android examples, use JDK 21 and an Android SDK with platform 37. Set `ANDROID_HOME` and run `python3 tests/consumer/check.py`. It extracts Kotlin, Java, Gradle and XML from the stable guides, assembles two temporary Android apps against published artifacts and exercises them with Robolectric. The test project is independent of the library modules in this checkout.
 
 ## Update the content

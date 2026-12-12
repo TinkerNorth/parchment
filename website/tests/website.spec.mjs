@@ -131,3 +131,28 @@ test("common installation searches lead to the matching guide before API methods
         }
     }
 });
+
+test("copy puts only the Gradle block on the clipboard and announces success", async ({
+    page,
+    context,
+}) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/");
+    await page.locator(".paths .copy").click();
+    await expect(page.getByRole("status")).toHaveText("Code copied");
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toBe(await page.locator(".paths pre").textContent());
+    expect(text).toContain("mobi.parchment:parchment:2.4.0");
+});
+
+test("a blocked clipboard leaves the source selected for manual copying", async ({ page }) => {
+    await page.addInitScript(() =>
+        Object.defineProperty(navigator, "clipboard", { value: undefined }),
+    );
+    await page.goto("/guides/start/");
+    await page.locator(".copy").first().click();
+    await expect(page.getByRole("status")).toContainText("Code selected");
+    expect(await page.evaluate(() => window.getSelection().toString())).toBe(
+        await page.locator("pre").first().textContent(),
+    );
+});

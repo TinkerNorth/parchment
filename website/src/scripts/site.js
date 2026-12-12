@@ -41,17 +41,23 @@ if (topics) {
     wide.addEventListener("change", position);
     position();
 }
+const toast = $("#toast");
+let messageTimeout;
+function announce(message) {
+    clearTimeout(messageTimeout);
+    toast.textContent = message;
+    messageTimeout = setTimeout(() => toast.replaceChildren(), 2200);
+}
 for (const button of all(".copy")) {
     button.hidden = false;
     button.onclick = async () => {
         const pre = button.closest(".block").querySelector("pre");
         try {
             await navigator.clipboard.writeText(pre.textContent);
-            button.textContent = "Copied";
-            setTimeout(() => (button.textContent = "Copy"), 1800);
+            announce("Code copied");
         } catch {
             getSelection()?.selectAllChildren(pre);
-            button.textContent = "Text selected";
+            announce("Code selected. Copy it with your device controls.");
         }
     };
 }

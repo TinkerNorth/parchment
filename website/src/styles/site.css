@@ -193,7 +193,7 @@ header {
 .topbar {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 11px;
     height: var(--bar);
 }
 .brand {
@@ -210,8 +210,6 @@ header {
 }
 .version {
     position: relative;
-    display: flex;
-    align-items: center;
 }
 .version svg {
     position: absolute;
@@ -221,9 +219,9 @@ header {
 }
 nav {
     display: flex;
-    gap: clamp(17px, 2.25vw, 35px);
+    gap: clamp(14px, 1.68vw, 22px);
     height: 100%;
-    margin-left: clamp(4px, 1.6vw, 32px);
+    margin-left: 12px;
     white-space: nowrap;
 }
 nav a {
@@ -1010,6 +1008,7 @@ dialog kbd {
     font-size: 13px;
 }
 #toast:not(:empty) {
+    pointer-events: none;
     position: fixed;
     bottom: 24px;
     left: 50%;
@@ -1023,16 +1022,6 @@ dialog kbd {
     z-index: 20;
 }
 @media (max-width: 1160px) {
-    .topbar {
-        gap: 10px;
-    }
-    nav {
-        gap: 20px;
-        margin-left: 7px;
-    }
-    kbd {
-        margin-left: 6px;
-    }
     .wrap {
         width: 92%;
     }
@@ -1428,15 +1417,6 @@ dialog kbd {
         flex-wrap: wrap;
     }
 }
-@media (prefers-reduced-motion: reduce) {
-    * {
-        transition: none !important;
-    }
-}
-
-.intro p {
-    text-wrap: balance;
-}
 @media (max-width: 740px) {
     .block pre {
         white-space: pre-wrap;
@@ -1462,21 +1442,11 @@ dialog kbd {
 .brand img {
     height: auto;
 }
-.topbar {
-    gap: 11px;
-}
-nav {
-    gap: clamp(14px, 1.68vw, 22px);
-    margin-left: 12px;
-}
 #find kbd {
     margin-left: 13px;
 }
 #find kbd::before {
     content: attr(data-shortcut);
-}
-.version {
-    display: block;
 }
 .version summary {
     font: 12px var(--mono);
@@ -1686,12 +1656,6 @@ html:not(.night) #theme svg:first-child,
 .article .prose h2 a {
     text-decoration: underline;
 }
-.footer {
-    border-color: var(--rule);
-}
-#toast {
-    pointer-events: none;
-}
 #results {
     font-size: 14px;
 }
@@ -1769,9 +1733,6 @@ html:not(.night) #theme svg:first-child,
     }
     .funding svg {
         top: 21px;
-    }
-    .footer {
-        flex-wrap: wrap;
     }
     .intro h1 {
         font-size: 6.3vw;
