@@ -1069,6 +1069,65 @@ public class AdapterAnimatorTest {
     }
 
     @Test
+    public void aSeekStartedWhileCheckingDrawnRowsCannotBeOverwrittenByTheOuterSeek() {
+        checkReentrantMeasurement(SEVENTH_CELL, true);
+    }
+
+    @Test
+    public void aSeekStartedWhileMeasuringAnAttachedRowKeepsItsNewDestination() {
+        checkReentrantMeasurement(SECOND_CELL, false);
+    }
+
+    @Test
+    public void aSeekStartedWhileMeasuringAnOffscreenRowKeepsItsNewDestination() {
+        checkReentrantMeasurement(SEVENTH_CELL, false);
+    }
+
+    private void checkReentrantMeasurement(final int target, final boolean duringDrawnCheck) {
+        layOutCenterSnappingList();
+        final LayoutManagerBridge bridge =
+                new LayoutManagerBridge(mLayoutManager) {
+                    @Override
+                    public boolean isPositionDrawn(final int position) {
+                        final boolean drawn = super.isPositionDrawn(position);
+                        if (duringDrawnCheck && position == target)
+                            mAdapterAnimator.smoothScrollToPosition(FIRST_CELL);
+                        return drawn;
+                    }
+
+                    @Override
+                    public int getScrollToPositionDistance(
+                            final ViewGroup host, final int position) {
+                        final int distance = super.getScrollToPositionDistance(host, position);
+                        if (!duringDrawnCheck && position == target)
+                            mAdapterAnimator.smoothScrollToPosition(FIRST_CELL);
+                        return distance;
+                    }
+
+                    @Override
+                    public int getSeekDistance(final ViewGroup host, final int position) {
+                        final int distance = super.getSeekDistance(host, position);
+                        if (!duringDrawnCheck && position == target)
+                            mAdapterAnimator.smoothScrollToPosition(FIRST_CELL);
+                        return distance;
+                    }
+                };
+        mAdapterAnimator =
+                new AdapterAnimator(
+                        mViewGroup,
+                        mFrameScheduler,
+                        false,
+                        false,
+                        bridge,
+                        ViewConfiguration.get(mContext),
+                        mScrollListenerDispatcher);
+        mFrameScheduler.mRequests = 0;
+        mAdapterAnimator.smoothScrollToPosition(target);
+        assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(mFrameScheduler.mRequests).isZero();
+    }
+
+    @Test
     public void smoothScrollToPosition_pastTheEnd_scrollsToTheLastCell() {
         layOutCenterSnappingList();
 

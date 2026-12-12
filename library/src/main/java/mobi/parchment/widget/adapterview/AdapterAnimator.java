@@ -386,7 +386,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final long command = ++mItemCommand;
         if (mState == State.scrolling || !mLayoutManagerBridge.hasAScrollTarget()) return false;
         final StableSeek request = new StableSeek(host, id);
-        if (!request.resolve() || mItemCommand != command) return false;
+        if (!request.resolve() || !isCurrentItemCommand(command)) return false;
         cancelItemSeek();
         mStableSeek = request;
         request.mLayout.cancelReveal();
@@ -421,6 +421,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mStableSeek = null;
         request.mLayout.setSeekLine(null);
         request.mLayout.selectStableSeekTarget(request.mPosition);
+    }
+
+    // An adapter or layout callback can synchronously issue a newer scroll command.
+    private boolean isCurrentItemCommand(final long command) {
+        return command == mItemCommand;
     }
 
     final void cancelItemSeek() {
@@ -461,8 +466,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private void beginSeekTo(final int position) {
+        final long command = mItemCommand;
         mScrollToPosition = position;
-        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(mScrollToPosition);
+        final boolean isDrawn = mLayoutManagerBridge.isPositionDrawn(position);
+        if (!isCurrentItemCommand(command)) return;
         if (isDrawn) {
             landOnTheTarget();
         } else {
@@ -474,7 +481,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final long command = mItemCommand;
         final int distance =
                 mLayoutManagerBridge.getScrollToPositionDistance(mViewGroup, mScrollToPosition);
-        if (command != mItemCommand) return;
+        if (!isCurrentItemCommand(command)) return;
         final boolean isAlreadyThere = distance == 0;
         if (isAlreadyThere) {
             restOnTheTarget();
@@ -497,7 +504,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final long command = mItemCommand;
         final int seekDistance =
                 mLayoutManagerBridge.getSeekDistance(mViewGroup, mScrollToPosition);
-        if (command != mItemCommand) return;
+        if (!isCurrentItemCommand(command)) return;
         setState(State.seekingTo);
         mItemTarget = mScrollToPosition;
         mScrollAnimator.seekBy(seekDistance);
