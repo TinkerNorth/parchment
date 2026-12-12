@@ -2,6 +2,7 @@
 <resources>
 
     <declare-styleable name="AbstractAdapterView">
+        <attr name="parchment_alignCircularItems" format="boolean"/>
         <attr name="android:focusable"/>
         <attr name="android:nestedScrollingEnabled"/>
     </declare-styleable>

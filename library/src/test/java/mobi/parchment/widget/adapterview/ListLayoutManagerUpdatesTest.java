@@ -13,9 +13,11 @@ import android.database.DataSetObserver;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.util.SparseArray;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -69,6 +71,140 @@ public class ListLayoutManagerUpdatesTest {
     private View obtain(final int position) {
         final int spec = View.MeasureSpec.makeMeasureSpec(CARD, View.MeasureSpec.EXACTLY);
         return recycler().getView(mList, position, spec, spec);
+    }
+
+    @Test
+    public void checkedRowsRemainDistinctFromKeyboardSelectionThroughReorderAndRemoval() {
+        mList.setMultiSelectEnabled(true);
+        mList.setSelection(0);
+        mList.setItemChecked(2, true);
+        mList.setItemChecked(4, true);
+        assertThat(mList.getCheckedItemIds()).containsExactly(12, 14);
+        assertThat(mList.getSelectedItemId()).isEqualTo(10);
+        assertThat(mList.findViewWithTag(12).isActivated()).isTrue();
+        Collections.swap(mRows.mIds, 2, 3);
+        mRows.notifyDataSetChanged();
+        layout();
+        assertThat(mList.isItemChecked(3)).isTrue();
+        assertThat(mList.isItemChecked(2)).isFalse();
+        mRows.mIds.remove(3);
+        mRows.notifyItemRangeRemoved(3, 1);
+        assertThat(mList.getCheckedItemIds()).containsExactly(14);
+        layout();
+        mList.setMultiSelectEnabled(false);
+        assertThat(mList.findViewWithTag(14).isActivated()).isFalse();
+    }
+
+    @Test
+    public void modifierRangesExtendAndContractAroundTheirOriginalKey() {
+        mList.setMultiSelectEnabled(true);
+        mList.setSelection(1);
+        assertThat(modifierKey(KeyEvent.KEYCODE_SPACE, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(modifierKey(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_SHIFT_ON)).isTrue();
+        assertThat(modifierKey(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_SHIFT_ON)).isTrue();
+        assertThat(mList.getCheckedItemIds()).containsExactlyInAnyOrder(11, 12, 13);
+        assertThat(modifierKey(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.META_SHIFT_ON)).isTrue();
+        assertThat(mList.getCheckedItemIds()).containsExactlyInAnyOrder(11, 12);
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = {24, 33, 35, 36})
+    @SuppressWarnings("deprecation") // isChecked is available on every supported API.
+    public void selectionActionsExposeIndependentCheckedStateToAService() {
+        mList.setMultiSelectEnabled(true);
+        final View row = mList.findViewWithTag(12);
+        assertThat(mList.createAccessibilityNodeInfo().getCollectionInfo().getSelectionMode())
+                .isEqualTo(AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE);
+        assertThat(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SELECT, null))
+                .isTrue();
+        final AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
+        assertThat(info.isChecked()).isTrue();
+        assertThat(info.getCollectionItemInfo().isSelected()).isTrue();
+        assertThat(
+                        row.performAccessibilityAction(
+                                AccessibilityNodeInfo.ACTION_CLEAR_SELECTION, null))
+                .isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = {24, 33, 35, 36})
+    public void checkedStateSurvivesRecreationBeforeTheAdapterArrives() {
+        mList.setMultiSelectEnabled(true);
+        mList.setItemChecked(1, true);
+        mList.setItemChecked(5, true);
+        final SparseArray<Parcelable> state = new SparseArray<>();
+        mList.saveHierarchyState(state);
+        final Parcel parcel = Parcel.obtain();
+        try {
+            final CheckedItemsState checked = (CheckedItemsState) state.get(mList.getId());
+            checked.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            state.put(mList.getId(), CheckedItemsState.CREATOR.createFromParcel(parcel));
+        } finally {
+            parcel.recycle();
+        }
+        mContent.removeView(mList);
+        final View inflated =
+                View.inflate(mContent.getContext(), R.layout.surface_vertical_list_view, null);
+        mList = inflated.findViewById(R.id.surface_vertical_list_view);
+        mContent.addView(mList, new FrameLayout.LayoutParams(SIZE, SIZE));
+        mList.restoreHierarchyState(state);
+        Collections.swap(mRows.mIds, 1, 4);
+        mList.setAdapter(mRows);
+        layout();
+        assertThat(mList.getCheckedItemIds()).containsExactly(11, 15);
+        assertThat(mList.isItemChecked(4)).isTrue();
+        assertThat(mList.isItemChecked(1)).isFalse();
+    }
+
+    @Test
+    public void positionOnlyAdaptersCannotSilentlyAdoptAnUnrelatedCheckedRow() {
+        mList.setMultiSelectEnabled(true);
+        mList.setItemChecked(1, true);
+        assertThatIllegalArgumentException().isThrownBy(this::installPositionOnlyAdapter);
+        assertThat(mList.getAdapter()).isSameAs(mRows);
+        assertThat(mList.getCheckedItemIds()).containsExactly(11);
+    }
+
+    private void installPositionOnlyAdapter() {
+        final Rows other = new Rows();
+        other.mStable = false;
+        mList.setAdapter(other);
+    }
+
+    @Test
+    public void bulkKeyboardActionsReportOneMembershipChangeAndKeepExistingFocus() {
+        mList.setMultiSelectEnabled(true);
+        final CheckedChanges changes = new CheckedChanges();
+        mList.setOnCheckedItemsChangedListener(changes);
+        mList.setSelection(2);
+        assertThat(modifierKey(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(changes.mCounts).containsExactly(8);
+        assertThat(mList.getSelectedItemId()).isEqualTo(12);
+        assertThat(modifierKey(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(mList.getSelectedItemId()).isEqualTo(13);
+        assertThat(changes.mCounts).containsExactly(8);
+        assertThat(modifierKey(KeyEvent.KEYCODE_ESCAPE, 0)).isTrue();
+        assertThat(changes.mCounts).containsExactly(8, 0);
+    }
+
+    private static final class CheckedChanges
+            implements AbstractAdapterView.OnCheckedItemsChangedListener {
+        private final List<Integer> mCounts = new ArrayList<>();
+
+        @Override
+        public void onCheckedItemsChanged(final AbstractAdapterView<?, ?> host) {
+            mCounts.add(host.getCheckedItemIds().length);
+        }
+    }
+
+    private boolean modifierKey(final int key, final int modifiers) {
+        final boolean handled =
+                mList.dispatchKeyEvent(new KeyEvent(1, 2, KeyEvent.ACTION_DOWN, key, 0, modifiers));
+        mList.dispatchKeyEvent(new KeyEvent(1, 3, KeyEvent.ACTION_UP, key, 0, modifiers));
+        return handled;
     }
 
     @Test

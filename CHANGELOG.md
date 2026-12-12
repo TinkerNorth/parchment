@@ -11,6 +11,8 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.
 
+- Native circular lists, grids and patterns can align the last and first items to the same reading line with `parchment_alignCircularItems`. The sample’s **Circular scroll** gallery centers its real cards across the seam.
+
 - The **Collection load states** example shows empty results, progress and retry actions, and keeps previously loaded prints visible during a refresh. [Loading and retry](docs/USAGE.md#loading-an-empty-result-and-retry)
 
 - Native freely scrolling lists can follow appended messages within a configurable pixel distance of the previous end.
@@ -38,7 +40,11 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native swipe actions can announce an app-provided label. The **Archive prints** sample reveals keyboard-accessible controls and restores the last archived print with Undo.
 
+- Native collections support stable-ID multi-selection, keyboard ranges, and accessibility select and clear actions. [Multi-selection](docs/USAGE.md#check-multiple-rows)
+
 ### Fixed
+
+- Patterned RecyclerView tiles already on screen expose their collection coordinates and pinned heading when an accessibility service starts. Application item delegates and nested focus remain available.
 
 - A late image resize in a finite scrolling list keeps the reader’s row at its previous viewport edge, including after a prepend. [Feed anchoring](docs/ADAPTER_UPDATES.md#when-a-feed-image-changes-size)
 

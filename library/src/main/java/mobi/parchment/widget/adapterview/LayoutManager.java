@@ -67,6 +67,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected final List<Cell> mCells = new ArrayList<Cell>();
     private SnapPositionInterface<Cell> mSnapPositionInterface;
     private SnapAlignment mAlignment;
+    private boolean mAlignCircularItems;
     private int mAlignmentTarget = INVALID_POSITION;
     private int mAlignmentSize = -1;
     private int mAlignmentStartPadding;
@@ -110,12 +111,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean setCellSnapAlignment(final SnapAlignment alignment) {
-        if (isCircular() || alignment == mAlignment) return false;
+        if ((isCircular() && !mAlignCircularItems) || alignment == mAlignment) return false;
         final int size = getSizeInsidePadding(mViewGroup);
         rememberAlignmentTarget(size);
         mAlignment = alignment;
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
-        final boolean bounded = mLayoutManagerAttributes.scrollWithinContent();
+        final boolean bounded = !isCircular() && mLayoutManagerAttributes.scrollWithinContent();
         mSnapPositionInterface =
                 alignment == null
                         ? SnapPositionSelector.getSnapPositionInterface(
@@ -974,7 +975,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         final int breadth = mScrollDirectionManager.getDrawBreadth(left, top, right, bottom);
         final int newSize = size - getStartSizePadding() - getEndSizePadding();
-        if (mAlignment != null) {
+        if (hasExplicitReadingLine()) {
             final int paddedBreadth = breadth - getStartBreadthPadding() - getEndBreadthPadding();
             if (!revealing && alignmentViewportChanged(newSize, paddedBreadth))
                 rememberAlignmentTarget(mAlignmentSize);
@@ -992,7 +993,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 final int cellSize = getCellSize(cell);
                 mOffset =
                         mSnapPositionInterface.getAbsoluteSnapPosition(
-                                this, mAlignment == null ? size : newSize, cellSize, move);
+                                this, hasExplicitReadingLine() ? newSize : size, cellSize, move);
                 recycleViews(cell);
             }
         }
@@ -1454,8 +1455,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return overDrawAdjust;
     }
 
-    final SnapPosition getEffectiveSnapPosition() {
-        if (mLayoutManagerAttributes.isCircularScroll()) return SnapPosition.onScreen;
+    final void alignCircularItems() {
+        if (!isCircular()) return;
+        mAlignCircularItems = true;
+        mSnapPositionInterface =
+                SnapPositionSelector.getSnapPositionInterface(getEffectiveSnapPosition(), false);
+    }
+
+    private boolean hasExplicitReadingLine() {
+        return mAlignment != null
+                || (mAlignCircularItems
+                        && isSnapToPosition()
+                        && !mLayoutManagerAttributes.isSnapPositionOnScreen());
+    }
+
+    protected final SnapPosition getEffectiveSnapPosition() {
+        if (isCircular() && !(mAlignCircularItems && isSnapToPosition()))
+            return SnapPosition.onScreen;
         return mLayoutManagerAttributes.getSnapPosition();
     }
 
@@ -2198,6 +2214,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     public boolean isPositionDrawn(final int position) {
+        if (mCells.isEmpty()) return false;
         final int cellPosition = getCellPosition(position);
         final long cellIndex = getCellIndexOf(cellPosition);
         return isDrawn(cellIndex);
@@ -2347,7 +2364,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
         final int size = getSizeInsidePadding(viewGroup);
 
-        if (mAlignment != null) {
+        if (hasExplicitReadingLine()) {
             final int breadth = isVerticalScroll() ? viewGroup.getWidth() : viewGroup.getHeight();
             final int paddedBreadth = breadth - getStartBreadthPadding() - getEndBreadthPadding();
             if (alignmentViewportChanged(size, paddedBreadth))
@@ -2950,7 +2967,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final boolean bindingsAreCurrent) {
         final int size = getSizeInsidePadding(mViewGroup);
 
-        if (mAlignment != null) {
+        if (hasExplicitReadingLine()) {
             mAlignmentTarget = position;
             if (!isPositionDrawn(position)) {
                 bringCellIntoLayout(position);

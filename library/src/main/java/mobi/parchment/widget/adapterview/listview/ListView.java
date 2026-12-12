@@ -47,7 +47,10 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
         configureTailFollow(-1);
     }
 
-    /** Installs a finite cell reading line. Pass null to restore the configured snap rule. */
+    /**
+     * Installs a cell reading line. Circular collections use it when {@code
+     * parchment_alignCircularItems} is enabled. Pass null to restore the configured snap rule.
+     */
     public final void setSnapAlignment(final SnapAlignment alignment) {
         setCellSnapAlignment(alignment);
     }

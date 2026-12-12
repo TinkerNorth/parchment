@@ -61,6 +61,34 @@ public final class SnapSettleInstrumentedTest {
             new ActivityScenarioRule<>(HarnessActivity.class);
 
     @Test
+    public void aCenteredCircularShelfSettlesAcrossBothSeamsWithRealPositions() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ParchmentViewHarness<ListView<BaseAdapter>> shelf =
+                ParchmentViewHarness.attach(
+                        mActivityRule.getScenario(), R.layout.instrumented_centered_loop, 300, 100);
+        shelf.setAdapter(new FixedSizeAdapter(context, 9, 80, MATCH_PARENT));
+        shelf.setSelection(-1);
+        assertCenteredCircularRow(shelf, 8);
+        shelf.dragAndReleaseInDrawnSteps(195, 50, 114, 50, 8);
+        assertCenteredCircularRow(shelf, 0);
+        shelf.dragAndReleaseInDrawnSteps(111, 50, 192, 50, 8);
+        assertCenteredCircularRow(shelf, 8);
+    }
+
+    private static void assertCenteredCircularRow(
+            final ParchmentViewHarness<ListView<BaseAdapter>> shelf, final int expected) {
+        final LaidOutChildren children = shelf.settle();
+        assertEquals(children.toString(), expected, shelf.selectedItemPosition());
+        assertEquals(
+                children.toString(), 102, children.left(children.indexOfAdapterPosition(expected)));
+        for (int i = 0; i < children.count(); i++) {
+            final int position = children.adapterPosition(i);
+            assertTrue(children.toString(), position >= 0 && position < 9);
+            assertEquals(children.toString(), 1, children.occurrencesOfAdapterPosition(position));
+        }
+    }
+
+    @Test
     public void gridPatternCenterSnap_afterADrag_restsWithAGroupCentred() {
         final ParchmentViewHarness<GridPatternView<BaseAdapter>> harness =
                 attachPattern(R.layout.instrumented_settle_pattern_center);

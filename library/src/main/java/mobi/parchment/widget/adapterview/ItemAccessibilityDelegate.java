@@ -97,8 +97,13 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
     @Override
     public boolean performAccessibilityAction(
             final View host, final int action, final Bundle args) {
-        if (mOriginal.performAccessibilityAction(host, action, args)) return true;
         final ViewParent parent = host.getParent();
+        if (parent instanceof AbstractAdapterView
+                && (action == AccessibilityNodeInfo.ACTION_SELECT
+                        || action == AccessibilityNodeInfo.ACTION_CLEAR_SELECTION)
+                && ((AbstractAdapterView<?, ?>) parent).isMultiSelectEnabled())
+            return ((AbstractAdapterView<?, ?>) parent).performChoiceAction(host, action);
+        if (mOriginal.performAccessibilityAction(host, action, args)) return true;
         return parent instanceof AbstractAdapterView
                 && ((AbstractAdapterView<?, ?>) parent).performItemAction(host, action);
     }
