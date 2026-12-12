@@ -48,6 +48,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
@@ -466,6 +467,114 @@ public final class PatternLayoutManagerTest {
                     View.MeasureSpec.makeMeasureSpec(172, View.MeasureSpec.EXACTLY));
             mCollection.layout(0, 0, 196, 172);
         }
+    }
+
+    @Test
+    public void suppressedLayoutDeclinesChapterActionsUntilMovementIsAvailableAgain() {
+        final HeadingRows first = new HeadingRows(5);
+        final HeadingRows second = new HeadingRows(5);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        final int next = mobi.parchment.R.id.parchment_next_chapter;
+        assertThat(advertises(next)).isTrue();
+        mView.suppressLayout(true);
+        assertThat(mView.performAccessibilityAction(next, null)).isFalse();
+        assertThat(advertises(next)).isFalse();
+        mView.suppressLayout(false);
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(0).getTop()).isEqualTo(7);
+        assertThat(advertises(next)).isTrue();
+        assertThat(mView.performAccessibilityAction(next, null)).isTrue();
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(5).getTop()).isEqualTo(7);
+        assertThat(advertises(next)).isFalse();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void aSupersedingPlacementDoesNotAnnounceAChapterThatWasAlreadyInView() {
+        final View heading = mountWithNextChapterVisible(5);
+        final int initialEdge = heading.getTop() - mView.getPaddingTop();
+        final TargetEvents events = new TargetEvents();
+        heading.setAccessibilityDelegate(events);
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+
+        mLayout.scrollToPositionWithOffset(5, initialEdge);
+        layout(196, 172);
+
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(heading);
+        assertThat(heading.getTop() - mView.getPaddingTop()).isEqualTo(initialEdge);
+        assertThat(events.mAnnouncements).isZero();
+
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(heading);
+        assertThat(heading.getTop()).isEqualTo(mView.getPaddingTop());
+        assertThat(events.mAnnouncements).isOne();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void aSmoothScrollSupersedesBothThePendingChapterPlacementAndItsAnnouncement() {
+        final View heading = mountWithNextChapterVisible(40);
+        final long before = mLayout.getScrollOffsetPixels();
+        final TargetEvents events = new TargetEvents();
+        heading.setAccessibilityDelegate(events);
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+
+        mView.smoothScrollToPosition(32);
+        assertThat(mLayout.isSmoothScrolling()).isTrue();
+        layout(196, 172);
+
+        assertThat(events.mAnnouncements).isZero();
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo(before);
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS);
+        assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_IDLE);
+        final View target = mLayout.findViewByPosition(32);
+        assertThat(target).isNotNull();
+        assertThat(target.getTop()).isLessThan(mView.getHeight() - mView.getPaddingBottom());
+        assertThat(target.getBottom()).isGreaterThan(mView.getPaddingTop());
+    }
+
+    private View mountWithNextChapterVisible(final int nextChapterSize) {
+        final HeadingRows first = new HeadingRows(5);
+        final HeadingRows second = new HeadingRows(nextChapterSize);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        mView.scrollBy(0, 177);
+        final View heading = mLayout.findViewByPosition(5);
+        assertThat(heading).isNotNull();
+        assertThat(heading.getTop()).isGreaterThan(mView.getPaddingTop());
+        return heading;
+    }
+
+    private static final class TargetEvents extends View.AccessibilityDelegate {
+        private int mAnnouncements;
+
+        @Override
+        public void sendAccessibilityEvent(final View host, final int eventType) {
+            if (eventType == AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL) mAnnouncements++;
+            super.sendAccessibilityEvent(host, eventType);
+        }
+    }
+
+    private boolean advertises(final int id) {
+        final AccessibilityNodeInfo node = mView.createAccessibilityNodeInfo();
+        for (final AccessibilityNodeInfo.AccessibilityAction action : node.getActionList()) {
+            if (action.getId() == id) return true;
+        }
+        return false;
     }
 
     private void verifyPinnedHeader(final boolean vertical) {

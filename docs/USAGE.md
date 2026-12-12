@@ -402,6 +402,12 @@ Return this policy from the section lookup on a native patterned view or a Recyc
 
 Implement `SectionDecoration.drawBackground` to draw behind the items or `drawOverlay` to draw above them. The host clips each callback to the visible part of the chapter, including gaps between its items and empty slots in its last band. The gap between chapters belongs to neither. An overlay leaves the visible pinned heading clear. `SectionDrawBounds` supplies a host-pixel rectangle and long content offsets. Invalidate the host to redraw after changing a drawable or paint. Native patterns with overlapping negative cell spacing keep their real headers and footers in flow and draw decorations with nonnegative spacing.
 
+### Navigate by accessibility heading
+
+A patterned collection with `SectionLayout.withHeader` or `withPinnedHeader` offers **Next chapter** and **Previous chapter** in its accessibility actions. The actions follow adapter chapter order and skip empty sections and sections without a header. At each endpoint the host offers only the available direction. On Android 14 and later, a jump sends the real header to the accessibility service as the scroll target. The service can read its label, focus the header and reach its controls. Earlier Android releases announce the header’s accessible description or text. Supply a content description for a heading composed of several controls. A pinned title represents its section once while body tiles scroll past. Native patterned collections and the AndroidX pattern manager use the same index.
+
+Give each header descriptive text or a content description in the adapter. Keep the child button’s action available if the title contains a secondary control. In **Pinned gallery titles**, open **Next chapter** from the collection and activate the reached title to hear that chapter’s field notes.
+
 ### Remember an independently scrolling shelf
 
 Use one `mobi.parchment.widget.adapterview.ShelfStateStore` for a screen with nested Parchment collections. Give each shelf a stable key from your data. A vertical Parchment list or a RecyclerView can own the rows. Each row can then reuse its horizontal Parchment view for different shelves.

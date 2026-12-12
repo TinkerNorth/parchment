@@ -20,6 +20,22 @@ final class PatternChapterIndex {
     private final long[] mChapterLines;
     private final int mBreadth;
 
+    boolean hasChapterHeadings() {
+        return mSections != null && mSections.mHeadingPositions.length > 0;
+    }
+
+    int adjacentHeading(final int position, final boolean forward) {
+        if (mSections == null || position < 0 || position >= itemCount()) return -1;
+        final int run = atOrBefore(mChapterItems, position);
+        final int section = atOrBefore(mSections.mFirstRuns, run);
+        final int start = mChapterItems[mSections.mFirstRuns[section]];
+        final int[] headings = mSections.mHeadingPositions;
+        final int found = Arrays.binarySearch(headings, start);
+        final int insertion = found < 0 ? -found - 1 : found;
+        final int target = forward ? (found < 0 ? insertion : found + 1) : insertion - 1;
+        return target >= 0 && target < headings.length ? headings[target] : -1;
+    }
+
     static int[] copyStarts(final int... starts) {
         int previous = -1;
         for (final int start : starts) {
@@ -45,6 +61,7 @@ final class PatternChapterIndex {
         final IdentityHashMap<SectionLayout, Integer> longest = new IdentityHashMap<>();
         int runs = 0;
         int occupied = 0;
+        int headingCount = 0;
         boolean hasBands = false;
         boolean hasPinnedHeaders = false;
         boolean hasDecorations = false;
@@ -60,6 +77,7 @@ final class PatternChapterIndex {
             final SectionLayout layout = layouts[i];
             final int body = layout == null ? count : layout.bodyCount(count);
             runs += count - body;
+            if (layout != null && layout.mHeaderExtent > 0) headingCount++;
             hasBands |= body < count;
             hasPinnedHeaders |= layout != null && layout.mPinnedHeader;
             hasDecorations |= layout != null && layout.mDecoration != null;
@@ -73,10 +91,12 @@ final class PatternChapterIndex {
         final Template[] templates = new Template[runs];
         final int[] items = new int[runs + 1];
         final Sections sections =
-                new Sections(occupied, runs, hasBands, hasPinnedHeaders, hasDecorations);
+                new Sections(
+                        occupied, runs, headingCount, hasBands, hasPinnedHeaders, hasDecorations);
         final int[] extents = hasBands ? new int[runs] : NO_BAND_EXTENTS;
         int run = 0;
         int section = 0;
+        int heading = 0;
         int breadth = 1;
         for (int i = 0; i < counts.length; i++) {
             final int count = counts[i];
@@ -85,6 +105,7 @@ final class PatternChapterIndex {
             sections.mLayouts[section] = layout;
             sections.mFirstRuns[section++] = run;
             if (layout != null && layout.mHeaderExtent > 0) {
+                sections.mHeadingPositions[heading++] = items[run];
                 sections.mBands[run] = layout.mPinnedHeader ? Band.PINNED : Band.HEADER;
                 extents[run] = layout.mHeaderExtent;
                 items[run + 1] = items[run] + 1;
@@ -122,6 +143,7 @@ final class PatternChapterIndex {
     private static final class Sections {
         private static final Band[] NO_BANDS = new Band[0];
         final int[] mFirstRuns;
+        final int[] mHeadingPositions;
         final SectionLayout[] mLayouts;
         final Band[] mBands;
         final boolean mHasPinnedHeaders;
@@ -130,10 +152,12 @@ final class PatternChapterIndex {
         Sections(
                 final int count,
                 final int runs,
+                final int headingCount,
                 final boolean hasBands,
                 final boolean hasPinnedHeaders,
                 final boolean hasDecorations) {
             mFirstRuns = new int[count + 1];
+            mHeadingPositions = new int[headingCount];
             mLayouts = new SectionLayout[count];
             mBands = hasBands ? new Band[runs] : NO_BANDS;
             mHasPinnedHeaders = hasPinnedHeaders;

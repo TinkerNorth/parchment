@@ -10,6 +10,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
 import android.widget.Button;
@@ -44,6 +45,55 @@ public final class StickyPatternLayoutTest {
                 .isTrue();
         assertThat(at(1).createAccessibilityNodeInfo().getCollectionItemInfo().isHeading())
                 .isFalse();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void stoppingAChapterJumpBeforeLayoutDoesNotAnnounceAnAlreadyVisibleHeading() {
+        open(true);
+        mView.setSectionLayoutLookup(new AllChapterLayouts());
+        layout();
+        scroll(177);
+        final View heading = at(5);
+        assertThat(heading).isNotNull();
+        assertThat(heading.getTop()).isGreaterThan(mView.getPaddingTop());
+        final TargetEvents events = new TargetEvents();
+        heading.setAccessibilityDelegate(events);
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        mView.stopScroll();
+        mView.forceLayout();
+        layout();
+        assertThat(at(5)).isSameAs(heading);
+        assertThat(events.mAnnouncements).isZero();
+
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        layout();
+        assertThat(at(5)).isSameAs(heading);
+        assertThat(heading.getTop()).isEqualTo(mView.getPaddingTop());
+        assertThat(events.mAnnouncements).isOne();
+    }
+
+    private static final class AllChapterLayouts implements SectionLayoutLookup<Adapter> {
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            return SectionLayout.grid(2).withPinnedHeader(48);
+        }
+    }
+
+    private static final class TargetEvents extends View.AccessibilityDelegate {
+        private int mAnnouncements;
+
+        @Override
+        public void sendAccessibilityEvent(final View host, final int eventType) {
+            if (eventType == AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL) mAnnouncements++;
+            super.sendAccessibilityEvent(host, eventType);
+        }
     }
 
     @Test

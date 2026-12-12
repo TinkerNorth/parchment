@@ -17,6 +17,26 @@ import org.junit.Test;
 
 public final class SupplementarySectionGeometryTest {
     @Test
+    public void adjacentHeadingSkipsEmptyAndUnheadedSectionsWithoutExpandingTheirItems() {
+        final SectionLayout heading = SectionLayout.rows().withHeader(30);
+        final SectionLayout pin = SectionLayout.rows().withPinnedHeader(24);
+        final PatternChapterIndex index =
+                PatternChapterIndex.sections(
+                        fallback(true),
+                        new int[] {0, 4, 20000000, 3, 0, 1},
+                        new SectionLayout[] {pin, heading, null, pin, pin, heading});
+        assertEquals(-1, index.adjacentHeading(2, false));
+        assertEquals(20000004, index.adjacentHeading(2, true));
+        assertEquals(0, index.adjacentHeading(15000000, false));
+        assertEquals(20000004, index.adjacentHeading(15000000, true));
+        assertEquals(0, index.adjacentHeading(20000006, false));
+        assertEquals(20000007, index.adjacentHeading(20000006, true));
+        assertEquals(20000004, index.adjacentHeading(20000007, false));
+        assertEquals(-1, index.adjacentHeading(20000007, true));
+        assertEquals(-1, index.adjacentHeading(-1, true));
+    }
+
+    @Test
     public void asymmetricBandsRestartTheBodyAndMoveTheFooterOnlyWhenANewLineIsNeeded() {
         for (final boolean vertical : new boolean[] {true, false}) {
             final SectionLayout policy = SectionLayout.grid(2).withHeader(20).withFooter(30);

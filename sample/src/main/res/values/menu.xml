@@ -28,7 +28,7 @@
     <dimen name="carousel_preferred_width">132dp</dimen>
     <string name="preset_justified_prints">Justified prints</string>
     <string name="preset_pinned_gallery_titles">Pinned gallery titles</string>
-    <string name="preset_pinned_gallery_description">Tap a chapter title for its field notes as you scroll through the prints.</string>
+    <string name="preset_pinned_gallery_description">Tap a title for its field notes. Use the collection’s Next chapter and Previous chapter accessibility actions to jump between titles.</string>
     <string-array name="gallery_chapter_titles">
         <item>Coastal survey</item>
         <item>Shore details</item>

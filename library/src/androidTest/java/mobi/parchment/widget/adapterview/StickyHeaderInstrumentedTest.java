@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Context;
@@ -19,6 +20,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
@@ -244,6 +246,141 @@ public final class StickyHeaderInstrumentedTest {
         }
     }
 
+    @Test
+    public void serviceJumpsBetweenTheNativeRealHeadings()
+            throws java.util.concurrent.TimeoutException {
+        chapterActions(false);
+    }
+
+    @Test
+    public void serviceJumpsBetweenTheRecyclerRealHeadings()
+            throws java.util.concurrent.TimeoutException {
+        chapterActions(true);
+    }
+
+    @Test
+    public void nativeServiceCanTargetAnAlreadyVisibleHeading()
+            throws java.util.concurrent.TimeoutException {
+        chapterActions(false, true);
+    }
+
+    @Test
+    public void recyclerServiceCanTargetAnAlreadyVisibleHeading()
+            throws java.util.concurrent.TimeoutException {
+        chapterActions(true, true);
+    }
+
+    private void chapterActions(final boolean recycler)
+            throws java.util.concurrent.TimeoutException {
+        chapterActions(recycler, false);
+    }
+
+    private void chapterActions(final boolean recycler, final boolean alreadyVisible)
+            throws java.util.concurrent.TimeoutException {
+        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final AccessibilityServiceInfo info = service.getServiceInfo();
+        final int original = info.flags;
+        info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
+        service.setServiceInfo(info);
+        try {
+            final Gallery gallery = new Gallery(recycler, true);
+            gallery.mChapterActions = true;
+            gallery.mExposeNext = alreadyVisible;
+            mRule.getScenario().onActivity(gallery);
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            jump(service, mobi.parchment.R.id.parchment_next_chapter, "Next chapter", "Winter");
+            jump(
+                    service,
+                    mobi.parchment.R.id.parchment_previous_chapter,
+                    "Previous chapter",
+                    "Autumn");
+        } finally {
+            info.flags = original;
+            service.setServiceInfo(info);
+        }
+    }
+
+    private static void jump(
+            final UiAutomation service, final int id, final String label, final String heading)
+            throws java.util.concurrent.TimeoutException {
+        final AccessibilityNodeInfo host = actionNode(service.getRootInActiveWindow(), id, label);
+        assertNotNull("Available collection action " + label, host);
+        final AccessibilityEvent reached =
+                service.executeAndWaitForEvent(
+                        new Jump(host, id), new HeadingReached(heading), 6000);
+        final AccessibilityNodeInfo target =
+                android.os.Build.VERSION.SDK_INT >= 34
+                        ? reached.getSource()
+                        : service.getRootInActiveWindow()
+                                .findAccessibilityNodeInfosByText(heading)
+                                .get(0);
+        assertNotNull("Jump identifies a real header to the service", target);
+        assertTrue(
+                "Service chooses to focus the reached title",
+                target.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final AccessibilityNodeInfo focused =
+                service.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
+        assertNotNull("Chapter receives accessibility focus", focused);
+        assertEquals(heading, focused.getContentDescription());
+        assertTrue(AccessibilityNodeInfoCompat.wrap(focused).isHeading());
+        final VisibleHeading controls = new VisibleHeading();
+        controls.visit(focused, false);
+        assertEquals(1, controls.mButtonCount);
+        assertTrue(
+                "Focused chapter retains its action",
+                controls.mButton.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertTrue(
+                "No repeated action at the directional endpoint",
+                actionNode(service.getRootInActiveWindow(), id, label) == null);
+    }
+
+    private static AccessibilityNodeInfo actionNode(
+            final AccessibilityNodeInfo node, final int id, final String label) {
+        if (node == null) return null;
+        for (final AccessibilityNodeInfo.AccessibilityAction action : node.getActionList())
+            if (action.getId() == id && label.contentEquals(action.getLabel())) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            final AccessibilityNodeInfo match = actionNode(node.getChild(i), id, label);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
+    private static final class Jump implements Runnable {
+        private final AccessibilityNodeInfo mHost;
+        private final int mAction;
+
+        Jump(final AccessibilityNodeInfo host, final int action) {
+            mHost = host;
+            mAction = action;
+        }
+
+        @Override
+        public void run() {
+            assertTrue("Service dispatches chapter action", mHost.performAction(mAction));
+        }
+    }
+
+    private static final class HeadingReached implements UiAutomation.AccessibilityEventFilter {
+        private final String mHeading;
+
+        HeadingReached(final String heading) {
+            mHeading = heading;
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public boolean accept(final AccessibilityEvent event) {
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                return event.getEventType() == AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL
+                        && mHeading.equals(event.getContentDescription());
+            return event.getEventType() == AccessibilityEvent.TYPE_ANNOUNCEMENT
+                    && event.getText().contains(mHeading);
+        }
+    }
+
     private void exercise(final boolean recycler, final boolean vertical) {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         final UiAutomation service = instrumentation.getUiAutomation();
@@ -369,6 +506,8 @@ public final class StickyHeaderInstrumentedTest {
             implements ActivityAction<HarnessActivity>,
                     SectionLayoutLookup<Object>,
                     View.OnClickListener {
+        private boolean mChapterActions;
+        private boolean mExposeNext;
         private final boolean mBridge;
         private final boolean mVertical;
         private final SectionLayout mFeature = SectionLayout.grid(2).withPinnedHeader(EXTENT);
@@ -389,7 +528,8 @@ public final class StickyHeaderInstrumentedTest {
 
         @Override
         public SectionLayout layoutFor(final Object child) {
-            return child == mFirst ? mFeature : SectionLayout.rows();
+            if (child == mFirst) return mFeature;
+            return mChapterActions ? SectionLayout.rows().withHeader(EXTENT) : SectionLayout.rows();
         }
 
         @Override
@@ -424,7 +564,7 @@ public final class StickyHeaderInstrumentedTest {
                                 stable,
                                 first,
                                 new Cards(this, 0, false, 40),
-                                new Cards(this, 8, false, 100)));
+                                new Cards(this, 8, mChapterActions, 100)));
                 manager.setSectionLayoutLookup(this);
                 mHost = mRecycler;
             } else {
@@ -445,7 +585,7 @@ public final class StickyHeaderInstrumentedTest {
                 final SectionAdapter adapters = new SectionAdapter(6, true);
                 adapters.insertSection(0, first);
                 adapters.insertSection(1, new NativeCards(this, 0, false, 40));
-                adapters.insertSection(2, new NativeCards(this, 8, false, 100));
+                adapters.insertSection(2, new NativeCards(this, 8, mChapterActions, 100));
                 mNative.setSectionLayoutLookup(this);
                 mNative.setAdapter(adapters);
                 mHost = mNative;
@@ -464,6 +604,14 @@ public final class StickyHeaderInstrumentedTest {
             mButton = mHeader.findViewById(SECONDARY);
             assertTrue(mButton.requestFocus());
             tapButton();
+            if (mExposeNext) {
+                scrollTo(177);
+                final Rect heading = bounds(5);
+                assertNotNull(heading);
+                assertTrue(
+                        heading.top > TOP
+                                && heading.bottom <= mHost.getHeight() - mHost.getPaddingBottom());
+            }
         }
 
         Rect tile(final int along, final int across, final int length, final int breadth) {
@@ -603,7 +751,11 @@ public final class StickyHeaderInstrumentedTest {
 
         @Override
         public View getView(final int position, final View reused, final ViewGroup host) {
-            return reused == null ? mGallery.row(host, getItemViewType(position) == 1) : reused;
+            final View view =
+                    reused == null ? mGallery.row(host, getItemViewType(position) == 1) : reused;
+            if (mGallery.mChapterActions && getItemViewType(position) == 1)
+                view.setContentDescription(mIdStart == 0 ? "Autumn" : "Winter");
+            return view;
         }
     }
 
@@ -648,6 +800,9 @@ public final class StickyHeaderInstrumentedTest {
         }
 
         @Override
-        public void onBindViewHolder(final Holder holder, final int position) {}
+        public void onBindViewHolder(final Holder holder, final int position) {
+            if (mGallery.mChapterActions && getItemViewType(position) == 1)
+                holder.itemView.setContentDescription(mIdStart == 0 ? "Autumn" : "Winter");
+        }
     }
 }

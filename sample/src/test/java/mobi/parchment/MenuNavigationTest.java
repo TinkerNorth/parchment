@@ -560,6 +560,41 @@ public class MenuNavigationTest {
 
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
+    public void chapterActionsReachTheRealTitleAndItsFieldNotesWithoutSelectingABodyPrint() {
+        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        cardWithTitle(menu, "Pinned gallery titles").performClick();
+        final DemoActivity demo =
+                Robolectric.buildActivity(
+                                DemoActivity.class, shadowOf(menu).getNextStartedActivity())
+                        .setup()
+                        .get();
+        final GridPatternView<?> gallery = demo.findViewById(R.id.parchment_view);
+        final int selection = gallery.getSelectedItemPosition();
+        assertThat(
+                        gallery.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_previous_chapter, null))
+                .isFalse();
+        assertThat(
+                        gallery.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        final View title = sectionPrint(gallery, 7);
+        assertThat(title.createAccessibilityNodeInfo().isHeading()).isTrue();
+        assertThat(title.performClick()).isTrue();
+        assertThat(demo.<TextView>findViewById(R.id.demo_status).getText().length()).isPositive();
+        assertThat(gallery.getSelectedItemPosition()).isEqualTo(selection);
+        assertThat(
+                        gallery.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_previous_chapter, null))
+                .isTrue();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(sectionPrint(gallery, 0).getContentDescription().toString())
+                .isEqualTo("Field notes for Coastal survey");
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void aPinnedGalleryTitleOpensTheCurrentChaptersFieldNotes() {
         final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
         cardWithTitle(menu, "Pinned gallery titles").performClick();
