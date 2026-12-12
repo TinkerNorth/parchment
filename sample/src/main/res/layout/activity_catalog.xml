@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <EditText
+        android:id="@+id/catalog_query"
+        style="@style/MenuContentWidth"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/suite_space_lg"
+        android:layout_marginEnd="@dimen/suite_space_lg"
+        android:minHeight="52dp"
+        android:drawableStart="@drawable/gallery_search"
+        android:drawablePadding="@dimen/suite_space_md"
+        android:hint="@string/gallery_search_hint"
+        android:imeOptions="actionDone"
+        android:inputType="textFilter"
+        android:maxLines="1"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/menu_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:id="@+id/menu_items"
+            style="@style/MenuContentWidth"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/suite_space_lg"
+            android:paddingEnd="@dimen/suite_space_lg"
+            android:paddingBottom="@dimen/suite_space_xl">
+
+            <TextView
+                android:id="@+id/catalog_empty"
+                style="@style/SuiteBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="@dimen/suite_space_xl"
+                android:text="@string/gallery_empty"
+                android:accessibilityLiveRegion="polite"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

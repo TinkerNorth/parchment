@@ -43,10 +43,10 @@ public class MenuNavigationTest {
 
     @Test
     public void eachNamedCardOpensItsOwnDemoDirectly() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
+        final CatalogActivity menu = GalleryDriver.search().get();
         for (final Preset preset : Preset.values()) {
             final String title = menu.getString(preset.getTitleResourceId());
-            final View card = cardWithTitle(menu, title);
+            final View card = GalleryDriver.card(menu, title);
             assertThat(card.isFocusable()).isTrue();
             assertThat(card.getContentDescription().toString())
                     .contains(title, menu.getString(preset.getDescriptionResourceId()));
@@ -61,8 +61,9 @@ public class MenuNavigationTest {
 
     @Test
     public void aNamedExampleKeepsItsLayoutAndSnapRulesAcrossRecreation() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, menu.getString(Preset.snapping.getTitleResourceId())).performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, menu.getString(Preset.snapping.getTitleResourceId()))
+                .performClick();
         final Intent example = shadowOf(menu).getNextStartedActivity();
         final PlaygroundOptions conflicting =
                 new PlaygroundOptions.Builder()
@@ -192,8 +193,9 @@ public class MenuNavigationTest {
 
     @Test
     public void pagerIndicatorShowsThePendingAndCommittedPlateSeparately() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, menu.getString(Preset.viewPager.getTitleResourceId())).performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, menu.getString(Preset.viewPager.getTitleResourceId()))
+                .performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -211,8 +213,8 @@ public class MenuNavigationTest {
 
     @Test
     public void pixelControlsShowTheConsumedNudgeAndPlaceARealPrintAtTheReadingEdge() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Pixel controls").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Pixel controls").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -235,23 +237,11 @@ public class MenuNavigationTest {
                 .contains("Offset " + grid.getScrollOffsetPixels() + " px");
     }
 
-    private static View cardWithTitle(final MenuActivity menu, final String title) {
-        final ViewGroup items = menu.findViewById(R.id.menu_items);
-        for (int index = 0; index < items.getChildCount(); index++) {
-            final View row = items.getChildAt(index);
-            final TextView heading = row.findViewById(R.id.menu_row_title);
-            if (heading != null && title.contentEquals(heading.getText())) {
-                return row;
-            }
-        }
-        throw new AssertionError("Missing catalog entry " + title);
-    }
-
     @Test
     @Config(qualifiers = "mdpi")
     public void adaptiveGalleryReflowsAtTheAdvertisedMinimumAndExportsItsXml() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Adaptive grid").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Adaptive grid").performClick();
         final Intent example = shadowOf(menu).getNextStartedActivity();
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, example).setup().get();
@@ -270,8 +260,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void editingAutumnKeepsTheWinterLeadThroughRecreationAndUpdatesThePrintRange() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Chapter mosaics").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Chapter mosaics").performClick();
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -307,8 +297,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void winterOpeningMenuFollowsTheSamePrintAfterAnAutumnInsertion() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Chapter mosaics").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Chapter mosaics").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -336,8 +326,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void chapterSliderReachesBothOpeningsAndFollowsTheEditedWinterStart() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Chapter mosaics").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Chapter mosaics").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -431,8 +421,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "mdpi")
     public void featuredPrintsKeepsItsHeadingFullWidthAndMovesTheNextPrintAsThePaneNarrows() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Featured prints").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Featured prints").performClick();
         final Intent example = shadowOf(menu).getNextStartedActivity();
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, example).setup().get();
@@ -456,8 +446,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void masonryPrintsUsesArtworkDimensionsAndFillsTheShorterColumn() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Masonry prints").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Masonry prints").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -480,8 +470,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void justifiedPrintsFitTheRowAndRegroupWhenTheGalleryNarrows() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Justified prints").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Justified prints").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -499,8 +489,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w600dp-h700dp-port-mdpi")
     public void coastalCarouselOpensAPreviewNoteAndRestoresTheMultiBrowseArrangement() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Coastal carousel").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Coastal carousel").performClick();
         final ActivityController<DemoActivity> screen =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -559,8 +549,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void sectionPrintsShowAFullWidthOpeningAPartialGridAndAMosaic() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Gallery sections").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Gallery sections").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -586,8 +576,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void coastalShelvesRememberThePrintWhenTheGalleryReopens() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Coastal shelves").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Coastal shelves").performClick();
         final ActivityController<DemoActivity> screen =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -637,8 +627,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void chapterActionsReachTheRealTitleAndItsFieldNotesWithoutSelectingABodyPrint() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Pinned gallery titles").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Pinned gallery titles").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -672,8 +662,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void aPinnedGalleryTitleOpensTheCurrentChaptersFieldNotes() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Pinned gallery titles").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Pinned gallery titles").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -714,8 +704,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void fieldGuideChaptersEndWithTheirOwnFullWidthFieldNotes() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Chapter field guide").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Chapter field guide").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -755,8 +745,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w600dp-h600dp-port-mdpi")
     public void switchingTheGalleryToAContactSheetKeepsTheSelectedPrintInPlace() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Gallery sections").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Gallery sections").performClick();
         final ActivityController<DemoActivity> screen =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())
@@ -806,8 +796,8 @@ public class MenuNavigationTest {
     @Test
     @Config(qualifiers = "w393dp-h600dp-port-mdpi")
     public void aContactSheetThatFitsTheWindowKeepsEveryPrintAccessible() {
-        final MenuActivity menu = Robolectric.buildActivity(MenuActivity.class).setup().get();
-        cardWithTitle(menu, "Gallery sections").performClick();
+        final CatalogActivity menu = GalleryDriver.search().get();
+        GalleryDriver.card(menu, "Gallery sections").performClick();
         final DemoActivity demo =
                 Robolectric.buildActivity(
                                 DemoActivity.class, shadowOf(menu).getNextStartedActivity())

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <vector
+            android:width="26dp"
+            android:height="26dp"
+            android:viewportWidth="26"
+            android:viewportHeight="26">
+            <path
+                android:fillColor="@color/suite_gold"
+                android:pathData="M13,0 A13,13 0,1 0,13,26 A13,13 0,1 0,13,0" />
+            <path
+                android:pathData="M7,13 L11,17 L19,9"
+                android:strokeColor="@color/suite_on_accent"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="2.5" />
+        </vector>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/atlas_legend" />
+            <stroke android:width="2dp" android:color="@color/suite_text" />
+        </shape>
+    </item>
+</selector>

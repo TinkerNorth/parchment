@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="CollectionWindow">
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="CollectionInstructions">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+    <style name="CollectionViewport">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+    </style>
+    <style name="CollectionActions">
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="FrictionChoice" parent="SetupChoice">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+    </style>
+    <style name="CollectionAction" parent="SuiteSecondaryButton">
+        <item name="android:textSize">14sp</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:paddingStart">@dimen/suite_space_xs</item>
+        <item name="android:paddingEnd">@dimen/suite_space_xs</item>
+    </style>
+</resources>

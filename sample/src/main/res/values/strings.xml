@@ -53,6 +53,7 @@
     <string name="playground_pattern_hero">Hero</string>
     <string name="playground_pattern_magazine">Magazine</string>
     <string name="playground_pattern_mosaic">Mosaic</string>
+    <string name="playground_pattern_pinwheel">Pinwheel</string>
     <string name="playground_foreground">Foreground collection</string>
     <string name="playground_pair">Pair with a background</string>
     <string name="playground_show">Preview collection</string>
@@ -77,6 +78,6 @@
     <string name="playground_gravity_hint_horizontal">Top and bottom align the final short column. Each print has the same width.</string>
     <string name="playground_gravity_hint_horizontal_full_columns">Every column is full (total %1$d, column size %2$d). The prints have equal widths.</string>
     <string name="playground_ratio_hint">Set the length of a pattern unit along the scroll axis. A ratio of 1 makes it square.</string>
-    <string name="playground_pattern_hint">Hero repeats a lead print with two details. Magazine opens with one print. Mosaic cycles through staggered columns, wide bands, and a portrait with two details.</string>
+    <string name="playground_pattern_hint">Hero pairs a lead print with two details. Magazine opens with one print. Mosaic alternates staggered columns, bands and portraits. Pinwheel starts with a gap and leaves the center open. Scroll to the last pair to see a partial group.</string>
 
 </resources>

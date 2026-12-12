@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import android.content.Intent;
 import android.os.SystemClock;
 import android.util.SparseIntArray;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import androidx.test.core.app.ApplicationProvider;
@@ -19,6 +21,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.fakes.RoboMenu;
 
 @RunWith(RobolectricTestRunner.class)
 public final class AtlasStripMotionTest {
@@ -37,6 +40,33 @@ public final class AtlasStripMotionTest {
     public void bothStripsTravelAtThreeQuartersSpeedInLandscape() {
         roundTrip(AtlasWalk.PASSAGE);
         roundTrip(AtlasWalk.FIELD_CARDS);
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h851dp-port-mdpi")
+    public void reducedMotionHoldsThePrintWhileTheCaptionMovesEvenAfterRecreation() {
+        final Intent intent =
+                ParallaxGalleryActivity.intentFor(
+                        ApplicationProvider.getApplicationContext(), AtlasWalk.PASSAGE);
+        final ActivityController<ParallaxGalleryActivity> controller =
+                Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
+        final ParallaxGalleryActivity screen = controller.get();
+        final Menu menu = new RoboMenu(screen);
+        assertThat(screen.onCreateOptionsMenu(menu)).isTrue();
+        final MenuItem reduce = menu.findItem(R.id.atlas_reduce_motion);
+        assertThat(reduce.getTitle()).isEqualTo("Reduce motion");
+        assertThat(screen.onOptionsItemSelected(reduce)).isTrue();
+        assertThat(reduce.getTitle()).isEqualTo("Use system motion");
+        controller.recreate();
+        final Plane front = new Plane(controller.get().findViewById(R.id.atlas_foreground), true);
+        final Plane back = new Plane(controller.get().findViewById(R.id.atlas_background), true);
+        front.touch(MotionEvent.ACTION_DOWN, 250);
+        front.touch(MotionEvent.ACTION_MOVE, 220);
+        front.touch(MotionEvent.ACTION_MOVE, 178);
+        assertThat(front.measureMovement()).isNegative();
+        assertThat(back.measureMovement()).isZero();
+        front.touch(MotionEvent.ACTION_CANCEL, 178);
+        controller.pause().stop().destroy();
     }
 
     private static void roundTrip(final AtlasWalk walk) {

@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- The [sample gallery](docs/USAGE.md#exploring-the-sample-app) opens with three coastal examples, searchable topics and focused configuration pages. Try range selection, live feed updates, fling handoff, recycling counters, a 100,000-reading survey and the Pinwheel mosaic.
+
 - Native collections and the AndroidX patterned host can align a keyboard-focused button or card on a padded reading line. **Coastal shelves** centers its active control on keyboard re-entry.
 
 - Native collections and the patterned AndroidX layout manager can report one terminal outcome for each accepted animated scroll. The sample’s **Go to print** action displays the result of its request.

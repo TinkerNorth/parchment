@@ -18,10 +18,9 @@
 
         <TextView
             android:id="@+id/menu_row_title"
-            style="@style/SuiteHeading"
+            style="@style/GalleryLabel"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="18sp" />
+            android:layout_height="wrap_content" />
 
         <TextView
             android:id="@+id/menu_row_description"

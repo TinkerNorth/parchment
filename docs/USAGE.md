@@ -517,7 +517,25 @@ Stable identities follow their tiles across adapter edits. A new adapter starts 
 
 ### Exploring the sample app
 
-The catalog includes examples for the standalone layouts, adaptive grids, per-item spans, paging, center snapping, circular scrolling, dividers, live selection, and scroll callbacks. Tap an example to interact with the collection. The player reports its current state, can scroll to an adapter position, and can copy the XML for that example.
+The three illustrated shortcuts open **Tidal atlas**, **Coastal carousel** and **Chapter mosaics**. Use the search button to find an example by name, action or API term. Clear the search to see every entry, grouped by topic.
+
+| Open | Try this |
+| --- | --- |
+| **Layouts → Configure a grid** | Resize the preview or rotate the device. Turn off adaptive sizing to compare two, three or four lanes. Use **Show all settings** to change the scroll axis. |
+| **Layouts → Design a mosaic** | Pick **Pinwheel**. Four prints surround an opening and the last group contains only two prints. |
+| **Sections & shelves → Coastal shelves** | Use a D-pad to move across a shelf. Leave the shelf and return to its previous print. |
+| **Sections & shelves → Pinned gallery titles** | With an accessibility service, use the next and previous chapter actions. Activate a title to read its notes. |
+| **Parallax → Shoreline field log** | Open a note from the RecyclerView foreground. The background uses its own print order. |
+| **Scrolling & paging → Motion and edges** | Compare the same swipe with **Short flings** on and off. Choose **Handoff**, go to the last print, then swipe up to reveal the outer page. |
+| **Scrolling & paging → Paging** | Use **Go to print**. Compare **Reveal now** with **Go** and watch the current, target and settled positions change. |
+| **Touch & focus → Print selection** | Tap one print and hold another to add the range. With a keyboard, try Shift + arrow, Ctrl + Space and Escape. |
+| **Touch & focus → Archive prints** | Turn on **Animate edits**. Swipe left to reveal Archive, undo the removal, then hold a grip to reorder. |
+| **Data & recycling → Coastal dispatches** | **Receive** follows new reports within 24dp of the end. Scroll back and choose **Older**, then **Receive** again. The report you were reading stays in place. **Latest** returns to the end. |
+| **Data & recycling → Row recycling** | Swipe back and forth with caching on and off. Watch the view and bind numbers. Enable prefetch and swipe slowly. **Prepared** counts worker results actually used. **Replace adapter** releases the old views. |
+| **Data & recycling → Survey index** | Mark a reading. Jump to 90,001, swap stations and return to the start. Each station has its own 50,000 readings, including independent marks for the same local number. |
+| **Code guides** | Find the Compose consumer, Paging bridge test, fragment tab guide, Espresso actions and build instructions. Repository links open only when requested. |
+
+The examples use local data. **Collection load states** simulates retry and refresh. The [Paging bridge test](../recyclerview/README.md#page-remote-data-with-placeholders) exercises AndroidX load and placeholder behavior separately. In the preset player, **View XML** shows the layout to copy. For an Android 12 or newer device with scrolling screenshots, open **Column grid** and try **Capture more** in the system screenshot tool.
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
 
@@ -531,9 +549,9 @@ The catalog includes examples for the standalone layouts, adaptive grids, per-it
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
-**Tidal atlas** opens five illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. Shoreline field log pairs an actionable RecyclerView route with a separately ordered print catalog. The gallery respects Android’s reduced-motion setting.
+**Tidal atlas** opens five illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. Shoreline field log pairs an actionable RecyclerView route with a separately ordered print catalog. Choose **Reduce motion** to hold each print still until the next scene takes over. **Use system motion** returns control to Android.
 
-**Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
+**Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. The five atlas scenes require a fixed number of foreground items per row or column. Turn off adaptive grid sizing before pairing. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
 
 When a finite regular-grid foreground uses **Align both ends**, the sample measures the intervening bands to locate the endpoints. The editor explains the cost and restores your preferred measurement policy when you switch away. The sample contains five scenes. For a much larger adapter, consult the distance and measurement contracts in [Paired parallax](#paired-parallax).
 

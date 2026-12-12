@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="open_custom" type="id" />
+    <string name="gallery_search">Search examples</string>
+    <string name="gallery_search_hint">Try snap, RTL or RecyclerView</string>
+    <string name="gallery_empty">No examples found. Try a shorter search.</string>
+    <string name="gallery_browse">Explore by feature</string>
+    <string name="gallery_carousel">Carousel</string>
+    <string name="gallery_mosaic">Mosaics</string>
+    <string name="topic_layouts">Layouts</string>
+    <string name="topic_sections">Sections &amp; shelves</string>
+    <string name="topic_parallax">Parallax</string>
+    <string name="topic_motion">Scrolling &amp; paging</string>
+    <string name="topic_input">Touch &amp; focus</string>
+    <string name="topic_data">Data &amp; recycling</string>
+    <string name="topic_layouts_detail">Lists, grids, masonry and carousels</string>
+    <string name="topic_sections_detail">Mixed layouts, sticky titles and nested rows</string>
+    <string name="topic_parallax_detail">Pair two layouts or explore the atlas</string>
+    <string name="topic_motion_detail">Snapping, loops, jumps and direction</string>
+    <string name="topic_input_detail">Selection, drag, swipe and keyboard</string>
+    <string name="topic_data_detail">Live updates, loading and reuse</string>
+
+    <string name="archive_animate">Animate edits</string>
+    <string name="archive_no_animations">Stop animations</string>
+    <string name="pair_fixed">Choose a fixed grid count to keep each row or column paired with one background scene.</string>
+    <string name="all_settings">Show all settings</string>
+    <string name="reduce_motion">Reduce motion</string>
+    <string name="system_motion">Use system motion</string>
+    <string name="configure_grid">Configure a grid</string>
+    <string name="configure_grid_detail">Choose a fixed count or let rows and columns fit the window.</string>
+    <string name="configure_mosaic">Design a mosaic</string>
+    <string name="configure_mosaic_detail">Set a tile ratio and try Pinwheel for an open center.</string>
+    <string name="configure_paging">Configure paging</string>
+    <string name="configure_paging_detail">Page by one or more cells or fill the viewport. Choose a snap position.</string>
+    <string name="configure_direction">Order &amp; direction</string>
+    <string name="configure_direction_detail">Combine reverse order, end anchoring and logical scrolling in RTL layouts.</string>
+    <string name="configure_pair_detail">Choose the background, alignment and transition for a horizontal list.</string>
+    <string name="configure_select">Configure selection</string>
+    <string name="configure_select_detail">Compare selection while scrolling with selection after a snap.</string>
+    <string name="configure_adaptive">Fit as many as possible (120dp minimum)</string>
+    <string name="configure_adaptive_hint">The grid recalculates the count as the available space changes. Alignment depends on the final row or column.</string>
+
+    <style name="Spotlight">
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/suite_panel</item>
+        <item name="android:foreground">@drawable/gallery_focus</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:minHeight">108dp</item>
+    </style>
+    <style name="SpotlightImage">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">108dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="SpotlightTitle" parent="SuiteMediumFace">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">bottom</item>
+        <item name="android:background">@drawable/demo_caption_scrim</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:paddingTop">32dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:drawableEnd">@drawable/menu_forward</item>
+    </style>
+    <style name="GalleryLabel" parent="SuiteMediumFace">
+        <item name="android:textColor">@color/suite_text</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/atlas_reduce_motion"
+        android:showAsAction="ifRoom|withText"
+        android:title="@string/reduce_motion" />
+</menu>

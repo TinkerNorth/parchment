@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    style="@style/CollectionWindow"
+    android:baselineAligned="false"
+    android:layout_marginStart="@dimen/suite_space_lg"
+    android:layout_marginEnd="@dimen/suite_space_lg"
+    android:layout_marginBottom="@dimen/suite_space_sm">
+
+    <ScrollView
+        android:id="@+id/demo_instructions"
+        style="@style/CollectionInstructions">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/survey_status"
+                style="@style/SuiteMediumFace"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/suite_accent"
+                android:textSize="16sp" />
+
+            <TextView
+                style="@style/SuiteBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/suite_space_sm"
+                android:text="@string/survey_hint" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        style="@style/CollectionViewport"
+        android:orientation="vertical">
+
+        <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/parchment_view"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            app:parchment_cellSpacing="@dimen/suite_space_xs"
+            app:parchment_orientation="vertical"
+            app:parchment_snapPosition="onScreen" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_sm"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/survey_start"
+                style="@style/CollectionAction"
+                android:contentDescription="@string/survey_start_action"
+                android:text="@string/survey_start" />
+
+            <Button
+                android:id="@+id/survey_jump"
+                android:layout_weight="1.28"
+                style="@style/CollectionAction"
+                android:layout_marginStart="@dimen/suite_space_sm"
+                android:layout_marginEnd="@dimen/suite_space_sm"
+                android:background="@drawable/suite_primary_button"
+                android:contentDescription="@string/survey_jump_action"
+                android:text="@string/survey_jump"
+                android:textColor="@color/suite_on_accent" />
+
+            <Button
+                android:id="@+id/survey_swap"
+                style="@style/CollectionAction"
+                android:contentDescription="@string/survey_swap_action"
+                android:text="@string/survey_swap" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

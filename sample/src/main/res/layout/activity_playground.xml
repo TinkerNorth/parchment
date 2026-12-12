@@ -7,66 +7,98 @@
     android:orientation="vertical">
 
     <ScrollView
+        android:id="@+id/playground_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
         <LinearLayout
+            android:id="@+id/setup_form"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:padding="@dimen/suite_space_lg">
 
-            <FrameLayout
+            <Button
+                android:id="@+id/setup_expand"
+                style="@style/SuiteSecondaryButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="108dp"
-                android:background="@drawable/suite_panel"
-                android:id="@+id/custom_hero"
-                android:layout_marginBottom="@dimen/suite_space_md">
+                android:text="@string/all_settings"
+                android:visibility="gone" />
 
-                <mobi.parchment.CoastImage
-                    android:id="@+id/custom_hero_print"
-                    android:layout_width="match_parent"
-                    android:layout_height="112dp"
-                    android:importantForAccessibility="no" />
+            <LinearLayout
+                android:id="@+id/setup_other"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
-                <TextView
-                    style="@style/SuiteTitle"
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:padding="@dimen/suite_space_lg"
-                    android:layout_gravity="bottom"
-                    android:background="@drawable/demo_caption_scrim"
-                    android:text="@string/playground_foreground"
-                    android:textColor="@android:color/white" />
-            </FrameLayout>
+                    android:minHeight="108dp"
+                    android:background="@drawable/suite_panel"
+                    android:id="@+id/custom_hero"
+                    android:layout_marginBottom="@dimen/suite_space_md">
 
-            <Button
-                style="@style/SuiteSecondaryButton"
-                android:id="@+id/custom_parallax"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/suite_space_md"
-                android:text="@string/playground_pair" />
+                    <mobi.parchment.CoastImage
+                        android:id="@+id/custom_hero_print"
+                        android:layout_width="match_parent"
+                        android:layout_height="112dp"
+                        android:importantForAccessibility="no" />
 
-            <include
-                layout="@layout/setup_collection" />
+                    <TextView
+                        style="@style/SuiteTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="@dimen/suite_space_lg"
+                        android:layout_gravity="bottom"
+                        android:background="@drawable/demo_caption_scrim"
+                        android:text="@string/playground_foreground"
+                        android:textColor="@android:color/white" />
+                </FrameLayout>
 
-            <include
-                layout="@layout/setup_grid" />
+                <Button
+                    style="@style/SuiteSecondaryButton"
+                    android:id="@+id/custom_parallax"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/suite_space_md"
+                    android:text="@string/playground_pair" />
 
-            <include
-                layout="@layout/setup_pattern" />
+                <TextView
+                    android:id="@+id/pair_hint"
+                    style="@style/ControlHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/pair_fixed"
+                    android:visibility="gone" />
 
-            <include
-                layout="@layout/setup_snapping" />
+                <include
+                    layout="@layout/setup_collection" />
 
-            <include
-                layout="@layout/setup_scrolling" />
+                <include
+                    layout="@layout/setup_grid" />
 
-            <include
-                layout="@layout/setup_selection" />
+                <include
+                    layout="@layout/setup_pattern" />
+
+                <include
+                    android:id="@+id/setup_snapping"
+                    layout="@layout/setup_snapping" />
+
+                <include
+                    android:id="@+id/setup_scrolling"
+                    layout="@layout/setup_scrolling" />
+
+                <include
+                    android:id="@+id/setup_paging"
+                    layout="@layout/setup_paging" />
+
+                <include
+                    android:id="@+id/setup_selection"
+                    layout="@layout/setup_selection" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 

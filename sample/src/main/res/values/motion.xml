@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="motion_title">Motion and edges</string>
+    <string name="motion_description">Compare fling friction, switch off edge effects or let the outer page take over.</string>
+    <string name="motion_effect">Effect</string>
+    <string name="motion_stop">Stop</string>
+    <string name="motion_handoff">Handoff</string>
+    <string name="motion_short">Short flings</string>
+    <string name="motion_end">Last print</string>
+    <string name="motion_top">Back to the first print</string>
+    <string name="motion_effect_hint">Pull at either edge. Try a wheel or focus the grid for rotary input.</string>
+    <string name="motion_stop_hint">Pull past either end. The prints stop without an edge effect.</string>
+    <string name="motion_handoff_hint">Drag or fling past the last print to reveal a note on the outer page.</string>
+    <string name="motion_note">Outer page</string>
+    <string name="motion_note_description">When the grid runs out of prints, the rest of your swipe scrolls this page.</string>
+</resources>

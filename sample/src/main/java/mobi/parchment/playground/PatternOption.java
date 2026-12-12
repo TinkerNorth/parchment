@@ -39,7 +39,10 @@ public enum PatternOption implements RadioOption {
                     // A wide band above a deeper print.
                     group(item(0, 0, 2, 5), item(2, 0, 4, 5)),
                     // A full-height portrait beside two details.
-                    group(item(0, 0, 6, 3), item(0, 3, 3, 2), item(3, 3, 3, 2))));
+                    group(item(0, 0, 6, 3), item(0, 3, 3, 2), item(3, 3, 3, 2)))),
+    pinwheel(
+            R.id.playground_pattern_pinwheel,
+            groups(group(item(1, 1, 2, 4), item(1, 5, 4, 2), item(3, 1, 4, 2), item(5, 3, 2, 4))));
 
     private final int mRadioButtonId;
     private final List<List<GridPatternItemDefinition>> mGroups;

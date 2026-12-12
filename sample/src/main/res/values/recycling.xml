@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recycling_title">Row recycling</string>
+    <string name="recycling_description">Swipe through tide charts and back. Compare binds, reuse and release with caching or prefetch.</string>
+    <string name="recycling_guide">Swipe sideways through simulated tides. Each bind pairs a view with a day, even before it’s visible.</string>
+    <string name="recycling_created">Created %1$02d</string>
+    <string name="recycling_reused">Reused %1$02d</string>
+    <string name="recycling_binds">Binds %1$02d</string>
+    <string name="recycling_prepared">Prepared %1$02d</string>
+    <string name="recycling_unbound">Unbound %1$02d</string>
+    <string name="recycling_released">Released %1$02d</string>
+    <string name="recycling_cache">Cache up to four bound views</string>
+    <string name="recycling_cache_hint">Go back a day or two. A cached view can return with its original bind number.</string>
+    <string name="recycling_prefetch">Prefetch the next chart</string>
+    <string name="recycling_prefetch_hint">Swipe slowly to let a worker draw ahead. Prepared shows how many binds used those charts. Prefetch keeps at least one cache slot.</string>
+    <string name="recycling_replace">Replace adapter</string>
+    <string name="recycling_replace_hint">Unbinding clears a chart for reuse. Replacing the adapter releases the old views, including cached ones.</string>
+    <string name="recycling_day">Day %1$02d</string>
+    <string name="recycling_card">View %1$02d · Bind %2$02d</string>
+
+    <style name="RecyclingTotal" parent="SuiteMonoFace">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/suite_accent</item>
+        <item name="android:paddingTop">@dimen/suite_space_xs</item>
+        <item name="android:paddingBottom">@dimen/suite_space_xs</item>
+    </style>
+</resources>

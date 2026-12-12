@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="survey_index_title">Survey index</string>
+    <string name="survey_index_description">Jump across 100,000 tide readings, then swap two stations without losing your marks.</string>
+    <string name="survey_hint">Each station starts at 1. Tap a reading to mark it, then swap stations.</string>
+    <string name="survey_status">%1$,d / %2$,d · %3$,d px</string>
+    <string name="survey_reading">%1$s · %2$,d\n%3$d cm</string>
+    <string name="survey_start">Start</string>
+    <string name="survey_jump">90,001</string>
+    <string name="survey_swap">Swap</string>
+    <string name="survey_start_action">Jump to the first reading</string>
+    <string name="survey_jump_action">Jump to reading 90,001</string>
+    <string name="survey_swap_action">Swap the order of the two stations</string>
+    <dimen name="survey_type_size">15sp</dimen>
+</resources>
