@@ -383,7 +383,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     final boolean smoothScrollToItemId(
             final AbstractAdapterView<?, ?> host, final long id, final SnapAlignment alignment) {
-        final long command = ++mItemCommand;
+        final long command = mItemCommand;
         if (mState == State.scrolling || !mLayoutManagerBridge.hasAScrollTarget()) return false;
         final StableSeek request = new StableSeek(host, id);
         if (!request.resolve() || !isCurrentItemCommand(command)) return false;

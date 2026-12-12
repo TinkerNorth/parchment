@@ -1353,6 +1353,19 @@ public class SnapSettleTest {
     }
 
     @Test
+    public void aRejectedNestedIdLookupLeavesTheValidOuterSeekInControl() {
+        final SettleListView view = listView(R.layout.settle_list_center, 80, 50);
+        final SeekRows rows = new SeekRows(mActivity, 50);
+        view.setAdapter(rows);
+        layOutAtRest(view);
+        rows.mDuringLookup = () -> assertThat(view.smoothScrollToItemId(-987, null)).isFalse();
+
+        assertThat(view.smoothScrollToItemId(1033, new SnapAlignment(0, 0))).isTrue();
+        idleMainLooper();
+        assertThat(topOfPosition(view, 33)).isZero();
+    }
+
+    @Test
     public void stableSeekDoesNotScanAMillionIdsWhenTheAdapterSuppliesItsIndex() {
         final SettleListView view = listView(R.layout.settle_list_center, 80, 7);
         final SeekRows rows = new SeekRows(mActivity, 1_000_000);
