@@ -64,6 +64,86 @@ public final class CollectionInteractionInstrumentedTest
 
     @UiThreadTest
     @Test
+    public void horizontalReadingDirectionMovesActualCardsAndKeepsRemoteFocusOnDirectionChange() {
+        mParent.mAccepts = false;
+        final mobi.parchment.widget.adapterview.listview.ListView<BaseAdapter> view =
+                inflate(R.layout.instrumented_orientation_horizontal);
+        view.setPadding(9, 0, 17, 0);
+        view.setUseLogicalDirection(true);
+        view.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bind(view, 24, true);
+        final AbstractAdapterView<?, ?> host = view;
+        final View first = host.sceneLayout().getViewForPosition(0);
+        assertEquals(SIZE - 17, first.getRight());
+        final long down = SystemClock.uptimeMillis();
+        event(view, down, 0, MotionEvent.ACTION_DOWN, 85, false);
+        event(view, down, 18, MotionEvent.ACTION_MOVE, 135, false);
+        event(view, down, 30, MotionEvent.ACTION_MOVE, 155, false);
+        final int forwardRight = first.getRight();
+        assertTrue(forwardRight > SIZE - 17);
+        event(view, down, 49, MotionEvent.ACTION_MOVE, 130, false);
+        assertEquals(forwardRight - 25, first.getRight());
+        event(view, down, 65, MotionEvent.ACTION_CANCEL, 130, false);
+        focus(first);
+        for (int position = 1; position <= 5; position++) {
+            assertTrue(press(view, KeyEvent.KEYCODE_DPAD_LEFT));
+            assertEquals(position, view.getPositionForView(view.findFocus()));
+        }
+        final int inset = SIZE - 17 - host.sceneLayout().getViewForPosition(5).getRight();
+        view.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        measure();
+        assertEquals(5, view.getPositionForView(view.findFocus()));
+        assertEquals(inset, host.sceneLayout().getViewForPosition(5).getLeft() - 9);
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_LEFT));
+        assertEquals(4, view.getPositionForView(view.findFocus()));
+        assertTrue(press(view, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertEquals(5, view.getPositionForView(view.findFocus()));
+    }
+
+    @UiThreadTest
+    @Test
+    public void horizontalPatternReadsFromRightAndPreservesSparseCoordinatesAfterRtlChange() {
+        mParent.mAccepts = false;
+        final GridPatternGroupDefinition pair =
+                new GridPatternGroupDefinition(
+                        false,
+                        Arrays.asList(
+                                new GridPatternItemDefinition(0, 0, 1, 1),
+                                new GridPatternItemDefinition(1, 1, 1, 1)));
+        final PatternLayoutManager manager =
+                new PatternLayoutManager(
+                        RecyclerView.HORIZONTAL, 0, 1, java.util.Collections.singletonList(pair));
+        manager.setUseLogicalDirection(true);
+        final RecyclerView gallery = new RecyclerView(mActivity);
+        gallery.setPadding(9, 0, 17, 0);
+        gallery.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        gallery.setLayoutManager(manager);
+        gallery.setAdapter(new TouchRows());
+        mParent.addView(gallery, SIZE, SIZE);
+        measure();
+        final View first = manager.findViewByPosition(0);
+        assertEquals(SIZE - 17, first.getRight());
+        assertTrue(manager.findViewByPosition(1).getRight() <= first.getLeft());
+        final long down = SystemClock.uptimeMillis();
+        event(gallery, down, 0, MotionEvent.ACTION_DOWN, 70, false);
+        event(gallery, down, 20, MotionEvent.ACTION_MOVE, 135, false);
+        event(gallery, down, 35, MotionEvent.ACTION_MOVE, 150, false);
+        final int lead = first.getRight();
+        assertTrue(lead > SIZE - 17);
+        event(gallery, down, 51, MotionEvent.ACTION_MOVE, 130, false);
+        assertEquals(lead - 20, first.getRight());
+        event(gallery, down, 63, MotionEvent.ACTION_CANCEL, 130, false);
+        final int inset = SIZE - 17 - first.getRight();
+        gallery.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        measure();
+        assertEquals(inset, manager.findViewByPosition(0).getLeft() - 9);
+        assertTrue(
+                manager.findViewByPosition(0).getRight()
+                        <= manager.findViewByPosition(1).getLeft());
+    }
+
+    @UiThreadTest
+    @Test
     public void reversedRecyclerPatternFollowsDragAndFocusInBothDirections() {
         mParent.mAccepts = false;
         for (final boolean vertical : new boolean[] {true, false}) {

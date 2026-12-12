@@ -123,6 +123,7 @@ public final class PlaygroundXml {
         flag(xml, "snapToPosition", options.isSnapToPosition());
         flag(xml, "reverseLayout", options.reverseLayout());
         flag(xml, "stackFromEnd", options.stackFromEnd());
+        flag(xml, "useLogicalDirection", options.useLogicalDirection());
         flag(xml, "isCircularScroll", options.isCircularScroll());
         flag(xml, "isViewPager", options.isViewPager());
         appendEffectiveAttributes(xml, options);
