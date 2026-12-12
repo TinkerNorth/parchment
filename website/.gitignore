@@ -1,0 +1,6 @@
+node_modules/
+.astro/
+dist/
+test-results/
+playwright-report/
+public/assets/

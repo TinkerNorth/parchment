@@ -1,0 +1,27 @@
+---
+import "../styles/site.css";
+import { to } from "../lib/paths.mjs";
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta name="robots" content="noindex" />
+        <title>Page not found · Parchment</title>
+    </head>
+    <body>
+        <main class="wrap library">
+            <a class="brand" href={to("")}>
+                <img src={to("mark.svg")} alt="" />
+                Parchment
+            </a>
+            <h1>Page not found</h1>
+            <p>
+                Try the <a href={to("guides/")}>setup guides</a> or the{" "}
+                <a href={to("api/")}>API reference</a>.
+            </p>
+        </main>
+    </body>
+</html>

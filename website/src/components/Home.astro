@@ -1,0 +1,192 @@
+---
+import { to, stable } from "../lib/paths.mjs";
+import Icon from "./Icon.astro";
+const { page } = Astro.props;
+const { next, prefix } = page;
+const guide = (path) => to(prefix + "guides/" + path + "/");
+const featured = next
+    ? [
+          [
+              "adaptive",
+              "Build an adaptive grid",
+              "See when another column fits in a resizable pane.",
+              "grid",
+          ],
+          [
+              "check-multiple-rows",
+              "Select a range of rows",
+              "Combine taps, keyboard shortcuts and checked state.",
+              "layers",
+          ],
+          [
+              "bridge",
+              "Use the AndroidX bridge",
+              "Pair a RecyclerView with a scrolling background.",
+              "code",
+          ],
+      ]
+    : [
+          [
+              "grid",
+              "Move from a list to a grid",
+              "Use the same adapter for columns or repeating tiles.",
+              "grid",
+          ],
+          [
+              "adapters",
+              "Update and recycle rows",
+              "Keep row identity and state as your data changes.",
+              "layers",
+          ],
+          [
+              "bridge",
+              "Keep your RecyclerView",
+              "Add a pattern layout without replacing the adapter.",
+              "code",
+          ],
+      ];
+const choices = [
+    ["mosaic", "Mosaic"],
+    ["grid", "Grid"],
+    ["strip", "Strip"],
+];
+---
+
+<div class="wrap">
+    <section class="hero">
+        <div class="intro">
+            <div class="eyebrow">
+                <span class="dot"></span>
+                {next ? "Next · Source preview" : "Android Views · API 21+"}
+            </div>
+            <h1>
+                Scrolling layouts
+                <br />
+                for <em>Android.</em>
+            </h1>
+            <p>
+                Build snapping lists, {next ? "adaptive grids" : "photo grids"} and repeating
+                mosaics with the Android adapters you already use.
+            </p>
+            <div class="actions">
+                <a class="button primary" href={guide("start")}>
+                    {next ? "Try the source build" : "Set up your app"} <Icon name="arrow" />
+                </a>
+                <a class="button" href={guide("bridge")}>
+                    {next ? "AndroidX bridge" : "Use RecyclerView"}
+                </a>
+            </div>
+        </div>
+        <div class="art">
+            <div
+                class="scene mosaic"
+                role="img"
+                aria-label="Coastal illustrations arranged as a mosaic"
+                id="scene"
+            >
+                {["light", "arch", "wharf"].map((name) => (
+                    <img
+                        class={"p-" + name}
+                        src={to("assets/" + name + ".webp")}
+                        alt=""
+                        width="480"
+                        height="724"
+                    />
+                ))}
+            </div>
+            <div class="controller" hidden>
+                <div id="layouts" role="group" aria-label="Illustration layout">
+                    {choices.map(([key, text]) => (
+                        <button
+                            type="button"
+                            data-mode={key}
+                            aria-pressed={key === "mosaic" ? "true" : "false"}
+                        >
+                            <Icon name={key} />
+                            {text}
+                        </button>
+                    ))}
+                </div>
+                <div class="prevnext">
+                    <button type="button" data-shift="-1" aria-label="Previous prints">
+                        <Icon name="left" />
+                    </button>
+                    <button type="button" data-shift="1" aria-label="Next prints">
+                        <Icon name="arrow" />
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+<div class="shelf">
+    <div class="wrap paths">
+        <section>
+            <h2>{next ? "Try the latest layouts" : "Install Parchment"}</h2>
+            {next ? (
+                <>
+                    <p>
+                        These features are available in source. Build them in a separate checkout
+                        before trying them in your app.
+                    </p>
+                    <a class="inline" href={guide("start")}>
+                        Set up a local dependency <Icon name="arrow" />
+                    </a>
+                    <p class="notice">
+                        For production,{" "}
+                        <a href={to("guides/start/")}>
+                            install version {stable} from Maven Central
+                        </a>
+                        .
+                    </p>
+                </>
+            ) : (
+                <>
+                    <p>
+                        Add the core library to your app module. Use Maven Central and compile with
+                        Android SDK 37 or later.
+                    </p>
+                    <div class="block">
+                        <div>
+                            <span>app/build.gradle.kts</span>
+                            <button type="button" class="copy" hidden>
+                                Copy
+                            </button>
+                        </div>
+                        <pre tabindex="0"><code>{'dependencies {\n    implementation("mobi.parchment:parchment:'+stable+'")\n}'}</code></pre>
+                    </div>
+                    <a class="inline" href={guide("start")}>
+                        Connect a list in Kotlin or Java <Icon name="arrow" />
+                    </a>
+                </>
+            )}
+        </section>
+        <section>
+            <h2>Explore the guides</h2>
+            {featured.map(([path, title, detail, glyph]) => (
+                <a class="path" href={guide(path)}>
+                    <span class="tile">
+                        <Icon name={glyph} />
+                    </span>
+                    <div>
+                        <strong>{title}</strong>
+                        <small>{detail}</small>
+                    </div>
+                    <Icon name="go" />
+                </a>
+            ))}
+        </section>
+    </div>
+</div>
+<section class="wrap try">
+    <div>
+        <h2>See it on Android</h2>
+        <p>
+            Find a layout in the sample app and follow its source back to the code that makes it
+            work.
+        </p>
+    </div>
+    <a class="button" href={to(prefix + "samples/")}>
+        <Icon name="grid" /> Browse samples
+    </a>
+</section>

@@ -1,0 +1,3 @@
+src/data/*.json
+tests/consumer/
+public/assets/

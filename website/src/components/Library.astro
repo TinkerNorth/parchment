@@ -1,0 +1,329 @@
+---
+import Icon from "./Icon.astro";
+import Resize from "./Resize.astro";
+import { pages, titleFor, descriptionFor } from "../lib/content.mjs";
+import { to, slug, repo, stable } from "../lib/paths.mjs";
+const { page: p } = Astro.props;
+const { kind, id, next, prefix } = p;
+const index = pages.filter((q) => q.kind === kind && q.next === next && q.id);
+const groups = [...new Set(index.map((q) => q.group))];
+const start = to(prefix + "guides/start/");
+const run =
+    "git clone https://github.com/TinkerNorth/parchment.git\ncd parchment\n" +
+    (next ? "git fetch origin " + p.ref + "\n" : "") +
+    "git checkout --detach " +
+    p.ref +
+    "\n./gradlew :sample:installDebug";
+const info = descriptionFor(p);
+const groupLinks = groups.map((group) => ({
+    group,
+    items: index.filter((q) => q.group === group),
+}));
+const source = p.source;
+const others =
+    kind === "guides" && id ? index.slice(index.indexOf(p) + 1, index.indexOf(p) + 2) : [];
+---
+
+{!id && kind !== "releases" ? (
+    <div class="wrap library">
+        <div class="eyebrow">{next ? "Next · Source preview" : "Parchment " + stable}</div>
+        <h1>{p.title}</h1>
+        <p class="lead">
+            {info} {kind === "api" && "Select a type to see its declared API and Java source."}
+        </p>
+        {next && (
+            <p class="notice">
+                These pages cover unreleased code. <a href={start}>Build from source</a> or{" "}
+                <a href={to("guides/start/")}>use the stable release</a>.
+            </p>
+        )}
+        <div class="filters" hidden>
+            <input
+                type="search"
+                id="filter"
+                aria-label={"Filter " + p.title}
+                placeholder={
+                    kind === "api"
+                        ? "Find a type or method"
+                        : kind === "guides"
+                          ? "Find a task or setting"
+                          : "Find a sample or behavior"
+                }
+            />
+            <select id="topic" aria-label="Filter by topic">
+                <option value="">All topics</option>
+                {groups.map((group) => (
+                    <option>{group}</option>
+                ))}
+            </select>
+            <span role="status" id="results"></span>
+        </div>
+        <div class:list={[{ sampleGrid: kind === "samples" }]}>
+            <div class="catalog">
+                {groupLinks.map(({ group, items }) => (
+                    <section data-group={group}>
+                        <h2>{group}</h2>
+                        <div class:list={[{ apiList: kind === "api" }]}>
+                            {items.map((entry) => (
+                                <a
+                                    class="path"
+                                    href={to(entry.path)}
+                                    data-filter={kind === "guides" ? "" : entry.terms}
+                                >
+                                    <div>
+                                        <strong>{entry.title}</strong>
+                                        {kind !== "guides" && <small>{entry.description}</small>}
+                                    </div>
+                                    <Icon name="go" />
+                                </a>
+                            ))}
+                        </div>
+                    </section>
+                ))}
+            </div>
+            {kind === "samples" && (
+                <div class="deviceHolder">
+                    {next ? (
+                        <img
+                            class="device"
+                            src={to("screens/gallery.png")}
+                            alt="Android sample gallery with three illustrated shortcuts and the topic index"
+                        />
+                    ) : (
+                        <img
+                            class="overview"
+                            src={to("screens/sample-overview.webp")}
+                            alt="Parchment 2.4.0 sample menu, configuration and preview"
+                        />
+                    )}
+                    <a class="inline" href={to(prefix + "guides/exploring-the-sample-app/")}>
+                        Sample walkthrough <Icon name="arrow" />
+                    </a>
+                </div>
+            )}
+        </div>
+    </div>
+) : (
+    <div class:list={["wrap", kind === "releases" ? "narrow" : "columns"]}>
+        {id && (
+            <aside>
+                <details open>
+                    <summary>
+                        Browse {titleFor(kind).toLowerCase()} <Icon name="down" />
+                    </summary>
+                    <div class="topics">
+                        <a class="all" href={to(prefix + kind + "/")}>
+                            All {titleFor(kind).toLowerCase()}
+                        </a>
+                        {groupLinks.map(({ group, items }) => (
+                            <>
+                                <h3>{group}</h3>
+                                {items.map((entry) => (
+                                    <a
+                                        href={to(entry.path)}
+                                        aria-current={entry.id === id ? "page" : undefined}
+                                    >
+                                        {entry.title}
+                                    </a>
+                                ))}
+                            </>
+                        ))}
+                    </div>
+                </details>
+            </aside>
+        )}
+        <article class="article">
+            <div class="eyebrow">
+                {next ? "Next · Source preview" : "Parchment " + stable}{" "}
+                {p.group && " / " + p.group}
+            </div>
+            <h1>{p.title}</h1>
+            {next && (
+                <p class="notice">
+                    This feature guide follows the source build.{" "}
+                    {p.path !== "next/guides/start/" && <a href={start}>Try it locally.</a>}{" "}
+                    <a href={to("guides/start/")}>Install the stable release</a>
+                </p>
+            )}
+            {kind === "releases" && (
+                <>
+                    <p class="lead">
+                        {next
+                            ? "These changes are available in source. The next release has no public Maven coordinate yet."
+                            : "Published December 3, 2026. Core and the optional AndroidX bridge use the same version."}
+                    </p>
+                    <div class="related">
+                        <a href={to(next ? "releases/" : "next/releases/")}>
+                            {next ? "Read 2.4.0 notes" : "See upcoming changes"}
+                            <Icon name="arrow" />
+                        </a>
+                        <a
+                            href={
+                                next
+                                    ? repo + "/compare/" + stable + "..." + p.ref
+                                    : repo + "/releases/tag/" + stable
+                            }
+                        >
+                            {next ? "Compare code" : "GitHub release"} <Icon name="jump" />
+                        </a>
+                    </div>
+                </>
+            )}
+            {kind === "api" && (
+                <>
+                    <p class="namespace">{p.package}</p>
+                    <p class="lead">{p.blurb}</p>
+                    <div class="related">
+                        <a href={source}>
+                            Read the Java source <Icon name="jump" />
+                        </a>
+                        {id === "AsyncListAdapter" ? (
+                            <a
+                                href={to(
+                                    next
+                                        ? "next/guides/update-data/#asynchronous-snapshots"
+                                        : "guides/adapters/#submit-snapshots-from-a-repository",
+                                )}
+                            >
+                                Submit snapshots <Icon name="arrow" />
+                            </a>
+                        ) : (
+                            p.guide && (
+                                <a href={to(prefix + "guides/" + p.guide + "/")}>
+                                    Open the guide <Icon name="arrow" />
+                                </a>
+                            )
+                        )}
+                    </div>
+                    {p.members.length > 0 && (
+                        <>
+                            <h2>Declared API</h2>
+                            <p>
+                                Selected signatures, including subclass hooks. For inherited
+                                behavior, see the declaring type.
+                            </p>
+                            <div class="members">
+                                {p.members.map((member, i) => (
+                                    <section id={"member-" + i}>
+                                        <div>
+                                            <code>{member}</code>
+                                            {p.added.includes(member) && <span>Next</span>}
+                                        </div>
+                                        {p.methodDescriptions[member] && (
+                                            <p>{p.methodDescriptions[member]}</p>
+                                        )}
+                                    </section>
+                                ))}
+                            </div>
+                        </>
+                    )}
+                    {[
+                        "GridView",
+                        "ListView",
+                        "GridPatternView",
+                        "MasonryGridView",
+                        "JustifiedGridView",
+                        "MaskedCarouselView",
+                    ].includes(p.title) && (
+                        <a class="inline" href={to(prefix + "api/AbstractAdapterView/")}>
+                            Shared collection methods <Icon name="arrow" />
+                        </a>
+                    )}
+                </>
+            )}
+            {kind === "samples" && (
+                <>
+                    <div class:list={["example", { walkthrough: p.photo }]}>
+                        <div>
+                            <p class="lead">{p.description}</p>
+                            <h2>On Android</h2>
+                            <p>
+                                Open{" "}
+                                <strong>
+                                    {p.group} → {p.title}
+                                </strong>{" "}
+                                in the matching sample app.{" "}
+                                {next && "You can also search for this title in the gallery."}
+                            </p>
+                            <div class="related">
+                                <a href={source}>
+                                    Open the code <Icon name="jump" />
+                                </a>
+                                <a href={to(prefix + "guides/" + p.guide + "/")}>
+                                    Read the guide <Icon name="arrow" />
+                                </a>
+                            </div>
+                        </div>
+                        {p.photo && (
+                            <a
+                                class="device"
+                                href={to("screens/" + p.photo + ".png")}
+                                aria-label={"View full size screenshot of " + p.title}
+                            >
+                                <img
+                                    src={to("screens/" + p.photo + ".png")}
+                                    alt={p.title + " on Android"}
+                                />
+                            </a>
+                        )}
+                    </div>
+                    <h2>Run this sample</h2>
+                    <p>
+                        With Android SDK 37 and an emulator or device connected, install the{" "}
+                        {next ? "source preview" : "2.4.0"} sample.
+                    </p>
+                    <div class="block">
+                        <div>
+                            <span>Terminal</span>
+                            <button type="button" class="copy" hidden>
+                                Copy
+                            </button>
+                        </div>
+                        <pre tabindex="0"><code>{run}</code></pre>
+                    </div>
+                    <a class="inline" href={start}>
+                        Set up your own app <Icon name="arrow" />
+                    </a>
+                </>
+            )}
+            {p.outline?.length >= 3 && (
+                <details class="outline">
+                    <summary>
+                        On this page <Icon name="down" />
+                    </summary>
+                    {p.outline.map((item) => (
+                        <a href={"#" + item.id}>{item.name}</a>
+                    ))}
+                </details>
+            )}
+            {id === "adaptive" && <Resize />}
+            {p.html && <div class="prose" set:html={p.html} />}
+            {p.related && (
+                <div class="related">
+                    <a href={to(prefix + "api/" + p.related[0] + "/")}>
+                        <Icon name="code" />
+                        {p.related[0]}
+                    </a>
+                    <a href={to(prefix + "samples/" + slug(p.related[1]) + "/")}>
+                        <Icon name="phone" />
+                        {p.related[1]}
+                    </a>
+                </div>
+            )}
+            {kind === "guides" && source && (
+                <div class="endnotes">
+                    <a class="inline" href={source}>
+                        Original Markdown <Icon name="jump" />
+                    </a>
+                </div>
+            )}
+            {others.map((g) => (
+                <div class="pager">
+                    <a href={to(g.path)}>
+                        Continue to {g.title} <Icon name="arrow" />
+                    </a>
+                </div>
+            ))}
+        </article>
+    </div>
+)}

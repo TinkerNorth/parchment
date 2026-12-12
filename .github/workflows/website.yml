@@ -1,0 +1,103 @@
+name: Documentation site
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "sample/src/main/**"
+      - ".github/workflows/website.yml"
+      - ".github/FUNDING.yml"
+      - "LICENSE"
+      - "gradle/**"
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "sample/src/main/**"
+      - ".github/workflows/website.yml"
+      - ".github/FUNDING.yml"
+      - "LICENSE"
+      - "gradle/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  website:
+    name: Build and check documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: website/.nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Fetch the release and source preview
+        run: npm run sources
+
+      - name: Verify site and versioned catalogs
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=moderate
+          python3 -B scripts/reference_test.py
+          python3 -B scripts/samples.py --check
+          npm run check
+
+      - name: Check browser behavior and accessibility
+        run: |
+          ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+          npm run browser
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: website/dist
+
+  examples:
+    name: Run the Android setup guides
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: python3 website/tests/consumer/check.py
+
+  deploy:
+    name: Publish documentation
+    needs: [website, examples]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

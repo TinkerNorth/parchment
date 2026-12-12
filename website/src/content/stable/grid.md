@@ -1,0 +1,142 @@
+# Choose a grid for your collection
+
+Show the same eight places in three columns, then give the first place a larger tile. Both examples use Parchment 2.4.0 and Android’s `ArrayAdapter`. Start with the [first list](/guides/start/) if you still need the dependency or a working activity.
+
+| Desired result                                                    | View                                   | What you provide                           |
+| ----------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
+| Three places per row, or two per column in a horizontal strip     | [GridView](/api/GridView/)             | A count in XML                             |
+| One large tile beside two small tiles, followed by a pair         | `GridPatternView`                      | A sequence of rectangles in code           |
+| The same repeating pattern inside an existing AndroidX collection | [RecyclerView bridge](/guides/bridge/) | A layout manager for your existing adapter |
+
+## Make a tile for both grids
+
+Save this as `res/layout/place.xml` in the app module. The root `TextView` lets `ArrayAdapter` bind each name directly. A background makes the edges of each tile visible.
+
+```xml
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="56dp"
+    android:background="?android:attr/colorButtonNormal"
+    android:gravity="center"
+    android:padding="8dp"
+    android:textAppearance="?android:attr/textAppearanceMedium" />
+```
+
+## Put three items in each row
+
+Save this screen as `res/layout/coast_grid.xml`. In a vertical grid, a **cell** is one row. With `parchment_numberOfViewsPerCell="3"`, Parchment fits three views across the available width after padding and gaps.
+
+```xml
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/places"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="12dp"
+    p:parchment_orientation="vertical"
+    p:parchment_numberOfViewsPerCell="3"
+    p:parchment_cellSpacing="8dp" />
+```
+
+Keep the `android.widget.ArrayAdapter` import. Replace the list import with `mobi.parchment.widget.adapterview.gridview.GridView`. In `onCreate`, replace everything after `super.onCreate(savedInstanceState)` with the example for your language.
+
+### Kotlin
+
+```kotlin
+setContentView(R.layout.coast_grid)
+val places = findViewById<GridView<ArrayAdapter<String>>>(R.id.places)
+val names = arrayOf("Arch", "Bay", "Cove", "Dock", "Elm", "Fort", "Gulf", "Hill")
+places.adapter = ArrayAdapter(this, R.layout.place, names)
+```
+
+### Java
+
+```java
+setContentView(R.layout.coast_grid);
+final GridView<ArrayAdapter<String>> places = findViewById(R.id.places);
+final String[] names = {"Arch", "Bay", "Cove", "Dock", "Elm", "Fort", "Gulf", "Hill"};
+places.setAdapter(new ArrayAdapter<>(this, R.layout.place, names));
+```
+
+Run the screen. The first row reads **Arch**, **Bay**, **Cove**. The last row contains only **Gulf** and **Hill**. You can leave the final row incomplete.
+
+## Change the scroll direction
+
+Set `p:parchment_orientation="horizontal"` and `p:parchment_numberOfViewsPerCell="2"`. Now a cell is a column. **Arch** sits above **Bay**, and **Cove** starts the next column. The same eight names fill four columns.
+
+In 2.4.0 the count stays fixed when the window changes size. To choose different counts for phones and wider windows, reference `@integer/places_per_row` from `parchment_numberOfViewsPerCell`. Define that integer in `res/values/integers.xml` and override it in `res/values-w600dp/integers.xml`. Android selects the matching resource when the layout is inflated.
+
+## Give the first place a larger tile
+
+Use a pattern when items need different shapes. Save the following screen as `res/layout/coast_pattern.xml`. This example scrolls vertically. A ratio of `1.0` gives each grid unit the same height and width.
+
+```xml
+<mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/places"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="12dp"
+    p:parchment_orientation="vertical"
+    p:parchment_cellSpacing="8dp"
+    p:parchment_ratio="1.0" />
+```
+
+Each `GridPatternItemDefinition(top, left, height, width)` describes one item in grid units. Count from zero at the top left of each group. The order of the definitions determines which adapter items fill the rectangles.
+
+| Item | Top | Left | Height | Width | Place in the first group |
+| ---- | --- | ---- | ------ | ----- | ------------------------ |
+| Arch | 0   | 0    | 2      | 2     | Large tile on the left   |
+| Bay  | 0   | 2    | 1      | 1     | Upper right              |
+| Cove | 1   | 2    | 1      | 1     | Lower right              |
+
+Keep `android.widget.ArrayAdapter`. Import `GridPatternView` and `GridPatternItemDefinition` from `mobi.parchment.widget.adapterview.gridpatternview`. In Java, also import `java.util.Arrays`. Replace the fixed grid code in `onCreate` with the following.
+
+### Kotlin
+
+```kotlin
+setContentView(R.layout.coast_pattern)
+val places = findViewById<GridPatternView<ArrayAdapter<String>>>(R.id.places)
+val names = arrayOf("Arch", "Bay", "Cove", "Dock", "Elm", "Fort", "Gulf", "Hill")
+
+val feature = listOf(
+    GridPatternItemDefinition(0, 0, 2, 2),
+    GridPatternItemDefinition(0, 2, 1, 1),
+    GridPatternItemDefinition(1, 2, 1, 1)
+)
+val pair = listOf(
+    GridPatternItemDefinition(0, 0, 1, 1),
+    GridPatternItemDefinition(0, 1, 1, 1)
+)
+places.addGridPatternGroupDefinition(feature)
+places.addGridPatternGroupDefinition(pair)
+places.adapter = ArrayAdapter(this, R.layout.place, names)
+```
+
+### Java
+
+```java
+setContentView(R.layout.coast_pattern);
+final GridPatternView<ArrayAdapter<String>> places = findViewById(R.id.places);
+final String[] names = {"Arch", "Bay", "Cove", "Dock", "Elm", "Fort", "Gulf", "Hill"};
+
+places.addGridPatternGroupDefinition(Arrays.asList(
+        new GridPatternItemDefinition(0, 0, 2, 2),
+        new GridPatternItemDefinition(0, 2, 1, 1),
+        new GridPatternItemDefinition(1, 2, 1, 1)));
+places.addGridPatternGroupDefinition(Arrays.asList(
+        new GridPatternItemDefinition(0, 0, 1, 1),
+        new GridPatternItemDefinition(0, 1, 1, 1)));
+places.setAdapter(new ArrayAdapter<>(this, R.layout.place, names));
+```
+
+## Verify the repeat
+
+The first group consumes three names. The second starts a fresh grid two units wide, so **Dock** and **Elm** each take half the available space after the gap. Then the pattern starts again. **Fort** gets the next large tile, with **Gulf** and **Hill** beside it.
+
+If you see one full-width item per row, check that you added a group to the inflated view. Use nonnegative offsets and positive sizes. Parchment ignores invalid rectangles and copies valid definitions when you add a group. To replace a pattern, call `clear()` and then add the new groups.
+
+For changes to the places themselves, see [adapter updates](/guides/adapters/). For a larger repeating collection, try the pattern grid in the [sample app](/samples/).
