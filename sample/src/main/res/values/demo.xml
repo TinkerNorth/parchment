@@ -62,4 +62,12 @@
         <item name="android:ellipsize">end</item>
     </style>
     <string name="demo_scroll_items">Current %1$s · Target %2$s · Settled %3$s</string>
+    <string name="pixel_controls_title">Pixel controls</string>
+    <string name="pixel_controls_description">Nudge the prints, place print 6 at 24 px below the top, or stop a moving print.</string>
+    <string name="pixel_backward">Back 48 px</string>
+    <string name="pixel_forward">Forward 48 px</string>
+    <string name="pixel_place">Place print 6</string>
+    <string name="pixel_stop">Stop</string>
+    <string name="pixel_result">Offset %1$d px · Last nudge %2$d px</string>
+    <string name="pixel_unavailable">Waiting for a measured layout</string>
 </resources>

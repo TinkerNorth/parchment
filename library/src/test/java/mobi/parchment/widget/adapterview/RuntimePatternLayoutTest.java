@@ -156,6 +156,21 @@ public final class RuntimePatternLayoutTest {
     }
 
     @Test
+    public void anIndexedOffsetAroundReflowUsesTheNewPatternGeometry() {
+        for (final boolean placementFirst : new boolean[] {true, false}) {
+            mount(true, false, false);
+            positionAndFocus();
+            if (placementFirst) mGrid.scrollToPositionWithOffset(65, -13);
+            change(mosaic());
+            if (!placementFirst) mGrid.scrollToPositionWithOffset(65, -13);
+            layout(120, 180);
+            assertEquals(-13, edge(65));
+            layout(120, 180);
+            assertEquals(-13, edge(65));
+        }
+    }
+
+    @Test
     public void anExplicitRevealDuringReflowUsesTheNewTileInsetAndKeepsSelection() {
         for (final boolean revealFirst : new boolean[] {true, false}) {
             mount(true, false, false);

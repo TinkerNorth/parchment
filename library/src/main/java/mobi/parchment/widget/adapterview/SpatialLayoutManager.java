@@ -270,6 +270,11 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     }
 
     @Override
+    long exactScrollOffset() {
+        return mScrollY;
+    }
+
+    @Override
     public boolean hasAScrollTarget() {
         return getAdapterCount() > 0 && mContentWidth > 0 && getSizeInsidePadding(mHost) > 0;
     }

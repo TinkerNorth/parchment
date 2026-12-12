@@ -71,6 +71,29 @@ final class CarouselGeometry {
         return clamp((long) position * step());
     }
 
+    long scrollForEdge(final int position, final int physicalEdge, final boolean rtl) {
+        final long focal = focalScroll(position);
+        final long target = rtl ? (long) mWidth - physicalEdge : physicalEdge;
+        final int initial = edge(position, focal, rtl);
+        if (target == initial) return focal;
+        final int direction = target > initial ? -1 : 1;
+        final long limit =
+                direction < 0
+                        ? clamp(((long) position - mLarge - 1) * step())
+                        : clamp(((long) position + 1) * step());
+        long low = 0;
+        long high = Math.abs(limit - focal);
+        while (low < high) {
+            final long middle = (low + high + 1) >>> 1;
+            final long scroll = focal + direction * middle;
+            final int candidate = edge(position, scroll, rtl);
+            final boolean beforeTarget = direction < 0 ? candidate <= target : candidate >= target;
+            if (beforeTarget && end(position, scroll) > start(position, scroll)) low = middle;
+            else high = middle - 1;
+        }
+        return focal + direction * low;
+    }
+
     int first(final long scroll) {
         if (step() == 0 || mCount == mLarge) return 0;
         return (int) Math.min(mCount - mLarge - 1, clamp(scroll) / step());
