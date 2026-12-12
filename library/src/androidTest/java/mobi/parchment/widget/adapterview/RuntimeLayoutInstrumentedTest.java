@@ -92,6 +92,55 @@ public final class RuntimeLayoutInstrumentedTest {
         exercise(true, false, true);
     }
 
+    @Test
+    public void aLayoutRequestedByAnAttachingChildAppearsAtTheOriginalPrintEdge()
+            throws TimeoutException {
+        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final Gallery gallery = new Gallery(true, true, false);
+        mActivity.getScenario().onActivity(gallery);
+        mActivity.getScenario().onActivity(new SwitchDuringAttach(gallery));
+        service.waitForIdle(100, 5000);
+        final AccessibilityNodeInfo print = node(service, "Print 111");
+        final AccessibilityNodeInfo.CollectionItemInfo item = print.getCollectionItemInfo();
+        assertNotNull(item);
+        assertEquals(11, item.getRowIndex());
+        assertEquals(1, item.getColumnIndex());
+        final Rect bounds = new Rect();
+        print.getBoundsInScreen(bounds);
+        assertEquals(gallery.mScreenStart + PADDING + EDGE, bounds.top);
+        final AccessibilityNodeInfo focused = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        assertNotNull(focused);
+        assertEquals("Open print 111", focused.getContentDescription());
+    }
+
+    private static final class SwitchDuringAttach
+            implements ActivityAction<HarnessActivity>,
+                    RecyclerView.OnChildAttachStateChangeListener {
+        private final Gallery mGallery;
+
+        SwitchDuringAttach(final Gallery gallery) {
+            mGallery = gallery;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final int[] origin = new int[2];
+            mGallery.mHost.getLocationOnScreen(origin);
+            mGallery.mScreenStart = origin[1];
+            mGallery.mRecycler.addOnChildAttachStateChangeListener(this);
+            mGallery.change(SectionLayout.grid(2));
+        }
+
+        @Override
+        public void onChildViewAttachedToWindow(final View view) {
+            mGallery.mRecycler.removeOnChildAttachStateChangeListener(this);
+            mGallery.change(mGallery.diagonal());
+        }
+
+        @Override
+        public void onChildViewDetachedFromWindow(final View view) {}
+    }
+
     private void exercise(final boolean recycler, final boolean vertical, final boolean rtl)
             throws TimeoutException {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
