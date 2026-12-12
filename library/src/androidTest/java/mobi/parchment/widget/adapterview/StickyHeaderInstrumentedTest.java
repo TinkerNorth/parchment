@@ -307,7 +307,7 @@ public final class StickyHeaderInstrumentedTest {
         assertNotNull("Available collection action " + label, host);
         final AccessibilityEvent reached =
                 service.executeAndWaitForEvent(
-                        new Jump(host, id), new HeadingReached(heading), 6000);
+                        new ServiceAction(host, id), new HeadingReached(heading), 6000);
         final AccessibilityNodeInfo target =
                 android.os.Build.VERSION.SDK_INT >= 34
                         ? reached.getSource()
@@ -315,13 +315,14 @@ public final class StickyHeaderInstrumentedTest {
                                 .findAccessibilityNodeInfosByText(heading)
                                 .get(0);
         assertNotNull("Jump identifies a real header to the service", target);
-        assertTrue(
-                "Service chooses to focus the reached title",
-                target.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS));
+        service.executeAndWaitForEvent(
+                new ServiceAction(target, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS),
+                new HeadingFocused(target),
+                6000);
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         final AccessibilityNodeInfo focused =
                 service.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY);
-        assertNotNull("Chapter receives accessibility focus", focused);
+        assertEquals("Chapter receives accessibility focus", target, focused);
         assertEquals(heading, focused.getContentDescription());
         assertTrue(AccessibilityNodeInfoCompat.wrap(focused).isHeading());
         final VisibleHeading controls = new VisibleHeading();
@@ -348,18 +349,32 @@ public final class StickyHeaderInstrumentedTest {
         return null;
     }
 
-    private static final class Jump implements Runnable {
-        private final AccessibilityNodeInfo mHost;
+    private static final class ServiceAction implements Runnable {
+        private final AccessibilityNodeInfo mNode;
         private final int mAction;
 
-        Jump(final AccessibilityNodeInfo host, final int action) {
-            mHost = host;
+        ServiceAction(final AccessibilityNodeInfo node, final int action) {
+            mNode = node;
             mAction = action;
         }
 
         @Override
         public void run() {
-            assertTrue("Service dispatches chapter action", mHost.performAction(mAction));
+            assertTrue("Service dispatches action " + mAction, mNode.performAction(mAction));
+        }
+    }
+
+    private static final class HeadingFocused implements UiAutomation.AccessibilityEventFilter {
+        private final AccessibilityNodeInfo mTarget;
+
+        HeadingFocused(final AccessibilityNodeInfo target) {
+            mTarget = target;
+        }
+
+        @Override
+        public boolean accept(final AccessibilityEvent event) {
+            return event.getEventType() == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
+                    && mTarget.equals(event.getSource());
         }
     }
 
