@@ -212,8 +212,10 @@ public final class SectionScrubber extends SeekBar {
         final Drag drag = mDrag;
         if (drag == null) return false;
         final boolean handled = super.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP && handled && mDrag == drag && !drag.mRequested)
+            performClick();
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
-            finishDrag(drag, handled && action == MotionEvent.ACTION_UP);
+            finishDrag(drag);
         return handled;
     }
 
@@ -223,8 +225,7 @@ public final class SectionScrubber extends SeekBar {
         return super.performClick() || requested;
     }
 
-    private void finishDrag(final Drag drag, final boolean release) {
-        if (release && mDrag == drag && !drag.mRequested) performClick();
+    private void finishDrag(final Drag drag) {
         if (mDrag != drag) return;
         mDrag = null;
         resumeFollowing();

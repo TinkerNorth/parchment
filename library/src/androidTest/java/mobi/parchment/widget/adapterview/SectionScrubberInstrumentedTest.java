@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.annotation.UiThreadTest;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
@@ -81,6 +82,47 @@ public final class SectionScrubberInstrumentedTest
                         new Section(20, "Autumn", 0),
                         new Section(-7, "Winter", MIDDLE),
                         new Section(1003, "Spring", LAST)));
+    }
+
+    @Test
+    @UiThreadTest
+    public void aReplacementGestureFromTheStopCallbackKeepsItsOwnRelease() {
+        mNative = new ListView<>(mActivity);
+        mNative.setPadding(0, PADDING, 0, 19);
+        mRoot.addView(mNative, WIDTH, 340);
+        mNative.setAdapter(mNativeRows);
+        layout();
+        final ReplaceOnStop replacement = new ReplaceOnStop();
+        mBar.setOnSeekBarChangeListener(replacement);
+        final long down = SystemClock.uptimeMillis();
+        touch(mBar, down, MotionEvent.ACTION_DOWN, WIDTH / 2);
+        touch(mBar, down, MotionEvent.ACTION_UP, WIDTH / 2);
+        assertEquals("Winter jump count", 1, mJumps);
+        assertLanding(MIDDLE, "Winter");
+        touch(mBar, replacement.mDown, MotionEvent.ACTION_MOVE, WIDTH - 10);
+        touch(mBar, replacement.mDown, MotionEvent.ACTION_UP, WIDTH - 10);
+        assertEquals("Spring jump count", 2, mJumps);
+        assertLanding(LAST, "Spring");
+    }
+
+    private final class ReplaceOnStop implements SeekBar.OnSeekBarChangeListener {
+        private long mDown;
+
+        @Override
+        public void onProgressChanged(
+                final SeekBar bar, final int progress, final boolean fromUser) {}
+
+        @Override
+        public void onStartTrackingTouch(final SeekBar bar) {}
+
+        @Override
+        public void onStopTrackingTouch(final SeekBar bar) {
+            bar.setOnSeekBarChangeListener(null);
+            bar.setEnabled(false);
+            bar.setEnabled(true);
+            mDown = SystemClock.uptimeMillis();
+            touch(mBar, mDown, MotionEvent.ACTION_DOWN, WIDTH / 2);
+        }
     }
 
     @Test
@@ -210,10 +252,14 @@ public final class SectionScrubberInstrumentedTest
     }
 
     private void touch(final long down, final int action, final int x) {
+        touch(mRoot, down, action, x);
+    }
+
+    private static void touch(final View target, final long down, final int action, final int x) {
         final MotionEvent event =
                 MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, 30, 0);
         try {
-            assertTrue(mRoot.dispatchTouchEvent(event));
+            assertTrue(target.dispatchTouchEvent(event));
         } finally {
             event.recycle();
         }
