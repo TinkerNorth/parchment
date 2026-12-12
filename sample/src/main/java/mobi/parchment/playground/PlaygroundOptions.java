@@ -15,6 +15,7 @@ public final class PlaygroundOptions {
     private static final String SCROLL_WITHIN_CONTENT = "scrollWithinContent";
     private static final String REVERSE_LAYOUT = "reverseLayout";
     private static final String STACK_FROM_END = "stackFromEnd";
+    private static final String USE_LOGICAL_DIRECTION = "useLogicalDirection";
     private static final String IS_CIRCULAR_SCROLL = "isCircularScroll";
     private static final String IS_VIEW_PAGER = "isViewPager";
     private static final String VIEW_PAGER_INTERVAL = "viewPagerInterval";
@@ -35,6 +36,7 @@ public final class PlaygroundOptions {
     private final boolean mScrollWithinContent;
     private final boolean mReverseLayout;
     private final boolean mStackFromEnd;
+    private final boolean mUseLogicalDirection;
     private final boolean mIsCircularScroll;
     private final boolean mIsViewPager;
     private final ViewPagerIntervalOption mViewPagerInterval;
@@ -56,6 +58,7 @@ public final class PlaygroundOptions {
         mScrollWithinContent = builder.mScrollWithinContent;
         mReverseLayout = builder.mReverseLayout;
         mStackFromEnd = builder.mStackFromEnd;
+        mUseLogicalDirection = builder.mUseLogicalDirection;
         mIsCircularScroll = builder.mIsCircularScroll;
         mIsViewPager = builder.mIsViewPager;
         mViewPagerInterval = builder.mViewPagerInterval;
@@ -99,6 +102,10 @@ public final class PlaygroundOptions {
 
     public boolean stackFromEnd() {
         return mStackFromEnd;
+    }
+
+    public boolean useLogicalDirection() {
+        return mUseLogicalDirection && mOrientation == OrientationOption.horizontal;
     }
 
     public boolean isCircularScroll() {
@@ -155,6 +162,7 @@ public final class PlaygroundOptions {
         bundle.putBoolean(SCROLL_WITHIN_CONTENT, mScrollWithinContent);
         bundle.putBoolean(REVERSE_LAYOUT, mReverseLayout);
         bundle.putBoolean(STACK_FROM_END, mStackFromEnd);
+        bundle.putBoolean(USE_LOGICAL_DIRECTION, mUseLogicalDirection);
         bundle.putBoolean(IS_CIRCULAR_SCROLL, mIsCircularScroll);
         bundle.putBoolean(IS_VIEW_PAGER, mIsViewPager);
         bundle.putString(VIEW_PAGER_INTERVAL, mViewPagerInterval.name());
@@ -179,6 +187,7 @@ public final class PlaygroundOptions {
                 .scrollWithinContent(bundle.getBoolean(SCROLL_WITHIN_CONTENT))
                 .reverseLayout(bundle.getBoolean(REVERSE_LAYOUT))
                 .stackFromEnd(bundle.getBoolean(STACK_FROM_END))
+                .useLogicalDirection(bundle.getBoolean(USE_LOGICAL_DIRECTION))
                 .isCircularScroll(bundle.getBoolean(IS_CIRCULAR_SCROLL))
                 .isViewPager(bundle.getBoolean(IS_VIEW_PAGER))
                 .viewPagerInterval(read(bundle, VIEW_PAGER_INTERVAL, ViewPagerIntervalOption.class))
@@ -209,6 +218,7 @@ public final class PlaygroundOptions {
         private boolean mScrollWithinContent;
         private boolean mReverseLayout;
         private boolean mStackFromEnd;
+        private boolean mUseLogicalDirection;
         private boolean mIsCircularScroll;
         private boolean mIsViewPager;
         private ViewPagerIntervalOption mViewPagerInterval = ViewPagerIntervalOption.viewport;
@@ -263,6 +273,11 @@ public final class PlaygroundOptions {
 
         public Builder stackFromEnd(final boolean stackFromEnd) {
             mStackFromEnd = stackFromEnd;
+            return this;
+        }
+
+        public Builder useLogicalDirection(final boolean useLogicalDirection) {
+            mUseLogicalDirection = useLogicalDirection;
             return this;
         }
 

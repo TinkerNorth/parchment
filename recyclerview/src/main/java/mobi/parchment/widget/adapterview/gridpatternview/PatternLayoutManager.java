@@ -31,6 +31,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
     private final boolean mVertical;
+    private boolean mRequestedReverse, mUseLogicalDirection;
     private boolean mReverseLayout, mStackFromEnd, mInitialAnchor = true;
     private final int mSpacing;
     private final float mRatio;
@@ -213,10 +214,21 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         requestLayout();
     }
 
+    /**
+     * Follows Android layout direction for horizontal patterns; changing direction keeps the
+     * logical anchor.
+     */
+    public void setUseLogicalDirection(final boolean enabled) {
+        if (mVertical || mUseLogicalDirection == enabled) return;
+        mUseLogicalDirection = enabled;
+        mCommittedScenes = null;
+        requestLayout();
+    }
+
     /** Places increasing adapter positions toward the physical top or left. */
     public void setReverseLayout(final boolean reverse) {
-        if (mReverseLayout == reverse) return;
-        mReverseLayout = reverse;
+        if (mRequestedReverse == reverse) return;
+        mRequestedReverse = reverse;
         resetOrder();
     }
 
@@ -439,9 +451,26 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                         : getWidth() - getPaddingLeft() - getPaddingRight());
     }
 
+    private void resolveLayoutDirection() {
+        final boolean rtl =
+                mUseLogicalDirection && getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        final boolean reversed = mRequestedReverse != rtl;
+        if (mReverseLayout == reversed) return;
+        mReverseLayout = reversed;
+        final RecyclerView host = mHost.get();
+        if (host != null
+                && host.getLayoutManager() == this
+                && (isSmoothScrolling()
+                        || host.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING)) {
+            finishRequest(ScrollCompletion.Outcome.INTERRUPTED);
+            host.stopScroll();
+        }
+    }
+
     @Override
     public void onLayoutChildren(
             final RecyclerView.Recycler recycler, final RecyclerView.State state) {
+        resolveLayoutDirection();
         mCount = state.getItemCount();
         final RecyclerView previousHost = mHost.get();
         if (previousHost != null && previousHost.getLayoutManager() != this) {

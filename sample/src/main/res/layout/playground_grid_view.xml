@@ -15,6 +15,7 @@
     parchment:parchment_gravity="?attr/playground_gravity"
     parchment:parchment_reverseLayout="?attr/playground_reverseLayout"
     parchment:parchment_stackFromEnd="?attr/playground_stackFromEnd"
+    parchment:parchment_useLogicalDirection="?attr/playground_useLogicalDirection"
     parchment:parchment_isCircularScroll="?attr/playground_isCircularScroll"
     parchment:parchment_isViewPager="?attr/playground_isViewPager"
     parchment:parchment_numberOfViewsPerCell="?attr/playground_numberOfViewsPerCell"

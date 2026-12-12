@@ -38,6 +38,7 @@ final class PlaygroundForm {
     private final CheckBox mScrollWithinContent;
     private final CheckBox mReverseLayout;
     private final CheckBox mStackFromEnd;
+    private final CheckBox mUseLogicalDirection;
     private final CheckBox mCircularScroll;
     private final CheckBox mViewPager;
     private final TextView mViewPagerHint;
@@ -64,6 +65,7 @@ final class PlaygroundForm {
         mScrollWithinContent = activity.findViewById(R.id.playground_scroll_within_content);
         mReverseLayout = activity.findViewById(R.id.playground_reverse_layout);
         mStackFromEnd = activity.findViewById(R.id.playground_stack_from_end);
+        mUseLogicalDirection = activity.findViewById(R.id.playground_use_logical_direction);
         mCircularScroll = activity.findViewById(R.id.playground_circular_scroll);
         mViewPager = activity.findViewById(R.id.playground_view_pager);
         mViewPagerHint = activity.findViewById(R.id.playground_view_pager_hint);
@@ -90,6 +92,7 @@ final class PlaygroundForm {
         mScrollWithinContent.setChecked(options.scrollWithinContent());
         mReverseLayout.setChecked(options.reverseLayout());
         mStackFromEnd.setChecked(options.stackFromEnd());
+        mUseLogicalDirection.setChecked(options.useLogicalDirection());
         mCircularScroll.setChecked(options.isCircularScroll());
         mViewPager.setChecked(options.isViewPager());
         check(mViewPagerInterval, options.getViewPagerInterval());
@@ -113,6 +116,7 @@ final class PlaygroundForm {
                 .scrollWithinContent(mScrollWithinContent.isChecked())
                 .reverseLayout(mReverseLayout.isChecked())
                 .stackFromEnd(mStackFromEnd.isChecked())
+                .useLogicalDirection(mUseLogicalDirection.isChecked())
                 .isCircularScroll(mCircularScroll.isChecked())
                 .isViewPager(mViewPager.isChecked())
                 .viewPagerInterval(checked(mViewPagerInterval, ViewPagerIntervalOption.values()))
@@ -127,6 +131,7 @@ final class PlaygroundForm {
 
     void refresh() {
         final PlaygroundOptions options = read();
+        mUseLogicalDirection.setEnabled(options.getOrientation() == OrientationOption.horizontal);
         final boolean intervalHasAnEffect = PlaygroundRules.viewPagerIntervalHasAnEffect(options);
         final boolean selectOnSnapHasAnEffect = PlaygroundRules.selectOnSnapHasAnEffect(options);
         final boolean selectWhileScrollingHasAnEffect =
@@ -157,6 +162,7 @@ final class PlaygroundForm {
         mScrollWithinContent.setOnCheckedChangeListener(refreshOnCheck);
         mReverseLayout.setOnCheckedChangeListener(refreshOnCheck);
         mStackFromEnd.setOnCheckedChangeListener(refreshOnCheck);
+        mUseLogicalDirection.setOnCheckedChangeListener(refreshOnCheck);
         mCircularScroll.setOnCheckedChangeListener(refreshOnCheck);
         mViewPager.setOnCheckedChangeListener(refreshOnCheck);
         mViewPagerInterval.setOnCheckedChangeListener(refreshOnGroupCheck);

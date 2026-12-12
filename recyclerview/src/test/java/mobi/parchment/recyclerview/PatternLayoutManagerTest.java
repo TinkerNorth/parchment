@@ -60,6 +60,26 @@ public final class PatternLayoutManagerTest {
     private PatternLayoutManager mLayout;
 
     @Test
+    public void aLiveHorizontalDirectionChangeInterruptsAnOldRequestAndAllowsANewArrival() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        mRows.mCount = 80;
+        mLayout = single(false);
+        mLayout.setUseLogicalDirection(true);
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        mount(false);
+        final List<String> receipts = new ArrayList<>();
+        requestCompletion(48, receipts, "initial");
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mView.requestLayout();
+        layout(false);
+        requestCompletion(35, receipts, "rtl");
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        assertThat(mLayout.findViewByPosition(35)).isNotNull();
+        assertThat(receipts).containsExactly("initial INTERRUPTED", "rtl COMPLETED");
+    }
+
+    @Test
     public void reversingInterruptsOneRequestAndReportsARealArrivalInTheNewOrder() {
         mRows.mCount = 80;
         setup(true);
@@ -329,6 +349,30 @@ public final class PatternLayoutManagerTest {
         mView.smoothScrollToPosition(pos);
         mView.stopScroll();
         assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_IDLE);
+    }
+
+    @Test
+    public void logicalHorizontalPatternRetainsItsAnchorAndFollowsRtlAtRuntime() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        mLayout = single(false);
+        mLayout.setUseLogicalDirection(true);
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        mount(false);
+        mView.scrollToPosition(14);
+        layout(false);
+        mView.scrollBy(27, 0);
+        assertThat(mLayout.findViewByPosition(14).getLeft()).isEqualTo(5 - 27);
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mView.requestLayout();
+        layout(false);
+        assertThat(mLayout.findViewByPosition(14).getRight()).isEqualTo(205 + 27);
+        assertThat(mLayout.computeScrollVectorForPosition(15).x).isEqualTo(-1);
+        mView.scrollBy(-20, 0);
+        assertThat(mLayout.findViewByPosition(14).getRight()).isEqualTo(205 + 47);
+        mLayout.setReverseLayout(true);
+        layout(false);
+        assertThat(mLayout.findViewByPosition(0).getLeft()).isEqualTo(5);
     }
 
     @Test

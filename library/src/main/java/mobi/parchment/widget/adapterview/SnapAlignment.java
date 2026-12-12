@@ -9,7 +9,7 @@ import mobi.parchment.widget.adapterview.snapposition.ScrollWithinContentSnapPos
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionSelector;
 
-/** A physical reading line for a list cell, grid row or pattern group. */
+/** A reading line for a list cell, grid row or pattern group. */
 public final class SnapAlignment {
     private final double mViewportFraction;
     private final double mCellFraction;
@@ -22,9 +22,10 @@ public final class SnapAlignment {
 
     /**
      * Fractions must be between zero and one inclusive. A positive offset moves the cell toward the
-     * physical bottom or right. The difference between the two fractional distances is truncated
-     * toward zero before applying the offset. At least one pixel of a nonempty cell stays inside a
-     * nonempty viewport.
+     * bottom or right. On an opted-in horizontal RTL host, fractions and positive offsets run from
+     * right to left. The difference between the two fractional distances is truncated toward zero
+     * before applying the offset. At least one pixel of a nonempty cell stays inside a nonempty
+     * viewport.
      */
     public SnapAlignment(
             final double viewportFraction, final double cellFraction, final int offsetPx) {
@@ -107,7 +108,7 @@ public final class SnapAlignment {
             return axis.getViewStart(outgoing)
                     + (int)
                             (sizeDifference
-                                    * (axis.reversed()
+                                    * (axis.reversedFromReadingLine()
                                             ? 1 - mAlignment.mCellFraction
                                             : mAlignment.mCellFraction));
         }
@@ -117,7 +118,7 @@ public final class SnapAlignment {
                 final LayoutManager<C> layout, final int size, final int extent, final Move move) {
             final long physical = mAlignment.start(size, extent);
             final long logical =
-                    layout.getScrollDirectionManager().reversed()
+                    layout.getScrollDirectionManager().reversedFromReadingLine()
                             ? size - extent - physical
                             : physical;
             return layout.getStartSizePadding() + (int) logical;
