@@ -161,11 +161,36 @@ public final class PatternLayoutManagerTest {
         }
     }
 
+    @Test
+    public void movingTheManagerReportsTheNewHostEvenWhenItsCommittedViewportMatches() {
+        mRows.mCount = 100;
+        setup(true);
+        final Viewports reader = new Viewports();
+        mLayout.addOnViewportChangedListener(reader);
+        ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+        final ViewportState before = reader.latest();
+        assertThat(reader.mHost).isSameAs(mView);
+        assertThat(before.getItemCount()).isEqualTo(100);
+
+        mView.setLayoutManager(null);
+        final RecyclerView replacement = new RecyclerView(mActivity);
+        mActivity.setContentView(replacement);
+        replacement.setPadding(5, 3, 7, 9);
+        replacement.setItemAnimator(null);
+        replacement.setLayoutManager(mLayout);
+        replacement.setAdapter(mRows);
+        ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS);
+        assertThat(reader.latest()).isEqualTo(before);
+        assertThat(reader.mHost).isSameAs(replacement);
+    }
+
     private static final class Viewports implements OnViewportChangedListener {
+        private View mHost;
         private final List<ViewportState> mValues = new ArrayList<>();
 
         @Override
         public void onViewportChanged(final View host, final ViewportState value) {
+            mHost = host;
             mValues.add(value);
         }
 
