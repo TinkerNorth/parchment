@@ -169,6 +169,96 @@ public final class MediaForecastTest {
         assertThat(listener.mRequests).isEqualTo(1);
     }
 
+    @Test
+    public void replacingTheAdapterFromARequestDoesNotIssueTheOldSecondTarget() {
+        final ReplaceAdapter listener = new ReplaceAdapter(mList, true);
+        mList.observeUpcomingMedia(listener);
+        idle();
+        assertThat(listener.mRequests).hasSize(1);
+        assertThat(listener.mEvents.mLive).isEmpty();
+        assertThat(listener.mEvents.mCancelled).containsExactlyElementsOf(listener.mRequests);
+    }
+
+    @Test
+    public void replacingTheAdapterFromACancellationDoesNotIssueTheOldNextTargets() {
+        final ReplaceAdapter listener = new ReplaceAdapter(mList, false);
+        mList.observeUpcomingMedia(listener);
+        idle();
+        assertThat(listener.mRequests).hasSize(2);
+        mList.scrollByPixels(240);
+        idle();
+        assertThat(listener.mRequests).hasSize(2);
+        assertThat(listener.mEvents.mLive).isEmpty();
+        assertThat(listener.mEvents.mCancelled)
+                .containsExactlyInAnyOrderElementsOf(listener.mRequests);
+    }
+
+    @Test
+    public void observingFromADetachCancellationWaitsForTheNextAttachment() {
+        final SubscribeOnCancel listener = new SubscribeOnCancel(mList);
+        final MediaForecastSubscription first = mList.observeUpcomingMedia(listener);
+        idle();
+        final FrameLayout root = (FrameLayout) mList.getParent();
+        root.removeView(mList);
+        idle();
+        assertThat(listener.mNext).isNotNull();
+        assertThat(listener.mEvents.mLive).isEmpty();
+        assertThat(listener.mEvents.mCancelled).isEmpty();
+        root.addView(mList);
+        idle();
+        assertThat(listener.mEvents.mLive).hasSize(2);
+        final List<MediaTarget> targets = new ArrayList<>(listener.mEvents.mLive);
+        root.removeView(mList);
+        idle();
+        assertThat(listener.mEvents.mLive).isEmpty();
+        assertThat(listener.mEvents.mCancelled).containsExactlyInAnyOrderElementsOf(targets);
+        listener.mNext.close();
+        first.close();
+    }
+
+    private static final class SubscribeOnCancel implements OnUpcomingMediaListener {
+        private final SettleListView mList;
+        private final Events mEvents = new Events();
+        private MediaForecastSubscription mNext;
+
+        SubscribeOnCancel(final SettleListView list) {
+            mList = list;
+        }
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {}
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            if (mNext == null) mNext = mList.observeUpcomingMedia(mEvents);
+        }
+    }
+
+    private static final class ReplaceAdapter implements OnUpcomingMediaListener {
+        private final SettleListView mList;
+        private final boolean mOnRequest;
+        private final Events mEvents = new Events();
+        private final List<MediaTarget> mRequests = new ArrayList<>();
+
+        ReplaceAdapter(final SettleListView list, final boolean onRequest) {
+            mList = list;
+            mOnRequest = onRequest;
+        }
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {
+            mEvents.onMediaRequested(target);
+            mRequests.add(target);
+            if (mOnRequest && mRequests.size() == 1) mList.setAdapter(null);
+        }
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            mEvents.onMediaCancelled(target);
+            if (!mOnRequest && mEvents.mCancelled.size() == 1) mList.setAdapter(null);
+        }
+    }
+
     private static final class CloseFirst implements OnUpcomingMediaListener {
         private MediaForecastSubscription mWatch;
         private MediaTarget mFirst;

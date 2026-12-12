@@ -49,22 +49,22 @@ public final class MediaForecastSubscription implements AutoCloseable {
         mSource = source;
         mListener = listener;
         host.addOnAttachStateChangeListener(mWatch);
-        if (host.isAttachedToWindow()) attach();
+        if (host.isAttachedToWindow()) changed(0);
     }
 
     private void attach() {
         mTree = mHost.getViewTreeObserver();
         mTree.addOnGlobalLayoutListener(mWatch);
         mSource.start(this);
-        changed(0);
     }
 
     private void detach() {
         mRevision++;
-        if (mTree != null && mTree.isAlive()) mTree.removeOnGlobalLayoutListener(mWatch);
-        mTree = null;
         mMain.removeCallbacks(mWatch);
         mQueued = false;
+        if (mTree == null) return;
+        if (mTree.isAlive()) mTree.removeOnGlobalLayoutListener(mWatch);
+        mTree = null;
         mSource.stop();
         mAdapter = null;
         cancelAll();
@@ -85,7 +85,7 @@ public final class MediaForecastSubscription implements AutoCloseable {
     public void changed(final int physicalDirection) {
         mRevision++;
         if (physicalDirection != 0) mDirection = physicalDirection > 0 ? 1 : -1;
-        if (mQueued || mTree == null) return;
+        if (mQueued || mHost == null) return;
         mQueued = true;
         mMain.post(mWatch);
     }
@@ -105,34 +105,54 @@ public final class MediaForecastSubscription implements AutoCloseable {
 
     private void update() {
         mQueued = false;
-        if (mTree == null) return;
+        if (mHost == null || !mHost.isAttachedToWindow()) return;
+        final Source source = mSource;
         final long revision = mRevision;
-        final Object adapter = mSource.adapter();
+        if (mTree == null) attach();
+        collect(revision, source.adapter());
+    }
+
+    private void collect(final long revision, final Object adapter) {
+        if (revision != mRevision) return;
         if (mAdapter != adapter) {
             mAdapter = adapter;
-            cancelAll();
+            if (!mActive.isEmpty()) {
+                changed(0);
+                cancelAll();
+                return;
+            }
         }
-        if (revision != mRevision) return;
         mNext.clear();
         if (adapter != null && !mSource.collect(mDirection, this)) mNext.clear();
+        publishNext(revision);
+    }
+
+    private void publishNext(final long revision) {
         if (revision != mRevision) return;
         for (int i = mActive.size() - 1; i >= 0; i--) {
-            if (!mNext.contains(mActive.get(i))) mListener.onMediaCancelled(mActive.remove(i));
-            if (revision != mRevision) return;
+            if (!mNext.contains(mActive.get(i))) {
+                final MediaTarget target = mActive.remove(i);
+                changed(0);
+                mListener.onMediaCancelled(target);
+                return;
+            }
         }
         for (final MediaTarget next : mNext) {
-            if (mActive.contains(next)) continue;
-            mActive.add(next);
-            mListener.onMediaRequested(next);
-            if (revision != mRevision) return;
+            if (!mActive.contains(next)) {
+                mActive.add(next);
+                changed(0);
+                mListener.onMediaRequested(next);
+                return;
+            }
         }
     }
 
     private void cancelAll() {
-        while (!mActive.isEmpty()) {
-            final MediaTarget previous = mActive.remove(mActive.size() - 1);
-            mListener.onMediaCancelled(previous);
-        }
+        if (mActive.isEmpty()) return;
+        final OnUpcomingMediaListener listener = mListener;
+        final ArrayList<MediaTarget> cancelled = new ArrayList<>(mActive);
+        mActive.clear();
+        for (int i = cancelled.size() - 1; i >= 0; i--) listener.onMediaCancelled(cancelled.get(i));
     }
 
     private static final class Watch
@@ -152,7 +172,7 @@ public final class MediaForecastSubscription implements AutoCloseable {
 
         @Override
         public void onViewAttachedToWindow(final View view) {
-            mOwner.attach();
+            mOwner.changed(0);
         }
 
         @Override
