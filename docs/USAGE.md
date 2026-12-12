@@ -592,6 +592,21 @@ open **Go to print** and choose **Reveal now**. A RecyclerView already exposes
 its own `scrollToPosition`; the optional pattern layout manager places the
 requested tile at the leading edge within the available scroll range.
 
+### Completion for an animated request
+
+Pass a `ScrollCompletion` to `view.smoothScrollToPosition(position, completion)` to observe the fate of that request. The method returns `true` for an accepted request, including an item already aligned. An accepted request delivers exactly one callback on the main looper after its outcome is known. A rejected request returns `false` and delivers no callback. Implement `onFinished(ScrollCompletion.Outcome outcome)` in a named listener.
+
+| Outcome | When it is reported |
+| --- | --- |
+| `COMPLETED` | The seek reached its resting position, including a constrained finite edge. |
+| `INTERRUPTED` | Touch, an explicit stop, detachment or adapter replacement interrupted the seek. |
+| `REPLACED` | A newer scroll command took ownership. |
+| `TARGET_REMOVED` | The adapter removed the target before the request could arrive. |
+
+A listener may issue a new request from its callback. Granular edits remap a requested position. A full adapter refresh retains its numerical position if that position still exists. Lists, grids and patterned native collections also accept a completion listener on `smoothScrollToItemId(id, alignment, completion)`. The stable-ID overload follows the same item through a full reorder. Its rejected lookup leaves an existing request active. A request belongs to its live host and callback.
+
+The **Go to print** dialog shows the outcome for the most recent animated request. On the optional patterned RecyclerView bridge, call `layout.smoothScrollToPosition(position, completion)`. Its arrival accounts for the final deceleration after AndroidX has found the tile. [Patterned RecyclerView](../recyclerview/README.md)
+
 ### Pixel movement and exact offsets
 
 On a native collection, `scrollByPixels(distance)` returns the signed distance consumed immediately. Positive values reveal content farther down or to the right. A finite edge can consume part of the request, or zero. A zero request leaves ongoing motion alone. Call `stopScroll()` to stop a drag, fling, animated seek or pending placement at the current viewport. The next gesture or request can start new motion.
