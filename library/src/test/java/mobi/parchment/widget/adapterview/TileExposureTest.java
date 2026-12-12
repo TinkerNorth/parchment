@@ -214,6 +214,67 @@ public final class TileExposureTest {
         assertThat(reader.mEntries).isEqualTo(1);
     }
 
+    @Test
+    public void closingFromAnEarlierDetachListenerDiscardsTheExitAndStopsObservation() {
+        final ViewGroup parent = (ViewGroup) mList.getParent();
+        final CloseOnWindowChange observer = new CloseOnWindowChange(mList);
+        frame();
+        assertThat(observer.mEvents.positions()).containsExactly(0);
+
+        parent.removeView(mList);
+        parent.addView(mList);
+        frame();
+        wheel(110);
+        frame();
+        assertThat(observer.mEvents.positions()).containsExactly(0);
+        assertThat(observer.mEvents.mExited).isEmpty();
+    }
+
+    @Test
+    public void closingFromAnEarlierAttachListenerLeavesOtherObserversActive() {
+        final ViewGroup parent = (ViewGroup) mList.getParent();
+        parent.removeView(mList);
+        final CloseOnWindowChange observer = new CloseOnWindowChange(mList);
+        final Events active = new Events();
+        mList.observeTileExposure(.5, 0, active);
+        parent.addView(mList);
+        frame();
+        assertThat(observer.mEvents.mEntered).isEmpty();
+        assertThat(active.positions()).containsExactly(0);
+
+        parent.removeView(mList);
+        parent.addView(mList);
+        frame();
+        assertThat(observer.mEvents.mEntered).isEmpty();
+        assertThat(active.mExited).hasSize(1);
+        assertThat(active.positions()).containsExactly(0, 0);
+    }
+
+    private static final class CloseOnWindowChange implements View.OnAttachStateChangeListener {
+        private final Events mEvents = new Events();
+        private final TileExposureSubscription mSubscription;
+
+        CloseOnWindowChange(final SettleListView list) {
+            list.addOnAttachStateChangeListener(this);
+            mSubscription = list.observeTileExposure(.5, 0, mEvents);
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {
+            close(view);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            close(view);
+        }
+
+        private void close(final View view) {
+            view.removeOnAttachStateChangeListener(this);
+            mSubscription.close();
+        }
+    }
+
     private static final class Closing implements OnTileExposureListener {
         private TileExposureSubscription mWatch;
         private int mEntries;

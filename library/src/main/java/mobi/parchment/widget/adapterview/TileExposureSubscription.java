@@ -246,12 +246,12 @@ public final class TileExposureSubscription implements AutoCloseable {
 
         @Override
         public void onViewAttachedToWindow(final View host) {
-            mOwner.attach();
+            if (mOwner.mHost == host) mOwner.attach();
         }
 
         @Override
         public void onViewDetachedFromWindow(final View host) {
-            mOwner.detach();
+            if (mOwner.mHost == host) mOwner.detach();
         }
     }
 
