@@ -18,6 +18,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewStub;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -130,6 +131,10 @@ public final class DemoActivity extends Activity {
                                     adapter.getCount()));
         }
         view.setAdapter(adapter);
+        if (preset == Preset.pixelControls) {
+            final ViewStub stub = findViewById(R.id.demo_pixel_controls);
+            new PixelScrollControls(view, stub.inflate(), findViewById(R.id.demo_motion));
+        }
         if (mChapterPrints != null) {
             mChapterPrints.bindEditor(findViewById(R.id.demo_edit_chapter), status);
         }

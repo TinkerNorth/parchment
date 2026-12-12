@@ -9,6 +9,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
@@ -41,6 +42,26 @@ public final class RuntimeLayoutTest {
     private Photos mPhotos;
     private View mOutside;
     private boolean mVertical;
+
+    @Test
+    public void anIndexedOffsetAroundReflowUsesTheNewPatternGeometry() {
+        for (final boolean placementFirst : new boolean[] {true, false}) {
+            mount(true, false, true);
+            positionAndFocus();
+            if (placementFirst) mLayout.scrollToPositionWithOffset(65, -13);
+            change(mosaic());
+            if (!placementFirst) mLayout.scrollToPositionWithOffset(65, -13);
+            final Parcelable pending = mLayout.onSaveInstanceState();
+            size(120, 180);
+            assertThat(edge(65)).isEqualTo(-13);
+
+            mount(true, false, true);
+            change(mosaic());
+            mLayout.onRestoreInstanceState(pending);
+            size(120, 180);
+            assertThat(edge(65)).isEqualTo(-13);
+        }
+    }
 
     @Test
     public void rowsGridAndMosaicRetainTheFocusedControlAtItsActualTileEdge() {

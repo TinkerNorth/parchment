@@ -132,6 +132,59 @@ public final class PatternLayoutManagerTest {
     }
 
     @Test
+    public void verticalIndexedOffsetKeepsExactLongsAndUsesNormalRecyclerViewScrollBy() {
+        checkIndexedOffset(true);
+    }
+
+    @Test
+    public void horizontalIndexedOffsetKeepsExactLongsAndUsesNormalRecyclerViewScrollBy() {
+        checkIndexedOffset(false);
+    }
+
+    @Test
+    public void pendingIndexedOffsetSurvivesRecreationBeforeTheFirstPlacement() {
+        mRows.mCount = 80;
+        setup(true);
+        mLayout.scrollToPositionWithOffset(37, -19);
+        final android.os.Parcelable pending = mLayout.onSaveInstanceState();
+        mLayout = manager(true);
+        mView.setLayoutManager(mLayout);
+        mLayout.onRestoreInstanceState(pending);
+        layout(true);
+        assertThat(mLayout.findViewByPosition(37).getTop()).isEqualTo(3 - 19);
+    }
+
+    private void checkIndexedOffset(final boolean vertical) {
+        mRows.mCount = 99000001;
+        final GridPatternItemDefinition square = new GridPatternItemDefinition(0, 0, 1, 1);
+        final GridPatternGroupDefinition group =
+                new GridPatternGroupDefinition(vertical, Collections.singletonList(square));
+        mLayout =
+                new PatternLayoutManager(
+                        vertical ? RecyclerView.VERTICAL : RecyclerView.HORIZONTAL,
+                        4,
+                        1f,
+                        Collections.singletonList(group));
+        mount(vertical);
+        final int pos = 41000000;
+        mLayout.scrollToPositionWithOffset(pos, -13);
+        layout(vertical);
+        final View tile = mLayout.findViewByPosition(pos);
+        assertThat(vertical ? tile.getTop() : tile.getLeft()).isEqualTo((vertical ? 3 : 5) - 13);
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo((long) pos * 104 + 13);
+        mView.scrollBy(vertical ? 0 : 19, vertical ? 19 : 0);
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo((long) pos * 104 + 32);
+        mLayout.scrollToPositionWithOffset(mRows.mCount - 1, -99);
+        layout(vertical);
+        final long end = mLayout.getScrollOffsetPixels();
+        mView.scrollBy(vertical ? 0 : 123, vertical ? 123 : 0);
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo(end);
+        mView.smoothScrollToPosition(pos);
+        mView.stopScroll();
+        assertThat(mView.getScrollState()).isEqualTo(RecyclerView.SCROLL_STATE_IDLE);
+    }
+
+    @Test
     public void attachedSnapHelperTracksRealFlingsWithoutRecordingQueriesAsActions() {
         mRows.mCount = 45;
         setup(true);
