@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -75,12 +76,137 @@ public final class ViewportObserversInstrumentedTest {
         assertEquals(0, fixture.mMedia.mLast.getScrollOffsetPixels());
     }
 
+    @Test
+    public void theForecastMatchesTheNextRealHolderAndReleasesItsSpeculativeRequest() {
+        checkForecast(RecyclerView.VERTICAL, false);
+    }
+
+    @Test
+    public void aReversedForecastMatchesTheNextRealHolderAndReleasesItsSpeculativeRequest() {
+        checkForecast(RecyclerView.VERTICAL, true);
+    }
+
+    @Test
+    public void anRtlForecastMatchesTheHolderEnteringFromTheLeft() {
+        checkForecast(RecyclerView.HORIZONTAL, false);
+    }
+
+    @Test
+    public void aReversedRtlForecastMatchesTheHolderEnteringFromTheRight() {
+        checkForecast(RecyclerView.HORIZONTAL, true);
+    }
+
+    private void checkForecast(final int orientation, final boolean reverse) {
+        final PatternFixture gallery = new PatternFixture(orientation, reverse);
+        mActivity.getScenario().onActivity(gallery);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final Forecast forecast = new Forecast(gallery);
+        mActivity.getScenario().onActivity(forecast);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final MediaTarget first = forecast.mRequested.get(0);
+        assertEquals(Long.MIN_VALUE + first.getPosition(), first.getItemId());
+        mActivity.getScenario().onActivity(new RevealForecast(gallery, first));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertTrue(forecast.mCancelled.contains(first));
+        mActivity.getScenario().onActivity(new EndForecast(forecast));
+        assertEquals(forecast.mRequested.size(), forecast.mCancelled.size());
+    }
+
+    private static final class Forecast
+            implements ActivityScenario.ActivityAction<HarnessActivity>, OnUpcomingMediaListener {
+        private final PatternFixture mGallery;
+        private final java.util.List<MediaTarget> mRequested = new java.util.ArrayList<>();
+        private final java.util.List<MediaTarget> mCancelled = new java.util.ArrayList<>();
+        private MediaForecastSubscription mWatch;
+
+        Forecast(final PatternFixture gallery) {
+            mGallery = gallery;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mWatch =
+                    mobi.parchment.widget.adapterview.gridpatternview.RecyclerUpcomingMedia.observe(
+                            mGallery.mList, this);
+        }
+
+        @Override
+        public void onMediaRequested(final MediaTarget target) {
+            mRequested.add(target);
+        }
+
+        @Override
+        public void onMediaCancelled(final MediaTarget target) {
+            mCancelled.add(target);
+        }
+    }
+
+    private static final class RevealForecast
+            implements ActivityScenario.ActivityAction<HarnessActivity> {
+        private static final int SCROLL_PIXELS = 145;
+        private final PatternFixture mGallery;
+        private final MediaTarget mTarget;
+
+        RevealForecast(final PatternFixture gallery, final MediaTarget target) {
+            mGallery = gallery;
+            mTarget = target;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            assertTrue(mGallery.mLayout.findViewByPosition(mTarget.getPosition()) == null);
+            final boolean horizontalRtl = mGallery.mOrientation == RecyclerView.HORIZONTAL;
+            if (horizontalRtl) {
+                mGallery.mList.scrollBy(mGallery.mReverse ? SCROLL_PIXELS : -SCROLL_PIXELS, 0);
+            } else {
+                mGallery.mList.scrollBy(0, mGallery.mReverse ? -SCROLL_PIXELS : SCROLL_PIXELS);
+            }
+            final View row = mGallery.mLayout.findViewByPosition(mTarget.getPosition());
+            assertNotNull("The predicted row must be attached after scrolling", row);
+            if (horizontalRtl) {
+                if (mGallery.mReverse) {
+                    assertEquals(mGallery.mList.getWidth() - SCROLL_PIXELS, row.getLeft());
+                } else {
+                    assertEquals(SCROLL_PIXELS, row.getRight());
+                }
+            }
+            assertEquals(mTarget.getItemId(), mGallery.mList.getChildViewHolder(row).getItemId());
+            assertEquals(mTarget.getWidthPixels(), row.getWidth());
+            assertEquals(mTarget.getHeightPixels(), row.getHeight());
+        }
+    }
+
+    private static final class EndForecast
+            implements ActivityScenario.ActivityAction<HarnessActivity> {
+        private final Forecast mForecast;
+
+        EndForecast(final Forecast forecast) {
+            mForecast = forecast;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mForecast.mWatch.close();
+        }
+    }
+
     private static final class PatternFixture
             implements ActivityScenario.ActivityAction<HarnessActivity> {
         private final Watch mToolbar = new Watch();
         private final Watch mMedia = new Watch();
         private RecyclerView mList;
         private PatternLayoutManager mLayout;
+        private final int mOrientation;
+        private final boolean mReverse;
+
+        PatternFixture() {
+            this(RecyclerView.VERTICAL, false);
+        }
+
+        PatternFixture(final int orientation, final boolean reverse) {
+            mOrientation = orientation;
+            mReverse = reverse;
+        }
 
         @Override
         public void perform(final HarnessActivity activity) {
@@ -88,11 +214,15 @@ public final class ViewportObserversInstrumentedTest {
             final GridPatternGroupDefinition group =
                     new GridPatternGroupDefinition(true, Collections.singletonList(tile));
             mLayout =
-                    new PatternLayoutManager(
-                            RecyclerView.VERTICAL, 0, 1f, Collections.singletonList(group));
+                    new PatternLayoutManager(mOrientation, 0, 1f, Collections.singletonList(group));
+            mLayout.setReverseLayout(mReverse);
             mLayout.addOnViewportChangedListener(mToolbar);
             mLayout.addOnViewportChangedListener(mMedia);
             mList = new RecyclerView(activity);
+            if (mOrientation == RecyclerView.HORIZONTAL) {
+                mList.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                mLayout.setUseLogicalDirection(true);
+            }
             mList.setLayoutManager(mLayout);
             mList.setAdapter(new Rows());
             activity.content().addView(mList, new FrameLayout.LayoutParams(300, 300));
@@ -115,6 +245,15 @@ public final class ViewportObserversInstrumentedTest {
     }
 
     private static final class Rows extends RecyclerView.Adapter<Holder> {
+        Rows() {
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return Long.MIN_VALUE + position;
+        }
+
         @Override
         public int getItemCount() {
             return 80;

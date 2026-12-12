@@ -675,6 +675,30 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || mLayoutVersion != mRequestedVersion
                 || (mLookup != null && sectionDataPending())
                 || mPendingPosition != RecyclerView.NO_POSITION) return;
+        adjacentPositions(distance, registry);
+    }
+
+    boolean mediaPositions(
+            final RecyclerView host, final int direction, final LayoutPrefetchRegistry registry) {
+        if (mHost.get() != host
+                || host.hasPendingAdapterUpdates()
+                || host.isLayoutRequested()
+                || host.isComputingLayout()
+                || mCount == 0
+                || mPixels == null
+                || mLayoutVersion != mRequestedVersion
+                || mPendingPosition != RecyclerView.NO_POSITION
+                || (mLookup != null && sectionDataPending())) return false;
+        adjacentPositions(direction == 0 ? orderSign() : direction, registry);
+        return true;
+    }
+
+    PatternGeometry.Tile mediaTile(final int position) {
+        final int group = mLayoutIndex.groupForPosition(position);
+        return geometry(group).tile(position - mLayoutIndex.first(group));
+    }
+
+    private void adjacentPositions(final int distance, final LayoutPrefetchRegistry registry) {
         final int size = viewport();
         final boolean forward = mReverseLayout ? distance < 0 : distance > 0;
         final long edge = forward ? mOffset + size : mOffset;

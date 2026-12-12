@@ -18,6 +18,7 @@ import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
+import com.bumptech.glide.request.target.Target;
 import mobi.parchment.sample.R;
 
 public final class CoastImage extends ImageView {
@@ -140,30 +141,54 @@ public final class CoastImage extends ImageView {
 
     private void requestArtwork(final int width, final int height) {
         if (mArtwork == 0 || !isAttachedToWindow() || width <= 0 || height <= 0) return;
-        final Size size = sourceSize(mArtwork);
-        final int fit =
-                Math.min(
-                        size.getWidth() / (int) Math.ceil(width * mFraming.mZoom),
-                        size.getHeight() / (int) Math.ceil(height * mFraming.mZoom));
-        final int sample = Math.max(1, Integer.highestOneBit(fit));
+        final int sample = decodeSample(mArtwork, mFraming, width, height);
         if (mRequestedArtwork == mArtwork && mRequestedSample <= sample) return;
         mRequestedArtwork = mArtwork;
         mRequestedSample = sample;
         if (mRequests == null) mRequests = Glide.with(this);
+        artworkRequest(getContext(), mRequests, mArtwork, sample, mPlaceholder).into(this);
+    }
+
+    static Target<Bitmap> preload(
+            final Context context,
+            final RequestManager requests,
+            final int artwork,
+            final int crop,
+            final int width,
+            final int height) {
+        final int sample = decodeSample(artwork, STANDARD[crop], width, height);
+        return artworkRequest(context, requests, artwork, sample, null).preload();
+    }
+
+    private static int decodeSample(
+            final int artwork, final Framing framing, final int width, final int height) {
+        final Size size = sourceSize(artwork);
+        final int fit =
+                Math.min(
+                        size.getWidth() / (int) Math.ceil(width * framing.mZoom),
+                        size.getHeight() / (int) Math.ceil(height * framing.mZoom));
+        return Math.max(1, Integer.highestOneBit(fit));
+    }
+
+    private static RequestBuilder<Bitmap> artworkRequest(
+            final Context context,
+            final RequestManager requests,
+            final int artwork,
+            final int sample,
+            final Drawable placeholder) {
+        final Size size = sourceSize(artwork);
         final RequestBuilder<Bitmap> request =
-                mRequests
-                        .asBitmap()
-                        .placeholder(mPlaceholder)
+                requests.asBitmap()
+                        .placeholder(placeholder)
                         .override(size.getWidth() / sample, size.getHeight() / sample)
                         .downsample(DownsampleStrategy.AT_LEAST)
                         .dontTransform()
                         .diskCacheStrategy(DiskCacheStrategy.NONE);
-        final Object model = ArtworkSource.model(getContext(), mArtwork);
         if (ArtworkSource.isHosted()) {
-            final RequestBuilder<Bitmap> bundled = request.clone().load(mArtwork);
+            final RequestBuilder<Bitmap> bundled = request.clone().load(artwork);
             request.diskCacheStrategy(DiskCacheStrategy.DATA).error(bundled);
         }
-        request.load(model).into(this);
+        return request.load(ArtworkSource.model(context, artwork));
     }
 
     @Override

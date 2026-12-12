@@ -8,7 +8,7 @@
     <dimen name="playground_cell_spacing_none">0dp</dimen>
     <dimen name="playground_cell_spacing_small">8dp</dimen>
     <dimen name="playground_min_lane_size">120dp</dimen>
-    <dimen name="justified_print_row_height">120dp</dimen>
+    <dimen name="justified_print_row_height">180dp</dimen>
     <dimen name="playground_cell_spacing_large">20dp</dimen>
     <item name="playground_ratio_square" format="float" type="dimen">1.0</item>
     <item name="playground_ratio_golden" format="float" type="dimen">1.618</item>
