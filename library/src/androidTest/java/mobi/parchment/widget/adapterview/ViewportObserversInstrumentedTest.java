@@ -136,6 +136,7 @@ public final class ViewportObserversInstrumentedTest {
             assertTrue(mGallery.mLayout.findViewByPosition(mTarget.getPosition()) == null);
             mGallery.mList.scrollBy(0, 145);
             final View row = mGallery.mLayout.findViewByPosition(mTarget.getPosition());
+            assertEquals(mTarget.getItemId(), mGallery.mList.getChildViewHolder(row).getItemId());
             assertEquals(mTarget.getWidthPixels(), row.getWidth());
             assertEquals(mTarget.getHeightPixels(), row.getHeight());
         }
