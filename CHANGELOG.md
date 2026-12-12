@@ -9,6 +9,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
+- Native collections and the AndroidX patterned host can align a keyboard-focused button or card on a padded reading line. **Coastal shelves** centers its active control on keyboard re-entry.
+
 - Native collections and the patterned AndroidX layout manager can report one terminal outcome for each accepted animated scroll. The sample’s **Go to print** action displays the result of its request.
 
 - Native collections can reveal an offscreen item on the next layout with `scrollToPosition`. The **Go to print** dialog offers **Reveal now** alongside animated scrolling.

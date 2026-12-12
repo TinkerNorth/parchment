@@ -540,8 +540,15 @@ public class MenuNavigationTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
         assertThat(second.getFirstVisiblePosition()).isZero();
         final View savedNote = first.getChildAt(0).findViewById(R.id.coastal_note);
+        final long printId = first.getItemIdAtPosition(first.getPositionForView(savedNote));
         assertThat(savedNote.requestFocusFromTouch()).isTrue();
-        shadowOf(Looper.getMainLooper()).idle();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64));
+        final android.graphics.Rect noteBounds = new android.graphics.Rect();
+        savedNote.getDrawingRect(noteBounds);
+        first.offsetDescendantRectToMyCoords(savedNote, noteBounds);
+        final int keyline =
+                (first.getPaddingLeft() + first.getWidth() - first.getPaddingRight()) / 2;
+        assertThat(Math.abs(noteBounds.centerX() - keyline)).isLessThanOrEqualTo(1);
         final int leading = first.getFirstVisiblePosition();
         final int left = first.getChildAt(0).getLeft();
         assertThat(leading).isGreaterThan(0);
@@ -549,11 +556,14 @@ public class MenuNavigationTest {
         final ListView<?> restored = screen.get().findViewById(R.id.parchment_view);
         assertThat(restored.getWidth()).isEqualTo(outer.getWidth());
         final ListView<?> returning = innerShelf(restored.getChildAt(0));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64));
         assertThat(returning.getFirstVisiblePosition()).isEqualTo(leading);
         assertThat(returning.getChildAt(0).getLeft()).isEqualTo(left);
-        final View restoredNote = returning.getChildAt(0).findViewById(R.id.coastal_note);
         assertThat(returning.requestFocus(View.FOCUS_FORWARD)).isTrue();
-        assertThat(returning.findFocus()).isSameAs(restoredNote);
+        final View restoredNote = returning.findFocus();
+        assertThat(restoredNote.getId()).isEqualTo(R.id.coastal_note);
+        assertThat(returning.getItemIdAtPosition(returning.getPositionForView(restoredNote)))
+                .isEqualTo(printId);
         assertThat(innerShelf(restored.getChildAt(1)).getFirstVisiblePosition()).isZero();
         assertThat(showXml(screen.get())).contains("ShelfStateStore");
     }

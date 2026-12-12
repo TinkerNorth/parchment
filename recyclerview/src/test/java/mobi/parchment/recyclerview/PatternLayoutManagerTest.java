@@ -60,6 +60,41 @@ public final class PatternLayoutManagerTest {
     private PatternLayoutManager mLayout;
 
     @Test
+    public void tvLineFollowsTheFocusedButtonInsideAHorizontalPattern() {
+        mLayout = single(false);
+        mount(false, new FocusButtons());
+        mView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(212, 112));
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        mLayout.scrollToPositionWithOffset(12, 0);
+        ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS);
+        final View focused = mLayout.findViewByPosition(12).findViewById(321);
+        assertThat(focused.requestFocusFromTouch()).isTrue();
+        mLayout.setFocusAlignment(new mobi.parchment.widget.adapterview.SnapAlignment(.5, .5, 4));
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        final android.graphics.Rect bounds = new android.graphics.Rect();
+        focused.getDrawingRect(bounds);
+        mView.offsetDescendantRectToMyCoords(focused, bounds);
+        assertThat(bounds.left).isEqualTo(5 + 100 - 10 + 4);
+        assertThat(mView.findFocus()).isSameAs(focused);
+    }
+
+    private static final class FocusButtons extends Rows {
+        @Override
+        public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
+            final android.widget.FrameLayout row =
+                    new android.widget.FrameLayout(parent.getContext());
+            final android.widget.Button button = new android.widget.Button(parent.getContext());
+            button.setId(321);
+            button.setFocusableInTouchMode(true);
+            final android.widget.FrameLayout.LayoutParams placement =
+                    new android.widget.FrameLayout.LayoutParams(20, 40);
+            placement.leftMargin = 67;
+            row.addView(button, placement);
+            return new Holder(row);
+        }
+    }
+
+    @Test
     public void aLiveHorizontalDirectionChangeInterruptsAnOldRequestAndAllowsANewArrival() {
         mActivity.getApplicationInfo().flags |=
                 android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
@@ -768,6 +803,30 @@ public final class PatternLayoutManagerTest {
             assertThat(mLayout.findViewByPosition(0)).isNotNull();
             assertThat(advertises(previous)).isFalse();
         }
+    }
+
+    @Test
+    public void anExplicitChapterMoveRetainsItsHeadingAfterPendingKeyboardAlignment() {
+        final HeadingRows first = new HeadingRows(9);
+        final HeadingRows second = new HeadingRows(9);
+        final RecordingLookup lookup =
+                new RecordingLookup(SectionLayout.grid(2).withPinnedHeader(48));
+        mountPinned(true, new ConcatAdapter(first, second), lookup);
+        final Button original = mLayout.findViewByPosition(0).findViewById(android.R.id.button1);
+        assertThat(original.requestFocusFromTouch()).isTrue();
+        mLayout.setFocusAlignment(new mobi.parchment.widget.adapterview.SnapAlignment(.75, .5));
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        layout(196, 172);
+        final long arrival = mLayout.getScrollOffsetPixels();
+        assertThat(arrival).isPositive();
+        assertThat(mLayout.findViewByPosition(9).getTop()).isEqualTo(7);
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertThat(mLayout.getScrollOffsetPixels()).isEqualTo(arrival);
+        assertThat(mLayout.findViewByPosition(9).getTop()).isEqualTo(7);
+        assertThat(advertises(mobi.parchment.R.id.parchment_previous_chapter)).isTrue();
     }
 
     @Test
