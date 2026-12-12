@@ -69,7 +69,7 @@
     <string name="snap_use_center">Use center line</string>
     <string name="preset_snapping_description">Release a print at the center or place it on the quarter line.</string>
     <string name="preset_circular_scroll">Circular scroll</string>
-    <string name="preset_circular_scroll_description">Keep swiping past the last print to loop back.</string>
+    <string name="preset_circular_scroll_description">Swipe past the last print to center the first one again.</string>
     <string name="preset_dividers">Dividers</string>
     <string name="preset_dividers_description">Follow the lines between neighboring prints.</string>
     <string name="preset_selection">Live selection</string>

@@ -9,6 +9,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.UiAutomation;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -66,6 +67,18 @@ public final class PatternAccessibilityServiceInstrumentedTest {
         assertGroup(group, 0, 0, true);
     }
 
+    @Test
+    public void centeredLoopExposesTheSparseFinalGroupToServiceScrollInBothDirections()
+            throws TimeoutException {
+        final UiAutomation service = open(R.layout.instrumented_centered_circular_sparse_pattern);
+        AccessibilityNodeInfo group = collection(service);
+        assertGroup(group, 0, 0, true);
+        group = scroll(service, group, AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        assertGroup(group, 4, 4, false);
+        group = scroll(service, group, AccessibilityAction.ACTION_SCROLL_FORWARD);
+        assertGroup(group, 0, 0, true);
+    }
+
     private UiAutomation open(final int layout) {
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         mActivity.getScenario().onActivity(new OpenPattern(layout));
@@ -107,12 +120,18 @@ public final class PatternAccessibilityServiceInstrumentedTest {
     private static AccessibilityNodeInfo collection(final UiAutomation service)
             throws TimeoutException {
         service.waitForIdle(100, 5_000);
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull("active window", root);
-        final AccessibilityNodeInfo group = findCollection(root);
-        assertNotNull("service-visible collection", group);
-        assertTrue("collection is still attached", group.refresh());
-        return group;
+        final String app =
+                InstrumentationRegistry.getInstrumentation().getTargetContext().getPackageName();
+        final long deadline = SystemClock.uptimeMillis() + 5_000;
+        do {
+            final AccessibilityNodeInfo root = service.getRootInActiveWindow();
+            if (root != null && android.text.TextUtils.equals(app, root.getPackageName())) {
+                final AccessibilityNodeInfo group = findCollection(root);
+                if (group != null && group.refresh()) return group;
+            }
+            SystemClock.sleep(16);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("No attached pattern collection in the active test window");
     }
 
     private static AccessibilityNodeInfo findCollection(final AccessibilityNodeInfo node) {

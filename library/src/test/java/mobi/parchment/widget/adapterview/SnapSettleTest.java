@@ -21,7 +21,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -1057,6 +1059,154 @@ public class SnapSettleTest {
 
     private static void installReadingLine(final SettleListView view) {
         view.setSnapAlignment(new SnapAlignment(.25, .5, 6));
+    }
+
+    @Test
+    public void centeredLoopKeepsTheRealFirstAndLastRowsAtThePaddedReadingLine() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop, 80, 9);
+        select(view, 8);
+        assertThat(topOfPosition(view, 8)).isEqualTo(102);
+        pressAndDragBy(view, 50f);
+        release(view);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 0)).isEqualTo(102);
+        assertThat(view.getSelectedItemPosition()).isZero();
+        pressAndDragBy(view, -50f);
+        release(view);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 8)).isEqualTo(102);
+        assertThat(view.getSelectedItemPosition()).isEqualTo(8);
+        final Set<Object> attached = new HashSet<>();
+        for (int index = 0; index < view.getChildCount(); index++)
+            assertThat(attached.add(view.getChildAt(index).getTag())).isTrue();
+    }
+
+    @Test
+    public void centeredLoopRepositionsTheSelectedCardWhenPaddingAndSizeChange() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop, 80, 9);
+        select(view, 6);
+        assertThat(view.getSelectedItemPosition()).isEqualTo(6);
+        assertThat(topOfPosition(view, 6)).isEqualTo(102);
+        view.setPadding(0, 26, 0, 10);
+        layoutAtSize(view, VIEW_BREADTH, 360);
+        assertThat(topOfPosition(view, 6)).isEqualTo(148);
+        assertThat(view.getSelectedItemPosition()).isEqualTo(6);
+    }
+
+    @Test
+    public void centeredLoopWithZeroOrOneItemHasNoSyntheticRows() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop, 80, 0);
+        assertThat(view.getChildCount()).isZero();
+        view.setAdapter(new FixedSizeAdapter(mActivity, 1, 80));
+        layOutAtRest(view);
+        assertThat(view.getChildCount()).isOne();
+        assertThat(topOfPosition(view, 0)).isEqualTo(102);
+        pressAndDragBy(view, 25f);
+        release(view);
+        assertSettled(view);
+        assertThat(view.getChildCount()).isOne();
+        assertThat(topOfPosition(view, 0)).isEqualTo(102);
+    }
+
+    @Test
+    public void centeredLoopMeasuresEachIncomingCardAtAnUnequalSeam() {
+        final SettleListView view =
+                (SettleListView) View.inflate(mActivity, R.layout.settle_list_centered_loop, null);
+        view.setAdapter(new UnevenAdapter(mActivity, 10));
+        attachAndLayout(view);
+        select(view, 9);
+        assertThat(topOfPosition(view, 9)).isEqualTo(112);
+        pressAndDragBy(view, 55f);
+        release(view);
+        assertSettled(view);
+        assertThat(view.getSelectedItemPosition()).isZero();
+        assertThat(topOfPosition(view, 0)).isEqualTo(91);
+        pressAndDragBy(view, -55f);
+        release(view);
+        assertSettled(view);
+        assertThat(view.getSelectedItemPosition()).isEqualTo(9);
+        assertThat(topOfPosition(view, 9)).isEqualTo(112);
+    }
+
+    @Test
+    public void centeredLoopWithSpacingLargerThanACardCanSeekBothWaysAcrossTheSeam() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop_large_gap, 80, 9);
+        select(view, 8);
+        smoothScroll(view, 0);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 0)).isEqualTo(102);
+        smoothScroll(view, 8);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 8)).isEqualTo(102);
+        assertThat(view.getSelectedItemPosition()).isEqualTo(8);
+    }
+
+    @Test
+    public void shortAndExactlyFittingLoopsCanCenterEitherRealItemWithoutCopies() {
+        for (final int extent : new int[] {80, 130}) {
+            final SettleListView view = listView(R.layout.settle_list_centered_loop, extent, 2);
+            for (final int position : new int[] {1, 0}) {
+                select(view, position);
+                assertThat(topOfPosition(view, position)).isEqualTo(12 + (260 - extent) / 2);
+                assertThat(view.getChildCount()).isEqualTo(2);
+                assertThat(view.getChildAt(0).getTag()).isNotEqualTo(view.getChildAt(1).getTag());
+            }
+        }
+    }
+
+    @Test
+    public void replacingTheAdapterDuringACenteredLoopSeekDropsTheOutgoingTarget() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop, 80, 81);
+        view.smoothScrollToPosition(39);
+        view.setAdapter(new FixedSizeAdapter(mActivity, 1, 120));
+        layOutAtRest(view);
+        idleMainLooper();
+        assertSettled(view);
+        assertThat(view.getChildCount()).isOne();
+        assertThat(topOfPosition(view, 0)).isEqualTo(82);
+        assertThat(view.getSelectedItemPosition()).isNotEqualTo(39);
+    }
+
+    @Test
+    public void emptyingTheAdapterDuringACenteredSeekStopsItBeforeNewRowsArrive() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop, 80, 81);
+        final FixedSizeAdapter rows = (FixedSizeAdapter) view.getAdapter();
+        view.smoothScrollToPosition(37);
+        rows.setCount(0);
+        layOutAtRest(view);
+        idleMainLooper();
+        assertThat(view.getChildCount()).isZero();
+        rows.setCount(5);
+        layOutAtRest(view);
+        select(view, 3);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 3)).isEqualTo(102);
+        assertThat(view.getSelectedItemId()).isEqualTo(3);
+    }
+
+    @Test
+    public void explicitReadingLineWorksAcrossBothSeamsAndClearingItReturnsToCenter() {
+        final SettleListView view = listView(R.layout.settle_list_centered_loop, 80, 9);
+        view.setSnapAlignment(new SnapAlignment(.25, .5, 6));
+        layOutAtRest(view);
+        select(view, 8);
+        assertThat(topOfPosition(view, 8)).isEqualTo(43);
+        smoothScroll(view, 0);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 0)).isEqualTo(43);
+        smoothScroll(view, 8);
+        assertSettled(view);
+        assertThat(topOfPosition(view, 8)).isEqualTo(43);
+        view.setSnapAlignment(null);
+        layOutAtRest(view);
+        assertThat(topOfPosition(view, 8)).isEqualTo(102);
+    }
+
+    @Test
+    public void centeredLoopKeepsMinimumRevealForExistingCenterConfigurations() {
+        final SettleListView view = listView(R.layout.settle_list_legacy_loop_center, 80, 9);
+        select(view, 8);
+        assertThat(topOfPosition(view, 8)).isNotEqualTo(102);
     }
 
     @Test
@@ -2149,13 +2299,18 @@ public class SnapSettleTest {
 
     private static final class FixedSizeAdapter extends BaseAdapter {
         private final Context mContext;
-        private final int mCount;
+        private int mCount;
         private final int mCellSize;
 
         FixedSizeAdapter(final Context context, final int count, final int cellSize) {
             mContext = context;
             mCount = count;
             mCellSize = cellSize;
+        }
+
+        void setCount(final int count) {
+            mCount = count;
+            notifyDataSetChanged();
         }
 
         @Override
