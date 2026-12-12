@@ -8,6 +8,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
@@ -58,6 +60,58 @@ public final class RuntimeLayoutTest {
         size(120, 180);
         focusedAt(11, 103);
         assertThat(mHost.getAdapter()).isSameAs(mPhotos);
+    }
+
+    @Test
+    public void aSecondLayoutRequestedDuringAttachmentKeepsTheOriginalFocusedEdge() {
+        final Policy replacement = new Policy();
+        replacement.mLayout = diagonal(true);
+        verifySwitchOnAttach(replacement, 1);
+    }
+
+    @Test
+    public void clearingTheLookupDuringAttachmentCommitsTheConstructorPatternAtTheFocusedEdge() {
+        verifySwitchOnAttach(null, 0);
+    }
+
+    private void verifySwitchOnAttach(final Policy replacement, final int column) {
+        mount(true, false, true);
+        mHost.setLayoutParams(new FrameLayout.LayoutParams(120, 180));
+        shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+        scroll(1283);
+        assertThat(edge(11)).isEqualTo(37);
+        assertThat(control(11).requestFocus()).isTrue();
+        change(SectionLayout.grid(2));
+        mHost.addOnChildAttachStateChangeListener(new SwitchOnAttach(mHost, mLayout, replacement));
+        shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+        focusedAt(11, 37);
+        final AccessibilityNodeInfo.CollectionItemInfo item =
+                tile(11).createAccessibilityNodeInfo().getCollectionItemInfo();
+        assertThat(item.getRowIndex()).isEqualTo(11);
+        assertThat(item.getColumnIndex()).isEqualTo(column);
+    }
+
+    private static final class SwitchOnAttach
+            implements RecyclerView.OnChildAttachStateChangeListener {
+        private final RecyclerView mHost;
+        private final PatternLayoutManager mManager;
+        private final Policy mNext;
+
+        SwitchOnAttach(
+                final RecyclerView host, final PatternLayoutManager manager, final Policy next) {
+            mHost = host;
+            mManager = manager;
+            mNext = next;
+        }
+
+        @Override
+        public void onChildViewAttachedToWindow(final View view) {
+            mHost.removeOnChildAttachStateChangeListener(this);
+            mManager.setSectionLayoutLookup(mNext);
+        }
+
+        @Override
+        public void onChildViewDetachedFromWindow(final View view) {}
     }
 
     @Test

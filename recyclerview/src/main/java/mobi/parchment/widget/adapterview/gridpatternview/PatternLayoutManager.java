@@ -251,13 +251,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 if (!mSectionRead.mCancelled) return sections;
             }
             // RecyclerView intercepts immediate layout requests during onLayoutChildren.
-            if (mRetrySections == null) mRetrySections = new RetrySections(this);
-            removeCallbacks(mRetrySections);
-            postOnAnimation(mRetrySections);
+            retrySectionLayout();
             return null;
         } finally {
             mSectionRead = null;
         }
+    }
+
+    private void retrySectionLayout() {
+        if (mRetrySections == null) mRetrySections = new RetrySections(this);
+        removeCallbacks(mRetrySections);
+        postOnAnimation(mRetrySections);
     }
 
     private static final class RetrySections implements Runnable {
@@ -269,7 +273,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
         @Override
         public void run() {
-            if (mManager.mLookup != null && mManager.mLayoutVersion != mManager.mRequestedVersion) {
+            if (mManager.mLayoutVersion != mManager.mRequestedVersion) {
                 mManager.requestLayout();
             }
         }
@@ -448,7 +452,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 getPaddingTop(),
                 getWidth() - getPaddingRight(),
                 getHeight() - getPaddingBottom());
-        if (policy != null && policy == mPolicyAnchor && mLayoutVersion == mRequestedVersion) {
+        if (mLayoutVersion != mRequestedVersion) {
+            retrySectionLayout();
+        } else if (policy != null && policy == mPolicyAnchor) {
             mPolicyAnchor = null;
             policy.restoreFocus(host, this, mLaidOutViewport, ownedKeyboard, policyPosition);
         }
