@@ -68,6 +68,15 @@ public final class StickyPatternLayoutTest {
         layout();
         assertThat(at(5)).isSameAs(heading);
         assertThat(events.mAnnouncements).isZero();
+
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        layout();
+        assertThat(at(5)).isSameAs(heading);
+        assertThat(heading.getTop()).isEqualTo(mView.getPaddingTop());
+        assertThat(events.mAnnouncements).isOne();
     }
 
     private static final class AllChapterLayouts implements SectionLayoutLookup<Adapter> {

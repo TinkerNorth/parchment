@@ -517,6 +517,15 @@ public final class PatternLayoutManagerTest {
         assertThat(mLayout.findViewByPosition(5)).isSameAs(heading);
         assertThat(heading.getTop() - mView.getPaddingTop()).isEqualTo(initialEdge);
         assertThat(events.mAnnouncements).isZero();
+
+        assertThat(
+                        mView.performAccessibilityAction(
+                                mobi.parchment.R.id.parchment_next_chapter, null))
+                .isTrue();
+        layout(196, 172);
+        assertThat(mLayout.findViewByPosition(5)).isSameAs(heading);
+        assertThat(heading.getTop()).isEqualTo(mView.getPaddingTop());
+        assertThat(events.mAnnouncements).isOne();
     }
 
     private static final class TargetEvents extends View.AccessibilityDelegate {
