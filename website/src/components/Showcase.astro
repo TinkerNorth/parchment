@@ -30,6 +30,25 @@ const number = (n) => String(n).padStart(2, "0");
                 </button>
             </div>
         </div>
+        <div class="reel" aria-label="Scrolling demos" role="group">
+            {demos.map(({ id, label }) => (
+                <a
+                    href={to("gifs/" + id + ".gif")}
+                    id={"demo-" + id}
+                    download={"parchment-" + id + ".gif"}
+                >
+                    <img
+                        alt=""
+                        src={to("motion/" + id + "-thumb.webp")}
+                        loading="lazy"
+                        width="180"
+                        height="120"
+                    />
+                    {label}
+                </a>
+            ))}
+        </div>
+        <noscript>Choose a thumbnail to download its animated GIF.</noscript>
         <div class="show-feature">
             <div class="player">
                 <video
@@ -105,25 +124,6 @@ const number = (n) => String(n).padStart(2, "0");
                 })}
             </div>
         </div>
-        <div class="reel" aria-label="Scrolling demos" role="group">
-            {demos.map(({ id, label }) => (
-                <a
-                    href={to("gifs/" + id + ".gif")}
-                    id={"demo-" + id}
-                    download={"parchment-" + id + ".gif"}
-                >
-                    <img
-                        alt=""
-                        src={to("motion/" + id + "-thumb.webp")}
-                        loading="lazy"
-                        width="180"
-                        height="120"
-                    />
-                    {label}
-                </a>
-            ))}
-        </div>
-        <noscript>Choose a thumbnail to download its animated GIF.</noscript>
     </div>
 </section>
 <script>

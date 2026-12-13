@@ -7,6 +7,7 @@
     width: 16px;
 }
 .showcase {
+    --player-reserve: 280px;
     scroll-margin-top: -21px;
     color-scheme: dark;
     background: #102f33;
@@ -38,7 +39,7 @@
 .show-title {
     justify-content: space-between;
     gap: 12px;
-    margin-bottom: 30px;
+    margin-bottom: 22px;
 }
 .show-nav {
     gap: 10px;
@@ -72,6 +73,9 @@
 }
 .player {
     min-width: 0;
+    width: min(100%, max(220px, (100vh - var(--bar) - var(--player-reserve)) * 1.5));
+    width: min(100%, max(220px, (100svh - var(--bar) - var(--player-reserve)) * 1.5));
+    margin-inline: auto;
 }
 .player video,
 .sample-film video {
@@ -82,9 +86,18 @@
     border-radius: 15px;
     background: #0b2023;
 }
+.player video {
+    width: min(100%, max(155px, (100vh - var(--bar) - var(--player-reserve)) * 1.5));
+    width: min(100%, max(155px, (100svh - var(--bar) - var(--player-reserve)) * 1.5));
+    margin-inline: auto;
+}
 .player video:not([controls]) {
     touch-action: pan-y pinch-zoom;
     cursor: pointer;
+}
+#film[tabindex="-1"]:focus,
+.reel[tabindex="-1"]:focus {
+    outline: none;
 }
 .playbar {
     gap: 14px;
@@ -206,12 +219,17 @@
 }
 .reel {
     position: relative;
-    margin: 26px -6px 0;
+    margin: 0 -6px 18px;
     padding: 7px 6px 12px;
     overflow-x: auto;
     gap: clamp(12px, 1.35vw, 20px);
     scrollbar-color: #60837e transparent;
     scrollbar-width: thin;
+}
+.showcase noscript {
+    display: block;
+    margin: -6px 0 18px;
+    font-size: 14px;
 }
 .reel a {
     cursor: pointer;
@@ -276,6 +294,9 @@
     }
 }
 @media (max-width: 760px) {
+    .showcase {
+        --player-reserve: 248px;
+    }
     .show-feature {
         display: flex;
         flex-direction: column;
@@ -291,10 +312,13 @@
         line-height: 1.5;
     }
     .reel {
-        margin-top: 16px;
+        margin-bottom: 10px;
+    }
+    .showcase noscript {
+        margin: -2px 0 12px;
     }
     .show-title {
-        margin-bottom: 20px;
+        margin-bottom: 12px;
     }
     .showcase h2 {
         font-size: clamp(26px, 6.1vw, 36px);
@@ -323,5 +347,70 @@
     }
     .film-links {
         column-gap: 12px;
+    }
+}
+@media (max-height: 720px) and (min-width: 761px) {
+    .show-feature {
+        align-items: start;
+    }
+}
+@media (min-width: 560px) and (max-width: 760px) and (max-height: 520px) {
+    .show-feature {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+        gap: 20px;
+    }
+    .stories > div {
+        align-self: start;
+    }
+    .stories h3 {
+        font-size: 25px;
+        margin-block: 8px;
+    }
+    .stories p {
+        font-size: 15px;
+        line-height: 1.45;
+    }
+}
+@media (max-height: 520px) {
+    .showcase {
+        --player-reserve: 168px;
+        padding-top: 14px;
+    }
+    .show-title {
+        margin-bottom: 6px;
+    }
+    .reel {
+        margin-bottom: 2px;
+        padding: 6px;
+        gap: 10px;
+    }
+    .reel img {
+        display: none;
+    }
+    .reel a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #628582;
+        border-radius: 8px;
+        min-height: 36px;
+        padding: 6px 10px;
+    }
+    .reel a[aria-selected="true"] {
+        color: #102f33;
+        background: #a9efcd;
+    }
+    .playbar {
+        gap: 6px;
+        margin-top: 8px;
+    }
+    .playbar button {
+        width: 32px;
+        height: 32px;
+    }
+    .runtime {
+        font-size: 11px;
     }
 }
