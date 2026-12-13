@@ -106,21 +106,26 @@ final class AtlasPair {
         return stage;
     }
 
-    @SuppressWarnings("unchecked")
     private static void addPlane(
             final ParallaxView stage, final PlaygroundOptions options, final boolean foreground) {
         final Context theme = PlaygroundTheme.contextFor(stage.getContext(), options);
         final ViewKind kind = options.getViewKind();
         final AbstractAdapterView<BaseAdapter, ?> plane =
-                (AbstractAdapterView<BaseAdapter, ?>)
-                        LayoutInflater.from(theme)
-                                .inflate(kind.getLayoutResourceId(), stage, false);
+                inflatePlane(theme, kind.getLayoutResourceId(), stage);
         plane.setId(foreground ? R.id.atlas_foreground : R.id.atlas_background);
         plane.setPadding(0, 0, 0, 0);
         if (kind == ViewKind.gridPatternView)
             options.getPattern().addTo((GridPatternView<?>) plane);
         plane.setAdapter(AtlasAdapter.forPlane(stage.getContext(), options, foreground));
         stage.addView(plane);
+    }
+
+    @SuppressWarnings(
+            "unchecked") // Each ViewKind layout inflates an AbstractAdapterView for BaseAdapter.
+    private static AbstractAdapterView<BaseAdapter, ?> inflatePlane(
+            final Context theme, final int layoutResourceId, final ParallaxView stage) {
+        return (AbstractAdapterView<BaseAdapter, ?>)
+                LayoutInflater.from(theme).inflate(layoutResourceId, stage, false);
     }
 
     String description(final Context context) {

@@ -70,12 +70,15 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native collections defer snapped `setSelection()` teardown into `onLayout()`, coalesce child add/remove invalidations to at most one host `invalidate()` per frame, reuse overlapping views via `detachViewFromParent()`/`attachViewToParent()`, skip unused `start`/`onScreen` jump redraw probes and unchanged child re-measures, retain jump-cache donors during offscreen `scrollToPositionWithOffset()`, and skip interior-move prefetch scheduling when no adjacent tile or cell is approaching the viewport.
 
+- Removed the unused 5-argument `SectionDecorations.commit` overload, replaced the sample app’s blanket `Autofill` lint suppression with explicit `android:importantForAutofill="no"` on non-autofillable inputs, removed a stale `UselessParent` layout ignore, narrowed the sample app’s unchecked plane-inflation cast suppression, documented preserved deprecated `GestureDetector` constructor suppressions, and marked historical parallax design plans as superseded by the usage and architecture guides.
+
 ### Fixed
+
+- Pure Android Views Java consumers compiling without `androidx.annotation` on the classpath no longer receive compiler warnings (`Scope.LIBRARY_GROUP` or missing `RequiresApi` annotation methods) when using any public `:library` view or type (including `CheckedItemsState`, `ViewportState`, `TileExposureSubscription`, and `MediaForecastSubscription`), and neither `AbstractAdapterView` nor `PatternLayoutManager` implements `ViewportObservers.Source` directly.
 
 - Finite native variable-size lists whose `ItemExtentProvider.getItemExtentPrefix` returns missing, out-of-bounds, or stale values retain up to 2,048 contiguous measured row steps to accelerate subsequent disjoint jumps within that measured span until the extent generation, viewport environment, or adapter changes.
 
 - Consumer R8 builds now shrink unused Parchment widgets instead of keeping every collection view unconditionally, retain `Parcelable.Creator` on retained saved-state classes even without `proguard-android-optimize.txt`, ship standalone `parchment-recyclerview` consumer rules for `PooledRowLayout` and `RecyclerParallaxView`, and suppress missing-class errors for `compileOnly` `androidx.annotation` annotations in zero-AndroidX apps.
-- `AbstractAdapterView` no longer implements the internal `ViewportObservers.Source` interface directly, so zero-AndroidX Java consumers compile cleanly under `javac -Werror` without missing `RestrictTo.Scope` warnings.
 
 - A restored collection now retains checked IDs when an initially empty or null adapter loads its first rows through a range insertion, an asynchronous snapshot, a full refresh, or a replacement adapter. Restoration now completes view and layout state before notifying checked-item listeners, emits a window-content-changed accessibility event on membership changes, handles empty or null legacy `CheckedItemsState` parcels, cancels pending restoration on `clearChoices()`, and rejects duplicate stable IDs in multi-selection scans and `AsyncListAdapter` snapshots without corrupting state.
 

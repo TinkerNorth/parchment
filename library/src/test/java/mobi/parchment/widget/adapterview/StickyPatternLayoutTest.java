@@ -42,13 +42,11 @@ public final class StickyPatternLayoutTest {
 
     @Test
     @Config(sdk = {24, 33, 36})
-    @SuppressWarnings(
-            "deprecation") // CollectionItemInfo is the heading signal available on API 24.
     public void onlyTheHeadingCarriesHeadingSemanticsThroughThePlatformMetadataFactory() {
         open(true);
-        assertThat(at(0).createAccessibilityNodeInfo().getCollectionItemInfo().isHeading())
+        assertThat(isLegacyItemHeading(at(0).createAccessibilityNodeInfo().getCollectionItemInfo()))
                 .isTrue();
-        assertThat(at(1).createAccessibilityNodeInfo().getCollectionItemInfo().isHeading())
+        assertThat(isLegacyItemHeading(at(1).createAccessibilityNodeInfo().getCollectionItemInfo()))
                 .isFalse();
     }
 
@@ -130,7 +128,12 @@ public final class StickyPatternLayoutTest {
         boundsAndActions(false);
     }
 
-    @SuppressWarnings("deprecation") // The legacy collection flag is available from API 21.
+    @SuppressWarnings("deprecation") // CollectionItemInfo.isHeading is available from API 21.
+    private static boolean isLegacyItemHeading(
+            final AccessibilityNodeInfo.CollectionItemInfo info) {
+        return info.isHeading();
+    }
+
     private void boundsAndActions(final boolean vertical) {
         open(vertical);
         final View heading = at(0);
@@ -139,7 +142,7 @@ public final class StickyPatternLayoutTest {
         assertThat(start(heading)).isEqualTo(7);
         assertThat(start(at(1))).isEqualTo(63);
         final AccessibilityNodeInfo node = heading.createAccessibilityNodeInfo();
-        assertThat(node.getCollectionItemInfo().isHeading()).isTrue();
+        assertThat(isLegacyItemHeading(node.getCollectionItemInfo())).isTrue();
         assertThat(
                         vertical
                                 ? node.getCollectionItemInfo().getColumnSpan()

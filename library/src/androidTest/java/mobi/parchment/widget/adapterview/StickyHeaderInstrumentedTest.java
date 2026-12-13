@@ -386,13 +386,16 @@ public final class StickyHeaderInstrumentedTest {
         }
 
         @Override
-        @SuppressWarnings("deprecation")
         public boolean accept(final AccessibilityEvent event) {
             if (android.os.Build.VERSION.SDK_INT >= 34)
                 return event.getEventType() == AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL
                         && mHeading.equals(event.getContentDescription());
-            return event.getEventType() == AccessibilityEvent.TYPE_ANNOUNCEMENT
-                    && event.getText().contains(mHeading);
+            return isLegacyAnnouncement(event) && event.getText().contains(mHeading);
+        }
+
+        @SuppressWarnings("deprecation") // API 21–33 report chapter arrival via TYPE_ANNOUNCEMENT.
+        private static boolean isLegacyAnnouncement(final AccessibilityEvent event) {
+            return event.getEventType() == AccessibilityEvent.TYPE_ANNOUNCEMENT;
         }
     }
 

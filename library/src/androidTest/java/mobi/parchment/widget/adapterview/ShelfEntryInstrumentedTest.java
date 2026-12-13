@@ -264,7 +264,6 @@ public final class ShelfEntryInstrumentedTest {
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public void onBindViewHolder(final Holder holder, final int position) {
             final Entry entry = mTrial.mShelves[position];
             final ShelfFrame frame = (ShelfFrame) holder.itemView;
@@ -273,7 +272,10 @@ public final class ShelfEntryInstrumentedTest {
                 final RecyclerView shelf = (RecyclerView) frame.mShelf;
                 shelf.setAdapter(new RecyclerCards(entry, shelf));
             } else {
-                ((ListView<BaseAdapter>) frame.mShelf).setAdapter(new NativeCards(entry));
+                @SuppressWarnings(
+                        "unchecked") // Native shelf layouts inflate ListView for BaseAdapter.
+                final ListView<BaseAdapter> nativeShelf = (ListView<BaseAdapter>) frame.mShelf;
+                nativeShelf.setAdapter(new NativeCards(entry));
             }
         }
     }

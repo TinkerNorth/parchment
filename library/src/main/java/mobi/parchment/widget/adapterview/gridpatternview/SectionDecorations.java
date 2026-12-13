@@ -34,15 +34,6 @@ final class SectionDecorations {
             final PatternChapterIndex.Pixels pixels,
             final boolean vertical,
             final long leading,
-            final long cycle) {
-        commit(host, pixels, vertical, leading, cycle, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
-    }
-
-    void commit(
-            final ViewGroup host,
-            final PatternChapterIndex.Pixels pixels,
-            final boolean vertical,
-            final long leading,
             final long cycle,
             final int firstDrawn,
             final int lastDrawn,

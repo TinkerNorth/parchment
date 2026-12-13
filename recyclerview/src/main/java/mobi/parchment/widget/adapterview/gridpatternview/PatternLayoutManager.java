@@ -32,7 +32,7 @@ import mobi.parchment.widget.adapterview.ViewportState;
 
 /** Finite, repeating Parchment tile groups for an AndroidX RecyclerView. */
 public final class PatternLayoutManager extends RecyclerView.LayoutManager
-        implements RecyclerView.SmoothScroller.ScrollVectorProvider, ViewportObservers.Source {
+        implements RecyclerView.SmoothScroller.ScrollVectorProvider {
     private static final int SECTION_READ_ATTEMPTS = 2;
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
@@ -1082,8 +1082,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return mReverseLayout ? -mOffset : mOffset;
     }
 
-    /** A snapshot of the committed padded viewport, visible endpoints and motion. */
-    @Override
+    /**
+     * A snapshot of the committed padded viewport, visible endpoints and motion.
+     *
+     * @return immutable viewport snapshot, or {@link ViewportState#EMPTY} when unavailable
+     */
     public ViewportState getViewportState() {
         final RecyclerView host = mHost.get();
         if (host == null
@@ -1121,7 +1124,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                                 ? ScrollState.settling
                                 : ScrollState.idle;
         mViewportState =
-                ViewportState.capture(
+                ViewportObservers.capture(
                         mViewportState,
                         first,
                         last,
@@ -1142,8 +1145,23 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
      */
     public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (listener == null) return;
-        if (mViewportObservers == null) mViewportObservers = new ViewportObservers(this);
+        if (mViewportObservers == null) {
+            mViewportObservers = new ViewportObservers(new ViewportSource(this));
+        }
         mViewportObservers.add(mHost.get(), listener);
+    }
+
+    private static final class ViewportSource implements ViewportObservers.Source {
+        private final PatternLayoutManager mManager;
+
+        ViewportSource(final PatternLayoutManager manager) {
+            mManager = manager;
+        }
+
+        @Override
+        public ViewportState getViewportState() {
+            return mManager.getViewportState();
+        }
     }
 
     /**

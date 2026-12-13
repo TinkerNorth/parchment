@@ -258,13 +258,13 @@ public final class AdaptiveGridReflowTest {
         return host().sceneLayout().getViewForPosition(position);
     }
 
-    @SuppressWarnings("deprecation")
     private static Parcelable parcelled(final Parcelable state) {
         final Parcel parcel = Parcel.obtain();
         try {
             parcel.writeParcelable(state, 0);
             parcel.setDataPosition(0);
-            return parcel.readParcelable(AdaptiveGridReflowTest.class.getClassLoader());
+            return parcel.readParcelable(
+                    AdaptiveGridReflowTest.class.getClassLoader(), Parcelable.class);
         } finally {
             parcel.recycle();
         }

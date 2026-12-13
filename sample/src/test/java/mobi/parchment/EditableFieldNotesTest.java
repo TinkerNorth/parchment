@@ -6,12 +6,16 @@ package mobi.parchment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.Parcel;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.Selection;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.widget.Adapter;
 import android.widget.EditText;
 import java.time.Duration;
@@ -133,6 +137,39 @@ public final class EditableFieldNotesTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
         assertThat(restored.getFirstVisiblePosition()).isZero();
         assertDraft(restored.getChildAt(0).findViewById(R.id.field_note_text), "Brisk wind", 2, 7);
+    }
+
+    @Test
+    public void fieldNoteEditorExcludesAutofillAcceptsKeyboardInputAndRestoresAcrossRotation() {
+        final ActivityController<DemoActivity> screen = open();
+        final ListView<?> list = screen.get().findViewById(R.id.parchment_view);
+        final EditText before = list.getChildAt(0).findViewById(R.id.field_note_text);
+        final int expectedInputType =
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+
+        assertThat(before.getImportantForAutofill()).isEqualTo(View.IMPORTANT_FOR_AUTOFILL_NO);
+        assertThat(before.getInputType()).isEqualTo(expectedInputType);
+        final EditorInfo editorInfo = new EditorInfo();
+        final InputConnection connection = before.onCreateInputConnection(editorInfo);
+        assertThat(connection).isNotNull();
+        assertThat(editorInfo.inputType).isEqualTo(expectedInputType);
+
+        assertThat(connection.commitText("Low tide\nClear sky", 1)).isTrue();
+        before.setSelection(3, 8);
+        assertDraft(before, "Low tide\nClear sky", 3, 8);
+
+        RuntimeEnvironment.setQualifiers("w480dp-h320dp-land-mdpi");
+        screen.recreate();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(screen.get().getResources().getConfiguration().orientation)
+                .isEqualTo(Configuration.ORIENTATION_LANDSCAPE);
+
+        final ListView<?> restoredList = screen.get().findViewById(R.id.parchment_view);
+        final EditText after = restoredList.getChildAt(0).findViewById(R.id.field_note_text);
+        assertThat(after.getImportantForAutofill()).isEqualTo(View.IMPORTANT_FOR_AUTOFILL_NO);
+        assertDraft(after, "Low tide\nClear sky", 3, 8);
     }
 
     private static ActivityController<DemoActivity> open() {

@@ -160,12 +160,16 @@ public final class ChapterAccessibilityTest {
         }
 
         @Override
-        @SuppressWarnings("deprecation")
         public boolean requestSendAccessibilityEvent(
                 final View child, final AccessibilityEvent event) {
-            if (event.getEventType() == AccessibilityEvent.TYPE_ANNOUNCEMENT)
-                mAnnouncements.add(event.getText().get(0).toString());
+            if (isLegacyAnnouncement(event)) mAnnouncements.add(event.getText().get(0).toString());
             return super.requestSendAccessibilityEvent(child, event);
+        }
+
+        @SuppressWarnings(
+                "deprecation") // API 21–33 dispatch TYPE_ANNOUNCEMENT for chapter arrival.
+        private static boolean isLegacyAnnouncement(final AccessibilityEvent event) {
+            return event.getEventType() == AccessibilityEvent.TYPE_ANNOUNCEMENT;
         }
     }
 }
