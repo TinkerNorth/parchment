@@ -219,13 +219,17 @@ test("internal links, assets, srcset candidates, fonts and fragment targets reso
     for (const [path, page] of pages) {
         srcsetCount += page.srcsetUrls.size;
         assert.doesNotMatch(page.html, /\.ttf\b/i, `Obsolete .ttf reference on /${path}`);
-        assert.match(
-            page.html,
-            new RegExp(
-                `url\\("${escapedBase}assets/inter-regular-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:swap`,
-            ),
-            `Missing base-resolved WOFF2 @font-face on /${path}`,
-        );
+        for (const pattern of [
+            `url\\("${escapedBase}assets/inter-regular-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:optional`,
+            `url\\("${escapedBase}assets/inter-semibold-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:optional;font-weight:600 900`,
+            `url\\("${escapedBase}assets/roboto-mono-semibold-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:optional`,
+        ]) {
+            assert.match(
+                page.html,
+                new RegExp(pattern),
+                `Missing base-resolved WOFF2 @font-face (${pattern}) on /${path}`,
+            );
+        }
         for (const fallbackFamily of ["Inter Fallback", "Inter Fallback DejaVu", "Mono Fallback"]) {
             assert.ok(
                 page.html.includes(`font-family:"${fallbackFamily}"`),

@@ -658,13 +658,18 @@ test.describe("throttled hydration layout stability", () => {
         }
     });
 
-    for (const { route, viewport } of [
-        { route: "/", viewport: { width: 1440, height: 900 } },
-        { route: "/", viewport: { width: 320, height: 640 } },
-        { route: "/guides/", viewport: { width: 390, height: 844 } },
+    for (const { route, viewport, anchor } of [
+        { route: "/", viewport: { width: 1440, height: 900 }, anchor: "#motion" },
+        { route: "/", viewport: { width: 320, height: 640 }, anchor: "#motion" },
+        { route: "/guides/", viewport: { width: 390, height: 844 }, anchor: ".catalog" },
+        {
+            route: "/next/guides/adaptive/",
+            viewport: { width: 390, height: 844 },
+            anchor: ".prose",
+        },
     ]) {
         const label = `${route} at ${viewport.width}x${viewport.height}`;
-        test(`delayed WOFF2 font swap on ${label} keeps CLS <= 0.01`, async ({
+        test(`delayed WOFF2 fallback on ${label} keeps CLS <= 0.01`, async ({
             browser,
             baseURL,
         }) => {
@@ -699,7 +704,15 @@ test.describe("throttled hydration layout stability", () => {
 
             const heldFonts = [];
             const heldJs = [];
+            const woff2Responses = [];
             let released = false;
+            page.on("response", (response) => {
+                if (!response.url().endsWith(".woff2")) return;
+                woff2Responses.push({
+                    pathname: new URL(response.url()).pathname,
+                    status: response.status(),
+                });
+            });
             await page.route("**/*.woff2", async (routeReq) => {
                 if (!released) await new Promise((resolve) => heldFonts.push(resolve));
                 await routeReq.continue().catch(() => {});
@@ -730,6 +743,15 @@ test.describe("throttled hydration layout stability", () => {
                 });
                 await expect.poll(() => heldFonts.length).toBeGreaterThanOrEqual(2);
                 await expect.poll(() => heldJs.length).toBeGreaterThan(0);
+                // Exceed the ~100 ms font-display: optional block period so first paint uses the
+                // metric-matched local fallback face before releasing delayed WOFF2 responses.
+                await page.waitForTimeout(200);
+                await page.evaluate(
+                    () =>
+                        new Promise((resolve) =>
+                            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                        ),
+                );
                 expect(
                     await page.evaluate(() =>
                         [...document.fonts]
@@ -741,6 +763,19 @@ test.describe("throttled hydration layout stability", () => {
                     ),
                     `${label} precondition: first paint rendered before WOFF2 arrival`,
                 ).toBe(false);
+                const captureBoxes = (selector) => {
+                    const box = (sel) => {
+                        const r = document.querySelector(sel).getBoundingClientRect();
+                        return { top: r.top, height: r.height };
+                    };
+                    return {
+                        header: box("header"),
+                        heading: box("h1"),
+                        anchor: box(selector),
+                    };
+                };
+                const before = await page.evaluate(captureBoxes, anchor);
+                const expectedFonts = heldFonts.length;
 
                 released = true;
                 while (heldFonts.length) heldFonts.pop()();
@@ -750,37 +785,40 @@ test.describe("throttled hydration layout stability", () => {
 
                 await expect(page.locator("#find")).toBeVisible();
                 await expect
-                    .poll(() =>
-                        page.evaluate(async () => {
-                            await document.fonts.ready;
-                            const webFonts = [...document.fonts].filter((font) => {
-                                const family = font.family.replace(/^["']|["']$/g, "");
-                                return family === "Inter" || family === "Mono";
-                            });
-                            return (
-                                webFonts.length === 3 &&
-                                webFonts.every((font) => font.status === "loaded")
-                            );
-                        }),
-                    )
-                    .toBe(true);
-                await page.evaluate(
-                    () =>
-                        new Promise((resolve) =>
-                            requestAnimationFrame(() => requestAnimationFrame(resolve)),
-                        ),
+                    .poll(() => woff2Responses.filter((entry) => entry.status === 200).length)
+                    .toBeGreaterThanOrEqual(expectedFonts);
+                await page.evaluate(() =>
+                    document.fonts.ready.then(
+                        () =>
+                            new Promise((resolve) =>
+                                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                            ),
+                    ),
                 );
+                const after = await page.evaluate(captureBoxes, anchor);
                 const result = await page.evaluate(() => ({
                     clsSupported: window.__clsSupported,
                     cls: window.__cls,
                     shifts: window.__shifts,
                     overflow: document.documentElement.scrollWidth - window.innerWidth,
                 }));
+                expect(
+                    Math.abs(after.header.height - before.header.height),
+                    `${label} header height`,
+                ).toBeLessThan(1);
+                expect(
+                    Math.abs(after.heading.height - before.heading.height),
+                    `${label} h1 height`,
+                ).toBeLessThan(1);
+                expect(
+                    Math.abs(after.anchor.top - before.anchor.top),
+                    `${label} ${anchor} top`,
+                ).toBeLessThan(1);
                 expect(result.overflow, `${label} horizontal overflow`).toBeLessThan(2);
                 if (result.clsSupported) {
                     expect(
                         result.cls,
-                        `${label} font-swap CLS=${result.cls} shifts=${JSON.stringify(result.shifts)}`,
+                        `${label} delayed-font CLS=${result.cls} shifts=${JSON.stringify(result.shifts)}`,
                     ).toBeLessThanOrEqual(0.01);
                 }
             } finally {
