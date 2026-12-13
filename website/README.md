@@ -4,7 +4,7 @@
 
 ## Work locally
 
-Use Git, Node 26 with npm and Python 3.11 or newer. Start in this directory.
+Use Git, Node 26 with npm, Python 3.11 or newer and FFmpeg with H.264 decoding and GIF encoding on the PATH. Start in this directory.
 
 ```sh
 npm run sources
@@ -27,7 +27,7 @@ npm run browser
 
 The output tests check links, fragments, search coverage, version boundaries, canonical URLs, the sitemap and funding accounts. Playwright serves `dist` on loopback and tests navigation, responsive layouts, keyboard controls, search and accessibility in both color schemes. Use `npm run preview` for manual inspection.
 
-To review a pull request without a local build, download the `documentation-preview` artifact from its documentation workflow within seven days. Extract the zip, then run `python3 -m http.server --bind 127.0.0.1 4391` in the directory containing `index.html`. Visit [the local preview](http://127.0.0.1:4391/).
+To review a pull request without a local build, download the `documentation-preview` artifact from its documentation workflow within seven days. Extract the zip, then serve the directory containing `index.html` with a local static server that supports HTTP byte ranges. For example, from this project’s website directory run `./node_modules/.bin/vite preview --host 127.0.0.1 --outDir /absolute/path/to/extracted-preview --port 4391`. Visit [the local preview](http://127.0.0.1:4391/).
 
 For the Android examples, use JDK 21 and an Android SDK with platform 37. Set `ANDROID_HOME` and run `python3 tests/consumer/check.py`. It extracts Kotlin, Java, Gradle and XML from the stable guides, assembles two temporary Android apps against published artifacts and exercises them with Robolectric. The test project is independent of the library modules in this checkout.
 
@@ -38,6 +38,15 @@ For the Android examples, use JDK 21 and an Android SDK with platform 37. Set `A
 - Run `python3 scripts/samples.py` to regenerate the sample index. Review the source links, example names and screenshots together. The current preview includes [the sample gallery proposal](https://github.com/TinkerNorth/parchment/pull/207).
 - Follow the [API reference instructions](scripts/reference.md) to regenerate declarations from actual AARs. Keep the focused guide links and the declared signatures in sync.
 - Keep the three support links in `src/lib/paths.mjs` aligned with [the project funding accounts](../.github/FUNDING.yml).
+
+## Motion gallery
+
+The [homepage gallery](https://parchment.tinkernorth.com/#motion) and sample pages share the catalog in [motion.mjs](src/lib/motion.mjs). The initial ten demos use the bundled coastal illustrations and the Android views from [the sample gallery](https://github.com/TinkerNorth/parchment/tree/0ef323559b2a89351eee2abadfde0d6f7b04f76c/sample). They illustrate behavior on Android 15. Crops, cards and labels are staged for a landscape viewport. The circular example uses six prints to make the wrap easy to see.
+
+1. Choose a matching Android example. Capture only the artwork viewport at 3:2, with no system UI or personal content. For paging, snapping and edge stretch record real touch gestures, including the release. For layout demonstrations advance the attached collection with `scrollByPixels` and capture the settled window using Android PixelCopy. Several clips retrace their path to loop.
+2. Keep a silent H.264 MP4 at 810 × 540, 30 fps, with the index at the start of the file for streaming. Check both ends of the loop, label placement and transitions. Save a representative WebP poster at the same size and a 180 × 120 thumbnail in `public/motion`. Use the same base name and append `-thumb` for the thumbnail.
+3. Add the clip’s ID, benefit, sample and guide to the catalog. Mark unreleased behavior with `preview: true`. Check both documentation tracks. The player pauses off screen and waits for an explicit play request when reduced motion or data saving is active.
+4. Development and production builds run [the GIF encoder](scripts/motion.mjs). The downloadable GIFs in `public/gifs` are generated locally and in CI. Commit only the MP4, poster and thumbnail. Run the checks above and test a real download. The Playwright server supports byte ranges so dragging the playhead exercises seeking.
 
 ## Deploy
 

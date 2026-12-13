@@ -14,8 +14,8 @@
         "browser": "playwright test",
         "format": "prettier --write .",
         "check": "prettier --check . && npm run build && npm test",
-        "prebuild": "node scripts/assets.mjs",
-        "predev": "node scripts/assets.mjs"
+        "prebuild": "node scripts/assets.mjs && node scripts/motion.mjs",
+        "predev": "node scripts/assets.mjs && node scripts/motion.mjs"
     },
     "dependencies": {
         "astro": "7.5.1",
@@ -25,7 +25,8 @@
         "@axe-core/playwright": "4.14.1",
         "@playwright/test": "1.66.0",
         "prettier": "3.10.2",
-        "prettier-plugin-astro": "1.1.2"
+        "prettier-plugin-astro": "1.1.2",
+        "vite": "8.4.2"
     },
     "overrides": {
         "css-what": "8.1.0"

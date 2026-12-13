@@ -1,10 +1,12 @@
 ---
 import Icon from "./Icon.astro";
+import "../styles/showcase.css";
 import Resize from "./Resize.astro";
 import { pages, titleFor, descriptionFor } from "../lib/content.mjs";
 import { to, slug, repo, stable } from "../lib/paths.mjs";
 const { page: p } = Astro.props;
 const { kind, id, next, prefix } = p;
+const { demo } = p;
 const index = pages.filter((q) => q.kind === kind && q.next === next && q.id);
 const groups = [...new Set(index.map((q) => q.group))];
 const start = to(prefix + "guides/start/");
@@ -267,6 +269,32 @@ const others =
                             </a>
                         )}
                     </div>
+                    {demo && (
+                        <figure class="sample-film">
+                            <video
+                                controls
+                                playsinline
+                                muted
+                                loop
+                                width="810"
+                                height="540"
+                                preload="none"
+                                poster={to("motion/" + demo.id + ".webp")}
+                                src={to("motion/" + demo.id + ".mp4")}
+                                aria-label={demo.title}
+                                aria-describedby="motion-caption"
+                            ></video>
+                            <figcaption id="motion-caption">
+                                {demo.description}{" "}
+                                <a
+                                    href={to("gifs/" + demo.id + ".gif")}
+                                    download={"parchment-" + demo.id + ".gif"}
+                                >
+                                    Download GIF
+                                </a>
+                            </figcaption>
+                        </figure>
+                    )}
                     <h2>Run this sample</h2>
                     <p>
                         With Android SDK 37 and an emulator or device connected, install the{" "}

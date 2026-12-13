@@ -1,0 +1,327 @@
+.watch-link {
+    margin-top: 22px;
+    gap: 7px;
+}
+.watch-link svg {
+    fill: currentColor;
+    width: 16px;
+}
+.showcase {
+    scroll-margin-top: -21px;
+    color-scheme: dark;
+    background: #102f33;
+    color: #c5dad5;
+    padding: clamp(36px, 4vw, 60px) 0 clamp(32px, 4vw, 52px);
+}
+.showcase h2,
+.showcase h3 {
+    color: #fff9eb;
+}
+.showcase h2 {
+    font-size: clamp(34px, 3.8vw, 54px);
+    letter-spacing: -0.05em;
+}
+.showcase h2 em {
+    white-space: nowrap;
+    color: #91d4bd;
+}
+.show-title,
+.show-nav,
+.playbar,
+.film-links,
+.reel,
+.showcase button,
+.stories a {
+    display: flex;
+    align-items: center;
+}
+.show-title {
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 30px;
+}
+.show-nav {
+    gap: 10px;
+}
+.show-nav > span {
+    font: 13px var(--mono);
+    color: #a4c6c2;
+    margin-right: 12px;
+}
+#position {
+    color: #fff9eb;
+}
+.showcase button {
+    background: transparent;
+    padding: 0;
+    border: 1px solid #628582;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    color: #fff9eb;
+}
+.showcase button:hover {
+    background: #285154;
+}
+.show-feature {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: clamp(32px, 6%, 88px);
+    align-items: center;
+}
+.player {
+    min-width: 0;
+}
+.player video,
+.sample-film video {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3/2;
+    display: block;
+    border-radius: 15px;
+    background: #0b2023;
+}
+.player video:not([controls]) {
+    touch-action: pan-y pinch-zoom;
+    cursor: pointer;
+}
+.playbar {
+    gap: 14px;
+    margin-top: 12px;
+}
+.playbar button {
+    width: 38px;
+    height: 38px;
+    background: #d9f0df;
+    color: #122f34;
+    border: none;
+    flex-shrink: 0;
+}
+.playbar button:hover {
+    background: #fff9eb;
+}
+.playbar button svg {
+    width: 20px;
+    height: 20px;
+}
+.playbar button svg:first-child {
+    fill: currentColor;
+}
+.playbar button svg:last-child {
+    stroke-width: 3;
+}
+.playbar .playing svg:first-child,
+.playbar button:not(.playing) svg:last-child {
+    display: none;
+}
+.playbar input {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    accent-color: #97dbc5;
+    cursor: pointer;
+    height: 36px;
+}
+.runtime {
+    font: 12px var(--mono);
+    white-space: nowrap;
+}
+.stories {
+    display: grid;
+    padding-bottom: 38px;
+}
+.stories > div {
+    grid-area: 1 / 1;
+    align-self: center;
+    min-width: 0;
+}
+.stories > [aria-hidden="true"] {
+    visibility: hidden;
+}
+.media-fallback {
+    margin-top: 14px;
+}
+.stories .eyebrow {
+    color: #a9e6ce;
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 12px;
+}
+.stories .eyebrow span {
+    border-left: 1px solid #60837e;
+    padding-left: 12px;
+    color: #efbf8d;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.stories h3 {
+    font-family: var(--serif);
+    font-weight: normal;
+    letter-spacing: -0.04em;
+    font-size: clamp(34px, 3.55vw, 52px);
+    margin: 14px 0 16px;
+    line-height: 1.05;
+    text-wrap: balance;
+}
+.stories p {
+    line-height: 1.65;
+    font-size: clamp(16px, 1.35vw, 18px);
+    max-width: 43ch;
+}
+.film-links {
+    flex-wrap: wrap;
+    column-gap: 24px;
+    row-gap: 8px;
+    margin-top: 24px;
+}
+.stories a {
+    color: #adedd4;
+    gap: 7px;
+    font-size: 15px;
+    font-weight: 600;
+    width: fit-content;
+    min-height: 32px;
+}
+.stories a:hover,
+.reel a:hover {
+    color: #fff;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+.stories svg {
+    width: 17px;
+    height: 17px;
+}
+.stories .download {
+    font-size: 14px;
+    margin-top: 20px;
+    color: #fff9eb;
+    font-weight: 400;
+}
+.download span {
+    color: #b8d4ce;
+    font: 12px var(--mono);
+    margin-left: 4px;
+}
+.reel {
+    position: relative;
+    margin: 26px -6px 0;
+    padding: 7px 6px 12px;
+    overflow-x: auto;
+    gap: clamp(12px, 1.35vw, 20px);
+    scrollbar-color: #60837e transparent;
+    scrollbar-width: thin;
+}
+.reel a {
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+    flex: 1 0 88px;
+    color: #c3d9d3;
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 48px;
+}
+.reel img {
+    width: 100%;
+    height: auto;
+    display: block;
+    aspect-ratio: 3/2;
+    object-fit: cover;
+    border-radius: 8px;
+    margin: 0 0 11px;
+    opacity: 0.78;
+}
+.reel a[aria-selected="true"] {
+    color: #a9efcd;
+}
+.reel a[aria-selected="true"] img,
+.reel a:hover img {
+    opacity: 1;
+}
+.reel a[aria-selected="true"] img {
+    outline: 2px solid #a9efcd;
+    outline-offset: 3px;
+}
+.sample-film {
+    max-width: 640px;
+    margin: 28px 0;
+}
+.sample-film figcaption {
+    margin-top: 12px;
+    font-size: 15px;
+}
+.sample-film a {
+    font-weight: 600;
+}
+@media (max-width: 1030px) {
+    .show-feature {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        gap: 30px;
+    }
+    .stories {
+        padding-bottom: 0;
+    }
+    .stories a {
+        font-size: 14px;
+    }
+    .film-links {
+        column-gap: 16px;
+        row-gap: 0;
+        margin-top: 14px;
+    }
+    .stories .download {
+        margin-top: 10px;
+    }
+}
+@media (max-width: 760px) {
+    .show-feature {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 22px;
+    }
+    .stories h3 {
+        font-size: 34px;
+        margin: 9px 0 10px;
+    }
+    .stories p {
+        max-width: 60ch;
+        line-height: 1.5;
+    }
+    .reel {
+        margin-top: 16px;
+    }
+    .show-title {
+        margin-bottom: 20px;
+    }
+    .showcase h2 {
+        font-size: clamp(26px, 6.1vw, 36px);
+    }
+    .show-nav > span {
+        display: none;
+    }
+    .show-nav {
+        gap: 7px;
+    }
+    .show-nav button {
+        width: 36px;
+        height: 36px;
+    }
+    .playbar {
+        gap: 10px;
+        margin-top: 8px;
+    }
+    .watch-link {
+        margin-top: 16px;
+    }
+}
+@media (max-width: 395px) {
+    .stories h3 {
+        font-size: 30px;
+    }
+    .film-links {
+        column-gap: 12px;
+    }
+}
