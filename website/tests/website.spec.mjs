@@ -22,8 +22,9 @@ test("search separates published types from source changes", async ({ page }) =>
     await page.locator("#search").fill("setMinLaneSize");
     await expect(page.locator("#hits")).toContainText("Only available in Next");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/next\/api\/GridView\/$/);
-    await expect(page.locator(".members")).toContainText("setMinLaneSize");
+    await expect(page).toHaveURL(/next\/api\/GridView\/#member-setMinLaneSize-int$/);
+    await expect(page.locator(".members :target")).toContainText("setMinLaneSize(int)");
+    await expect(page.locator(".members :target code")).toBeInViewport();
     await page.locator(".version summary").click();
     await page.locator(".version a").click();
     await expect(page).toHaveURL(/^http:\/\/[^/]+\/api\/GridView\/$/);

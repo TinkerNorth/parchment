@@ -20,6 +20,7 @@ const { unescapeAll } = new MarkdownIt().utils;
 
 function inspect(html) {
     const ids = new Set();
+    const duplicateIds = [];
     const links = new Set();
     const references = new Set();
     const canonicals = [];
@@ -38,6 +39,7 @@ function inspect(html) {
         }
         elements.push({ name, attrs });
         if (attrs.id) {
+            if (ids.has(attrs.id)) duplicateIds.push(attrs.id);
             ids.add(attrs.id);
             elementsById.set(attrs.id, { name, attrs });
         }
@@ -51,7 +53,18 @@ function inspect(html) {
             if (attrs[key] !== undefined) references.add(attrs[key]);
         }
     }
-    return { html, ids, links, references, canonicals, elements, elementsById, sources, noIndex };
+    return {
+        html,
+        ids,
+        duplicateIds,
+        links,
+        references,
+        canonicals,
+        elements,
+        elementsById,
+        sources,
+        noIndex,
+    };
 }
 
 const pages = new Map();
@@ -105,10 +118,52 @@ test("only published pages are indexable and listed in the sitemap", () => {
 test("search covers each non-home content page in its own version", () => {
     const entries = JSON.parse(read("search.json"));
     const expected = [...pages.keys()].filter((path) => !["", "next/", "404.html"].includes(path));
-    assert.deepEqual(entries.map((item) => item.path).sort(), expected.sort());
+    const paths = entries.map((item) => item.path);
+    assert.deepEqual(paths.filter((path) => !path.includes("#")).sort(), expected.sort());
+    assert.equal(new Set(paths).size, paths.length, "Search destinations must be unique");
     for (const { path, title, version } of entries) {
+        const [route, id] = path.split("#");
+        if (id) assert.ok(pages.get(route)?.ids.has(id), `Missing target /${path}`);
         assert.ok(title.trim(), `Missing title for /${path}`);
-        assert.equal(version, path.startsWith("next/") ? "next" : "stable", path);
+        assert.equal(
+            version,
+            path === "donate/" ? "shared" : path.startsWith("next/") ? "next" : "stable",
+            path,
+        );
+    }
+});
+
+test("all demos and API declarations have search links and older member numbers still work", () => {
+    const entries = JSON.parse(read("search.json"));
+    const api = JSON.parse(readFileSync(new URL("../src/data/api.json", import.meta.url), "utf8"));
+    for (const [version, prefix] of [
+        ["stable", ""],
+        ["next", "next/"],
+    ]) {
+        const links = entries.filter((entry) => entry.version === version);
+        assert.deepEqual(
+            links.filter((entry) => entry.kind === "Demo").map((entry) => entry.path),
+            demos
+                .filter((demo) => prefix || !demo.preview)
+                .map((demo) => prefix + "#demo-" + demo.id),
+        );
+        for (const { name, members } of api[version]) {
+            const path = prefix + "api/" + name + "/";
+            const declarations = links.filter((entry) => entry.path.startsWith(path + "#"));
+            assert.equal(declarations.length, members.length, path);
+            for (const [i, entry] of declarations.entries()) {
+                assert.ok(members[i].endsWith(entry.title), entry.path);
+                assert.equal(entry.group, name);
+                assert.ok(pages.get(path).ids.has("member-" + i), path);
+                assert.ok(pages.get(path).links.has(entry.path.slice(path.length)), entry.path);
+            }
+        }
+    }
+});
+
+test("every built HTML page has unique id attributes", () => {
+    for (const [path, page] of pages) {
+        assert.deepEqual(page.duplicateIds, [], `Duplicate IDs on /${path}`);
     }
 });
 

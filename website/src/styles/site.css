@@ -811,6 +811,15 @@ pre code {
     gap: 6px;
     justify-content: space-between;
 }
+.members section:target,
+.members section:has(> div:target) {
+    background: var(--soft);
+    box-shadow: 0 0 0 5px var(--soft);
+}
+.members a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
 .members code {
     background: none;
     padding: 0;
@@ -981,10 +990,35 @@ dialog kbd {
     font-size: 17px;
     margin-bottom: 12px;
 }
+#search-status {
+    font-size: 14px;
+    color: var(--muted);
+}
+#search-note {
+    display: block;
+    font-size: 13px;
+    margin-top: 4px;
+}
 #hits {
     overflow: auto;
-    max-height: 53dvh;
+    max-height: 49dvh;
     padding: 5px;
+}
+#hits h2 {
+    padding: 8px 0;
+    background: var(--paper);
+    font:
+        600 15px/1.4 Inter,
+        system-ui,
+        sans-serif;
+    letter-spacing: normal;
+    border-bottom: 1px solid var(--rule);
+}
+#hits button {
+    padding: 12px 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--key);
 }
 #hits a {
     display: flex;
@@ -992,6 +1026,9 @@ dialog kbd {
     padding: 13px 6px;
     gap: 14px;
     border-bottom: 1px solid var(--rule);
+}
+#hits a div {
+    min-width: 0;
 }
 #hits a:hover {
     background: var(--subtle);

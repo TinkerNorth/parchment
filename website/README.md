@@ -2,6 +2,8 @@
 
 [parchment.tinkernorth.com](https://parchment.tinkernorth.com/) is a static Astro site. The default guides target the artifacts available on Maven Central. [Next](https://parchment.tinkernorth.com/next/) previews a specific source revision and has separate install instructions. Search runs in the browser and loads its index on demand. Reading guides and following source links works with JavaScript disabled.
 
+Search indexes demos, guides, samples, shared pages and declared API members, grouping published, preview and shared results by relevance while preferring the current version on a tie. Try `carousel`, `GIF`, `sticky`, `overscroll` or a full signature such as `AbstractAdapterView.smoothScrollToPosition(int, ScrollCompletion)`. Each signature in the reference links to its own overload while existing numbered fragments still resolve. Use `/` or Ctrl/⌘ K to search and the arrow keys to choose a result.
+
 ## Work locally
 
 Use Git, Node 26 with npm, Python 3.11 or newer and FFmpeg with H.264 decoding and GIF encoding on the PATH. Start in this directory.
