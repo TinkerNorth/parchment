@@ -66,6 +66,9 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Consumer R8 builds now shrink unused Parchment widgets instead of keeping every collection view unconditionally, retain `Parcelable.Creator` on retained saved-state classes even without `proguard-android-optimize.txt`, ship standalone `parchment-recyclerview` consumer rules for `PooledRowLayout` and `RecyclerParallaxView`, and suppress missing-class errors for `compileOnly` `androidx.annotation` annotations in zero-AndroidX apps.
+- `AbstractAdapterView` no longer implements the internal `ViewportObservers.Source` interface directly, so zero-AndroidX Java consumers compile cleanly under `javac -Werror` without missing `RestrictTo.Scope` warnings.
+
 - A restored collection now retains checked IDs when an initially empty or null adapter loads its first rows through a range insertion, an asynchronous snapshot, a full refresh, or a replacement adapter. Restoration now completes view and layout state before notifying checked-item listeners, emits a window-content-changed accessibility event on membership changes, handles empty or null legacy `CheckedItemsState` parcels, cancels pending restoration on `clearChoices()`, and rejects duplicate stable IDs in multi-selection scans and `AsyncListAdapter` snapshots without corrupting state.
 
 - Patterned RecyclerView tiles already on screen expose their collection coordinates and pinned heading when an accessibility service starts. Application item delegates and nested focus remain available.

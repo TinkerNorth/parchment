@@ -1,19 +1,17 @@
-# Parchment consumer ProGuard rules
-# These rules are applied to consumers of this library
+# Parchment consumer ProGuard/R8 rules
+# These rules are applied to consumers of this library.
 
-# Keep all public API classes
--keep public class mobi.parchment.widget.adapterview.listview.ListView { *; }
--keep public class mobi.parchment.widget.adapterview.gridview.GridView { *; }
--keep public class mobi.parchment.widget.adapterview.gridpatternview.GridPatternView { *; }
-
-# Keep custom view constructors (required for XML inflation)
--keepclasseswithmembers class mobi.parchment.widget.adapterview.** {
+# Keep custom view constructors only for view classes retained by the application.
+-keepclassmembers class mobi.parchment.widget.adapterview.** extends android.view.View {
     public <init>(android.content.Context);
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
-# Keep custom attributes
--keepclassmembers class **.R$styleable {
-    public static <fields>;
+# Keep Parcelable.Creator fields on retained Parchment saved-state classes.
+-keepclassmembers class mobi.parchment.** implements android.os.Parcelable {
+    public static final ** CREATOR;
 }
+
+# Parchment ships with zero runtime dependencies; androidx.annotation is compileOnly.
+-dontwarn androidx.annotation.**
