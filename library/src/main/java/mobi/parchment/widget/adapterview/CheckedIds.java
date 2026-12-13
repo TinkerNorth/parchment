@@ -130,7 +130,7 @@ final class CheckedIds {
         if (count == NO_IDS) return null;
         final long[] ids = new long[count];
         int index = 0;
-        for (int run = 0; run < mRuns.length; run += WORDS_PER_RUN) {
+        for (int run = 0; run + LENGTH_OFFSET < mRuns.length; run += WORDS_PER_RUN) {
             final long first = mRuns[run + FIRST_OFFSET];
             final long length = mRuns[run + LENGTH_OFFSET];
             final int step = Long.signum(length);
@@ -148,7 +148,7 @@ final class CheckedIds {
                 words == NO_IDS || words > MAX_RUN_WORDS || words % WORDS_PER_RUN != 0;
         if (invalidShape) return NO_IDS;
         int count = NO_IDS;
-        for (int run = 0; run < words; run += WORDS_PER_RUN) {
+        for (int run = 0; run + LENGTH_OFFSET < words; run += WORDS_PER_RUN) {
             final long first = mRuns[run + FIRST_OFFSET];
             final long length = mRuns[run + LENGTH_OFFSET];
             if (!isValidRun(first, length)) return NO_IDS;
