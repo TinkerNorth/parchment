@@ -23,17 +23,20 @@ function inspect(html) {
     const links = new Set();
     const references = new Set();
     const canonicals = [];
+    const elements = [];
     const elementsById = new Map();
     const sources = [];
     let noIndex = false;
     const markup = html.replace(/<!--[\s\S]*?-->|(<(script|style)\b[^>]*>)[\s\S]*?<\/\2>/gi, "$1");
     for (const [tag, name] of markup.matchAll(/<([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
         const attrs = {};
-        for (const [, key, double, single, bare] of tag.matchAll(
-            /\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g,
+        const body = tag.slice(name.length + 1, tag.endsWith("/>") ? -2 : -1);
+        for (const [, key, double, single, bare] of body.matchAll(
+            /\s+([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
         )) {
-            attrs[key] = unescapeAll(double ?? single ?? bare);
+            attrs[key] = unescapeAll(double ?? single ?? bare ?? "");
         }
+        elements.push({ name, attrs });
         if (attrs.id) {
             ids.add(attrs.id);
             elementsById.set(attrs.id, { name, attrs });
@@ -48,7 +51,7 @@ function inspect(html) {
             if (attrs[key] !== undefined) references.add(attrs[key]);
         }
     }
-    return { html, ids, links, references, canonicals, elementsById, sources, noIndex };
+    return { html, ids, links, references, canonicals, elements, elementsById, sources, noIndex };
 }
 
 const pages = new Map();
@@ -244,6 +247,64 @@ test("every showcase demo exposes a positive manifest duration and defers video 
             assert.ok(
                 Number.isFinite(duration) && duration > 0,
                 `Expected positive data-duration for story-${id} on /${route}, got ${panel.attrs["data-duration"]}`,
+            );
+        }
+    }
+});
+
+test("showcase static HTML preserves downloadable thumbnails and hides copy controls without scripting", () => {
+    for (const route of ["", "next/"]) {
+        const page = pages.get(route);
+        assert.ok(page, `Missing showcase page /${route}`);
+        for (const { id } of demos) {
+            const thumb = page.elementsById.get("demo-" + id);
+            assert.ok(
+                thumb && thumb.name === "a",
+                `Missing thumbnail anchor #demo-${id} on /${route}`,
+            );
+            assert.equal(
+                thumb.attrs.href,
+                new URL("gifs/" + id + ".gif", site).pathname,
+                `Thumbnail #demo-${id} href on /${route}`,
+            );
+            assert.equal(
+                thumb.attrs.download,
+                "parchment-" + id + ".gif",
+                `Thumbnail #demo-${id} download attribute on /${route}`,
+            );
+        }
+        const copyButtons = page.elements.filter(
+            (el) => el.name === "button" && /\bcopy-link\b/.test(el.attrs.class || ""),
+        );
+        assert.equal(copyButtons.length, demos.length, `Copy link button count on /${route}`);
+        for (const button of copyButtons) {
+            assert.equal(button.attrs.type, "button", `Copy link type on /${route}`);
+            assert.notEqual(
+                button.attrs.hidden,
+                undefined,
+                `Copy link button must carry hidden attribute on /${route}`,
+            );
+        }
+        const manualInputs = page.elements.filter(
+            (el) => el.name === "input" && /\bmanual-link\b/.test(el.attrs.class || ""),
+        );
+        assert.equal(manualInputs.length, demos.length, `Manual link input count on /${route}`);
+        for (const input of manualInputs) {
+            assert.equal(input.attrs.type, "text", `Manual link type on /${route}`);
+            assert.equal(
+                input.attrs["aria-label"],
+                "Demo link",
+                `Manual link aria-label on /${route}`,
+            );
+            assert.notEqual(
+                input.attrs.readonly,
+                undefined,
+                `Manual link must be readonly on /${route}`,
+            );
+            assert.notEqual(
+                input.attrs.hidden,
+                undefined,
+                `Manual link must carry hidden attribute on /${route}`,
             );
         }
     }

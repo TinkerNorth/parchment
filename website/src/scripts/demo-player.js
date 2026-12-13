@@ -75,7 +75,7 @@ function connectTimeline(film, bar) {
     };
 }
 
-export function connectPlayer(gallery, { onReveal } = {}) {
+export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
     const film = gallery.querySelector("video");
     const bar = gallery.querySelector(".playbar");
     const play = bar.querySelector("button");
@@ -201,6 +201,7 @@ export function connectPlayer(gallery, { onReveal } = {}) {
         if (!fallback.hidden) return;
         paused = !film.paused;
         explicit = !paused;
+        onPauseChange?.(paused);
         if (explicit) {
             onReveal?.();
             rearmObserver();
@@ -222,6 +223,7 @@ export function connectPlayer(gallery, { onReveal } = {}) {
         timeline.sync();
         paused = false;
         explicit = true;
+        onPauseChange?.(paused);
         play.focus({ preventScroll: true });
         onReveal?.();
         rearmObserver();
@@ -263,7 +265,11 @@ export function connectPlayer(gallery, { onReveal } = {}) {
         }
     });
 
-    function show(panel) {
+    function show(panel, manualPause) {
+        if (typeof manualPause === "boolean") {
+            paused = manualPause;
+            if (paused) explicit = false;
+        }
         if (source !== panel.dataset.film) {
             playGeneration += 1;
             source = panel.dataset.film;
@@ -286,5 +292,5 @@ export function connectPlayer(gallery, { onReveal } = {}) {
         update();
     }
 
-    return { show, toggle };
+    return { show, toggle, isPaused: () => paused };
 }
