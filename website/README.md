@@ -45,8 +45,11 @@ The [homepage gallery](https://parchment.tinkernorth.com/#motion) and sample pag
 
 1. Choose a matching Android example. Capture only the artwork viewport at 3:2, with no system UI or personal content. For paging, snapping and edge stretch record real touch gestures, including the release. For layout demonstrations advance the attached collection with `scrollByPixels` and capture the settled window using Android PixelCopy. Several clips retrace their path to loop.
 2. Keep a silent H.264 MP4 at 810 × 540, 30 fps, with the index at the start of the file for streaming. Check both ends of the loop, label placement and transitions. Save a representative WebP poster at the same size and a 180 × 120 thumbnail in `public/motion`. Use the same base name and append `-thumb` for the thumbnail.
-3. Add the clip’s ID, benefit, sample and guide to the catalog. Mark unreleased behavior with `preview: true`. Check both documentation tracks. The player pauses off screen and waits for an explicit play request when reduced motion or data saving is active.
-4. Development and production builds run [the GIF encoder](scripts/motion.mjs). The downloadable GIFs in `public/gifs` are generated locally and in CI. Commit only the MP4, poster and thumbnail. Run the checks above and test a real download. The Playwright server supports byte ranges so dragging the playhead exercises seeking.
+3. Add the clip’s ID, benefit, sample and guide to the catalog. Mark unreleased behavior with `preview: true`. Check both documentation tracks. Link directly to a clip with `/#demo-<id>` or `/next/#demo-<id>`. Selecting a demo updates the URL hash and version switcher without adding history entries. Copy link shares the canonical clip URL (preserving the selected version and stripping query parameters), announces status updates, and falls back to a pre-selected readonly field when clipboard access is unavailable.
+
+    The player pauses off screen, in background tabs, and when covered by search, the mobile menu or the version switcher. With reduced motion or data saving, each new clip waits for an explicit play request. A manual pause takes precedence until the reader plays a demo again, and both the selected demo and manual pause state survive returning from guides via browser Back/Forward as well as switching between `/` and `/next/`.
+
+4. Development and production builds run [the GIF encoder](scripts/motion.mjs). The downloadable GIFs in `public/gifs` and clip durations in `.astro/motion.json` are generated locally and in CI. Commit only the MP4, poster and thumbnail. Run the checks above and test a real download. The Playwright server supports byte ranges so dragging the playhead exercises seeking.
 
 ## Deploy
 

@@ -133,6 +133,10 @@ test("without scripts the native player and all GIF downloads remain usable", as
         expect(mediaRequests).toContain("/motion/depth.mp4");
 
         await expect(page.locator(".reel a[download]")).toHaveCount(demos.length);
+        await expect(page.locator(".copy-link")).toHaveCount(demos.length);
+        await expect(page.locator(".copy-link:visible")).toHaveCount(0);
+        await expect(page.locator(".manual-link")).toHaveCount(demos.length);
+        await expect(page.locator(".manual-link:visible")).toHaveCount(0);
         await page.goto("/samples/tide-pool-descent/");
         await expect(page.locator(".sample-film video[controls]")).toHaveAttribute(
             "src",
@@ -683,6 +687,8 @@ test("Tab flows logically from selector to player controls and active panel link
     await expect(activePanel.getByText("Android sample")).toBeFocused();
     await page.keyboard.press(tabKey);
     await expect(activePanel.getByText("Download GIF")).toBeFocused();
+    await page.keyboard.press(tabKey);
+    await expect(activePanel.getByRole("button", { name: "Copy link" })).toBeFocused();
 
     // Case 2: reduced motion (seek slider disabled before playback)
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -700,6 +706,8 @@ test("Tab flows logically from selector to player controls and active panel link
     await expect(activePanel.getByText("Android sample")).toBeFocused();
     await page.keyboard.press(tabKey);
     await expect(activePanel.getByText("Download GIF")).toBeFocused();
+    await page.keyboard.press(tabKey);
+    await expect(activePanel.getByRole("button", { name: "Copy link" })).toBeFocused();
 });
 
 test("no-script layout keeps thumbnails before the native player without overflow", async ({
@@ -1696,4 +1704,638 @@ test("showcase passes axe accessibility with error fallback visible in light and
             ).toEqual([]);
         }
     }
+});
+
+test("direct demo links select only the target clip, respect fragment scroll, and sync the version switcher", async ({
+    page,
+}) => {
+    const media = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) media.push(new URL(request.url()).pathname);
+    });
+
+    await page.goto("/#demo-carousel");
+    const selected = page.locator('.reel [aria-selected="true"]');
+    const film = page.locator("#film");
+    await expect(selected).toHaveText("Carousel");
+    await expect(page.locator("#position")).toHaveText("02");
+    await expect(page.getByRole("tabpanel")).toContainText("A peek at the next print");
+    await expect(page.locator(".runtime")).toContainText("0:09");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/#demo-carousel");
+    await expect(film).toHaveAttribute("src", "/motion/carousel.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    expect([...new Set(media)]).toEqual(["/motion/carousel.mp4"]);
+
+    media.length = 0;
+    await page.goto("/next/#demo-mosaic");
+    await expect(selected).toHaveText("Mosaic");
+    await expect(page.locator("#position")).toHaveText("06");
+    await expect(page.getByRole("tabpanel")).toContainText("A changing rhythm of tiles");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/#demo-mosaic");
+    await expect(film).toHaveAttribute("src", "/motion/mosaic.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+    expect([...new Set(media)]).toEqual(["/motion/mosaic.mp4"]);
+
+    // Unknown hash selects index 0 without clobbering location.hash or leaking onto .version a
+    await page.goto("/#unknown");
+    await expect(selected).toHaveText("Parallax");
+    await expect(page.locator("#position")).toHaveText("01");
+    expect(await page.evaluate(() => location.hash)).toBe("#unknown");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/");
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // Navigating to a non-showcase anchor (#content) clears showcase hash from .version a without clobbering location.hash
+    await page.goto("/#demo-carousel");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/#demo-carousel");
+    await page.locator("#skip").evaluate((el) => el.click());
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#content");
+    await expect(selected).toHaveText("Carousel");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/");
+});
+
+test("selecting demos updates the hash and version switcher without adding history entries", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/#motion");
+    const historyBefore = await page.evaluate(() => history.length);
+    const versionLink = page.locator(".version a");
+
+    await page.getByRole("tab", { name: "Carousel" }).click();
+    await expect(page).toHaveURL(/\/#demo-carousel$/);
+    await expect(versionLink).toHaveAttribute("href", "/next/#demo-carousel");
+    expect(await page.evaluate(() => history.length)).toBe(historyBefore);
+
+    const carousel = page.getByRole("tab", { name: "Carousel" });
+    await carousel.press("ArrowRight");
+    await page.getByRole("tab", { name: "Edge stretch" }).press("ArrowRight");
+    await expect(page).toHaveURL(/\/#demo-loop$/);
+    await expect(versionLink).toHaveAttribute("href", "/next/#demo-loop");
+    expect(await page.evaluate(() => history.length)).toBe(historyBefore);
+
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(page).toHaveURL(/\/#demo-parallax$/);
+    await expect(versionLink).toHaveAttribute("href", "/next/#demo-parallax");
+    expect(await page.evaluate(() => history.length)).toBe(historyBefore);
+});
+
+test("manual pause and selected demo survive guide visits via Back and reset cleanly on Back to empty hash", async ({
+    page,
+}) => {
+    const media = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) media.push(new URL(request.url()).pathname);
+    });
+
+    await page.goto("/#demo-carousel");
+    const selected = page.locator('.reel [aria-selected="true"]');
+    const film = page.locator("#film");
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+
+    await selected.press("ArrowRight");
+    await selected.press("ArrowRight");
+    await expect(selected).toHaveText("Loop");
+    await expect(page).toHaveURL(/\/#demo-loop$/);
+    expect([...new Set(media)]).toEqual(["/motion/carousel.mp4"]);
+
+    const countBeforeGuide = media.length;
+    await page.getByRole("tabpanel").getByText("Read the guide").click();
+    await expect(page).toHaveURL(/\/guides\/xml-attributes\/$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/#demo-loop$/);
+    await expect(selected).toHaveText("Loop");
+    await expect(page.locator("#position")).toHaveText("04");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/#demo-loop");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(page.locator("#playback")).toHaveAccessibleName("Play demo");
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+    expect(media.slice(countBeforeGuide)).toEqual([]);
+
+    // Back to empty hash ("/") restores index 0 and clears stale .version a hash; Forward restores paused Carousel
+    await page.goto("/");
+    await expect(selected).toHaveText("Parallax");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/");
+    await page.getByRole("link", { name: "Watch the scrolling demos" }).click();
+    await expect(page).toHaveURL(/\/#motion$/);
+    await page.getByRole("tab", { name: "Carousel" }).click();
+    await expect(page).toHaveURL(/\/#demo-carousel$/);
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/#demo-carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/^http:\/\/[^/]+\/$/);
+    await expect(selected).toHaveText("Parallax");
+    await expect(page.locator("#position")).toHaveText("01");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/");
+
+    // Scrolling into view after Back to "/" resumes unpaused playback on Parallax
+    await film.scrollIntoViewIfNeeded();
+    await expect(film).toHaveAttribute("src", "/motion/depth.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+
+    await page.goForward();
+    await expect(page).toHaveURL(/\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/#demo-carousel");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(page.locator("#playback")).toHaveAccessibleName("Play demo");
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+});
+
+test("version switches preserve selected demo and manual pause in both directions and clear pause on Play", async ({
+    page,
+}) => {
+    const media = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) media.push(new URL(request.url()).pathname);
+    });
+
+    await page.goto("/#demo-carousel");
+    const selected = page.locator('.reel [aria-selected="true"]');
+    const film = page.locator("#film");
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+
+    // Switch /#demo-carousel -> /next/#demo-carousel while manually paused
+    const countBeforeNext = media.length;
+    await page.locator(".version summary").click();
+    await page.locator(".version a").click();
+    await expect(page).toHaveURL(/\/next\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(page.locator("#playback")).toHaveAccessibleName("Play demo");
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+    expect(media.slice(countBeforeNext)).toEqual([]);
+
+    // Switch /next/#demo-carousel -> /#demo-carousel while still paused
+    const countBeforeStable = media.length;
+    await page.locator(".version summary").click();
+    await page.locator(".version a").click();
+    await expect(page).toHaveURL(/^http:\/\/[^/]+\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(page.locator("#playback")).toHaveAccessibleName("Play demo");
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+    expect(media.slice(countBeforeStable)).toEqual([]);
+
+    // Guide visit + Back after version switch still stays paused (hydrated history.state)
+    const countBeforeGuide = media.length;
+    await page.getByRole("tabpanel").getByText("Read the guide").click();
+    await expect(page).toHaveURL(/\/next\/guides\/masked-photo-carousels\/$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/^http:\/\/[^/]+\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+    expect(media.slice(countBeforeGuide)).toEqual([]);
+
+    // Clicking Play clears manual pause so switching versions plays automatically
+    await page.getByRole("button", { name: "Play demo" }).click();
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+
+    // Click the sticky version switcher in place (matching real user interaction without scrolling away from #motion)
+    const versionBox = await page.locator(".version summary").boundingBox();
+    await page.mouse.click(
+        versionBox.x + versionBox.width / 2,
+        versionBox.y + versionBox.height / 2,
+    );
+    const linkBox = await page.locator(".version a").boundingBox();
+    await page.mouse.click(linkBox.x + linkBox.width / 2, linkBox.y + linkBox.height / 2);
+    await expect(page).toHaveURL(/\/next\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+
+    // Browser Back from /next/#demo-carousel returns cleanly to /#demo-carousel with its unpaused state
+    await page.goBack();
+    await expect(page).toHaveURL(/^http:\/\/[^/]+\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/next/#demo-carousel");
+    expect(await page.evaluate(() => history.state?.demoPaused)).toBe(false);
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+});
+
+test("version handoff ignores modified clicks, preserves pause on keyboard Enter, and clears stale handoff on Play or Retry", async ({
+    page,
+}) => {
+    const media = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) media.push(new URL(request.url()).pathname);
+    });
+
+    await page.goto("/#demo-carousel");
+    const selected = page.locator('.reel [aria-selected="true"]');
+    const film = page.locator("#film");
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+
+    // Modified, middle, and cross-origin clicks on .version a must NOT write sessionStorage handoff
+    await page.locator(".version summary").click();
+    const handoffAfterModified = await page.evaluate(() => {
+        const link = document.querySelector(".version a");
+        const originalHref = link.getAttribute("href");
+        const blockNav = (event) => event.preventDefault();
+        document.addEventListener("click", blockNav);
+        try {
+            for (const init of [
+                { metaKey: true },
+                { ctrlKey: true },
+                { shiftKey: true },
+                { altKey: true },
+                { button: 1 },
+            ]) {
+                link.dispatchEvent(
+                    new MouseEvent("click", { bubbles: true, cancelable: true, ...init }),
+                );
+            }
+            link.setAttribute("href", "https://example.invalid/next/#demo-carousel");
+            link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+            return sessionStorage.getItem("parchment:demo-pause-handoff");
+        } finally {
+            link.setAttribute("href", originalHref);
+            document.removeEventListener("click", blockNav);
+        }
+    });
+    expect(handoffAfterModified).toBeNull();
+
+    // Unpausing via Play clears any stale handoff entry in sessionStorage
+    await page.evaluate(() => {
+        sessionStorage.setItem(
+            "parchment:demo-pause-handoff",
+            JSON.stringify({ path: "/next/", paused: true }),
+        );
+    });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Play demo" }).click();
+    await expect(film).toHaveJSProperty("paused", false);
+    expect(await page.evaluate(() => sessionStorage.getItem("parchment:demo-pause-handoff"))).toBe(
+        null,
+    );
+
+    // Keyboard Enter on .version a while manually paused DOES transfer pause to /next/#demo-carousel
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+    const countBeforeEnter = media.length;
+    await page.locator(".version summary").click();
+    const versionLink = page.locator(".version a");
+    await versionLink.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/next\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(page.locator("#playback")).toHaveAccessibleName("Play demo");
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+    expect(media.slice(countBeforeEnter)).toEqual([]);
+
+    // Retry demo after a failure while manually paused clears history.state.demoPaused for guide + Back
+    await page.goto("/#demo-carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+    expect(await page.evaluate(() => history.state?.demoPaused)).toBe(true);
+    await page.evaluate(() => {
+        const video = document.querySelector("#film");
+        Object.defineProperty(video, "error", {
+            configurable: true,
+            value: { code: 2 },
+        });
+        video.dispatchEvent(new Event("error"));
+    });
+    await expect(page.locator(".media-fallback")).toBeVisible();
+    await page.evaluate(() => {
+        delete document.querySelector("#film").error;
+    });
+    await page.getByRole("button", { name: "Retry demo" }).click();
+    await expect(page.locator(".media-fallback")).toBeHidden();
+    await expect(film).toHaveJSProperty("paused", false);
+    expect(await page.evaluate(() => history.state?.demoPaused)).toBe(false);
+    await page.getByRole("tabpanel").getByText("Read the guide").click();
+    await expect(page).toHaveURL(/\/next\/guides\/masked-photo-carousels\/$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/^http:\/\/[^/]+\/#demo-carousel$/);
+    await expect(selected).toHaveText("Carousel");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+});
+
+test("blocked sessionStorage degrades gracefully without errors", async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+        Object.defineProperty(window, "sessionStorage", {
+            get() {
+                throw new DOMException("Storage blocked", "SecurityError");
+            },
+        });
+    });
+
+    await page.goto("/#demo-carousel");
+    await expect(page.locator('.reel [aria-selected="true"]')).toHaveText("Carousel");
+    await expect(page.locator("#film")).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await page.getByRole("tabpanel").getByText("Read the guide").click();
+    await page.goBack();
+    await expect(page.locator('.reel [aria-selected="true"]')).toHaveText("Carousel");
+    await expect(page.locator("#film")).toHaveJSProperty("paused", true);
+    await page.locator(".version summary").click();
+    await page.locator(".version a").click();
+    await expect(page).toHaveURL(/\/next\/#demo-carousel$/);
+    await expect(page.locator('.reel [aria-selected="true"]')).toHaveText("Carousel");
+    expect(errors).toEqual([]);
+});
+
+test("Copy link copies the canonical demo URL and re-announces repeated clicks within 2.2s", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    if (browserName === "chromium") {
+        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    } else {
+        await page.addInitScript(() => {
+            window.__copiedText = "";
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: {
+                    writeText: async (text) => {
+                        window.__copiedText = text;
+                    },
+                    readText: async () => window.__copiedText,
+                },
+            });
+        });
+    }
+
+    await page.goto("/next/?example=1#demo-paging");
+    const copy = page.getByRole("button", { name: "Copy link" });
+    const toast = page.locator("#toast");
+    const expectedUrl = new URL("/next/#demo-paging", page.url()).href;
+
+    await page.evaluate(() => {
+        window.__toastMutations = [];
+        const target = document.querySelector("#toast");
+        new MutationObserver(() => {
+            window.__toastMutations.push(target.textContent);
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+    });
+
+    await copy.click();
+    await expect(toast).toHaveText("Link copied");
+    const clipboardFirst = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboardFirst).toBe(expectedUrl);
+    await expect(page.locator(".manual-link:visible")).toHaveCount(0);
+
+    // Clicking Copy link again well within 2.2s clears #toast and re-inserts a fresh announcement
+    await page.evaluate(() => {
+        window.__toastMutations = [];
+    });
+    await copy.click();
+    await expect
+        .poll(() => page.evaluate(() => window.__toastMutations))
+        .toEqual(["", "Link copied"]);
+    await expect(toast).toHaveText("Link copied");
+
+    // Shared announce.js also re-announces repeated Copy code clicks within 2.2s
+    await page.goto("/");
+    const codeCopy = page.locator(".paths .copy");
+    await codeCopy.click();
+    await expect(toast).toHaveText("Code copied");
+    await page.evaluate(() => {
+        window.__toastMutations = [];
+        const target = document.querySelector("#toast");
+        new MutationObserver(() => {
+            window.__toastMutations.push(target.textContent);
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+    });
+    await codeCopy.click();
+    await expect
+        .poll(() => page.evaluate(() => window.__toastMutations))
+        .toEqual(["", "Code copied"]);
+});
+
+test("toast announcements cancel pending timers on rapid clicks and clear after 2.2s", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: async () => {} },
+        });
+    });
+    await page.clock.install({ time: 1_700_000_000_000 });
+    await page.clock.pauseAt(1_700_000_000_000);
+
+    await page.goto("/#demo-carousel");
+    const copy = page.getByRole("button", { name: "Copy link" });
+    const toast = page.locator("#toast");
+
+    await page.evaluate(() => {
+        window.__toastMutations = [];
+        const target = document.querySelector("#toast");
+        new MutationObserver(() => {
+            window.__toastMutations.push(target.textContent);
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+    });
+
+    // Two clicks <50ms apart cancel the first pending insert timer and announce once
+    await copy.click();
+    await page.clock.runFor(20);
+    await expect(toast).toHaveText("");
+    await copy.click();
+    await page.clock.runFor(60);
+    await expect(toast).toHaveText("Link copied");
+    expect(await page.evaluate(() => window.__toastMutations.filter((t) => t.length > 0))).toEqual([
+        "Link copied",
+    ]);
+
+    // Clicking again at +1500ms cancels the earlier 2200ms clear timer and re-announces cleanly
+    await page.clock.runFor(1500);
+    await expect(toast).toHaveText("Link copied");
+    await copy.click();
+    await expect(toast).toHaveText("");
+    await page.clock.runFor(60);
+    await expect(toast).toHaveText("Link copied");
+    await page.clock.runFor(1200);
+    await expect(toast).toHaveText("Link copied");
+    await page.clock.runFor(1100);
+    await expect(toast).toHaveText("");
+});
+
+test("blocked clipboard shows styled manual link with full selection, guards switches, and passes axe in light and dark schemes", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        window.__clipboardMode = "fail";
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+                writeText: (text) => {
+                    if (window.__clipboardMode === "defer") {
+                        return new Promise((_resolve, reject) => {
+                            window.__rejectCopy = reject;
+                        });
+                    }
+                    if (window.__clipboardMode === "ok") {
+                        window.__copiedText = text;
+                        return Promise.resolve();
+                    }
+                    return Promise.reject(new DOMException("Blocked", "NotAllowedError"));
+                },
+            },
+        });
+    });
+
+    for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await page.goto("about:blank");
+        await page.goto("/#demo-carousel");
+        const url = new URL("/#demo-carousel", page.url()).href;
+        const copy = page.getByRole("button", { name: "Copy link" });
+        const manual = page.getByRole("textbox", { name: "Demo link" });
+        const toast = page.locator("#toast");
+
+        await copy.click();
+        await expect(manual).toBeVisible();
+        await expect(manual).toHaveValue(url);
+        await expect(manual).toBeFocused();
+        const selection = await manual.evaluate((input) => ({
+            start: input.selectionStart,
+            end: input.selectionEnd,
+            length: input.value.length,
+        }));
+        expect(selection, `${colorScheme} selection range`).toEqual({
+            start: 0,
+            end: url.length,
+            length: url.length,
+        });
+        await expect(toast).toHaveText("Link selected. Copy it with your device controls.");
+
+        const results = await new AxeBuilder({ page })
+            .include("#motion")
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+            .analyze();
+        expect(
+            results.violations.map((v) => [v.id, v.nodes.map((x) => x.target)]),
+            `${colorScheme} manual-link axe`,
+        ).toEqual([]);
+    }
+
+    // No horizontal overflow at 320px when manual link is visible
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        "320px overflow with manual-link visible",
+    ).toBeLessThan(2);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // Switching demos hides the visible manual link
+    await page.getByRole("tab", { name: "Mosaic" }).click();
+    await expect(page.locator(".manual-link:visible")).toHaveCount(0);
+
+    // Async rejection after switching tabs must not show stale manual link or announce
+    await page.evaluate(() => {
+        window.__clipboardMode = "defer";
+        window.__toastSeen = [];
+        const target = document.querySelector("#toast");
+        target.replaceChildren();
+        new MutationObserver(() => {
+            if (target.textContent.length > 0) window.__toastSeen.push(target.textContent);
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+    });
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect.poll(() => page.evaluate(() => typeof window.__rejectCopy)).toBe("function");
+    await page.getByRole("tab", { name: "Loop" }).click();
+    await page.evaluate(() => {
+        window.__rejectCopy(new DOMException("Blocked", "NotAllowedError"));
+    });
+    await page.waitForTimeout(120);
+    await expect(page.locator(".manual-link:visible")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__toastSeen)).toEqual([]);
+
+    // Async resolve after switching tabs must not announce stale "Link copied"
+    await page.evaluate(() => {
+        window.__copyPromises = [];
+        window.__toastSeen = [];
+        navigator.clipboard.writeText = (text) =>
+            new Promise((resolve, reject) => {
+                window.__copyPromises.push({ text, resolve, reject });
+            });
+    });
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect.poll(() => page.evaluate(() => window.__copyPromises.length)).toBe(1);
+    await page.getByRole("tab", { name: "Snap" }).click();
+    await page.evaluate(() => {
+        window.__copyPromises[0].resolve();
+    });
+    await page.waitForTimeout(120);
+    expect(await page.evaluate(() => window.__toastSeen)).toEqual([]);
+    expect(await page.locator("#toast").textContent()).toBe("");
+
+    // Async rejection after switching away and back to the same tab must not show stale manual link
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect.poll(() => page.evaluate(() => window.__copyPromises.length)).toBe(2);
+    await page.getByRole("tab", { name: "Paging" }).click();
+    await page.getByRole("tab", { name: "Snap" }).click();
+    await page.getByRole("tab", { name: "Snap" }).focus();
+    await page.evaluate(() => {
+        window.__copyPromises[1].reject(new DOMException("Blocked", "NotAllowedError"));
+    });
+    await page.waitForTimeout(120);
+    await expect(page.locator(".manual-link:visible")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Snap" })).toBeFocused();
+    expect(await page.evaluate(() => window.__toastSeen)).toEqual([]);
+
+    // Older rejected copy click after a newer successful copy click on the same tab must not override
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect.poll(() => page.evaluate(() => window.__copyPromises.length)).toBe(3);
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect.poll(() => page.evaluate(() => window.__copyPromises.length)).toBe(4);
+    await page.evaluate(() => {
+        window.__copyPromises[3].resolve();
+    });
+    await expect(page.locator("#toast")).toHaveText("Link copied");
+    await page.evaluate(() => {
+        window.__toastSeen = [];
+        window.__copyPromises[2].reject(new DOMException("Blocked", "NotAllowedError"));
+    });
+    await page.waitForTimeout(120);
+    await expect(page.locator(".manual-link:visible")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__toastSeen)).toEqual([]);
+    expect(await page.locator("#toast").textContent()).toBe("Link copied");
+
+    // Successful Copy link hides a previously revealed manual link
+    await page.evaluate(() => {
+        navigator.clipboard.writeText = () =>
+            Promise.reject(new DOMException("Blocked", "NotAllowedError"));
+    });
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page.getByRole("textbox", { name: "Demo link" })).toBeVisible();
+    await page.evaluate(() => {
+        navigator.clipboard.writeText = () => Promise.resolve();
+    });
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page.locator(".manual-link:visible")).toHaveCount(0);
+    await expect(page.locator("#toast")).toHaveText("Link copied");
 });

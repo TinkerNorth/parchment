@@ -1,3 +1,4 @@
+import { announce } from "./announce.js";
 import { stable } from "../lib/paths.mjs";
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -87,13 +88,6 @@ if (topics) {
     }
     wide.addEventListener("change", position);
     position();
-}
-const toast = $("#toast");
-let messageTimeout;
-function announce(message) {
-    clearTimeout(messageTimeout);
-    toast.textContent = message;
-    messageTimeout = setTimeout(() => toast.replaceChildren(), 2200);
 }
 for (const button of all(".copy")) {
     button.hidden = false;

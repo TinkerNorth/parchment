@@ -121,13 +121,25 @@ const number = (n) => String(n).padStart(2, "0");
                                     Android sample <Icon name="phone" />
                                 </a>
                             </div>
-                            <a
-                                class="download"
-                                href={to(gif)}
-                                download={"parchment-" + demo.id + ".gif"}
-                            >
-                                <Icon name="download" /> Download GIF <span>{mb} MB</span>
-                            </a>
+                            <div class="film-actions">
+                                <a
+                                    class="download"
+                                    href={to(gif)}
+                                    download={"parchment-" + demo.id + ".gif"}
+                                >
+                                    <Icon name="download" /> Download GIF <span>{mb} MB</span>
+                                </a>
+                                <button type="button" class="copy-link" hidden>
+                                    <Icon name="copy" /> Copy link
+                                </button>
+                            </div>
+                            <input
+                                class="manual-link"
+                                type="text"
+                                readonly
+                                aria-label="Demo link"
+                                hidden
+                            />
                         </div>
                     );
                 })}
