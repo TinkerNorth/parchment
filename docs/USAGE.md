@@ -109,6 +109,12 @@ A native collection can keep a set of checked stable model IDs alongside keyboar
 
 Call `setItemChecked(position, checked)` to update a row, `clearChoices()` to clear the set, and `getCheckedItemIds()` for a snapshot. A listener registered through `setOnCheckedItemsChangedListener` receives membership changes. Reorders keep the checked model IDs, removal drops the missing ID, and a view with an Android view ID restores the checked set during recreation. Plain arrow navigation moves focus while preserving existing checks. Within a focused text editor, Android handles text-selection shortcuts.
 
+If the adapter starts empty during recreation, Parchment waits for the first nonempty
+snapshot. It matches each saved check by stable ID, including when rows arrive through
+`notifyItemRangeInserted` or `AsyncListAdapter.submitList`. That first snapshot defines
+which saved IDs still exist. A later page cannot revive a missing check. For paged data,
+keep selections that span unloaded pages in your own model.
+
 
 ## Adapter updates and reuse
 

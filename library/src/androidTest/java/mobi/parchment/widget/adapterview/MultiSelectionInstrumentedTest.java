@@ -7,7 +7,9 @@ import static org.junit.Assert.*;
 
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.os.Parcelable;
 import android.os.SystemClock;
+import android.util.SparseArray;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -67,6 +69,58 @@ public final class MultiSelectionInstrumentedTest {
         host.apply(new Checked(101, 102));
         assertTrue(item.performAction(AccessibilityNodeInfo.ACTION_CLEAR_SELECTION));
         host.apply(new Checked(101));
+    }
+
+    @Test
+    public void restoredChecksFollowTheFirstInsertedRowsIntoAccessibility()
+            throws TimeoutException {
+        final SparseArray<Parcelable> state = new SparseArray<>();
+        open().apply(new SaveChecks(state));
+        mRule.getScenario().recreate();
+        final ParchmentViewHarness<ListView<BaseAdapter>> restored =
+                ParchmentViewHarness.attach(
+                        mRule.getScenario(), R.layout.instrumented_surface_list, 180, 180);
+        final Prints prints = new Prints();
+        prints.mIds.clear();
+        restored.setAdapter(prints);
+        restored.apply(new RestoreChecks(state, prints));
+        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        assertTrue(item(service, 102).getCollectionItemInfo().isSelected());
+        assertFalse(item(service, 101).getCollectionItemInfo().isSelected());
+    }
+
+    private static final class SaveChecks
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final SparseArray<Parcelable> mState;
+
+        SaveChecks(final SparseArray<Parcelable> state) {
+            mState = state;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> list) {
+            list.setItemChecked(1, true);
+            list.saveHierarchyState(mState);
+        }
+    }
+
+    private static final class RestoreChecks
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final SparseArray<Parcelable> mState;
+        private final Prints mPrints;
+
+        RestoreChecks(final SparseArray<Parcelable> state, final Prints prints) {
+            mState = state;
+            mPrints = prints;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> list) {
+            list.restoreHierarchyState(mState);
+            mPrints.mIds.addAll(Arrays.asList(102L, 101L, 103L, 104L));
+            mPrints.notifyItemRangeInserted(0, mPrints.getCount());
+            assertArrayEquals(new long[] {102L}, list.getCheckedItemIds());
+        }
     }
 
     private ParchmentViewHarness<ListView<BaseAdapter>> open() {

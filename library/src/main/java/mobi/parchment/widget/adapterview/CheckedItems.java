@@ -58,6 +58,7 @@ final class CheckedItems {
 
     void updated(final AdapterUpdate update) {
         if (mAwaitingRestore && mHost.getCount() == 0) return;
+        final boolean resolveById = mAwaitingRestore || update == null;
         mAwaitingRestore = false;
         endRange();
         final int previousCount = mChecked.size();
@@ -68,7 +69,7 @@ final class CheckedItems {
             if (entry.getKey().equals(mBindings.stableIdAt(pos))) entry.setValue(pos);
             else missing.add(entry.getKey());
         }
-        if (!missing.isEmpty() && update == null) resolveMissing(missing);
+        if (resolveById && !missing.isEmpty()) resolveMissing(missing);
         mChecked.keySet().removeAll(missing);
         redraw();
         if (previousCount != mChecked.size()) mHost.checkedItemsChanged();

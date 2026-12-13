@@ -63,6 +63,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A restored collection now retains checked IDs when an initially empty adapter loads its first rows through a range insertion or an asynchronous snapshot.
+
 - Patterned RecyclerView tiles already on screen expose their collection coordinates and pinned heading when an accessibility service starts. Application item delegates and nested focus remain available.
 
 - A late image resize in a finite scrolling list keeps the reader’s row at its previous viewport edge, including after a prepend. [Feed anchoring](docs/ADAPTER_UPDATES.md#when-a-feed-image-changes-size)
