@@ -85,7 +85,10 @@ public final class MultiSelectionInstrumentedTest {
         restored.setAdapter(prints);
         restored.apply(new RestoreChecks(state, prints));
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        assertTrue(item(service, 102).getCollectionItemInfo().isSelected());
+        final AccessibilityNodeInfo.CollectionItemInfo moved =
+                item(service, 102).getCollectionItemInfo();
+        assertEquals(2, moved.getRowIndex());
+        assertTrue(moved.isSelected());
         assertFalse(item(service, 101).getCollectionItemInfo().isSelected());
     }
 
@@ -117,7 +120,7 @@ public final class MultiSelectionInstrumentedTest {
         @Override
         public void setUp(final ListView<BaseAdapter> list) {
             list.restoreHierarchyState(mState);
-            mPrints.mIds.addAll(Arrays.asList(102L, 101L, 103L, 104L));
+            mPrints.mIds.addAll(Arrays.asList(103L, 101L, 102L, 104L));
             mPrints.notifyItemRangeInserted(0, mPrints.getCount());
             assertArrayEquals(new long[] {102L}, list.getCheckedItemIds());
         }
