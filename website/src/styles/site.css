@@ -173,7 +173,8 @@ img {
 #skip:focus {
     top: 10px;
 }
-#content:focus {
+#content:focus,
+#main-nav:focus {
     outline: none;
 }
 #content {
@@ -1092,6 +1093,11 @@ dialog kbd {
         flex-direction: column;
         position: absolute;
         inset: var(--bar) 0 auto;
+        max-height: calc(100vh - var(--bar));
+        max-height: calc(100dvh - var(--bar));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scroll-padding-block: 9px;
         gap: 0;
         background: var(--sheet);
         padding: 9px 4%;
@@ -1101,6 +1107,7 @@ dialog kbd {
         box-shadow: 0 15px 25px #09313b10;
     }
     nav a {
+        flex-shrink: 0;
         padding: 14px 0;
         margin: 0;
     }
