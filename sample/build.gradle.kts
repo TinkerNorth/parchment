@@ -6,6 +6,19 @@ plugins {
 
 val usbArtwork = providers.gradleProperty("parchmentUsbArtwork").map(String::toBooleanStrict).orElse(false)
 
+val sourceRevision = providers.gradleProperty("parchmentSourceRevision").orNull
+    ?: if (rootProject.file(".git").exists()) {
+        providers.exec {
+            workingDir = rootDir
+            commandLine("git", "rev-parse", "--verify", "HEAD")
+        }.standardOutput.asText.get().trim()
+    } else {
+        ""
+    }
+require(sourceRevision.isEmpty() || sourceRevision.matches(Regex("[0-9a-f]{40}"))) {
+    "Use the full commit ID for parchmentSourceRevision, or leave it empty for local-only guides."
+}
+
 android {
     buildFeatures {
         buildConfig = true
@@ -24,6 +37,7 @@ android {
     defaultConfig {
         applicationId = "mobi.parchment.sample"
         buildConfigField("boolean", "USB_ARTWORK", "false")
+        buildConfigField("String", "SOURCE_REVISION", "\"$sourceRevision\"")
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1

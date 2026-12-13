@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
+import mobi.parchment.sample.BuildConfig;
 import mobi.parchment.sample.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -301,11 +302,24 @@ public final class GalleryTest {
             final TextView command = page.findViewById(R.id.guide_command);
             if (guide.mCommand == null) assertThat(command.isShown()).isFalse();
             else assertThat(command.getText().toString()).startsWith("./gradlew ");
+            final TextView path = page.findViewById(R.id.guide_source);
+            assertThat(path.getText().toString()).isEqualTo(guide.mSource);
+            assertThat(path.isTextSelectable()).isTrue();
+            final TextView body = page.findViewById(R.id.guide_body);
+            assertThat(body.getText().toString()).isNotBlank();
+            if (BuildConfig.SOURCE_REVISION.isEmpty()) {
+                assertThat(page.findViewById(R.id.guide_open).isShown()).isFalse();
+                continue;
+            }
             final Intent link = open(page, R.id.guide_open);
             assertThat(link.getAction()).isEqualTo(Intent.ACTION_VIEW);
+            assertThat(link.getData().getPathSegments().get(3)).matches("[0-9a-f]{40}");
             assertThat(link.getDataString())
                     .isEqualTo(
-                            "https://github.com/TinkerNorth/parchment/blob/main/" + guide.mSource);
+                            "https://github.com/TinkerNorth/parchment/blob/"
+                                    + BuildConfig.SOURCE_REVISION
+                                    + "/"
+                                    + guide.mSource);
         }
     }
 
@@ -315,6 +329,11 @@ public final class GalleryTest {
                 GuideActivity.intentFor(RuntimeEnvironment.getApplication(), Guide.COMPOSE);
         final GuideActivity page =
                 Robolectric.buildActivity(GuideActivity.class, guide).setup().get();
+        if (BuildConfig.SOURCE_REVISION.isEmpty()) {
+            assertThat(page.findViewById(R.id.guide_open).isShown()).isFalse();
+            assertThat(shadowOf(page).getNextStartedActivity()).isNull();
+            return;
+        }
         shadowOf(page.getApplication()).checkActivities(true);
         try {
             final View open = page.findViewById(R.id.guide_open);
@@ -323,7 +342,9 @@ public final class GalleryTest {
             final TextView source = page.findViewById(R.id.guide_source);
             assertThat(source.getText().toString())
                     .isEqualTo(
-                            "https://github.com/TinkerNorth/parchment/blob/main/examples/compose/README.md");
+                            "https://github.com/TinkerNorth/parchment/blob/"
+                                    + BuildConfig.SOURCE_REVISION
+                                    + "/examples/compose/README.md");
             assertThat(source.isTextSelectable()).isTrue();
         } finally {
             shadowOf(page.getApplication()).checkActivities(false);

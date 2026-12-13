@@ -18,7 +18,7 @@ import mobi.parchment.sample.R;
 
 public final class GuideActivity extends Activity implements View.OnClickListener {
     private static final String GUIDE = "guide";
-    private static final String REPOSITORY = "https://github.com/TinkerNorth/parchment/blob/main/";
+    private static final String REPOSITORY = "https://github.com/TinkerNorth/parchment/blob/";
     private Guide mGuide;
 
     static Intent intentFor(final Context context, final Guide guide) {
@@ -40,13 +40,18 @@ public final class GuideActivity extends Activity implements View.OnClickListene
             findViewById(R.id.guide_command_title).setVisibility(View.GONE);
             command.setVisibility(View.GONE);
         } else command.setText(mGuide.mCommand);
+        final String revision = BuildConfig.SOURCE_REVISION;
+        final View open = findViewById(R.id.guide_open);
+        if (revision.isEmpty()) open.setVisibility(View.GONE);
+        else open.setOnClickListener(this);
         this.<TextView>findViewById(R.id.guide_device)
                 .setText(
-                        getString(
-                                R.string.guide_device,
-                                BuildConfig.VERSION_NAME,
-                                Build.VERSION.SDK_INT));
-        findViewById(R.id.guide_open).setOnClickListener(this);
+                        revision.isEmpty()
+                                ? getString(R.string.guide_local, Build.VERSION.SDK_INT)
+                                : getString(
+                                        R.string.guide_device,
+                                        revision.substring(0, 8),
+                                        Build.VERSION.SDK_INT));
     }
 
     @Override
@@ -56,7 +61,8 @@ public final class GuideActivity extends Activity implements View.OnClickListene
 
     @Override
     public void onClick(final View button) {
-        final Uri source = Uri.parse(REPOSITORY + mGuide.mSource);
+        final Uri source =
+                Uri.parse(REPOSITORY + BuildConfig.SOURCE_REVISION + "/" + mGuide.mSource);
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, source));
         } catch (final ActivityNotFoundException unavailable) {

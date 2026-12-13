@@ -21,5 +21,6 @@
     <string name="guide_build">Build and install</string>
     <string name="guide_build_detail">Check runtime requirements and install this sample.</string>
     <string name="guide_build_body">The native library runs on Android API 21 or later and compiles against SDK 37. The optional RecyclerView bridge has its own AndroidX dependencies.\n\nOpen a preset such as Layouts → Adaptive grid and choose View XML to copy its configuration into a project.</string>
-    <string name="guide_device">Parchment %1$s · Android API %2$d</string>
+    <string name="guide_local">Local build · Android API %1$d</string>
+    <string name="guide_device">Source %1$s · Android API %2$d</string>
 </resources>

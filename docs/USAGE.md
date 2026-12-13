@@ -544,6 +544,8 @@ The three illustrated shortcuts open **Tidal atlas**, **Coastal carousel** and *
 | **Data & recycling → Survey index** | Mark a reading. Jump to 90,001, swap stations and return to the start. Each station has its own 50,000 readings, including independent marks for the same local number. |
 | **Code guides** | Find the Compose consumer, Paging bridge test, fragment tab guide, Espresso actions and build instructions. Repository links open only when requested. |
 
+Each code guide includes offline notes and a selectable repository path. **Read on GitHub** opens the commit used for the build. Publish that commit to the repository before sharing the APK. When building from a source archive, pass `-PparchmentSourceRevision=<full commit ID>` to include links. Without a revision the guides stay local. Use `-PparchmentSourceRevision=` for local-only builds from a checkout.
+
 The examples use local data. **Collection load states** simulates retry and refresh. The [Paging bridge test](../recyclerview/README.md#page-remote-data-with-placeholders) exercises AndroidX load and placeholder behavior separately. In the preset player, **View XML** shows the layout to copy. For an Android 12 or newer device with scrolling screenshots, open **Column grid** and try **Capture more** in the system screenshot tool.
 
 **Pattern grid** uses the Mosaic pattern. As you scroll horizontally, four tiles with staggered seams give way to two broad bands and then a portrait beside two details. The nine-print sequence repeats once across the 18-print collection. Choose Mosaic in **Custom setup** to try it on either plane. [Three positions in the pattern](images/pattern-grid.webp)
