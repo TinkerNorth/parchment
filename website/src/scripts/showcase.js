@@ -6,6 +6,7 @@ if (gallery) {
     const seek = bar.querySelector("input");
     const time = bar.querySelector(".runtime");
     const reel = gallery.querySelector(".reel");
+    const frame = gallery.querySelector(".player");
     const tabs = [...reel.querySelectorAll("a")];
     const panels = [...gallery.querySelectorAll("[data-film]")];
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -13,6 +14,32 @@ if (gallery) {
     let active = 0;
     let inView = false;
     let requested = allowMotion();
+
+    function headerBottom() {
+        const header = document.querySelector("header");
+        return header ? Math.ceil(header.getBoundingClientRect().bottom) : 0;
+    }
+
+    function reveal(anchor = reel) {
+        const topBound = headerBottom() + 4;
+        const bottomBound = innerHeight - 4;
+        const frameRect = frame.getBoundingClientRect();
+        const frameMinDelta = frameRect.bottom - bottomBound;
+        const frameMaxDelta = frameRect.top - topBound;
+        let delta;
+        if (frameMinDelta > frameMaxDelta) {
+            delta = frameMaxDelta;
+        } else {
+            const anchorRect = anchor.getBoundingClientRect();
+            const anchorMinDelta = anchorRect.bottom - bottomBound;
+            const anchorMaxDelta = anchorRect.top - topBound;
+            let desired = 0;
+            if (anchorMaxDelta < 0) desired = anchorMaxDelta;
+            else if (anchorMinDelta > 0) desired = anchorMinDelta;
+            delta = Math.min(frameMaxDelta, Math.max(frameMinDelta, desired));
+        }
+        if (Math.abs(delta) >= 1) window.scrollBy(0, Math.round(delta));
+    }
 
     function synchronize() {
         const playing = !film.paused;
@@ -30,6 +57,17 @@ if (gallery) {
     }
     function toggle() {
         requested = film.paused;
+        if (requested) {
+            reveal(frame);
+            const rect = film.getBoundingClientRect();
+            const visible = Math.min(innerHeight, rect.bottom) - Math.max(headerBottom(), rect.top);
+            if (rect.height > 0 && visible >= rect.height * 0.25) {
+                inView = true;
+                observer.takeRecords();
+                observer.unobserve(film);
+                observer.observe(film);
+            }
+        }
         updatePlayback();
     }
     function elapsed(seconds) {
@@ -71,17 +109,20 @@ if (gallery) {
         const dy = event.clientY - drag.y;
         drag = null;
         swiped = Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5;
-        if (swiped) select(active + (dx < 0 ? 1 : -1));
+        if (swiped) select(active + (dx < 0 ? 1 : -1), { anchor: frame });
     };
     film.onclick = () => {
         if (!swiped) toggle();
     };
     film.controls = false;
+    film.tabIndex = -1;
     bar.hidden = false;
     progress();
 
     const observer = new IntersectionObserver(
-        ([entry]) => {
+        (entries) => {
+            const entry = entries.at(-1);
+            if (!entry) return;
             inView = entry.intersectionRatio >= 0.25;
             updatePlayback();
         },
@@ -94,7 +135,7 @@ if (gallery) {
         updatePlayback();
     });
 
-    function select(index, focus = false) {
+    function select(index, { focus = false, anchor = null } = {}) {
         const previous = active;
         active = (index + tabs.length) % tabs.length;
         tabs.forEach((tab, i) => {
@@ -108,19 +149,23 @@ if (gallery) {
         reel.scrollLeft = center;
         const panel = panels[active];
         gallery.querySelector("#position").textContent = String(active + 1).padStart(2, "0");
-        if (previous === active) return;
-        film.pause();
-        bar.hidden = false;
-        fallback.hidden = true;
-        film.poster = panel.dataset.poster;
-        film.removeAttribute("src");
-        film.load();
-        film.setAttribute("aria-label", panel.querySelector("h3").textContent);
-        film.setAttribute("aria-describedby", panel.id);
-        progress();
-        updatePlayback();
+        const changed = previous !== active;
+        if (changed) {
+            film.pause();
+            bar.hidden = false;
+            fallback.hidden = true;
+            film.poster = panel.dataset.poster;
+            film.removeAttribute("src");
+            film.load();
+            film.setAttribute("aria-label", panel.querySelector("h3").textContent);
+            film.setAttribute("aria-describedby", panel.id);
+            progress();
+        }
+        if (anchor) reveal(anchor);
+        if (changed) updatePlayback();
     }
 
+    reel.tabIndex = -1;
     reel.setAttribute("role", "tablist");
     tabs.forEach((tab, i) => {
         tab.setAttribute("role", "tab");
@@ -129,7 +174,7 @@ if (gallery) {
         tab.removeAttribute("href");
         panels[i].setAttribute("role", "tabpanel");
         panels[i].setAttribute("aria-labelledby", tab.id);
-        tab.onclick = () => select(i);
+        tab.onclick = () => select(i, { anchor: reel });
         tab.onkeydown = (event) => {
             const keys = {
                 ArrowRight: i + 1,
@@ -141,12 +186,12 @@ if (gallery) {
             };
             if (Object.hasOwn(keys, event.key)) {
                 event.preventDefault();
-                select(keys[event.key], true);
+                select(keys[event.key], { focus: true, anchor: reel });
             }
         };
     });
     gallery.querySelector(".show-nav").hidden = false;
     for (const button of gallery.querySelectorAll("[data-step]"))
-        button.onclick = () => select(active + Number(button.dataset.step));
+        button.onclick = () => select(active + Number(button.dataset.step), { anchor: button });
     select(0);
 }
