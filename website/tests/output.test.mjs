@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { hash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -85,7 +86,7 @@ function inspect(html) {
             noIndex = true;
         if (name === "link" && attrs.rel === "canonical") canonicals.push(attrs.href);
         if (attrs.href !== undefined) references.add(attrs.href);
-        for (const key of ["src", "poster", "data-film", "data-poster"]) {
+        for (const key of ["src", "poster", "data-film", "data-compact", "data-poster"]) {
             if (attrs[key] !== undefined) references.add(attrs[key]);
         }
         if ((name === "img" || name === "source") && attrs.srcset !== undefined) {
@@ -334,25 +335,172 @@ test("donation links match the repository funding accounts", () => {
     }
 });
 
-test("every Android demo has a downloadable animated loop and one media source", () => {
+test("every Android demo has a downloadable loop, compact 648x432 phone video, and deferred sample video", () => {
     const paths = (extension) =>
         [...files]
             .filter((path) => path.endsWith(extension) && /^(motion|gifs)\//.test(path))
             .sort();
     assert.deepEqual(paths(".mp4"), demos.map((d) => "motion/" + d.id + ".mp4").sort());
     assert.deepEqual(paths(".gif"), demos.map((d) => "gifs/" + d.id + ".gif").sort());
+
+    const compactManifestPath = new URL("../.astro/compact.json", import.meta.url);
+    assert.ok(existsSync(compactManifestPath), "Missing .astro/compact.json manifest");
+    const compactManifest = JSON.parse(readFileSync(compactManifestPath, "utf8"));
+    assert.deepEqual(
+        Object.keys(compactManifest).sort(),
+        demos.map((d) => d.id).sort(),
+        "compact.json demo keys must match catalog",
+    );
+
+    const compactFiles = [...files].filter((path) => path.startsWith("compact/")).sort();
+    const expectedCompactFiles = demos.map((d) => "compact/" + compactManifest[d.id].file).sort();
+    assert.deepEqual(
+        compactFiles,
+        expectedCompactFiles,
+        "dist/compact/ must contain only manifest-listed compact MP4s with zero orphans",
+    );
+
+    const compactScriptPath = new URL("../scripts/compact.mjs", import.meta.url);
+    const motionScriptPath = new URL("../scripts/motion.mjs", import.meta.url);
+    const ffmpegVersionDigest = hash("sha256", execFileSync("ffmpeg", ["-version"]));
+    const compactRecipe = hash("sha256", readFileSync(compactScriptPath)) + ffmpegVersionDigest;
+    const motionRecipe = hash("sha256", readFileSync(motionScriptPath)) + ffmpegVersionDigest;
+
+    let samplePagesChecked = 0;
     for (const { id, sample, preview } of demos) {
+        const entry = compactManifest[id];
+        assert.match(entry.file, new RegExp(`^${id}-[0-9a-f]{12}\\.mp4$`), id);
+        assert.match(entry.digest, /^[0-9a-f]{64}$/, `${id} compact digest`);
+        assert.match(entry.key, /^[0-9a-f]{64}$/, `${id} compact cache key`);
+        const fullPath = join(dist, "motion", id + ".mp4");
+        const fullDigest = hash("sha256", readFileSync(fullPath));
+        assert.equal(
+            entry.key,
+            hash("sha256", compactRecipe + fullDigest),
+            `${id} compact.json cache key must match compact.mjs + ffmpeg -version + full MP4 digest`,
+        );
+        const compactRel = "compact/" + entry.file;
+        const compactPath = join(dist, compactRel);
+        const data = readFileSync(compactPath);
+        const actualDigest = hash("sha256", data);
+        assert.equal(actualDigest, entry.digest, `${compactRel} SHA-256 digest mismatch`);
+        assert.equal(
+            entry.file,
+            `${id}-${actualDigest.slice(0, 12)}.mp4`,
+            `${compactRel} filename must match content hash`,
+        );
+        const moov = data.indexOf("moov");
+        const mdat = data.indexOf("mdat");
+        assert.ok(
+            moov > 0 && mdat > 0 && moov < mdat,
+            `Missing +faststart moov-before-mdat in ${compactRel}`,
+        );
+        const fullSize = statSync(fullPath).size;
+        assert.ok(
+            data.length < fullSize,
+            `Compact ${compactRel} (${data.length} B) must be smaller than motion/${id}.mp4 (${fullSize} B)`,
+        );
+
+        const decode = spawnSync(
+            "ffmpeg",
+            ["-v", "info", "-xerror", "-i", compactPath, "-map", "0:v:0", "-f", "null", "-"],
+            { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] },
+        );
+        assert.equal(decode.status, 0, `${compactRel} failed ffmpeg decode: ${decode.stderr}`);
+        assert.match(
+            decode.stderr,
+            /Video:\s*h264\b.*\byuv420p\b.*\b648x432\b/,
+            `${compactRel} must decode cleanly as 648x432 yuv420p H.264`,
+        );
+        assert.doesNotMatch(
+            decode.stderr,
+            /Audio:/,
+            `${compactRel} must not contain an audio stream`,
+        );
+
         const gif = readFileSync(join(dist, "gifs", id + ".gif"));
         assert.equal(gif.toString("ascii", 0, 6), "GIF89a", id);
         assert.equal(gif.readUInt16LE(6), 390, id);
         assert.equal(gif.readUInt16LE(8), 260, id);
         assert.ok(gif.includes(Buffer.from("NETSCAPE2.0\x03\x01\x00\x00")), id);
         assert.ok(gif.toString("latin1").split("\x21\xf9\x04").length > 30, id);
+
+        const expectedFull = new URL("motion/" + id + ".mp4", site).pathname;
+        const expectedCompact = new URL(compactRel, site).pathname;
+        for (const home of ["", "next/"]) {
+            const panel = pages.get(home).elementsById.get("story-" + id);
+            assert.ok(panel, `Missing panel story-${id} on /${home}`);
+            assert.equal(
+                panel.attrs["data-compact"],
+                expectedCompact,
+                `story-${id} data-compact on /${home}`,
+            );
+        }
+
         for (const prefix of preview ? ["next/"] : ["", "next/"]) {
-            const page = pages.get(prefix + "samples/" + sample + "/");
-            assert.ok(page.html.includes("motion/" + id + ".mp4"), sample);
+            samplePagesChecked++;
+            const route = prefix + "samples/" + sample + "/";
+            const page = pages.get(route);
+            assert.ok(page, `Missing sample page /${route}`);
+            const videos = page.elements.filter((el) => el.name === "video");
+            assert.equal(videos.length, 1, `Expected 1 <video> on /${route}`);
+            const video = videos[0];
+            assert.equal(
+                video.attrs.src,
+                undefined,
+                `Sample <video> must not carry a direct src attribute on /${route}`,
+            );
+            assert.equal(video.attrs["data-film"], expectedFull, `Sample data-film on /${route}`);
+            assert.equal(
+                video.attrs["data-compact"],
+                expectedCompact,
+                `Sample data-compact on /${route}`,
+            );
+            assert.equal(video.attrs.preload, "none", `Sample preload on /${route}`);
+            const noScriptSource = page.sources.find(
+                (source) =>
+                    source.media === "not (scripting: enabled)" &&
+                    source.type === "video/mp4" &&
+                    source.src === expectedFull,
+            );
+            assert.ok(noScriptSource, `Missing no-script <source> fallback on /${route}`);
+            const playButtons = page.elements.filter(
+                (el) => el.name === "button" && /\bsample-play\b/.test(el.attrs.class || ""),
+            );
+            assert.equal(playButtons.length, 1, `Expected 1 .sample-play button on /${route}`);
+            assert.equal(playButtons[0].attrs.type, "button", `.sample-play type on /${route}`);
+            assert.notEqual(
+                playButtons[0].attrs.hidden,
+                undefined,
+                `.sample-play must be hidden without scripts on /${route}`,
+            );
+            assert.match(
+                playButtons[0].attrs["aria-label"] || "",
+                /^Play demo:/,
+                `.sample-play aria-label on /${route}`,
+            );
             assert.ok(page.html.includes("gifs/" + id + ".gif"), sample);
         }
+    }
+    assert.equal(samplePagesChecked, 17, "Expected 7 stable + 10 Next motion sample pages");
+
+    const motionManifestPath = new URL("../.astro/motion.json", import.meta.url);
+    assert.ok(existsSync(motionManifestPath), "Missing .astro/motion.json manifest");
+    const motionManifest = JSON.parse(readFileSync(motionManifestPath, "utf8"));
+    assert.deepEqual(
+        Object.keys(motionManifest).sort(),
+        demos.map((d) => d.id + ".gif").sort(),
+        "motion.json GIF keys must match catalog",
+    );
+    for (const { id } of demos) {
+        const gifEntry = motionManifest[id + ".gif"];
+        const fullDigest = hash("sha256", readFileSync(join(dist, "motion", id + ".mp4")));
+        assert.equal(
+            gifEntry.key,
+            motionRecipe + fullDigest,
+            `motion.json key for ${id}.gif must match motion.mjs + ffmpeg -version + full MP4 digest`,
+        );
+        assert.ok(gifEntry.duration > 0, `Positive duration for ${id}.gif`);
     }
 });
 
