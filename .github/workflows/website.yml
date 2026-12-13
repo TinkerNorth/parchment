@@ -92,6 +92,7 @@ jobs:
           python3 -B scripts/samples.py --check
           python3 -B -m unittest discover -s tests/consumer -p '*_test.py'
           npm run check
+          python3 -B scripts/check_motion_integrity.py --check-gifs
 
       - name: Check browser behavior and accessibility
         run: |

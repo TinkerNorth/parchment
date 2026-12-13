@@ -1,0 +1,759 @@
+{
+    "schemaVersion": 1,
+    "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+    "device": {
+        "apiLevel": 35,
+        "androidVersion": "15",
+        "displayPx": "960x1440",
+        "contentAreaPx": "960x640",
+        "densityScale": 2,
+        "densityDpi": 320,
+        "orientation": "portrait"
+    },
+    "crop": "960:640:0:400",
+    "output": {
+        "video": {
+            "width": 810,
+            "height": 540,
+            "fps": 30,
+            "codec": "libx264",
+            "pixelFormat": "yuv420p",
+            "preset": "slow",
+            "crf": 23,
+            "gop": 75,
+            "movflags": "+faststart",
+            "audioStreams": 0
+        },
+        "poster": {
+            "width": 810,
+            "height": 540,
+            "codec": "libwebp",
+            "quality": 77
+        },
+        "thumb": {
+            "width": 180,
+            "height": 120,
+            "codec": "libwebp",
+            "quality": 75
+        },
+        "gif": {
+            "width": 390,
+            "height": 260,
+            "fps": 15,
+            "maxColors": 192,
+            "loop": 0
+        }
+    },
+    "clips": [
+        {
+            "id": "depth",
+            "sample": "tide-pool-descent",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.ParallaxGalleryActivity",
+                "extraKey": "walk",
+                "extraValue": "SOUNDINGS",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 569, 1138],
+            "scrollTiming": {
+                "steps": 52,
+                "holdFrames": 18,
+                "rawFrameCount": 150
+            },
+            "hold": {
+                "period": 70,
+                "lead": 9
+            },
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [9.8, 10.1],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 298,
+                "durationSec": 9.933333,
+                "mp4Bytes": 1744928,
+                "mp4Sha256": "bfb8f0f9243688689a65ca5e4b07a8d83ee4771ffaa015bdb1382fc42da1137f",
+                "posterBytes": 104846,
+                "posterSha256": "343f0e1042fde79dd9a52370d10d63c677aebd1395fbb706f8f809b3e9691616",
+                "thumbBytes": 8864,
+                "thumbSha256": "862b56eebd849dd0223b0d4cebdbffc2b5a5219ad9d7aa50935ee8afbdbbaa36"
+            }
+        },
+        {
+            "id": "carousel",
+            "sample": "coastal-carousel",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "coastalCarousel",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 800, 1600, 2400],
+            "scrollTiming": {
+                "steps": 34,
+                "holdFrames": 13,
+                "rawFrameCount": 148
+            },
+            "hold": {
+                "period": 47,
+                "lead": 7
+            },
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 1.6,
+            "expectedDurationRangeSec": [9.65, 9.95],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 294,
+                "durationSec": 9.8,
+                "mp4Bytes": 1313860,
+                "mp4Sha256": "bb7374082b8786bff3d7a924629e969afaabe0032b27bf415cf5623cc714317b",
+                "posterBytes": 52336,
+                "posterSha256": "c7a87d313076ceccf73a2b59760e2595a20aa26eb90d0a68eb3eae9e0cf8b8d5",
+                "thumbBytes": 4862,
+                "thumbSha256": "7aff186ec1982369ed04f3086852a12979390d168a07a198353e8341bda8e4c2"
+            }
+        },
+        {
+            "id": "stretch",
+            "sample": "motion-and-edges",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.MotionActivity",
+                "extraKey": "dummy",
+                "extraValue": "edge",
+                "shortLoop": false
+            },
+            "captureKind": "released-gesture",
+            "captureLabel": "Released touch gesture recording (API 35)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "screenrecord": {
+                "timeLimitSec": 7,
+                "bitRateBps": 30000000,
+                "showTouches": true
+            },
+            "gestureSwipes": [
+                {
+                    "type": "swipe",
+                    "x1": 440,
+                    "y1": 932,
+                    "x2": 440,
+                    "y2": 716,
+                    "durationMs": 760,
+                    "pauseAfterSec": 0.6
+                },
+                {
+                    "type": "swipe",
+                    "x1": 451,
+                    "y1": 454,
+                    "x2": 451,
+                    "y2": 1020,
+                    "durationMs": 820,
+                    "pauseAfterSec": 1.0
+                },
+                {
+                    "type": "swipe",
+                    "x1": 482,
+                    "y1": 455,
+                    "x2": 482,
+                    "y2": 1015,
+                    "durationMs": 900,
+                    "pauseAfterSec": 1.0
+                },
+                {
+                    "type": "tap",
+                    "x": 0,
+                    "y": 0
+                }
+            ],
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "live"
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [5.35, 5.65],
+            "loopSeam": {
+                "required": false,
+                "maxMad": null
+            },
+            "approvedReference": {
+                "frameCount": 165,
+                "durationSec": 5.5,
+                "mp4Bytes": 996208,
+                "mp4Sha256": "46854b6576a7bd13e8a695c2d08c02710d616c60382029d36dbe3dafb0c9a408",
+                "posterBytes": 100228,
+                "posterSha256": "2fafd4b8c258ae8d8ba249f2edfa0c49fbaf31697eaf871986a86d5b46d7d72c",
+                "thumbBytes": 6856,
+                "thumbSha256": "e06b74f21173ef7ae71ad8ebac4eede928b9bd6b4e15cbbbd7c0eea1e06d7d10"
+            }
+        },
+        {
+            "id": "loop",
+            "sample": "circular-scroll",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "circularScroll",
+                "shortLoop": true
+            },
+            "captureKind": "scripted-loop",
+            "captureLabel": "Deterministic circular loop",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 616, 1232, 1848, 2464, 3080, 3696],
+            "scrollTiming": {
+                "steps": 29,
+                "holdFrames": 9,
+                "rawFrameCount": 233
+            },
+            "hold": {
+                "period": 38,
+                "lead": 5
+            },
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "loop",
+                "trimEndFrame": 228
+            },
+            "posterTimestampSec": 3.8,
+            "expectedDurationRangeSec": [7.45, 7.75],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 228,
+                "durationSec": 7.6,
+                "mp4Bytes": 1319009,
+                "mp4Sha256": "5eb7a772bf3b5602e5035487d1e7e4ae0f5981afe7fc2dbff9c4f765a6e8118b",
+                "posterBytes": 70034,
+                "posterSha256": "9077c91f8ee37661bad6fd0de640e24b15c7f2dd79230ea0ad646958c5bc8574",
+                "thumbBytes": 5554,
+                "thumbSha256": "7e47651b580eaa42971d21347d7ff812f2186a4b34a4e1d37926effbb9857813"
+            }
+        },
+        {
+            "id": "parallax",
+            "sample": "headland-passage",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.ParallaxGalleryActivity",
+                "extraKey": "walk",
+                "extraValue": "PASSAGE",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 1192, 2192, 3384],
+            "scrollTiming": {
+                "steps": 46,
+                "holdFrames": 16,
+                "rawFrameCount": 195
+            },
+            "hold": {
+                "period": 62,
+                "lead": 8
+            },
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [12.8, 13.1],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 388,
+                "durationSec": 12.933333,
+                "mp4Bytes": 1762294,
+                "mp4Sha256": "ec1c4d36cc68b6157c749dd353f69b987fb1bb72af18772cbb05e57307e7201c",
+                "posterBytes": 62632,
+                "posterSha256": "896bfecf5727779fa6cd93ee841a88c4cf32c2987953b378b36f3cfdfe225dfb",
+                "thumbBytes": 6130,
+                "thumbSha256": "d4cf402c3655a03dd4faff60658a89f6b756353bdbf2ddbc3c9cd84d95371a0b"
+            }
+        },
+        {
+            "id": "mosaic",
+            "sample": "pattern-grid",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "gridPatternView",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 1068],
+            "scrollTiming": {
+                "steps": 74,
+                "holdFrames": 22,
+                "rawFrameCount": 108
+            },
+            "hold": {
+                "period": 96,
+                "lead": 11
+            },
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [7.0, 7.3],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 214,
+                "durationSec": 7.133333,
+                "mp4Bytes": 1395483,
+                "mp4Sha256": "b96d0ee2fd7113640ca7c85efb8366d908431076a0ee4e8bb51b01bba9bb8bf2",
+                "posterBytes": 107590,
+                "posterSha256": "d3bea372d8dda2ff004ebd669fd76f72862987a9b65dd9cd150dd230adcc562e",
+                "thumbBytes": 7818,
+                "thumbSha256": "3ce068f35fbf1c033214df74dc30965e8e8c4f13ddfe05727d8bdb33cd1a78bf"
+            }
+        },
+        {
+            "id": "snap",
+            "sample": "center-snap",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "snapping",
+                "shortLoop": false
+            },
+            "captureKind": "released-gesture",
+            "captureLabel": "Released touch gesture recording (API 35)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "screenrecord": {
+                "timeLimitSec": 7,
+                "bitRateBps": 26000000,
+                "showTouches": false
+            },
+            "gestureSwipes": [
+                {
+                    "type": "swipe",
+                    "x1": 748,
+                    "y1": 690,
+                    "x2": 350,
+                    "y2": 690,
+                    "durationMs": 508,
+                    "pauseAfterSec": 1.0
+                },
+                {
+                    "type": "swipe",
+                    "x1": 745,
+                    "y1": 673,
+                    "x2": 311,
+                    "y2": 673,
+                    "durationMs": 467,
+                    "pauseAfterSec": 1.0
+                },
+                {
+                    "type": "swipe",
+                    "x1": 243,
+                    "y1": 710,
+                    "x2": 690,
+                    "y2": 710,
+                    "durationMs": 450,
+                    "pauseAfterSec": 1.0
+                },
+                {
+                    "type": "swipe",
+                    "x1": 241,
+                    "y1": 717,
+                    "x2": 681,
+                    "y2": 717,
+                    "durationMs": 470
+                }
+            ],
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "live"
+            },
+            "posterTimestampSec": 0.02,
+            "expectedDurationRangeSec": [6.9, 7.25],
+            "loopSeam": {
+                "required": false,
+                "maxMad": null
+            },
+            "approvedReference": {
+                "frameCount": 212,
+                "durationSec": 7.066666,
+                "mp4Bytes": 784960,
+                "mp4Sha256": "ce15c731823d9e87ecb85fb0e5b8054ec80f2c49e6c94728c7e11ef5632fb099",
+                "posterBytes": 59618,
+                "posterSha256": "8fd4632883bcb51c406b9922b1a5f50263e8d54a7b60c25de4e2a23815626b0b",
+                "thumbBytes": 4590,
+                "thumbSha256": "b20a32f310e2cea9ef0c00f9e9b9e978481623b02a9a61bb6d273f69698ac9b6"
+            }
+        },
+        {
+            "id": "paging",
+            "sample": "paging",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "viewPager",
+                "shortLoop": false
+            },
+            "captureKind": "released-gesture",
+            "captureLabel": "Released touch gesture recording (API 35)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "screenrecord": {
+                "timeLimitSec": 7,
+                "bitRateBps": 26000000,
+                "showTouches": false
+            },
+            "gestureSwipes": [
+                {
+                    "type": "swipe",
+                    "x1": 481,
+                    "y1": 950,
+                    "x2": 481,
+                    "y2": 465,
+                    "durationMs": 363,
+                    "pauseAfterSec": 0.95
+                },
+                {
+                    "type": "swipe",
+                    "x1": 481,
+                    "y1": 951,
+                    "x2": 481,
+                    "y2": 468,
+                    "durationMs": 367,
+                    "pauseAfterSec": 0.96
+                },
+                {
+                    "type": "swipe",
+                    "x1": 481,
+                    "y1": 475,
+                    "x2": 481,
+                    "y2": 956,
+                    "durationMs": 370,
+                    "pauseAfterSec": 0.97
+                },
+                {
+                    "type": "swipe",
+                    "x1": 481,
+                    "y1": 480,
+                    "x2": 481,
+                    "y2": 955,
+                    "durationMs": 365,
+                    "pauseAfterSec": 0.54
+                },
+                {
+                    "type": "tap",
+                    "x": 1,
+                    "y": 0
+                }
+            ],
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "live"
+            },
+            "posterTimestampSec": 0.05,
+            "expectedDurationRangeSec": [6.1, 6.45],
+            "loopSeam": {
+                "required": false,
+                "maxMad": null
+            },
+            "approvedReference": {
+                "frameCount": 188,
+                "durationSec": 6.266666,
+                "mp4Bytes": 751403,
+                "mp4Sha256": "df00279dcd7d70baf67e7e11f07d8e72b605dbd2d825e16f03dd301f33b80efd",
+                "posterBytes": 46850,
+                "posterSha256": "7eccc8dd0be0271f17fdd0cabb1230b10ceff17bed279a671007327a3dbc9f19",
+                "thumbBytes": 4666,
+                "thumbSha256": "3b053300380c8cc3c629ed679f60c1eefd1038518a26c921d2aafda4b4afa2a0"
+            }
+        },
+        {
+            "id": "pinned",
+            "sample": "pinned-gallery-titles",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "pinnedGalleryTitles",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [1200, 2010, 2870],
+            "scrollTiming": {
+                "steps": 49,
+                "holdFrames": 8,
+                "rawFrameCount": 119
+            },
+            "hold": {
+                "period": 57,
+                "lead": 4
+            },
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 1.8,
+            "expectedDurationRangeSec": [7.7, 8.05],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 236,
+                "durationSec": 7.866666,
+                "mp4Bytes": 2222112,
+                "mp4Sha256": "6ea05f3f480af4e7f4b4fb20c27eea5e2a5fe478982eea1c35770ce0594ee5dc",
+                "posterBytes": 62654,
+                "posterSha256": "c92132f119b1d947dc067d07081a1aa27f62e41c1c791a850530cbcde9698883",
+                "thumbBytes": 5402,
+                "thumbSha256": "23913f95075749536f8f42ac61a96e086eb891ce6eff188bf3d08bce4b4fb74c"
+            }
+        },
+        {
+            "id": "scenes",
+            "sample": "contact-sheets",
+            "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+            "scene": {
+                "activity": "mobi.parchment.ParallaxGalleryActivity",
+                "extraKey": "walk",
+                "extraValue": "CONTACT_SHEETS",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 662, 1616],
+            "scrollTiming": {
+                "steps": 49,
+                "holdFrames": 15,
+                "rawFrameCount": 136
+            },
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 2.1,
+            "expectedDurationRangeSec": [8.85, 9.15],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 270,
+                "durationSec": 9.0,
+                "mp4Bytes": 1434200,
+                "mp4Sha256": "a8b4d2b837ceefc0bce42ba0e34822f551f74bd57d5bc33ebe8e4b6a7cc4d1b6",
+                "posterBytes": 67468,
+                "posterSha256": "f081ac096f77c3fc4059f83ba6595178d4e4b9965889716deb92232a0e273009",
+                "thumbBytes": 6390,
+                "thumbSha256": "16e86037b7905da35a1c68144853196f1f7b13383e8bca735598476382b4d2be"
+            }
+        }
+    ]
+}

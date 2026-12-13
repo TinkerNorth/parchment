@@ -206,6 +206,12 @@
     font-size: clamp(16px, 1.35vw, 18px);
     max-width: 43ch;
 }
+.stories .capture-note {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #b8d4ce;
+}
 .film-links {
     flex-wrap: wrap;
     column-gap: 24px;
@@ -373,6 +379,12 @@
 .sample-film a {
     font-weight: 600;
 }
+.sample-film .capture-note {
+    display: block;
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--muted);
+}
 @media (max-width: 1030px) {
     .show-feature {
         grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -471,6 +483,11 @@
     .stories p {
         font-size: 15px;
         line-height: 1.45;
+    }
+    .stories .capture-note {
+        margin-top: 6px;
+        font-size: 12px;
+        line-height: 1.35;
     }
 }
 @media (max-height: 520px) {
