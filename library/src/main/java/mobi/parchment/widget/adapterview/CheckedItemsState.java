@@ -11,24 +11,22 @@ import androidx.annotation.RequiresApi;
 
 /** Adds stable checked IDs to an otherwise ordinary collection layout state. */
 public final class CheckedItemsState extends View.BaseSavedState {
-    private static final long[] EMPTY_IDS = new long[0];
+    private final CheckedIds mIds;
 
-    private final long[] mIds;
-
-    CheckedItemsState(final Parcelable layout, final long[] ids) {
+    CheckedItemsState(final Parcelable layout, final CheckedIds ids) {
         super(nonNullSuperState(layout));
         mIds = nonNullIds(ids);
     }
 
     private CheckedItemsState(final Parcelable layout, final Parcel parcel) {
         super(nonNullSuperState(layout));
-        mIds = nonNullIds(parcel.createLongArray());
+        mIds = CheckedIds.readFrom(parcel);
     }
 
     @RequiresApi(Build.VERSION_CODES.N)
     private CheckedItemsState(final Parcel parcel, final ClassLoader loader) {
         super(parcel, loader);
-        mIds = nonNullIds(parcel.createLongArray());
+        mIds = CheckedIds.readFrom(parcel);
     }
 
     static CheckedItemsState readLegacy(final Parcel parcel, final ClassLoader loader) {
@@ -38,13 +36,13 @@ public final class CheckedItemsState extends View.BaseSavedState {
     }
 
     long[] ids() {
-        return mIds;
+        return mIds.ids();
     }
 
     @Override
     public void writeToParcel(final Parcel parcel, final int flags) {
         super.writeToParcel(parcel, flags);
-        parcel.writeLongArray(mIds);
+        mIds.writeTo(parcel);
     }
 
     private static ClassLoader resolveLoader(final ClassLoader loader) {
@@ -55,8 +53,8 @@ public final class CheckedItemsState extends View.BaseSavedState {
         return layout == null ? EMPTY_STATE : layout;
     }
 
-    private static long[] nonNullIds(final long[] ids) {
-        return ids == null ? EMPTY_IDS : ids;
+    private static CheckedIds nonNullIds(final CheckedIds ids) {
+        return ids == null ? CheckedIds.EXTERNAL : ids;
     }
 
     @SuppressWarnings("deprecation") // API 21–23 do not provide the superclass loader constructor.

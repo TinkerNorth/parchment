@@ -12,6 +12,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.Intent;
 import android.database.DataSetObserver;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -28,6 +29,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
+import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
@@ -57,6 +59,17 @@ public final class MultiSelectionInstrumentedTest {
     private static final long ASYNC_TIMEOUT_SECONDS = 15L;
     private static final long IDLE_DELAY_MS = 80L;
     private static final long IDLE_TIMEOUT_MS = 6000L;
+    private static final int SPARSE_OVERFLOW_COUNT = 1_025;
+    private static final int SPARSE_STEP = 37;
+    private static final int DENSE_CATALOG_COUNT = 150_000;
+    private static final int DENSE_STEP = 1;
+    private static final int NO_UNCHECK_POSITION = -1;
+    private static final int DENSE_HOLE_POSITION = 1;
+    private static final long CATALOG_BASE_ID = 101L;
+    private static final long KEY_EVENT_DOWN_TIME = 1L;
+    private static final long KEY_EVENT_TIME = 2L;
+    private static final String EXTRA_COUNT = "count";
+    private static final String EXTRA_STEP = "step";
 
     private ActivityScenario<HarnessActivity> mHarness;
 
@@ -163,6 +176,92 @@ public final class MultiSelectionInstrumentedTest {
         }
     }
 
+    @Test
+    public void
+            recreatedActivityRequestsAppRestoreForOversizedSparseSelectionAndUpdatesAccessibility()
+                    throws InterruptedException, TimeoutException {
+        final Intent intent =
+                new Intent(ApplicationProvider.getApplicationContext(), BoundedRestoreScreen.class);
+        intent.putExtra(EXTRA_COUNT, SPARSE_OVERFLOW_COUNT);
+        intent.putExtra(EXTRA_STEP, SPARSE_STEP);
+        try (final ActivityScenario<BoundedRestoreScreen> scenario =
+                ActivityScenario.launch(intent)) {
+            waitForBoundedLayout(scenario);
+            final SelectAllCapture capture = new SelectAllCapture(NO_UNCHECK_POSITION);
+            scenario.onActivity(capture);
+            assertEquals(SPARSE_OVERFLOW_COUNT, capture.mCheckedIds.length);
+
+            scenario.recreate();
+            waitForBoundedLayout(scenario);
+
+            scenario.onActivity(new VerifySparseOverflowPending());
+            verifyNodeSelected((int) CATALOG_BASE_ID, 0, false);
+
+            scenario.onActivity(new RestoreSparseAndVerify(capture.mCheckedIds));
+            verifyNodeSelected((int) CATALOG_BASE_ID, 0, true);
+            verifyNodeSelected((int) (CATALOG_BASE_ID + SPARSE_STEP), 1, true);
+        }
+    }
+
+    @Test
+    public void recreatedActivityDirectlyRestoresLargeConsecutiveSelectionWithoutAppRestore()
+            throws InterruptedException, TimeoutException {
+        final Intent intent =
+                new Intent(ApplicationProvider.getApplicationContext(), BoundedRestoreScreen.class);
+        intent.putExtra(EXTRA_COUNT, DENSE_CATALOG_COUNT);
+        intent.putExtra(EXTRA_STEP, DENSE_STEP);
+        try (final ActivityScenario<BoundedRestoreScreen> scenario =
+                ActivityScenario.launch(intent)) {
+            waitForBoundedLayout(scenario);
+            final SelectAllCapture capture = new SelectAllCapture(DENSE_HOLE_POSITION);
+            scenario.onActivity(capture);
+            assertEquals(DENSE_CATALOG_COUNT - 1, capture.mCheckedIds.length);
+
+            scenario.recreate();
+            waitForBoundedLayout(scenario);
+
+            scenario.onActivity(new VerifyDenseRestoredDirectly(DENSE_CATALOG_COUNT - 1));
+            verifyNodeSelected((int) CATALOG_BASE_ID, 0, true);
+            verifyNodeSelected((int) (CATALOG_BASE_ID + 1L), 1, false);
+            verifyNodeSelected((int) (CATALOG_BASE_ID + 2L), 2, true);
+        }
+    }
+
+    private static void verifyNodeSelected(
+            final int id, final int expectedRowIndex, final boolean expectedSelected)
+            throws TimeoutException {
+        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final AccessibilityNodeInfo node = item(service, id);
+        final AccessibilityNodeInfo parent = node.getParent();
+        final AccessibilityNodeInfo.CollectionInfo collection = parent.getCollectionInfo();
+        assertEquals(
+                AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE,
+                collection.getSelectionMode());
+        final AccessibilityNodeInfo.CollectionItemInfo itemInfo = node.getCollectionItemInfo();
+        assertEquals(expectedRowIndex, itemInfo.getRowIndex());
+        assertEquals(expectedSelected, itemInfo.isSelected());
+        assertEquals(expectedSelected, node.isSelected());
+    }
+
+    private static void waitForBoundedLayout(final ActivityScenario<BoundedRestoreScreen> scenario)
+            throws InterruptedException {
+        final long timeoutMs = TimeUnit.SECONDS.toMillis(ASYNC_TIMEOUT_SECONDS);
+        final long deadlineMs = SystemClock.uptimeMillis() + timeoutMs;
+        while (true) {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            final BoundedLayoutReady ready = new BoundedLayoutReady();
+            scenario.onActivity(ready);
+            if (ready.mLaidOut) return;
+            final long remainingMs = deadlineMs - SystemClock.uptimeMillis();
+            assertTrue("Bounded restore screen laid out rows", remainingMs > 0);
+            final CountDownLatch nextFrame = new CountDownLatch(1);
+            scenario.onActivity(new WaitForBoundedFrame(nextFrame));
+            assertTrue(
+                    "Bounded restore screen laid out rows",
+                    nextFrame.await(remainingMs, TimeUnit.MILLISECONDS));
+        }
+    }
+
     private static void verifyRestoredAccessibility() throws TimeoutException {
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         final AccessibilityNodeInfo firstCheckedNode = item(service, 104);
@@ -241,6 +340,184 @@ public final class MultiSelectionInstrumentedTest {
         protected void onDestroy() {
             mWorker.shutdownNow();
             super.onDestroy();
+        }
+    }
+
+    public static final class BoundedRestoreScreen extends Activity {
+        private final AsyncChanges mChanges = new AsyncChanges();
+        private IndexedCatalog mAdapter;
+        private ListView<BaseAdapter> mList;
+
+        @Override
+        protected void onCreate(final Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            final Intent intent = getIntent();
+            final int count = intent.getIntExtra(EXTRA_COUNT, SPARSE_OVERFLOW_COUNT);
+            final int step = intent.getIntExtra(EXTRA_STEP, SPARSE_STEP);
+            mAdapter = new IndexedCatalog(count, step);
+            final FrameLayout root = new FrameLayout(this);
+            final LayoutInflater inflater = LayoutInflater.from(this);
+            final View inflated = inflater.inflate(R.layout.instrumented_surface_list, root, false);
+            mList = inflated.findViewById(R.id.parchment_view);
+            mList.setAdapter(mAdapter);
+            mList.setOnCheckedItemsChangedListener(mChanges);
+            final FrameLayout.LayoutParams params =
+                    new FrameLayout.LayoutParams(
+                            ASYNC_SURFACE_WIDTH, ASYNC_SURFACE_HEIGHT, Gravity.CENTER);
+            root.addView(mList, params);
+            setContentView(root);
+        }
+    }
+
+    private static final class SelectAllCapture implements ActivityAction<BoundedRestoreScreen> {
+        private final int mUncheckPosition;
+        private long[] mCheckedIds;
+
+        private SelectAllCapture(final int uncheckPosition) {
+            mUncheckPosition = uncheckPosition;
+        }
+
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            screen.mList.setMultiSelectEnabled(true);
+            final KeyEvent selectAll =
+                    new KeyEvent(
+                            KEY_EVENT_DOWN_TIME,
+                            KEY_EVENT_TIME,
+                            KeyEvent.ACTION_DOWN,
+                            KeyEvent.KEYCODE_A,
+                            0,
+                            KeyEvent.META_CTRL_ON);
+            assertTrue(screen.mList.dispatchKeyEvent(selectAll));
+            if (mUncheckPosition >= 0) {
+                screen.mList.setItemChecked(mUncheckPosition, false);
+            }
+            mCheckedIds = screen.mList.getCheckedItemIds();
+        }
+    }
+
+    private static final class VerifySparseOverflowPending
+            implements ActivityAction<BoundedRestoreScreen> {
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            assertTrue(screen.mList.isMultiSelectEnabled());
+            assertTrue(screen.mList.isCheckedItemRestoreRequired());
+            assertEquals(0, screen.mList.getCheckedItemIds().length);
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+        }
+    }
+
+    private static final class RestoreSparseAndVerify
+            implements ActivityAction<BoundedRestoreScreen> {
+        private final long[] mExpectedIds;
+
+        private RestoreSparseAndVerify(final long[] expectedIds) {
+            mExpectedIds = expectedIds;
+        }
+
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            screen.mList.restoreCheckedItemIds(mExpectedIds);
+            assertFalse(screen.mList.isCheckedItemRestoreRequired());
+            assertArrayEquals(mExpectedIds, screen.mList.getCheckedItemIds());
+            assertTrue(screen.mList.isItemChecked(0));
+            assertTrue(screen.mList.isItemChecked(SPARSE_OVERFLOW_COUNT - 1));
+            assertTrue(screen.mList.getChildAt(0).isActivated());
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+        }
+    }
+
+    private static final class VerifyDenseRestoredDirectly
+            implements ActivityAction<BoundedRestoreScreen> {
+        private final int mExpectedCount;
+
+        private VerifyDenseRestoredDirectly(final int expectedCount) {
+            mExpectedCount = expectedCount;
+        }
+
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            assertTrue(list.isMultiSelectEnabled());
+            assertFalse(list.isCheckedItemRestoreRequired());
+            assertEquals(mExpectedCount, list.getCheckedItemIds().length);
+            assertTrue(list.isItemChecked(0));
+            assertFalse(list.isItemChecked(1));
+            assertTrue(list.isItemChecked(2));
+            assertTrue(list.isItemChecked(DENSE_CATALOG_COUNT - 1));
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+        }
+    }
+
+    private static final class BoundedLayoutReady implements ActivityAction<BoundedRestoreScreen> {
+        private boolean mLaidOut;
+
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            mLaidOut = list.isLaidOut() && !list.isLayoutRequested() && list.getChildCount() > 0;
+        }
+    }
+
+    private static final class WaitForBoundedFrame implements ActivityAction<BoundedRestoreScreen> {
+        private final CountDownLatch mFrame;
+
+        private WaitForBoundedFrame(final CountDownLatch frame) {
+            mFrame = frame;
+        }
+
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            final View decor = screen.getWindow().getDecorView();
+            decor.postOnAnimation(new SignalFrame(mFrame));
+        }
+    }
+
+    private static final class IndexedCatalog extends IncrementalAdapter implements StableIdLookup {
+        private final int mCount;
+        private final int mStep;
+
+        private IndexedCatalog(final int count, final int step) {
+            mCount = count;
+            mStep = step;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Long getItem(final int position) {
+            return getItemId(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return CATALOG_BASE_ID + (long) position * mStep;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public int positionForStableId(final long stableId) {
+            final long delta = stableId - CATALOG_BASE_ID;
+            if (delta < 0L || delta % mStep != 0L) return LayoutManager.INVALID_POSITION;
+            final long position = delta / mStep;
+            return position < mCount ? (int) position : LayoutManager.INVALID_POSITION;
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final TextView row =
+                    convert == null ? new TextView(parent.getContext()) : (TextView) convert;
+            row.setText("Print " + getItemId(position));
+            row.setFocusableInTouchMode(true);
+            row.setLayoutParams(new ViewGroup.LayoutParams(ASYNC_SURFACE_WIDTH, ROW_HEIGHT));
+            return row;
         }
     }
 

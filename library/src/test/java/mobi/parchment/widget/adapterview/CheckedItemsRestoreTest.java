@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.SparseArray;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
@@ -24,8 +25,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +51,21 @@ public final class CheckedItemsRestoreTest {
     private static final int SIDE = 300;
     private static final int ROW = 64;
     private static final int LARGE_COUNT = 10_000;
+    private static final int CATALOG_COUNT = 150_000;
+    private static final int SPARSE_STEP = 37;
+    private static final int DIRECT_LIMIT = 1_024;
+    private static final int OVER_DIRECT_LIMIT = 1_025;
+    private static final int MAX_VIEW_STATE_BYTES = 10 * 1_024;
+    private static final int MAX_ACTIVITY_STATE_BYTES = 16 * 1_024;
+    private static final int PREPENDED_UNRELATED_ID = 900_000;
+    private static final int MID_LIST_UNRELATED_ID = 900_001;
+    private static final int MID_LIST_INSERT_POSITION = 75_000;
+    private static final int SCROLL_OFFSET_EXTRA_PX = 17;
+    private static final int PRIMARY_SELECTION_POSITION = 5;
+    private static final int SECOND_LIST_VIEW_ID = 0x7f09_1234;
+    private static final int[] HOLE_POSITIONS = {0, 1, 50_000, 100_000, 149_999};
+    private static final long KEY_EVENT_DOWN_TIME = 1L;
+    private static final long KEY_EVENT_TIME = 2L;
     private static final int FIRST_CHECKED_INDEX = 8_500;
     private static final int SECOND_CHECKED_INDEX = 9_500;
     private static final int LARGE_BASE_ID = 100_000;
@@ -55,6 +74,8 @@ public final class CheckedItemsRestoreTest {
     private static final long WORKER_TIMEOUT_SECONDS = 5L;
     private static final String EVENT_WINDOW_CONTENT_CHANGED = "window_content_changed";
     private static final String EVENT_LISTENER_PREFIX = "listener:";
+    private static final String STABLE_ID_ERROR = "Multi-selection requires stable adapter IDs.";
+    private static final String CHECKED_IDS_REQUIRED_ERROR = "Checked IDs must be supplied.";
     private static final String DUPLICATE_ID_ERROR =
             "Multi-selection requires unique stable adapter IDs.";
     private static final String ASYNC_DUPLICATE_PREFIX =
@@ -720,8 +741,8 @@ public final class CheckedItemsRestoreTest {
         final int viewId = mList.getId();
         final CheckedItemsState original = (CheckedItemsState) state.get(viewId);
         final CheckedItemsState duplicate =
-                new CheckedItemsState(original.getSuperState(), new long[] {11L, 11L, 15L, 11L});
-        state.put(viewId, roundTripState(duplicate));
+                parcelRawFlatState(original.getSuperState(), new long[] {11L, 11L, 15L, 11L});
+        state.put(viewId, duplicate);
 
         final Rows rows = new Rows();
         restoreStateOntoNewList(rows, state);
@@ -806,7 +827,7 @@ public final class CheckedItemsRestoreTest {
         final CheckedItemsState replacementChecked =
                 roundTripState(
                         new CheckedItemsState(
-                                View.BaseSavedState.EMPTY_STATE, new long[] {12L, 14L}));
+                                View.BaseSavedState.EMPTY_STATE, checkedIdsOf(12L, 14L)));
         final SparseArray<Parcelable> replacementState = new SparseArray<>();
         replacementState.put(mList.getId(), replacementChecked);
         mList.restoreHierarchyState(replacementState);
@@ -832,7 +853,8 @@ public final class CheckedItemsRestoreTest {
         assertThat(mList.getCheckedItemIds()).containsExactly(11, 15);
 
         final CheckedItemsState emptyChecked =
-                roundTripState(new CheckedItemsState(View.BaseSavedState.EMPTY_STATE, new long[0]));
+                roundTripState(
+                        new CheckedItemsState(View.BaseSavedState.EMPTY_STATE, checkedIdsOf()));
         final SparseArray<Parcelable> emptyState = new SparseArray<>();
         emptyState.put(mList.getId(), emptyChecked);
         mList.restoreHierarchyState(emptyState);
@@ -1010,10 +1032,10 @@ public final class CheckedItemsRestoreTest {
     }
 
     @Test
-    public void checkedItemsStateNormalizesNullIdsAndSupportsCreatorMethods() {
+    public void checkedItemsStateNormalizesNullIdsToExternalAndSupportsCreatorMethods() {
         final CheckedItemsState fromNull =
                 new CheckedItemsState(View.BaseSavedState.EMPTY_STATE, null);
-        assertThat(fromNull.ids()).isNotNull().isEmpty();
+        assertThat(fromNull.ids()).isNull();
 
         final StableLayoutManagerState layoutState =
                 new StableLayoutManagerState(
@@ -1025,7 +1047,7 @@ public final class CheckedItemsRestoreTest {
                         null,
                         View.NO_ID);
         final CheckedItemsState original =
-                new CheckedItemsState(layoutState, new long[] {11L, 15L});
+                new CheckedItemsState(layoutState, checkedIdsOf(11L, 15L));
 
         final Parcel parcel = Parcel.obtain();
         try {
@@ -1052,18 +1074,19 @@ public final class CheckedItemsRestoreTest {
             parcel.recycle();
         }
 
-        final Parcel nullIdsParcel = Parcel.obtain();
+        final Parcel externalParcel = Parcel.obtain();
         try {
             final View.BaseSavedState header = new View.BaseSavedState(layoutState);
-            header.writeToParcel(nullIdsParcel, 0);
-            nullIdsParcel.writeLongArray(null);
-            nullIdsParcel.setDataPosition(0);
-            final CheckedItemsState restoredNullIds =
+            header.writeToParcel(externalParcel, 0);
+            externalParcel.writeLongArray(null);
+            externalParcel.writeLongArray(null);
+            externalParcel.setDataPosition(0);
+            final CheckedItemsState restoredExternal =
                     CheckedItemsState.CREATOR.createFromParcel(
-                            nullIdsParcel, CheckedItemsState.class.getClassLoader());
-            assertThat(restoredNullIds.ids()).isNotNull().isEmpty();
+                            externalParcel, CheckedItemsState.class.getClassLoader());
+            assertThat(restoredExternal.ids()).isNull();
         } finally {
-            nullIdsParcel.recycle();
+            externalParcel.recycle();
         }
 
         final CheckedItemsState[] array = CheckedItemsState.CREATOR.newArray(3);
@@ -1108,9 +1131,9 @@ public final class CheckedItemsRestoreTest {
     }
 
     @Test
-    public void legacyParcelPathHandlesEmptySuperStateEmptyIdsAndNullIds() {
+    public void legacyParcelPathHandlesEmptySuperStateEmptyIdsAndExternalIds() {
         final CheckedItemsState constructedNull = new CheckedItemsState(null, null);
-        assertThat(constructedNull.ids()).isNotNull().isEmpty();
+        assertThat(constructedNull.ids()).isNull();
 
         final Parcel nullSuperEmptyIds = Parcel.obtain();
         try {
@@ -1125,16 +1148,17 @@ public final class CheckedItemsRestoreTest {
             nullSuperEmptyIds.recycle();
         }
 
-        final Parcel emptySuperNullIds = Parcel.obtain();
+        final Parcel emptySuperExternalIds = Parcel.obtain();
         try {
-            emptySuperNullIds.writeParcelable(View.BaseSavedState.EMPTY_STATE, 0);
-            emptySuperNullIds.writeLongArray(null);
-            emptySuperNullIds.setDataPosition(0);
+            emptySuperExternalIds.writeParcelable(View.BaseSavedState.EMPTY_STATE, 0);
+            emptySuperExternalIds.writeLongArray(null);
+            emptySuperExternalIds.writeLongArray(null);
+            emptySuperExternalIds.setDataPosition(0);
             final CheckedItemsState restored =
-                    CheckedItemsState.readLegacy(emptySuperNullIds, null);
-            assertThat(restored.ids()).isNotNull().isEmpty();
+                    CheckedItemsState.readLegacy(emptySuperExternalIds, null);
+            assertThat(restored.ids()).isNull();
         } finally {
-            emptySuperNullIds.recycle();
+            emptySuperExternalIds.recycle();
         }
     }
 
@@ -1143,7 +1167,7 @@ public final class CheckedItemsRestoreTest {
         final CheckedItemsState emptySuperWithIds =
                 roundTripState(
                         new CheckedItemsState(
-                                View.BaseSavedState.EMPTY_STATE, new long[] {11L, 15L}));
+                                View.BaseSavedState.EMPTY_STATE, checkedIdsOf(11L, 15L)));
         final SparseArray<Parcelable> stateWithIds = new SparseArray<>();
         stateWithIds.put(mList.getId(), emptySuperWithIds);
         final Rows rowsForEmptySuper = new Rows();
@@ -1154,7 +1178,8 @@ public final class CheckedItemsRestoreTest {
         verifyRestored();
 
         final CheckedItemsState emptySuperNoIds =
-                roundTripState(new CheckedItemsState(View.BaseSavedState.EMPTY_STATE, new long[0]));
+                roundTripState(
+                        new CheckedItemsState(View.BaseSavedState.EMPTY_STATE, checkedIdsOf()));
         final SparseArray<Parcelable> stateNoIds = new SparseArray<>();
         stateNoIds.put(mList.getId(), emptySuperNoIds);
         final Rows rowsForEmptyNoIds = new Rows();
@@ -1186,7 +1211,7 @@ public final class CheckedItemsRestoreTest {
         rowsForLegacyNull.insert(15, 12, 11, 13);
         verifyRestored();
 
-        final CheckedItemsState constructedNullEmpty = new CheckedItemsState(null, new long[0]);
+        final CheckedItemsState constructedNullEmpty = new CheckedItemsState(null, checkedIdsOf());
         final SparseArray<Parcelable> nullEmptyState = new SparseArray<>();
         nullEmptyState.put(mList.getId(), constructedNullEmpty);
         final Rows rowsForNullEmpty = new Rows();
@@ -1196,6 +1221,718 @@ public final class CheckedItemsRestoreTest {
         rowsForNullEmpty.insert(15, 11);
         layout();
         assertThat(mList.getCheckedItemIds()).isEmpty();
+    }
+
+    @Test
+    public void selectingWhole150kCatalogueFitsBudgetAndPreservesExactIdsAcrossInsertion() {
+        final Rows rows = selectAllRows(CATALOG_COUNT, 1);
+        final long[] expected = mList.getCheckedItemIds();
+        final SparseArray<Parcelable> state = saveStateWithinBudget();
+
+        rows.mIds.add(0, PREPENDED_UNRELATED_ID);
+        rows.mIds.add(MID_LIST_INSERT_POSITION, MID_LIST_UNRELATED_ID);
+        restoreStateOntoNewList(rows, state);
+        layout();
+
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(expected);
+        assertThat(mList.isItemChecked(0)).isFalse();
+        assertThat(mList.isItemChecked(1)).isTrue();
+        assertThat(mList.isItemChecked(MID_LIST_INSERT_POSITION - 1)).isTrue();
+        assertThat(mList.isItemChecked(MID_LIST_INSERT_POSITION)).isFalse();
+        assertThat(mList.isItemChecked(MID_LIST_INSERT_POSITION + 1)).isTrue();
+        assertThat(mList.isItemChecked(CATALOG_COUNT + 1)).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+    }
+
+    @Test
+    public void denseSelectionWithHolesPreservesExact149995IdsWithinBudget() {
+        final IndexedRows rows = selectAllIndexedRows(CATALOG_COUNT, 1);
+        for (final int hole : HOLE_POSITIONS) {
+            mList.setItemChecked(hole, false);
+        }
+        final long[] expected = mList.getCheckedItemIds();
+        assertThat(expected).hasSize(CATALOG_COUNT - HOLE_POSITIONS.length);
+        final SparseArray<Parcelable> state = saveStateWithinBudget();
+
+        restoreStateOntoNewList(rows, state);
+        layout();
+
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(expected);
+        for (final int hole : HOLE_POSITIONS) {
+            assertThat(mList.isItemChecked(hole)).isFalse();
+        }
+        assertThat(mList.isItemChecked(2)).isTrue();
+        assertThat(mList.getChildAt(0).isActivated()).isFalse();
+        assertThat(mList.getChildAt(1).isActivated()).isFalse();
+        assertThat(mList.getChildAt(2).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+    }
+
+    @Test
+    public void sparse150kOverflowPreservesLayoutPrimarySelectionAccessibilityAndAppRestore() {
+        final IndexedRows rows = selectAllIndexedRows(CATALOG_COUNT, SPARSE_STEP);
+        mList.scrollByPixels(ROW * 2 + SCROLL_OFFSET_EXTRA_PX);
+        layout();
+        mList.setSelection(PRIMARY_SELECTION_POSITION);
+        layout();
+        final int expectedFirstVisible = mList.getFirstVisiblePosition();
+        final int expectedChildTop = mList.getChildAt(0).getTop();
+        final int expectedPrimaryPosition = mList.getSelectedItemPosition();
+        final long expectedPrimaryId = mList.getSelectedItemId();
+        assertThat(expectedFirstVisible).isGreaterThan(0);
+        assertThat(expectedChildTop).isNotZero();
+        assertThat(expectedPrimaryPosition).isEqualTo(PRIMARY_SELECTION_POSITION);
+
+        final long[] selected = mList.getCheckedItemIds();
+        final SparseArray<Parcelable> state = saveStateWithinBudget();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(selected);
+
+        restoreStateOntoNewList(rows, state);
+        layout();
+
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(expectedFirstVisible);
+        assertThat(mList.getChildAt(0).getTop()).isEqualTo(expectedChildTop);
+        assertThat(mList.getSelectedItemPosition()).isEqualTo(expectedPrimaryPosition);
+        assertThat(mList.getSelectedItemId()).isEqualTo(expectedPrimaryId);
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+
+        verifyHostSelectionMode(AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE);
+        verifyMultiSelectRowAccessibility(0, false, true);
+
+        final SparseArray<Parcelable> repeatedOverflowState = saveStateWithinBudget();
+        restoreStateOntoNewList(rows, repeatedOverflowState);
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+
+        mTimeline.clear();
+        mChanges.reset();
+        rows.resetCounts();
+        mList.restoreCheckedItemIds(selected);
+
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(selected);
+        assertThat(mList.getChildAt(0).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED);
+        assertThat(rows.mLookupCalls).isEqualTo(CATALOG_COUNT);
+        verifyHostSelectionMode(AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE);
+        verifyMultiSelectRowAccessibility(0, true, true);
+    }
+
+    @Test
+    public void multipleViewsInOneActivityShareSingleSparseArrayAndBundleWithinBudget() {
+        final TwoListHostActivity.Config denseAndSparse =
+                new TwoListHostActivity.Config(CATALOG_COUNT, 1, CATALOG_COUNT, SPARSE_STEP);
+        TwoListHostActivity.sConfig = denseAndSparse;
+        try {
+            final ActivityController<TwoListHostActivity> first =
+                    Robolectric.buildActivity(TwoListHostActivity.class).setup();
+            final TwoListHostActivity initial = first.get();
+            layoutView(initial.mDenseList);
+            layoutView(initial.mSparseList);
+            initial.mDenseList.setMultiSelectEnabled(true);
+            initial.mSparseList.setMultiSelectEnabled(true);
+            selectAllOn(initial.mDenseList);
+            selectAllOn(initial.mSparseList);
+            final long[] expectedDense = initial.mDenseList.getCheckedItemIds();
+            final long[] expectedSparse = initial.mSparseList.getCheckedItemIds();
+            assertThat(expectedDense).hasSize(CATALOG_COUNT);
+            assertThat(expectedSparse).hasSize(CATALOG_COUNT);
+
+            final Bundle savedBundle = new Bundle();
+            first.saveInstanceState(savedBundle);
+            final Parcel activityParcel = Parcel.obtain();
+            final Bundle unparceledBundle;
+            try {
+                activityParcel.writeBundle(savedBundle);
+                assertThat(activityParcel.dataSize()).isLessThan(MAX_ACTIVITY_STATE_BYTES);
+                activityParcel.setDataPosition(0);
+                unparceledBundle =
+                        activityParcel.readBundle(CheckedItemsState.class.getClassLoader());
+                assertThat(unparceledBundle).isNotNull();
+            } finally {
+                activityParcel.recycle();
+            }
+
+            final SparseArray<Parcelable> hierarchy = new SparseArray<>();
+            initial.mContainer.saveHierarchyState(hierarchy);
+            final SparseArray<Parcelable> unparceledHierarchy =
+                    roundTripHierarchyWithinBudget(hierarchy, MAX_ACTIVITY_STATE_BYTES);
+
+            first.pause().stop().destroy();
+
+            final ActivityController<TwoListHostActivity> second =
+                    Robolectric.buildActivity(TwoListHostActivity.class)
+                            .create(unparceledBundle)
+                            .start()
+                            .restoreInstanceState(unparceledBundle)
+                            .resume()
+                            .visible();
+            final TwoListHostActivity recreated = second.get();
+            layoutView(recreated.mDenseList);
+            layoutView(recreated.mSparseList);
+
+            assertThat(recreated.mDenseList.isCheckedItemRestoreRequired()).isFalse();
+            assertThat(recreated.mDenseList.getCheckedItemIds()).isEqualTo(expectedDense);
+            assertThat(recreated.mSparseList.isCheckedItemRestoreRequired()).isTrue();
+            assertThat(recreated.mSparseList.getCheckedItemIds()).isEmpty();
+
+            recreated.mSparseList.restoreCheckedItemIds(expectedSparse);
+            assertThat(recreated.mSparseList.isCheckedItemRestoreRequired()).isFalse();
+            assertThat(recreated.mSparseList.getCheckedItemIds()).isEqualTo(expectedSparse);
+            assertThat(recreated.mDenseList.getCheckedItemIds()).isEqualTo(expectedDense);
+            second.pause().stop().destroy();
+
+            final ActivityController<TwoListHostActivity> third =
+                    Robolectric.buildActivity(TwoListHostActivity.class).setup();
+            final TwoListHostActivity fromHierarchy = third.get();
+            fromHierarchy.mContainer.restoreHierarchyState(unparceledHierarchy);
+            layoutView(fromHierarchy.mDenseList);
+            layoutView(fromHierarchy.mSparseList);
+            assertThat(fromHierarchy.mDenseList.isCheckedItemRestoreRequired()).isFalse();
+            assertThat(fromHierarchy.mDenseList.getCheckedItemIds()).isEqualTo(expectedDense);
+            assertThat(fromHierarchy.mSparseList.isCheckedItemRestoreRequired()).isTrue();
+            assertThat(fromHierarchy.mSparseList.getCheckedItemIds()).isEmpty();
+            third.pause().stop().destroy();
+        } finally {
+            TwoListHostActivity.sConfig = null;
+        }
+    }
+
+    @Test
+    public void exactBoundary1024Vs1025AndSupersedingByAllUserChoicesAndNoOps() {
+        final Rows rows = selectAllRows(DIRECT_LIMIT, SPARSE_STEP);
+        final long[] exactFlat = mList.getCheckedItemIds();
+        restoreStateOntoNewList(rows, saveStateWithinBudget());
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(exactFlat);
+
+        rows.insert(PREPENDED_UNRELATED_ID);
+        mList.setItemChecked(DIRECT_LIMIT, true);
+        assertThat(mList.getCheckedItemIds()).hasSize(OVER_DIRECT_LIMIT);
+        final SparseArray<Parcelable> overflowState = saveStateWithinBudget();
+
+        final Rows disabledFirst = rowsWithDisabled(rows.mIds, 0);
+        restoreStateOntoNewList(disabledFirst, overflowState);
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+
+        mList.setItemChecked(1, false);
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        mList.onClick(mList.getChildAt(0));
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+
+        mList.setItemChecked(1, true);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(1L + SPARSE_STEP);
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        mList.onClick(mList.getChildAt(1));
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(1L + SPARSE_STEP);
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        mList.setSelection(1);
+        assertThat(dispatchKey(KeyEvent.KEYCODE_SPACE, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(1L + SPARSE_STEP);
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        assertThat(dispatchKey(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).hasSize(OVER_DIRECT_LIMIT);
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        mList.setSelection(0);
+        assertThat(dispatchKey(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_SHIFT_ON)).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(1L, 1L + SPARSE_STEP);
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        final View row = mList.getChildAt(1);
+        assertThat(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SELECT, null))
+                .isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(1L + SPARSE_STEP);
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        mList.clearChoices();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        restoreStateOntoNewList(rows, saveStateWithinBudget());
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+
+        restoreStateOntoNewList(rows, overflowState);
+        layout();
+        mList.setMultiSelectEnabled(false);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        mList.setMultiSelectEnabled(true);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+    }
+
+    @Test
+    public void restoreCheckedItemIdsErrorPathsLeaveStateUntouched() {
+        mList.setMultiSelectEnabled(false);
+        try {
+            mList.restoreCheckedItemIds(null);
+            fail("Expected IllegalArgumentException for null ids when disabled");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(CHECKED_IDS_REQUIRED_ERROR);
+        }
+        assertThat(mList.isMultiSelectEnabled()).isFalse();
+
+        final PlainRows positionOnly = new PlainRows();
+        positionOnly.mStable = false;
+        positionOnly.mIds.addAll(Arrays.asList(10, 11, 12));
+        mList.setAdapter(positionOnly);
+        layout();
+        try {
+            mList.restoreCheckedItemIds(new long[] {10L});
+            fail("Expected IllegalArgumentException for position-only adapter");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(STABLE_ID_ERROR);
+        }
+        assertThat(mList.isMultiSelectEnabled()).isFalse();
+
+        selectTwoModels();
+        try {
+            mList.restoreCheckedItemIds(null);
+            fail("Expected IllegalArgumentException for null ids with active checks");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(CHECKED_IDS_REQUIRED_ERROR);
+        }
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L, 15L);
+
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        restoreStateOntoNewList(sparse, saveStateWithinBudget());
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        try {
+            mList.restoreCheckedItemIds(null);
+            fail("Expected IllegalArgumentException for null ids when restore required");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(CHECKED_IDS_REQUIRED_ERROR);
+        }
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+    }
+
+    @Test
+    public void
+            restoreCheckedItemIdsCoversNullAdapterEmptyArrayPopulatedMatchingMissingAndIndexed() {
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(null);
+        final long[] callerIds = {15L, 11L, 11L, 16L};
+        mList.restoreCheckedItemIds(callerIds);
+        Arrays.fill(callerIds, 13L);
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L, 16L);
+
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setOnCheckedItemsChangedListener(mChanges);
+        final Rows emptyFirst = new Rows();
+        mList.setAdapter(emptyFirst);
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L, 16L);
+        assertThat(mChanges.mCounts).isEmpty();
+        emptyFirst.insert(11, 13, 15);
+        layout();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L);
+        assertThat(mList.isItemChecked(0)).isTrue();
+        assertThat(mList.isItemChecked(1)).isFalse();
+        assertThat(mList.isItemChecked(2)).isTrue();
+        assertThat(mChanges.mCounts).containsExactly(2);
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED, "listener:2");
+
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(null);
+        mList.restoreCheckedItemIds(new long[] {15L, 11L});
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setAdapter(rowsOf(11, 13, 15));
+        layout();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L);
+        assertThat(mList.getChildAt(0).isActivated()).isTrue();
+        assertThat(mList.getChildAt(2).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        restoreStateOntoNewList(sparse, saveStateWithinBudget());
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        mChanges.reset();
+        mTimeline.clear();
+        mList.restoreCheckedItemIds(new long[0]);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).isEmpty();
+
+        final Rows populated = rowsOf(10, 11, 12, 15);
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(populated);
+        layout();
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setOnCheckedItemsChangedListener(mChanges);
+        mList.restoreCheckedItemIds(new long[] {11L, 15L});
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L, 15L);
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+        assertThat(mList.getChildAt(3).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED);
+
+        mList.setMultiSelectEnabled(false);
+        layout();
+        mChanges.reset();
+        mTimeline.clear();
+        mList.restoreCheckedItemIds(new long[] {11L, 999L, 15L});
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L, 15L);
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+        assertThat(mList.getChildAt(3).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).containsExactly(2);
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED, "listener:2");
+
+        final IndexedRows indexed = new IndexedRows();
+        indexed.insertAll(buildLargeIds());
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(indexed);
+        layout();
+        indexed.resetCounts();
+        mChanges.reset();
+        mTimeline.clear();
+        mList.restoreCheckedItemIds(new long[] {11L, 15L});
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L, 15L);
+        assertThat(indexed.lookupCountFor(11L)).isEqualTo(1);
+        assertThat(indexed.lookupCountFor(15L)).isEqualTo(1);
+        assertThat(indexed.mGetItemIdCalls).isLessThan(MAX_INDEXED_RESTORE_ID_CALLS);
+        assertThat(mChanges.mCounts).isEmpty();
+
+        final QueuedExecutor worker = new QueuedExecutor();
+        final Snapshots asyncRows = new Snapshots(worker);
+        asyncRows.submitList(buildLargeIds());
+        worker.runNext();
+        shadowOf(Looper.getMainLooper()).idle();
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(asyncRows);
+        layout();
+        asyncRows.mStableIdCalls = 0;
+        mList.restoreCheckedItemIds(new long[] {11L, 15L});
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L, 15L);
+        assertThat(mList.isItemChecked(FIRST_CHECKED_INDEX)).isTrue();
+        assertThat(mList.isItemChecked(SECOND_CHECKED_INDEX)).isTrue();
+        assertThat(asyncRows.mStableIdCalls).isLessThan(MAX_INDEXED_RESTORE_ID_CALLS);
+    }
+
+    @Test
+    public void recreationWhileAwaitingRestoreAfterAppRestoreHandlesDenseAndSparseCorrectly() {
+        final long[] denseIds = new long[CATALOG_COUNT];
+        for (int index = 0; index < CATALOG_COUNT; index++) {
+            denseIds[index] = 1L + index;
+        }
+        final IndexedRows emptyDense = new IndexedRows();
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(emptyDense);
+        mList.restoreCheckedItemIds(denseIds);
+        assertThat(mList.getCheckedItemIds()).isEqualTo(denseIds);
+
+        final SparseArray<Parcelable> denseState = saveStateWithinBudget();
+        final IndexedRows nextEmptyDense = new IndexedRows();
+        restoreStateOntoNewList(nextEmptyDense, denseState);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(denseIds);
+
+        final List<Integer> denseItems = new ArrayList<>(CATALOG_COUNT);
+        for (int index = 0; index < CATALOG_COUNT; index++) {
+            denseItems.add(1 + index);
+        }
+        nextEmptyDense.insertAll(denseItems);
+        layout();
+        assertThat(mList.getCheckedItemIds()).isEqualTo(denseIds);
+        assertThat(mList.isItemChecked(0)).isTrue();
+        assertThat(mList.isItemChecked(CATALOG_COUNT - 1)).isTrue();
+
+        final long[] sparseIds = new long[OVER_DIRECT_LIMIT];
+        for (int index = 0; index < OVER_DIRECT_LIMIT; index++) {
+            sparseIds[index] = 1L + (long) index * SPARSE_STEP;
+        }
+        final Rows emptySparse = new Rows();
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(emptySparse);
+        mList.restoreCheckedItemIds(sparseIds);
+        assertThat(mList.getCheckedItemIds()).isEqualTo(sparseIds);
+
+        final SparseArray<Parcelable> sparseState = saveStateWithinBudget();
+        final Rows nextEmptySparse = new Rows();
+        restoreStateOntoNewList(nextEmptySparse, sparseState);
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+    }
+
+    @Test
+    public void replacingAdapterDoesNotClearPendingRestoreRequiredFlag() {
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        restoreStateOntoNewList(sparse, saveStateWithinBudget());
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+
+        mList.setAdapter(rowsOf(100, 101, 102));
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+
+        mList.clearChoices();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+    }
+
+    @Test
+    public void externalRestoreAndEmptyAppRestoreClearVisibleChecksAndEmitAccessibilityEvent() {
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setOnCheckedItemsChangedListener(mChanges);
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+
+        final CheckedItemsState externalEmptySuper =
+                roundTripState(
+                        new CheckedItemsState(
+                                View.BaseSavedState.EMPTY_STATE, CheckedIds.EXTERNAL));
+        final SparseArray<Parcelable> externalState = new SparseArray<>();
+        externalState.put(mList.getId(), externalEmptySuper);
+        mList.restoreHierarchyState(externalState);
+
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mList.getChildAt(1).isActivated()).isFalse();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED);
+
+        mList.setItemChecked(1, true);
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+        mChanges.reset();
+        mTimeline.clear();
+
+        mList.restoreCheckedItemIds(new long[0]);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mList.getChildAt(1).isActivated()).isFalse();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED);
+    }
+
+    @Test
+    public void selectAllOnAllDisabledRowsIsANoOpAndKeepsRestoreRequired() {
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        final SparseArray<Parcelable> overflowState = saveStateWithinBudget();
+        final Rows allDisabled = new Rows();
+        for (int pos = 0; pos < OVER_DIRECT_LIMIT; pos++) {
+            allDisabled.mIds.add(1 + pos * SPARSE_STEP);
+            allDisabled.mDisabledPositions.add(pos);
+        }
+        restoreStateOntoNewList(allDisabled, overflowState);
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+
+        assertThat(dispatchKey(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mChanges.mCounts).isEmpty();
+    }
+
+    @Test
+    public void emptyAdapterSelectAllIsANoOpAndKeepsRestoreRequired() {
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        final SparseArray<Parcelable> overflowState = saveStateWithinBudget();
+        final Rows empty = new Rows();
+        restoreStateOntoNewList(empty, overflowState);
+        layout();
+        assertThat(mList.getCount()).isZero();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        mChanges.reset();
+        mTimeline.clear();
+
+        assertThat(dispatchKey(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).isEmpty();
+    }
+
+    @Test
+    public void
+            restoreCheckedItemIdsDuplicateCheckedIdIsAtomicAcrossDisabledOverflowAndActiveStates() {
+        final PlainRows duplicateRows = new PlainRows();
+        duplicateRows.mIds.addAll(Arrays.asList(10, 11, 12, 11, 15));
+
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(duplicateRows);
+        layout();
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setOnCheckedItemsChangedListener(mChanges);
+        try {
+            mList.restoreCheckedItemIds(new long[] {11L, 15L});
+            fail("Expected IllegalArgumentException for duplicate checked ID when disabled");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(DUPLICATE_ID_ERROR);
+        }
+        assertThat(mList.isMultiSelectEnabled()).isFalse();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).isEmpty();
+
+        mList.setMultiSelectEnabled(true);
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        final SparseArray<Parcelable> overflowState = saveStateWithinBudget();
+        restoreStateOntoNewList(duplicateRows, overflowState);
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        mChanges.reset();
+        mTimeline.clear();
+        try {
+            mList.restoreCheckedItemIds(new long[] {11L, 15L});
+            fail(
+                    "Expected IllegalArgumentException for duplicate checked ID when restore"
+                            + " required");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(DUPLICATE_ID_ERROR);
+        }
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).isEmpty();
+
+        mList.clearChoices();
+        mList.setItemChecked(0, true);
+        mList.setItemChecked(2, true);
+        assertThat(mList.getCheckedItemIds()).containsExactly(10L, 12L);
+        assertThat(mList.getChildAt(0).isActivated()).isTrue();
+        assertThat(mList.getChildAt(2).isActivated()).isTrue();
+        mChanges.reset();
+        mTimeline.clear();
+        try {
+            mList.restoreCheckedItemIds(new long[] {11L, 15L});
+            fail("Expected IllegalArgumentException for duplicate checked ID with active checks");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(DUPLICATE_ID_ERROR);
+        }
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(10L, 12L);
+        assertThat(mList.isItemChecked(0)).isTrue();
+        assertThat(mList.isItemChecked(2)).isTrue();
+        assertThat(mList.getChildAt(0).isActivated()).isTrue();
+        assertThat(mList.getChildAt(2).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).isEmpty();
+    }
+
+    @Test
+    public void restoreCheckedItemIdsOnPreActivatedRowAvoidsDoubleRedrawAndSpuriousEvent() {
+        final Rows uniqueRows = rowsOf(10, 11, 12, 13);
+        mList.setMultiSelectEnabled(false);
+        mList.setAdapter(uniqueRows);
+        layout();
+        mList.getChildAt(1).setActivated(true);
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setOnCheckedItemsChangedListener(mChanges);
+
+        mList.restoreCheckedItemIds(new long[] {11L});
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L);
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).isEmpty();
+
+        mList.setMultiSelectEnabled(false);
+        layout();
+        mList.getChildAt(1).setActivated(true);
+        mChanges.reset();
+        mTimeline.clear();
+
+        mList.restoreCheckedItemIds(new long[] {11L, 12L});
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.getCheckedItemIds()).containsExactly(11L, 12L);
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+        assertThat(mList.getChildAt(2).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+        assertThat(mTimeline).containsExactly(EVENT_WINDOW_CONTENT_CHANGED);
+    }
+
+    @Test
+    public void detachedRestoreCheckedItemIdsHandlesEmptyPopulatedAndOverflowRequestBeforeAttach() {
+        mRoot.removeView(mList);
+        final View emptyInflated =
+                View.inflate(mRoot.getContext(), R.layout.surface_vertical_list_view, null);
+        mList = emptyInflated.findViewById(R.id.surface_vertical_list_view);
+        final Rows emptyBeforeAttach = new Rows();
+        mList.setAdapter(emptyBeforeAttach);
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setAccessibilityDelegate(mAccessibilityEvents);
+        mList.setOnCheckedItemsChangedListener(mChanges);
+        mList.restoreCheckedItemIds(new long[] {15L, 11L});
+        assertThat(mList.isMultiSelectEnabled()).isTrue();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L);
+
+        emptyBeforeAttach.insert(11, 12, 15);
+        mRoot.addView(mList, new FrameLayout.LayoutParams(SIDE, SIDE));
+        layout();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L);
+        assertThat(mList.isItemChecked(0)).isTrue();
+        assertThat(mList.isItemChecked(1)).isFalse();
+        assertThat(mList.isItemChecked(2)).isTrue();
+        assertThat(mList.getChildAt(0).isActivated()).isTrue();
+        assertThat(mList.getChildAt(1).isActivated()).isFalse();
+        assertThat(mList.getChildAt(2).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
+
+        selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        final SparseArray<Parcelable> overflowState = saveStateWithinBudget();
+        mRoot.removeView(mList);
+
+        final View populatedInflated =
+                View.inflate(mRoot.getContext(), R.layout.surface_vertical_list_view, null);
+        mList = populatedInflated.findViewById(R.id.surface_vertical_list_view);
+        final Rows populatedBeforeAttach = rowsOf(10, 11, 12, 15);
+        mList.setAdapter(populatedBeforeAttach);
+        mChanges.reset();
+        mTimeline.clear();
+        mList.setAccessibilityDelegate(mAccessibilityEvents);
+        mList.setOnCheckedItemsChangedListener(mChanges);
+        mList.restoreHierarchyState(overflowState);
+        assertThat(mList.isCheckedItemRestoreRequired()).isTrue();
+
+        mList.restoreCheckedItemIds(new long[] {15L, 11L});
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L);
+
+        mRoot.addView(mList, new FrameLayout.LayoutParams(SIDE, SIDE));
+        layout();
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).containsExactly(15L, 11L);
+        assertThat(mList.getChildAt(0).isActivated()).isFalse();
+        assertThat(mList.getChildAt(1).isActivated()).isTrue();
+        assertThat(mList.getChildAt(2).isActivated()).isFalse();
+        assertThat(mList.getChildAt(3).isActivated()).isTrue();
+        assertThat(mChanges.mCounts).isEmpty();
     }
 
     private static void assertLegacyStableState(final CheckedItemsState state) {
@@ -1280,6 +2017,131 @@ public final class CheckedItemsRestoreTest {
     @SuppressWarnings("deprecation") // isChecked is the only checked getter on API 21–35.
     private static boolean isLegacyChecked(final AccessibilityNodeInfo info) {
         return info.isChecked();
+    }
+
+    private static CheckedIds checkedIdsOf(final long... ids) {
+        final Set<Long> set = new LinkedHashSet<>(ids.length);
+        for (final long id : ids) set.add(id);
+        return CheckedIds.capture(set);
+    }
+
+    private static CheckedItemsState parcelRawFlatState(
+            final Parcelable superState, final long[] rawIds) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            final View.BaseSavedState header = new View.BaseSavedState(superState);
+            header.writeToParcel(parcel, 0);
+            parcel.writeLongArray(rawIds);
+            parcel.setDataPosition(0);
+            return CheckedItemsState.CREATOR.createFromParcel(
+                    parcel, CheckedItemsState.class.getClassLoader());
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private Rows selectAllRows(final int count, final int step) {
+        mList.clearChoices();
+        final Rows rows = new Rows();
+        for (int pos = 0; pos < count; pos++) {
+            rows.mIds.add(1 + pos * step);
+        }
+        mList.setAdapter(rows);
+        layout();
+        selectAllOn(mList);
+        assertThat(mList.getCheckedItemIds()).hasSize(count);
+        return rows;
+    }
+
+    private IndexedRows selectAllIndexedRows(final int count, final int step) {
+        mList.clearChoices();
+        final IndexedRows rows = new IndexedRows();
+        final List<Integer> items = new ArrayList<>(count);
+        for (int pos = 0; pos < count; pos++) {
+            items.add(1 + pos * step);
+        }
+        rows.insertAll(items);
+        mList.setAdapter(rows);
+        layout();
+        selectAllOn(mList);
+        assertThat(mList.getCheckedItemIds()).hasSize(count);
+        return rows;
+    }
+
+    private static void selectAllOn(final ListView<BaseAdapter> list) {
+        final KeyEvent selectAll =
+                new KeyEvent(
+                        KEY_EVENT_DOWN_TIME,
+                        KEY_EVENT_TIME,
+                        KeyEvent.ACTION_DOWN,
+                        KeyEvent.KEYCODE_A,
+                        0,
+                        KeyEvent.META_CTRL_ON);
+        assertThat(list.dispatchKeyEvent(selectAll)).isTrue();
+    }
+
+    private boolean dispatchKey(final int keyCode, final int modifiers) {
+        final KeyEvent event =
+                new KeyEvent(
+                        KEY_EVENT_DOWN_TIME,
+                        KEY_EVENT_TIME,
+                        KeyEvent.ACTION_DOWN,
+                        keyCode,
+                        0,
+                        modifiers);
+        return mList.dispatchKeyEvent(event);
+    }
+
+    private SparseArray<Parcelable> saveStateWithinBudget() {
+        final SparseArray<Parcelable> state = new SparseArray<>();
+        mList.saveHierarchyState(state);
+        final int viewId = mList.getId();
+        final CheckedItemsState selection = (CheckedItemsState) state.get(viewId);
+        final Parcel parcel = Parcel.obtain();
+        try {
+            selection.writeToParcel(parcel, 0);
+            assertThat(parcel.dataSize()).isLessThan(MAX_VIEW_STATE_BYTES);
+            parcel.setDataPosition(0);
+            state.put(viewId, CheckedItemsState.CREATOR.createFromParcel(parcel));
+        } finally {
+            parcel.recycle();
+        }
+        return state;
+    }
+
+    private static SparseArray<Parcelable> roundTripHierarchyWithinBudget(
+            final SparseArray<Parcelable> source, final int maxBytes) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            final int count = source.size();
+            parcel.writeInt(count);
+            for (int index = 0; index < count; index++) {
+                parcel.writeInt(source.keyAt(index));
+                final CheckedItemsState item = (CheckedItemsState) source.valueAt(index);
+                item.writeToParcel(parcel, 0);
+            }
+            assertThat(parcel.dataSize()).isLessThan(maxBytes);
+            parcel.setDataPosition(0);
+            final int restoredCount = parcel.readInt();
+            final SparseArray<Parcelable> restored = new SparseArray<>(restoredCount);
+            final ClassLoader loader = CheckedItemsState.class.getClassLoader();
+            for (int index = 0; index < restoredCount; index++) {
+                final int key = parcel.readInt();
+                final CheckedItemsState item =
+                        CheckedItemsState.CREATOR.createFromParcel(parcel, loader);
+                restored.put(key, item);
+            }
+            return restored;
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static Rows rowsWithDisabled(final List<Integer> ids, final int disabledPosition) {
+        final Rows rows = new Rows();
+        rows.mIds.addAll(ids);
+        rows.mDisabledPositions.add(disabledPosition);
+        return rows;
     }
 
     private SparseArray<Parcelable> saveState() {
@@ -1514,12 +2376,18 @@ public final class CheckedItemsRestoreTest {
 
     private static final class Rows extends IncrementalAdapter {
         private final List<Integer> mIds = new ArrayList<>();
+        private final Set<Integer> mDisabledPositions = new HashSet<>();
         private int mGetItemIdCalls;
 
         private void insert(final Integer... ids) {
             final int start = mIds.size();
             mIds.addAll(Arrays.asList(ids));
             notifyItemRangeInserted(start, ids.length);
+        }
+
+        @Override
+        public boolean isEnabled(final int position) {
+            return !mDisabledPositions.contains(position);
         }
 
         @Override
@@ -1678,6 +2546,94 @@ public final class CheckedItemsRestoreTest {
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
             return row(recycled, parent);
+        }
+    }
+
+    private static final class ArithmeticCatalog extends IncrementalAdapter
+            implements StableIdLookup {
+        private final int mCount;
+        private final int mStep;
+
+        private ArithmeticCatalog(final int count, final int step) {
+            mCount = count;
+            mStep = step;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Long getItem(final int position) {
+            return getItemId(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return 1L + (long) position * mStep;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public int positionForStableId(final long stableId) {
+            final long delta = stableId - 1L;
+            if (delta < 0L || delta % mStep != 0L) return LayoutManager.INVALID_POSITION;
+            final long position = delta / mStep;
+            return position < mCount ? (int) position : LayoutManager.INVALID_POSITION;
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            return row(recycled, parent);
+        }
+    }
+
+    public static final class TwoListHostActivity extends Activity {
+        private static final class Config {
+            private final int mDenseCount;
+            private final int mDenseStep;
+            private final int mSparseCount;
+            private final int mSparseStep;
+
+            private Config(
+                    final int denseCount,
+                    final int denseStep,
+                    final int sparseCount,
+                    final int sparseStep) {
+                mDenseCount = denseCount;
+                mDenseStep = denseStep;
+                mSparseCount = sparseCount;
+                mSparseStep = sparseStep;
+            }
+        }
+
+        private static Config sConfig;
+        private FrameLayout mContainer;
+        private ListView<BaseAdapter> mDenseList;
+        private ListView<BaseAdapter> mSparseList;
+
+        @Override
+        protected void onCreate(final Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            mContainer = new FrameLayout(this);
+            setContentView(mContainer);
+            final View firstInflated =
+                    View.inflate(this, R.layout.surface_vertical_list_view, null);
+            mDenseList = firstInflated.findViewById(R.id.surface_vertical_list_view);
+            final View secondInflated =
+                    View.inflate(this, R.layout.surface_vertical_list_view, null);
+            mSparseList = secondInflated.findViewById(R.id.surface_vertical_list_view);
+            mSparseList.setId(SECOND_LIST_VIEW_ID);
+            mDenseList.setAdapter(new ArithmeticCatalog(sConfig.mDenseCount, sConfig.mDenseStep));
+            mSparseList.setAdapter(
+                    new ArithmeticCatalog(sConfig.mSparseCount, sConfig.mSparseStep));
+            mContainer.addView(mDenseList, new FrameLayout.LayoutParams(SIDE, SIDE));
+            mContainer.addView(mSparseList, new FrameLayout.LayoutParams(SIDE, SIDE));
         }
     }
 
