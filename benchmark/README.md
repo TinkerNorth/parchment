@@ -136,3 +136,126 @@ python3 scripts/run_styled_fixture.py /tmp/styled-prepared/work/scripts/prepared
 The wrapper uses the original APK, comparison, arm ordering, extras and output
 schema. The current host waits for a unique marker on its live log stream before
 launching each trial. Use a new output path on each run.
+
+## Expanded release benchmark suite
+
+The expanded release suite compares **candidate (`:library`)**, **released Parchment `2.4.0` (`-PbenchmarkBaseline -PbenchmarkAar=...`)**, and an **equally provisioned AndroidX `RecyclerView` 1.4.0 control** on ten matched tasks plus content, locale, and accessibility variants. Every trial fixes item content, visual layout, cache size (`2`), prefetch budget (`1`), target SDK, accessibility semantics, and total travel distance, alternates execution order across iterations (`orderIndex`), separates `cold` from `warm` runs, and executes geometry, focus, accessibility, and settle parity checks alongside timings.
+
+| Workload ID | Measured behavior |
+| --- | --- |
+| `drag-reversal` | Real `MotionEvent` touchscreen drag forward (`96 px`) and rapid reversal back to origin (`192 px` total travel). |
+| `fling-snap` | Matched fling velocity across platform scrollers settling cleanly onto an exact item boundary. |
+| `edge-stretch` | Outward leading-edge overscroll pull at offset `0` (`OVER_SCROLL_ALWAYS`) with stretch engagement, release, and pinned geometry. |
+| `paged-release` | Horizontal full-viewport paging (`240 px` pages): drag past threshold, release to page `1`, and return cleanly to page `0`. |
+| `parallax-continuous` | Paired foreground list (`64 px` cards) over continuous background strip (`96 px` scenes) across forward and reverse travel. |
+| `scene-handoff` | Paired foreground list over isolated single-scene background (`Presentation.ONE_SCENE`, `handoff=0.5`) across scene boundaries. |
+| `resize-lane-boundary` | Adaptive vertical grid resizing across the density-exact `2 <-> 3` lane pixel threshold (`415 px <-> 416 px` at `160 dpi`; `1092 px <-> 1093 px` at `420 dpi` Pixel 8 density) while verifying real `findFocus()` preservation on the anchored stable item ID across resizes. |
+| `sticky-headers-mutation` | Sectioned vertical list with pinned headers derived from actual visible adapter items, live insert/update/remove mutations verified directly in the scroll host, heading accessibility (`isHeading()`), and section handoff. |
+| `nested-carousels` | Outer vertical list of horizontal carousels verifying independent horizontal offset retention (`shelf 0`, `shelf 1`, and scrolled `shelf 6`) across outer recycling (`ShelfStateStore` vs `LayoutManager.onSaveInstanceState`). |
+| `variable-height-jump` | `4,096` variable-height rows with `48,013 px` forward/reverse jumps, `+13 px` stale-extent contradiction injected at the dynamically computed destination row per `(contentProfile, fontScale)`, and generation repair verified against an exact pixel oracle (`RecyclerView` ignores Parchment metadata phases and records `metadataReads=0`). |
+
+Content, locale, and accessibility variants exercise identical fixtures with `variable-text` descriptions (mixed Latin and Arabic), `LAYOUT_DIRECTION_RTL` mirroring, and `fontScale = 1.5f` / `2.0f` (with real `TypedValue.COMPLEX_UNIT_SP` scaling and host-level `CollectionInfo` / scroll-action checks).
+
+### Environment separation and telemetry schema
+
+Every JSONL record includes `environment` (`host-jvm`, `emulator`, or `physical-hardware`), `deviceModel`, `sdkInt`, `targetSdk`, `refreshRateHz`, `animationScale`, `thermalStatus` (API 29+ `PowerManager.getCurrentThermalStatus()`), `motionMode`, `runKind` (`cold` or `warm`), `iteration`, `orderIndex`, `artifactTrack`, work counts (`creates`, `binds`, `measures`, `layouts`, `invalidations`), real memory & allocation counters (`heapUsedBytes`, `allocatedBytes` via `ThreadMXBean` on host JVM or `art.gc.bytes-allocated` on ART, nullable `allocations`, and `pssKb` on Android), timing (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `inputToVisibleMs`, `timeToSettleMs`), and parity flags (`geometryParity`, `focusParity`, `accessibilityParity`, `settled`). On Android devices and emulators, `BenchmarkActivity` `suite_mode` drives every workload asynchronously one `Choreographer` frame per step and captures real window `FrameMetrics` across the measured frames (failing fast if zero frames are recorded).
+
+On `host-jvm` (Robolectric), Android-only hardware metrics (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `refreshRateHz`, `animationScale`, `thermalStatus`, `pssKb`) are explicitly `null` and never fabricated; `benchmark/scripts/suite.py validate` rejects any host-JVM record containing non-null hardware frame, animation scale, or PSS values, and rejects Android records missing `FrameMetrics` or violating `motionMode` / `animationScale` policy. Smoothness conclusions require real 60 Hz and 120 Hz Android hardware captures.
+
+The current `host-jvm` comparative results (candidate `2.5.0` vs released `2.4.0` vs `RecyclerView` 1.4.0, with emulator and physical 60 Hz / 120 Hz hardware slots explicitly marked pending) are stored in [results/release-suite/README.md](results/release-suite/README.md).
+
+### Reproducing the host-JVM comparative suite (Robolectric)
+
+```sh
+# 1. Capture counterbalanced candidate vs RecyclerView control (5 iterations)
+./gradlew --no-daemon :benchmark:testDebugUnitTest \
+  --tests mobi.parchment.benchmark.ReleaseSuiteExportTest \
+  -PbenchmarkSuiteOutput="$(pwd)/benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl" \
+  -PbenchmarkSuiteIterations=5 --rerun-tasks
+
+# 2. Capture counterbalanced released 2.4.0 baseline vs RecyclerView control
+./gradlew --no-daemon -PbenchmarkBaseline \
+  -PbenchmarkAar=/absolute/path/to/parchment-2.4.0.aar \
+  :benchmark:testDebugUnitTest \
+  --tests mobi.parchment.benchmark.ReleaseSuiteExportTest \
+  -PbenchmarkSuiteOutput="$(pwd)/benchmark/results/release-suite/host-jvm-baseline-2.4.0.jsonl" \
+  -PbenchmarkSuiteIterations=5 --rerun-tasks
+
+# 3. Validate hardware honesty, parity, and counterbalanced order, and render tables
+python3 benchmark/scripts/suite.py validate \
+  benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
+  benchmark/results/release-suite/host-jvm-baseline-2.4.0.jsonl
+python3 benchmark/scripts/suite.py analyze \
+  benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
+  benchmark/results/release-suite/host-jvm-baseline-2.4.0.jsonl \
+  --markdown-out benchmark/results/release-suite/README.md \
+  --json-out benchmark/results/release-suite/summary.json --strict
+```
+
+### Reproducing Android emulator and physical 60 Hz / 120 Hz device runs
+
+Build both release APKs (candidate and released `2.4.0` baseline):
+
+```sh
+./gradlew --no-daemon :benchmark:assembleRelease
+cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/parchment-benchmark-candidate.apk
+
+./gradlew --no-daemon -PbenchmarkBaseline \
+  -PbenchmarkAar=/absolute/path/to/parchment-2.4.0.aar \
+  :benchmark:assembleRelease
+cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/parchment-benchmark-baseline-2.4.0.apk
+```
+
+Run the **deterministic animations-off CI emulator suite** (`animationScale=0.0`) separately from the **real-motion emulator suite** (`animationScale=1.0`):
+
+```sh
+# Deterministic CI emulator run (animations disabled, parity & work verification only)
+python3 benchmark/scripts/suite.py run-android \
+  --serial emulator-5554 \
+  --candidate-apk /tmp/parchment-benchmark-candidate.apk \
+  --baseline-apk /tmp/parchment-benchmark-baseline-2.4.0.apk \
+  --motion-mode ci-deterministic \
+  --iterations 3 \
+  --output benchmark/results/release-suite/emulator-ci-deterministic.jsonl
+
+# Real-motion emulator run (animationScale=1.0 enabled, restored automatically on exit; pass --include-axes to also run RTL, variable-text, and 1.5x/2.0x font scale variants)
+python3 benchmark/scripts/suite.py run-android \
+  --serial emulator-5554 \
+  --candidate-apk /tmp/parchment-benchmark-candidate.apk \
+  --baseline-apk /tmp/parchment-benchmark-baseline-2.4.0.apk \
+  --motion-mode real-motion \
+  --include-axes \
+  --iterations 5 \
+  --output benchmark/results/release-suite/emulator-real-motion.jsonl
+```
+
+Run on **physical 60 Hz and 120 Hz Android devices** (with display refresh rate locked, unlocked screen, and thermal state recorded via `PowerManager.getCurrentThermalStatus()`):
+
+```sh
+# Physical 60 Hz device (for example, constrained 60 Hz phone or Pixel locked to 60 Hz)
+python3 benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_60HZ" \
+  --candidate-apk /tmp/parchment-benchmark-candidate.apk \
+  --baseline-apk /tmp/parchment-benchmark-baseline-2.4.0.apk \
+  --motion-mode real-motion \
+  --iterations 5 \
+  --output benchmark/results/release-suite/physical-60hz.jsonl
+
+# Physical 120 Hz device (for example, Pixel 8 at 120 Hz)
+python3 benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_120HZ" \
+  --candidate-apk /tmp/parchment-benchmark-candidate.apk \
+  --baseline-apk /tmp/parchment-benchmark-baseline-2.4.0.apk \
+  --motion-mode real-motion \
+  --iterations 5 \
+  --output benchmark/results/release-suite/physical-120hz.jsonl
+
+# Validate and render combined report (keeping environments strictly separated)
+python3 benchmark/scripts/suite.py analyze \
+  benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
+  benchmark/results/release-suite/host-jvm-baseline-2.4.0.jsonl \
+  benchmark/results/release-suite/physical-60hz.jsonl \
+  benchmark/results/release-suite/physical-120hz.jsonl \
+  --markdown-out benchmark/results/release-suite/README.md --strict
+```
+

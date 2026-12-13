@@ -37,3 +37,14 @@ dependencies {
 }
 
 apply(from = rootProject.file("gradle/android-java-tests.gradle.kts"))
+
+val suiteOutput = providers.gradleProperty("benchmarkSuiteOutput")
+val suiteIterations = providers.gradleProperty("benchmarkSuiteIterations")
+tasks.withType<Test>().configureEach {
+    if (suiteOutput.isPresent) {
+        systemProperty("parchment.benchmark.suite.output", suiteOutput.get())
+    }
+    if (suiteIterations.isPresent) {
+        systemProperty("parchment.benchmark.suite.iterations", suiteIterations.get())
+    }
+}
