@@ -77,6 +77,8 @@ function connectTimeline(film, bar) {
 
 export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
     const film = gallery.querySelector("video");
+    // Select the rendition once so rotating a phone never replaces a playing clip.
+    const compact = matchMedia("(max-width: 480px), (max-height: 480px)").matches;
     const bar = gallery.querySelector(".playbar");
     const play = bar.querySelector("button");
     const fallback = gallery.querySelector(".media-fallback");
@@ -89,9 +91,13 @@ export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
     const versions = document.querySelector(".version");
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
+    film.controls = false;
     film.querySelector("source")?.remove();
-    film.removeAttribute("src");
-    film.load();
+    if (film.hasAttribute("src")) {
+        film.removeAttribute("src");
+        film.load();
+    }
+    film.tabIndex = -1;
 
     const timeline = connectTimeline(film, bar);
 
@@ -230,8 +236,6 @@ export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
         update();
     };
     play.onclick = toggle;
-    film.controls = false;
-    film.tabIndex = -1;
     bar.hidden = false;
 
     observeFilm();
@@ -270,10 +274,11 @@ export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
             paused = manualPause;
             if (paused) explicit = false;
         }
-        if (source !== panel.dataset.film) {
+        const movie = compact && panel.dataset.compact ? panel.dataset.compact : panel.dataset.film;
+        if (source !== movie) {
             const initial = source === undefined;
             playGeneration += 1;
-            source = panel.dataset.film;
+            source = movie;
             explicit = false;
             film.pause();
             const restoreFocus = fallback.contains(document.activeElement);
@@ -281,8 +286,10 @@ export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
             hideFallback();
             if (restoreFocus) play.focus({ preventScroll: true });
             film.querySelector("source")?.remove();
-            film.removeAttribute("src");
-            film.load();
+            if (film.hasAttribute("src")) {
+                film.removeAttribute("src");
+                film.load();
+            }
             if (
                 !(preservePreview && initial) &&
                 film.getAttribute("poster") !== panel.dataset.poster

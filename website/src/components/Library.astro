@@ -1,5 +1,6 @@
 ---
 import Icon from "./Icon.astro";
+import compactManifest from "../../.astro/compact.json";
 import { memberAnchor } from "../lib/members.mjs";
 import { pairedSourcesFor } from "../lib/recipes.mjs";
 import "../styles/showcase.css";
@@ -292,19 +293,37 @@ const others =
                     </div>
                     {demo && (
                         <figure class="sample-film">
-                            <video
-                                controls
-                                playsinline
-                                muted
-                                loop
-                                width="810"
-                                height="540"
-                                preload="none"
-                                poster={to("motion/" + demo.id + ".webp")}
-                                src={to("motion/" + demo.id + ".mp4")}
-                                aria-label={demo.title}
-                                aria-describedby="motion-caption"
-                            ></video>
+                            <div class="sample-player">
+                                <video
+                                    controls
+                                    playsinline
+                                    muted
+                                    loop
+                                    width="810"
+                                    height="540"
+                                    preload="none"
+                                    poster={to("motion/" + demo.id + ".webp")}
+                                    data-film={to("motion/" + demo.id + ".mp4")}
+                                    data-compact={to("compact/" + compactManifest[demo.id].file)}
+                                    aria-label={demo.title}
+                                    aria-describedby="motion-caption"
+                                >
+                                    <source
+                                        media="not (scripting: enabled)"
+                                        src={to("motion/" + demo.id + ".mp4")}
+                                        type="video/mp4"
+                                    />
+                                </video>
+                                <button
+                                    type="button"
+                                    class="sample-play"
+                                    hidden
+                                    aria-label={"Play demo: " + demo.title}
+                                >
+                                    <Icon name="play" />
+                                    <span>Play demo</span>
+                                </button>
+                            </div>
                             <figcaption id="motion-caption">
                                 {demo.description}{" "}
                                 <a

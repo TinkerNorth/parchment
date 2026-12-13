@@ -1,4 +1,5 @@
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { demos } from "../src/lib/motion.mjs";
 
@@ -293,6 +294,10 @@ test.describe("throttled hydration layout stability", () => {
 
         const held = [];
         let released = false;
+        const mp4Requests = [];
+        page.on("request", (request) => {
+            if (request.url().endsWith(".mp4")) mp4Requests.push(new URL(request.url()).pathname);
+        });
         await page.route("**/_astro/*.js", async (routeReq) => {
             if (!released) await new Promise((resolve) => held.push(resolve));
             await routeReq.continue().catch(() => {});
@@ -360,7 +365,7 @@ test.describe("throttled hydration layout stability", () => {
                 cls: window.__cls,
                 shifts: window.__shifts,
             }));
-            return { before, after, metrics };
+            return { before, after, metrics, mp4Requests };
         } finally {
             released = true;
             while (held.length) held.pop()();
@@ -831,6 +836,74 @@ test.describe("throttled hydration layout stability", () => {
             }
         });
     }
+
+    for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+    ]) {
+        const label = `/samples/tide-pool-descent/ at ${viewport.width}x${viewport.height}`;
+        test(`${label} hydrates deferred sample video with <= 0.01 CLS and zero MP4 requests`, async ({
+            browser,
+            baseURL,
+        }) => {
+            const { before, after, metrics, mp4Requests } = await measureDelayedHydration(
+                browser,
+                baseURL,
+                {
+                    route: "/samples/tide-pool-descent/",
+                    viewport,
+                    readyCheck: async (p) => {
+                        await expect(p.locator(".sample-play")).toBeVisible();
+                        await expect(p.locator(".sample-film video source")).toHaveCount(0);
+                        await expect(p.locator(".sample-film video")).not.toHaveAttribute(
+                            "src",
+                            /.+/,
+                        );
+                    },
+                    capture: () => {
+                        const box = (sel) => {
+                            const r = document.querySelector(sel).getBoundingClientRect();
+                            return {
+                                top: r.top + window.scrollY,
+                                left: r.left + window.scrollX,
+                                width: r.width,
+                                height: r.height,
+                            };
+                        };
+                        return {
+                            header: box("header"),
+                            player: box(".sample-player"),
+                            caption: box(".sample-film figcaption"),
+                            recipe: box("#build"),
+                        };
+                    },
+                },
+            );
+            expect(mp4Requests, `${label} delayed hydration MP4 requests`).toEqual([]);
+            expect(
+                Math.abs(after.header.height - before.header.height),
+                `${label} header`,
+            ).toBeLessThan(1);
+            expect(
+                Math.abs(after.player.height - before.player.height),
+                `${label} .sample-player height`,
+            ).toBeLessThan(1);
+            expect(
+                Math.abs(after.caption.top - before.caption.top),
+                `${label} figcaption top`,
+            ).toBeLessThan(1);
+            expect(
+                Math.abs(after.recipe.top - before.recipe.top),
+                `${label} #build top`,
+            ).toBeLessThan(1);
+            if (metrics.clsSupported) {
+                expect(
+                    metrics.cls,
+                    `${label} CLS=${metrics.cls} shifts=${JSON.stringify(metrics.shifts)}`,
+                ).toBeLessThanOrEqual(0.01);
+            }
+        });
+    }
 });
 
 test.describe("showcase poster and thumbnail upgrades", () => {
@@ -969,7 +1042,859 @@ test("without scripts responsive hero imagery, reel thumbnails, native player an
         await expect(page.locator("aside .topics")).toBeVisible();
         await page.locator("nav").getByText("Support").click();
         await expect(page).toHaveURL(/\/donate\/$/);
+
+        for (const sampleRoute of [
+            "/samples/tide-pool-descent/",
+            "/next/samples/tide-pool-descent/",
+        ]) {
+            await page.goto(sampleRoute);
+            const sampleVideo = page.locator(".sample-film video[controls]");
+            await expect(sampleVideo).toBeVisible();
+            await expect(sampleVideo).not.toHaveAttribute("src", /.+/);
+            await expect(sampleVideo.locator("source")).toHaveAttribute(
+                "media",
+                "not (scripting: enabled)",
+            );
+            await expect(sampleVideo.locator("source")).toHaveAttribute("src", "/motion/depth.mp4");
+            await expect(sampleVideo.locator("source")).toHaveAttribute("type", "video/mp4");
+            await expect(page.locator(".sample-play")).toBeHidden();
+            await sampleVideo.evaluate((player) => {
+                void player.play();
+            });
+            await expect
+                .poll(() =>
+                    sampleVideo.evaluate(
+                        (player) => player.currentTime > 0 && player.videoWidth === 810,
+                    ),
+                )
+                .toBe(true);
+            await expect(page.locator(".sample-film a")).toHaveAttribute("href", "/gifs/depth.gif");
+        }
     } finally {
         await page.close();
     }
+});
+
+test.describe("video rendition selection, deferral, bandwidth control, and caching", () => {
+    const quietRoutes = [
+        "/",
+        "/next/",
+        "/#motion",
+        "/#demo-carousel",
+        "/samples/tide-pool-descent/",
+        "/next/samples/tide-pool-descent/",
+    ];
+
+    for (const mode of ["reduced motion", "save data"]) {
+        test(`zero unrequested MP4/GIF fetches and zero lingering <source> in ${mode} across homepage and sample routes`, async ({
+            browser,
+            baseURL,
+        }) => {
+            for (const viewport of [
+                { width: 390, height: 844 },
+                { width: 1440, height: 900 },
+            ]) {
+                const context = await browser.newContext({
+                    baseURL,
+                    viewport,
+                    ...(mode === "reduced motion" ? { reducedMotion: "reduce" } : {}),
+                });
+                const page = await context.newPage();
+                if (mode === "save data") {
+                    await page.addInitScript(() => {
+                        Object.defineProperty(navigator, "connection", {
+                            value: { saveData: true },
+                        });
+                    });
+                }
+                const media = [];
+                page.on("request", (request) => {
+                    const pathname = new URL(request.url()).pathname;
+                    if (/\.(mp4|gif)$/.test(pathname)) media.push(pathname);
+                });
+                try {
+                    for (const route of quietRoutes) {
+                        media.length = 0;
+                        await page.goto("about:blank");
+                        await page.goto(route);
+                        await page.evaluate(() => document.fonts.ready);
+                        await page.waitForTimeout(300);
+                        const video = page.locator("video");
+                        await expect(
+                            video,
+                            `${route} ${viewport.width}x${viewport.height}`,
+                        ).toHaveCount(1);
+                        await expect(
+                            video.locator("source"),
+                            `${route} lingering <source>`,
+                        ).toHaveCount(0);
+                        await expect(video, `${route} unrequested src`).not.toHaveAttribute(
+                            "src",
+                            /.+/,
+                        );
+                        await expect(video, `${route} paused`).toHaveJSProperty("paused", true);
+                        expect(
+                            media,
+                            `${route} (${mode}, ${viewport.width}x${viewport.height}) media requests`,
+                        ).toEqual([]);
+                    }
+                } finally {
+                    await context.close();
+                }
+            }
+        });
+    }
+
+    test("cold sample pages transfer zero MP4 bytes until Play and pick compact on portrait/landscape phone vs full on desktop", async ({
+        browser,
+        baseURL,
+    }) => {
+        const cases = [
+            {
+                label: "phone portrait 390x844 (button click)",
+                route: "/samples/tide-pool-descent/",
+                viewport: { width: 390, height: 844 },
+                expectedSrc: /^\/compact\/depth-[0-9a-f]{12}\.mp4$/,
+                expectedWidth: 648,
+                expectedHeight: 432,
+                activate: "click-button",
+            },
+            {
+                label: "phone landscape 844x390 (poster click)",
+                route: "/next/samples/tide-pool-descent/",
+                viewport: { width: 844, height: 390 },
+                expectedSrc: /^\/compact\/depth-[0-9a-f]{12}\.mp4$/,
+                expectedWidth: 648,
+                expectedHeight: 432,
+                activate: "click-video",
+            },
+            {
+                label: "phone landscape 667x375 preview sample (button click)",
+                route: "/next/samples/coastal-carousel/",
+                viewport: { width: 667, height: 375 },
+                expectedSrc: /^\/compact\/carousel-[0-9a-f]{12}\.mp4$/,
+                expectedWidth: 648,
+                expectedHeight: 432,
+                activate: "click-button",
+            },
+            {
+                label: "desktop 1440x900 (keyboard Enter on Play)",
+                route: "/samples/tide-pool-descent/",
+                viewport: { width: 1440, height: 900 },
+                expectedSrc: /^\/motion\/depth\.mp4$/,
+                expectedWidth: 810,
+                expectedHeight: 540,
+                activate: "keyboard-button",
+            },
+        ];
+
+        for (const item of cases) {
+            const context = await browser.newContext({ baseURL, viewport: item.viewport });
+            const page = await context.newPage();
+            const media = [];
+            const errors = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            page.on("request", (request) => {
+                const pathname = new URL(request.url()).pathname;
+                if (/\.(mp4|gif)$/.test(pathname)) media.push(pathname);
+            });
+            try {
+                await page.goto(item.route);
+                await page.evaluate(() => document.fonts.ready);
+                await page.waitForTimeout(300);
+
+                const video = page.locator(".sample-film video");
+                const play = page.locator(".sample-play");
+                await expect(play, item.label).toBeVisible();
+                await expect(video.locator("source"), `${item.label} <source>`).toHaveCount(0);
+                await expect(video, `${item.label} pre-play src`).not.toHaveAttribute("src", /.+/);
+                await expect(video, `${item.label} pre-play controls`).toHaveJSProperty(
+                    "controls",
+                    false,
+                );
+                await expect(video, `${item.label} pre-play paused`).toHaveJSProperty(
+                    "paused",
+                    true,
+                );
+                expect(media, `${item.label} pre-play media requests`).toEqual([]);
+
+                if (item.activate === "click-button") {
+                    await play.click();
+                } else if (item.activate === "click-video") {
+                    await video.click({ position: { x: 24, y: 24 } });
+                } else {
+                    await play.focus();
+                    await expect(play).toBeFocused();
+                    await page.keyboard.press("Enter");
+                    await expect(video, `${item.label} transfers focus to video`).toBeFocused();
+                }
+
+                await expect(play, `${item.label} button hides after play`).toBeHidden();
+                await expect(video, `${item.label} controls enabled`).toHaveJSProperty(
+                    "controls",
+                    true,
+                );
+                await expect(video, `${item.label} src`).toHaveAttribute("src", item.expectedSrc);
+                await expect(
+                    video.locator("source"),
+                    `${item.label} post-play <source>`,
+                ).toHaveCount(0);
+                await expect
+                    .poll(() =>
+                        video.evaluate((v) => ({
+                            width: v.videoWidth,
+                            height: v.videoHeight,
+                            paused: v.paused,
+                            time: v.currentTime,
+                            error: v.error ? v.error.code : null,
+                        })),
+                    )
+                    .toEqual({
+                        width: item.expectedWidth,
+                        height: item.expectedHeight,
+                        paused: false,
+                        time: expect.any(Number),
+                        error: null,
+                    });
+                await expect.poll(() => video.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                expect([...new Set(media)], `${item.label} requested media`).toEqual([
+                    expect.stringMatching(item.expectedSrc),
+                ]);
+                expect(
+                    media.filter((path) => path.endsWith(".gif")),
+                    `${item.label} opt-in GIF`,
+                ).toEqual([]);
+                expect(errors, `${item.label} page errors`).toEqual([]);
+            } finally {
+                await context.close();
+            }
+        }
+    });
+
+    test("sample page video handles Space activation, blocked NotAllowedError play, and failed-fetch retry recovery", async ({
+        browser,
+        baseURL,
+    }) => {
+        // 1. Space activation transfers focus to <video> and plays without double-toggling pause
+        {
+            const context = await browser.newContext({
+                baseURL,
+                viewport: { width: 1440, height: 900 },
+            });
+            const page = await context.newPage();
+            const errors = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            try {
+                await page.goto("/samples/tide-pool-descent/");
+                const play = page.locator(".sample-play");
+                const video = page.locator(".sample-film video");
+                await play.focus();
+                await expect(play).toBeFocused();
+                await page.keyboard.press("Space");
+                await expect(play).toBeHidden();
+                await expect(video).toBeFocused();
+                await expect(video).toHaveJSProperty("controls", true);
+                await expect(video).toHaveAttribute("src", "/motion/depth.mp4");
+                await expect(video).toHaveJSProperty("paused", false);
+                await expect.poll(() => video.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                const t0 = await video.evaluate((v) => v.currentTime);
+                await page.waitForTimeout(250);
+                await expect(video).toHaveJSProperty("paused", false);
+                expect(await video.evaluate((v) => v.currentTime)).toBeGreaterThan(t0);
+                expect(errors).toEqual([]);
+            } finally {
+                await context.close();
+            }
+        }
+
+        // 2. Autoplay-blocked NotAllowedError keeps native <video controls> operable with zero pageerror
+        {
+            const context = await browser.newContext({
+                baseURL,
+                viewport: { width: 1440, height: 900 },
+            });
+            const page = await context.newPage();
+            const errors = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            await page.addInitScript(() => {
+                const nativePlay = HTMLMediaElement.prototype.play;
+                HTMLMediaElement.prototype.play = function () {
+                    HTMLMediaElement.prototype.play = nativePlay;
+                    document.documentElement.dataset.sampleBlocked = "true";
+                    return Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));
+                };
+            });
+            try {
+                await page.goto("/samples/tide-pool-descent/");
+                const play = page.locator(".sample-play");
+                const video = page.locator(".sample-film video");
+                await play.click();
+                await expect(page.locator("html")).toHaveAttribute("data-sample-blocked", "true");
+                await expect(play).toBeHidden();
+                await expect(video).toHaveJSProperty("controls", true);
+                await expect(video).toHaveAttribute("src", "/motion/depth.mp4");
+                expect(await video.evaluate((v) => v.error)).toBeNull();
+                await page.waitForTimeout(100);
+                expect(await page.locator("#toast").textContent()).toBe("");
+                await video.evaluate((v) => v.play());
+                await expect(video).toHaveJSProperty("paused", false);
+                await expect.poll(() => video.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                expect(errors).toEqual([]);
+            } finally {
+                await context.close();
+            }
+        }
+
+        // 3. Aborted MP4 fetch restores .sample-play + focus + live announcement and recovers on retry
+        {
+            const context = await browser.newContext({
+                baseURL,
+                viewport: { width: 390, height: 844 },
+            });
+            const page = await context.newPage();
+            const errors = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            let failMedia = true;
+            await page.route(
+                /\/(?:motion|compact)\/depth(?:-[0-9a-f]{12})?\.mp4$/,
+                async (route) => {
+                    if (failMedia) {
+                        await route.abort();
+                        return;
+                    }
+                    await route.continue();
+                },
+            );
+            try {
+                await page.goto("/samples/tide-pool-descent/");
+                const play = page.locator(".sample-play");
+                const video = page.locator(".sample-film video");
+                const toast = page.locator("#toast");
+
+                await play.focus();
+                await expect(play).toBeFocused();
+                await page.keyboard.press("Enter");
+
+                await expect(play).toBeVisible();
+                await expect(play).toBeFocused();
+                await expect(video).not.toHaveAttribute("src", /.+/);
+                await expect(video).toHaveJSProperty("controls", false);
+                await expect(video).toHaveAttribute("tabindex", "-1");
+                await expect(toast).toHaveText("Video unavailable. Try again or download the GIF.");
+                await expect(page.locator(".sample-film a[download]")).toBeVisible();
+
+                failMedia = false;
+                await page.keyboard.press("Enter");
+                await expect(play).toBeHidden();
+                await expect(video).toBeFocused();
+                await expect(video).toHaveJSProperty("controls", true);
+                await expect(video).toHaveAttribute("src", /^\/compact\/depth-[0-9a-f]{12}\.mp4$/);
+                await expect
+                    .poll(() => video.evaluate((v) => [v.videoWidth, v.videoHeight]))
+                    .toEqual([648, 432]);
+                await expect(video).toHaveJSProperty("paused", false);
+                await expect.poll(() => video.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                await expect(toast).toHaveText("");
+                expect(errors).toEqual([]);
+            } finally {
+                await context.close();
+            }
+        }
+    });
+
+    test("showcase selects compact 648x432 on portrait and landscape phones, survives rotation, and selects full 810x540 on desktop", async ({
+        browser,
+        baseURL,
+    }) => {
+        // 1. Portrait phone: all 10 compact clips decode at 648x432, survive rotation, zero lingering <source>
+        const phoneContext = await browser.newContext({
+            baseURL,
+            viewport: { width: 390, height: 844 },
+            deviceScaleFactor: 2.75,
+        });
+        const phonePage = await phoneContext.newPage();
+        const phoneErrors = [];
+        const phoneDownloads = new Set();
+        const phoneMp4Requests = [];
+        const phoneGifs = [];
+        phonePage.on("pageerror", (error) => phoneErrors.push(error.message));
+        phonePage.on("request", (request) => {
+            const pathname = new URL(request.url()).pathname;
+            if (pathname.endsWith(".mp4")) {
+                phoneDownloads.add(pathname);
+                phoneMp4Requests.push(pathname);
+            }
+            if (pathname.endsWith(".gif")) phoneGifs.push(pathname);
+        });
+        try {
+            await phonePage.goto("/#motion");
+            const film = phonePage.locator("#film");
+            await expect(film.locator("source")).toHaveCount(0);
+            await expect(film).toHaveAttribute("src", /^\/compact\/depth-[0-9a-f]{12}\.mp4$/);
+            await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+            await expect
+                .poll(() => film.evaluate((v) => [v.videoWidth, v.videoHeight]))
+                .toEqual([648, 432]);
+            await phonePage.getByRole("button", { name: "Pause demo" }).click();
+            const selected = await film.evaluate((v) => v.currentSrc);
+            const requestsBeforeResize = phoneMp4Requests.length;
+
+            // Rotating portrait -> landscape and resizing across the compact/desktop breakpoint
+            // preserves the latched currentSrc with zero extra MP4 requests
+            await phonePage.setViewportSize({ width: 844, height: 390 });
+            await expect(film).toHaveJSProperty("currentSrc", selected);
+            await expect(film).toHaveJSProperty("paused", true);
+            await phonePage.setViewportSize({ width: 1280, height: 720 });
+            await phonePage.waitForTimeout(200);
+            await expect(film).toHaveJSProperty("currentSrc", selected);
+            await expect(film).toHaveJSProperty("paused", true);
+            expect(phoneMp4Requests.length).toBe(requestsBeforeResize);
+
+            await phonePage.setViewportSize({ width: 390, height: 844 });
+            for (const [i, { id, label }] of demos.entries()) {
+                if (i) {
+                    await phonePage.getByRole("tab", { name: label, exact: true }).click();
+                    await phonePage.getByRole("button", { name: "Play demo" }).click();
+                }
+                await expect(film.locator("source")).toHaveCount(0);
+                await expect(film).toHaveAttribute(
+                    "src",
+                    new RegExp("^/compact/" + id + "-[0-9a-f]{12}\\.mp4$"),
+                );
+                await expect
+                    .poll(() => film.evaluate((v) => [v.videoWidth, v.videoHeight]))
+                    .toEqual([648, 432]);
+                expect(await film.evaluate((v) => v.error)).toBeNull();
+                if (i) await phonePage.getByRole("button", { name: "Pause demo" }).click();
+            }
+            expect(phoneDownloads.size).toBe(demos.length);
+            expect(phoneGifs).toEqual([]);
+            expect(phoneErrors).toEqual([]);
+        } finally {
+            await phoneContext.close();
+        }
+
+        // 2. Direct cold loads in phone landscape (844x390 and 667x375) select compact 648x432
+        for (const viewport of [
+            { width: 844, height: 390 },
+            { width: 667, height: 375 },
+        ]) {
+            const context = await browser.newContext({ baseURL, viewport });
+            const page = await context.newPage();
+            try {
+                await page.goto("/#motion");
+                const film = page.locator("#film");
+                await expect(film.locator("source")).toHaveCount(0);
+                await expect(film).toHaveAttribute("src", /^\/compact\/depth-[0-9a-f]{12}\.mp4$/);
+                await expect
+                    .poll(() => film.evaluate((v) => [v.videoWidth, v.videoHeight]))
+                    .toEqual([648, 432]);
+                await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+            } finally {
+                await context.close();
+            }
+        }
+
+        // 3. Desktop 1440x900 selects full 810x540
+        const desktopContext = await browser.newContext({
+            baseURL,
+            viewport: { width: 1440, height: 900 },
+        });
+        const desktopPage = await desktopContext.newPage();
+        try {
+            await desktopPage.goto("/#motion");
+            const film = desktopPage.locator("#film");
+            await expect(film.locator("source")).toHaveCount(0);
+            await expect(film).toHaveAttribute("src", "/motion/depth.mp4");
+            await expect
+                .poll(() => film.evaluate((v) => [v.videoWidth, v.videoHeight]))
+                .toEqual([810, 540]);
+            await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+        } finally {
+            await desktopContext.close();
+        }
+    });
+
+    for (const quiet of ["reduced motion", "data saving"]) {
+        test(`${quiet} enforces one-clip consent on both phone (compact) and desktop (full)`, async ({
+            browser,
+            baseURL,
+        }) => {
+            for (const target of [
+                {
+                    label: "phone 390x844",
+                    viewport: { width: 390, height: 844 },
+                    carouselPattern: /^\/compact\/carousel-[0-9a-f]{12}\.mp4$/,
+                    stretchPattern: /^\/compact\/stretch-[0-9a-f]{12}\.mp4$/,
+                    expectedDims: [648, 432],
+                },
+                {
+                    label: "desktop 1440x900",
+                    viewport: { width: 1440, height: 900 },
+                    carouselPattern: /^\/motion\/carousel\.mp4$/,
+                    stretchPattern: /^\/motion\/stretch\.mp4$/,
+                    expectedDims: [810, 540],
+                },
+            ]) {
+                const context = await browser.newContext({
+                    baseURL,
+                    viewport: target.viewport,
+                    ...(quiet === "reduced motion" ? { reducedMotion: "reduce" } : {}),
+                });
+                const page = await context.newPage();
+                if (quiet === "data saving") {
+                    await page.addInitScript(() => {
+                        Object.defineProperty(navigator, "connection", {
+                            value: { saveData: true },
+                        });
+                    });
+                }
+                const media = new Set();
+                page.on("request", (request) => {
+                    const pathname = new URL(request.url()).pathname;
+                    if (pathname.endsWith(".mp4")) media.add(pathname);
+                });
+                try {
+                    await page.goto("/#motion", { waitUntil: "networkidle" });
+                    await page.getByRole("tab", { name: "Carousel", exact: true }).click();
+                    const film = page.locator("#film");
+                    await expect(film).toHaveAttribute("poster", /\/motion\/carousel\.webp$/);
+                    await expect(film.locator("source")).toHaveCount(0);
+                    await page.waitForTimeout(250);
+                    expect([...media], `${quiet} ${target.label} pre-play`).toEqual([]);
+
+                    await page.getByRole("button", { name: "Play demo" }).click();
+                    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                    await expect
+                        .poll(() => film.evaluate((v) => [v.videoWidth, v.videoHeight]))
+                        .toEqual(target.expectedDims);
+                    expect([...media], `${quiet} ${target.label} first clip`).toEqual([
+                        expect.stringMatching(target.carouselPattern),
+                    ]);
+
+                    // Switching after playing one clip in quiet mode stays paused with zero new MP4 request
+                    await page.getByRole("button", { name: "Next demo" }).click();
+                    await expect(page.getByRole("tab", { name: "Edge stretch" })).toHaveAttribute(
+                        "aria-selected",
+                        "true",
+                    );
+                    await expect(film).toHaveJSProperty("paused", true);
+                    await expect(film).not.toHaveAttribute("src", /.+/);
+                    await page.waitForTimeout(250);
+                    expect([...media], `${quiet} ${target.label} after switch`).toHaveLength(1);
+
+                    // Explicit Play starts the newly selected clip
+                    await page.getByRole("button", { name: "Play demo" }).click();
+                    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                    expect([...media], `${quiet} ${target.label} second clip`).toEqual([
+                        expect.stringMatching(target.carouselPattern),
+                        expect.stringMatching(target.stretchPattern),
+                    ]);
+                } finally {
+                    await context.close();
+                }
+            }
+        });
+    }
+
+    test("rapid phone browsing via Arrow keys and swipes transfers only initial and final compact clips, while Play overrides settle delay", async ({
+        browser,
+        baseURL,
+    }) => {
+        // 1. Rapid ArrowRight switches (~80ms apart) on phone 390x844
+        {
+            const context = await browser.newContext({
+                baseURL,
+                viewport: { width: 390, height: 844 },
+            });
+            const page = await context.newPage();
+            const requests = new Set();
+            page.on("request", (request) => {
+                if (request.url().endsWith(".mp4")) requests.add(new URL(request.url()).pathname);
+            });
+            try {
+                await page.clock.install({ time: 1_700_000_000_000 });
+                await page.clock.pauseAt(1_700_000_000_000);
+                await page.goto("/#motion");
+                await page.evaluate(() => document.fonts.ready);
+                await page.clock.runFor(250);
+                const film = page.locator("#film");
+                await expect(film).toHaveAttribute("src", /^\/compact\/depth-[0-9a-f]{12}\.mp4$/);
+                await expect(film).toHaveJSProperty("paused", false);
+
+                await page.getByRole("tab", { name: "Parallax" }).focus();
+                for (let i = 0; i < 5; i++) {
+                    await page.keyboard.press("ArrowRight");
+                    if (i < 4) await page.clock.runFor(80);
+                }
+                await page.clock.runFor(100);
+                expect([...requests]).toEqual([
+                    expect.stringMatching(/^\/compact\/depth-[0-9a-f]{12}\.mp4$/),
+                ]);
+                await page.clock.runFor(120);
+                await expect(film).toHaveAttribute("src", /^\/compact\/mosaic-[0-9a-f]{12}\.mp4$/);
+                await expect(film).toHaveJSProperty("paused", false);
+                expect([...requests]).toEqual([
+                    expect.stringMatching(/^\/compact\/depth-[0-9a-f]{12}\.mp4$/),
+                    expect.stringMatching(/^\/compact\/mosaic-[0-9a-f]{12}\.mp4$/),
+                ]);
+
+                // Explicit Play within <180ms settle starts newly selected clip immediately
+                await page.keyboard.press("ArrowRight");
+                await expect(page.getByRole("tab", { name: "Snap" })).toHaveAttribute(
+                    "aria-selected",
+                    "true",
+                );
+                await page.clock.runFor(40);
+                await expect(film).not.toHaveAttribute("src", /.+/);
+                await page.getByRole("button", { name: "Play demo" }).click();
+                await expect(film).toHaveAttribute("src", /^\/compact\/snap-[0-9a-f]{12}\.mp4$/);
+                await expect(film).toHaveJSProperty("paused", false);
+                await expect
+                    .poll(() => [...requests])
+                    .toEqual([
+                        expect.stringMatching(/^\/compact\/depth-[0-9a-f]{12}\.mp4$/),
+                        expect.stringMatching(/^\/compact\/mosaic-[0-9a-f]{12}\.mp4$/),
+                        expect.stringMatching(/^\/compact\/snap-[0-9a-f]{12}\.mp4$/),
+                    ]);
+            } finally {
+                await context.close();
+            }
+        }
+
+        // 2. Rapid mobile swipes (~80ms apart) on phone 390x844
+        {
+            const context = await browser.newContext({
+                baseURL,
+                viewport: { width: 390, height: 844 },
+            });
+            const page = await context.newPage();
+            const requests = new Set();
+            page.on("request", (request) => {
+                if (request.url().endsWith(".mp4")) requests.add(new URL(request.url()).pathname);
+            });
+            try {
+                await page.clock.install({ time: 1_700_000_000_000 });
+                await page.clock.pauseAt(1_700_000_000_000);
+                await page.goto("/#motion");
+                await page.evaluate(() => document.fonts.ready);
+                await page.clock.runFor(250);
+                const film = page.locator("#film");
+                await expect(film).toHaveAttribute("src", /^\/compact\/depth-[0-9a-f]{12}\.mp4$/);
+                await expect(film).toHaveJSProperty("paused", false);
+
+                const swipeLeft = async () => {
+                    const box = await film.boundingBox();
+                    const x = box.x + box.width * 0.75;
+                    const y = box.y + box.height / 2;
+                    await page.mouse.move(x, y);
+                    await page.mouse.down();
+                    await page.mouse.move(x - 110, y, { steps: 4 });
+                    await page.mouse.up();
+                };
+                for (let i = 0; i < 5; i++) {
+                    await swipeLeft();
+                    if (i < 4) await page.clock.runFor(80);
+                }
+                await expect(page.getByRole("tab", { name: "Mosaic" })).toHaveAttribute(
+                    "aria-selected",
+                    "true",
+                );
+                await page.clock.runFor(100);
+                expect([...requests]).toEqual([
+                    expect.stringMatching(/^\/compact\/depth-[0-9a-f]{12}\.mp4$/),
+                ]);
+                await page.clock.runFor(120);
+                await expect(film).toHaveAttribute("src", /^\/compact\/mosaic-[0-9a-f]{12}\.mp4$/);
+                await expect(film).toHaveJSProperty("paused", false);
+                expect([...requests]).toEqual([
+                    expect.stringMatching(/^\/compact\/depth-[0-9a-f]{12}\.mp4$/),
+                    expect.stringMatching(/^\/compact\/mosaic-[0-9a-f]{12}\.mp4$/),
+                ]);
+            } finally {
+                await context.close();
+            }
+        }
+    });
+
+    test("Range 206 seeking works on compact and full clips, warm revisits revalidate cleanly, and GIFs remain strictly opt-in", async ({
+        browser,
+        baseURL,
+    }) => {
+        // 1. Range 206 + browser seeking on compact (phone) and full (desktop)
+        for (const target of [
+            {
+                label: "compact phone",
+                viewport: { width: 390, height: 844 },
+                expectedSrc: /^\/compact\/depth-[0-9a-f]{12}\.mp4$/,
+            },
+            {
+                label: "full desktop",
+                viewport: { width: 1440, height: 900 },
+                expectedSrc: /^\/motion\/depth\.mp4$/,
+            },
+        ]) {
+            const context = await browser.newContext({ baseURL, viewport: target.viewport });
+            const page = await context.newPage();
+            const gifs = [];
+            page.on("request", (request) => {
+                if (request.url().endsWith(".gif")) gifs.push(request.url());
+            });
+            try {
+                await page.goto("/#motion");
+                const film = page.locator("#film");
+                await expect(film).toHaveAttribute("src", target.expectedSrc);
+                await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+                await page.getByRole("button", { name: "Pause demo" }).click();
+                const currentSrc = await film.evaluate((v) => v.currentSrc);
+
+                const range = await page.request.get(currentSrc, {
+                    headers: { Range: "bytes=1024-2047" },
+                });
+                expect(range.status(), `${target.label} HTTP 206`).toBe(206);
+                expect(range.headers()["content-range"], `${target.label} content-range`).toMatch(
+                    /^bytes 1024-2047\/\d+$/,
+                );
+                expect((await range.body()).length, `${target.label} range body length`).toBe(1024);
+
+                const fullResp = await page.request.get(currentSrc);
+                const etag = fullResp.headers()["etag"];
+                expect(etag, `${target.label} ETag`).toBeTruthy();
+                const reval = await page.request.get(currentSrc, {
+                    headers: { "If-None-Match": etag },
+                });
+                expect(reval.status(), `${target.label} If-None-Match 304`).toBe(304);
+                expect((await reval.body()).length, `${target.label} 304 empty body`).toBe(0);
+
+                await film.evaluate((v) => {
+                    v.currentTime = v.duration / 2;
+                });
+                await expect
+                    .poll(() =>
+                        film.evaluate(
+                            (v) => !v.seeking && Math.abs(v.currentTime / v.duration - 0.5) < 0.02,
+                        ),
+                    )
+                    .toBe(true);
+                await expect(film).toHaveJSProperty("paused", true);
+                expect(gifs, `${target.label} zero unrequested GIFs`).toEqual([]);
+
+                // Verify every showcase panel exposes valid opt-in Download GIF link + size label
+                for (const { id } of demos) {
+                    const panel = page.locator("#story-" + id);
+                    const download = panel.locator("a.download");
+                    await expect(download).toHaveAttribute("href", "/gifs/" + id + ".gif");
+                    await expect(download).toHaveAttribute("download", "parchment-" + id + ".gif");
+                    await expect(download.locator("span")).toHaveText(/^\d+\.\d MB$/);
+                }
+            } finally {
+                await context.close();
+            }
+        }
+
+        // 2. Warm-visit browser cache hit / 304 revalidation + opt-in sample GIF download
+        const warmContext = await browser.newContext({
+            baseURL,
+            viewport: { width: 390, height: 844 },
+            deviceScaleFactor: 2.75,
+        });
+        const warmPage = await warmContext.newPage();
+        try {
+            const firstTracker = trackResponses(warmPage);
+            await warmPage.goto("/");
+            await warmPage.evaluate(() => document.fonts.ready);
+            await warmPage.waitForLoadState("networkidle");
+            const cold = await firstTracker.finish();
+            expect(cold.bytes).toBeGreaterThan(50_000);
+
+            const secondTracker = trackResponses(warmPage);
+            await warmPage.reload();
+            await warmPage.evaluate(() => document.fonts.ready);
+            await warmPage.waitForLoadState("networkidle");
+            const warm = await secondTracker.finish();
+            expect(
+                warm.entries.filter((entry) => entry.status >= 400),
+                "warm visit HTTP errors",
+            ).toEqual([]);
+            expect(
+                warm.entries.some((entry) => entry.status === 304),
+                "warm visit must include HTTP 304 revalidation responses",
+            ).toBe(true);
+            const warmAssetTransfers = warm.entries.filter(
+                (entry) => entry.pathname.startsWith("/assets/") && entry.status === 200,
+            );
+            expect(
+                warmAssetTransfers,
+                "warm visit must serve or 304-revalidate fingerprinted /assets/ without full 200 redownloads",
+            ).toEqual([]);
+            expect(
+                warm.bytes,
+                `warm visit transferred bytes (${warm.bytes}) must stay well below cold (${cold.bytes})`,
+            ).toBeLessThan(cold.bytes / 2);
+
+            // Sample page: 0 GIF fetches on load/play, real download on click
+            const sampleGifs = [];
+            warmPage.on("request", (request) => {
+                if (request.url().endsWith(".gif")) sampleGifs.push(request.url());
+            });
+            await warmPage.goto("/samples/tide-pool-descent/");
+            await warmPage.locator(".sample-play").click();
+            await expect
+                .poll(() => warmPage.locator(".sample-film video").evaluate((v) => v.currentTime))
+                .toBeGreaterThan(0);
+            expect(sampleGifs).toEqual([]);
+
+            const downloadPromise = warmPage.waitForEvent("download");
+            await warmPage.locator(".sample-film a[download]").click();
+            expect((await downloadPromise).suggestedFilename()).toBe("parchment-depth.gif");
+        } finally {
+            await warmContext.close();
+        }
+    });
+
+    test("sample pages pass axe WCAG 2.1 AA in light and dark schemes before and after activation without overflow", async ({
+        page,
+    }) => {
+        for (const route of ["/samples/tide-pool-descent/", "/next/samples/coastal-carousel/"]) {
+            for (const colorScheme of ["light", "dark"]) {
+                await page.emulateMedia({ colorScheme });
+                await page.setViewportSize({ width: 390, height: 844 });
+                await page.goto("about:blank");
+                await page.goto(route);
+                await expect(page.locator(".sample-play")).toBeVisible();
+
+                const beforeResults = await new AxeBuilder({ page })
+                    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+                    .analyze();
+                expect(
+                    beforeResults.violations.map((v) => [v.id, v.nodes.map((x) => x.target)]),
+                    `${route} ${colorScheme} pre-play axe`,
+                ).toEqual([]);
+
+                await page.setViewportSize({ width: 320, height: 568 });
+                expect(
+                    await page.evaluate(
+                        () => document.documentElement.scrollWidth - window.innerWidth,
+                    ),
+                    `${route} ${colorScheme} 320px overflow`,
+                ).toBeLessThan(2);
+
+                await page.setViewportSize({ width: 390, height: 844 });
+                await page.locator(".sample-play").click();
+                await expect(page.locator(".sample-play")).toBeHidden();
+                await expect(page.locator(".sample-film video")).toHaveJSProperty("controls", true);
+                await expect
+                    .poll(() => page.locator(".sample-film video").evaluate((v) => v.currentTime))
+                    .toBeGreaterThan(0);
+
+                const afterResults = await new AxeBuilder({ page })
+                    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+                    .analyze();
+                expect(
+                    afterResults.violations.map((v) => [v.id, v.nodes.map((x) => x.target)]),
+                    `${route} ${colorScheme} post-play axe`,
+                ).toEqual([]);
+            }
+        }
+    });
 });

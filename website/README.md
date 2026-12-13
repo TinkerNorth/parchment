@@ -6,7 +6,7 @@ Search indexes demos, guides, samples, shared pages and declared API members, gr
 
 ## Work locally
 
-Use Git, Node 26 with npm, Python 3.11 or newer and FFmpeg with H.264 decoding and GIF encoding on the PATH. Start in this directory.
+Use Git, Node 26 with npm, Python 3.11 or newer and FFmpeg with H.264 (`libx264`) and GIF support on the PATH. Start in this directory.
 
 ```sh
 npm run sources
@@ -23,13 +23,14 @@ npm run format
 npm run check
 python3 -B scripts/reference_test.py
 python3 -B scripts/samples.py --check
-./node_modules/.bin/playwright install chromium --only-shell
+./node_modules/.bin/playwright install --only-shell chromium webkit
 npm run browser
+npm run browser:webkit
 ```
 
 The output and artwork tests check links, `srcset` and font URLs, fragments, search coverage, version boundaries, canonical URLs, lossless WOFF2 font coverage (`cmap`, `name`, `maxp`), crop dimensions, the sitemap and funding accounts. Playwright serves `dist` on loopback and tests navigation, responsive layouts, keyboard controls, search and accessibility in both color schemes. Use `npm run preview` for manual inspection.
 
-[Delivery tests](tests/delivery.spec.mjs) run across both Chromium and WebKit, checking cold phone visits at 390 × 844 and a pixel ratio of 2.75 (`/` and `/next/` `<= 450 KB`, `/next/guides/adaptive/` `<= 350 KB`, `/guides/start/` `<= 100 KB`), desktop 1536 × 1080 zero-MP4 deferral, throttled layout stability (`CLS <= 0.01` and `< 1px` hydration geometry stability including `320 × 640` topbar collapse), synchronous direct-link poster upgrades, and no-script imagery and navigation. Recheck the artwork on a high-density display and try the gallery with JavaScript disabled when changing media delivery.
+[Delivery tests](tests/delivery.spec.mjs) run in CI and locally across both Chromium (`npm run browser`) and WebKit (`npm run browser:webkit`), checking cold phone visits at 390 × 844 and a pixel ratio of 2.75 (`/` and `/next/` `<= 450 KB`, `/next/guides/adaptive/` `<= 350 KB`, `/guides/start/` `<= 100 KB`), desktop 1536 × 1080 zero-MP4 deferral, compact 648 × 432 phone video selection in both portrait (`390 × 844`) and landscape (`844 × 390`, `667 × 375`) vs full 810 × 540 desktop video across the homepage showcase and motion sample pages, zero unrequested MP4 downloads in quiet modes and on sample pages, rapid-switch bandwidth control (Arrow keys and mobile swipes transferring only initial and final clips plus immediate Play override), HTTP `206 Partial Content` Range seeking, warm-visit cache revalidation, opt-in GIF delivery, throttled layout stability (`CLS <= 0.01` and `< 1px` hydration geometry stability including `320 × 640` topbar collapse and sample pages), synchronous direct-link poster upgrades, and no-script imagery, native video and navigation. Recheck the artwork on a high-density display and try the gallery and sample pages with JavaScript disabled when changing media delivery.
 
 To review a pull request without a local build, download the `documentation-preview` artifact from its documentation workflow within seven days. Extract the zip, then serve the directory containing `index.html` with a local static server that supports HTTP byte ranges. For example, from this project’s website directory run `./node_modules/.bin/vite preview --host 127.0.0.1 --outDir /absolute/path/to/extracted-preview --port 4391`. Visit [the local preview](http://127.0.0.1:4391/).
 
@@ -58,9 +59,9 @@ The [homepage gallery](https://parchment.tinkernorth.com/#motion) and sample pag
 2. Keep a silent H.264 MP4 at 810 × 540, 30 fps, with the index at the start of the file for streaming. Check both ends of the loop, label placement and transitions. Save a representative WebP poster at the same size and a 180 × 120 thumbnail in `public/motion`. Use the same base name and append `-thumb` for the thumbnail.
 3. Add the clip’s ID, benefit, sample and guide to the catalog. Mark unreleased behavior with `preview: true`. Check both documentation tracks. Link directly to a clip with `/#demo-<id>` or `/next/#demo-<id>`. Selecting a demo updates the URL hash and version switcher without adding history entries. Copy link shares the canonical clip URL (preserving the selected version and stripping query parameters), announces status updates, and falls back to a pre-selected readonly field when clipboard access is unavailable. Individual static `/samples/<sample>/` and `/next/samples/<sample>/` routes provide crawler-readable per-demo Open Graph cards (`810 × 540` poster and demo-specific metadata), while `#demo-<id>` deep-links directly into the interactive homepage gallery. General documentation pages share the composed `1200 × 630` landscape card in `public/social-card.png` (regenerated offline via `node scripts/social-card.mjs`).
 
-    The player pauses off screen, in background tabs, and when covered by search, the mobile menu or the version switcher. With reduced motion or data saving, each new clip waits for an explicit play request. A manual pause takes precedence until the reader plays a demo again, and both the selected demo and manual pause state survive returning from guides via browser Back/Forward as well as switching between `/` and `/next/`.
+    The player pauses off screen, in background tabs, and when covered by search, the mobile menu or the version switcher. With reduced motion or data saving, each new clip waits for an explicit play request. A manual pause takes precedence until the reader plays a demo again, and both the selected demo and manual pause state survive returning from guides via browser Back/Forward as well as switching between `/` and `/next/`. On portrait and landscape phones (`(max-width: 480px), (max-height: 480px)`), both the homepage showcase and all 17 motion sample pages select compact 648 × 432 H.264 encodes instead of the full 810 × 540 desktop files. Sample pages defer MP4 downloads completely until explicit user activation (0 unrequested MP4 bytes on load) while preserving `<source media="not (scripting: enabled)">` native playback when JavaScript is disabled.
 
-4. Development and production builds run [the GIF encoder](scripts/motion.mjs). The downloadable GIFs in `public/gifs` and clip durations in `.astro/motion.json` are generated locally and in CI. Commit only the MP4, poster and thumbnail. Run the checks above and test a real download. The Playwright server supports byte ranges so dragging the playhead exercises seeking.
+4. Development and production builds run [the GIF encoder](scripts/motion.mjs) and [the compact phone video encoder](scripts/compact.mjs). The downloadable GIFs in `public/gifs`, content-hashed 648 × 432 `+faststart` phone MP4s in `public/compact`, clip durations in `.astro/motion.json`, and compact manifest in `.astro/compact.json` are generated locally and in CI, with stale orphan files pruned automatically. Both encoder caches key on the script digest, input digest, and installed `ffmpeg -version` digest so FFmpeg upgrades invalidate cached GIFs and compact MP4s cleanly. GIFs remain strictly opt-in (0 GIF requests during normal browsing). Commit only the 810 × 540 MP4, poster and thumbnail. Run the checks above and test a real download. The Playwright server supports HTTP byte ranges (`206 Partial Content`) so dragging the playhead exercises seeking.
 
 ## Deploy
 

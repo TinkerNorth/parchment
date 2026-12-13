@@ -1,6 +1,7 @@
 ---
 import { readFileSync, statSync } from "node:fs";
 import assetsManifest from "../../.astro/assets.json";
+import compactManifest from "../../.astro/compact.json";
 import { demos, motionGuide } from "../lib/motion.mjs";
 import { stable, to } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
@@ -10,6 +11,7 @@ const { next } = Astro.props;
 const first = demos[0];
 const media = JSON.parse(readFileSync(".astro/motion.json", "utf8"));
 const movie = (id) => to("motion/" + id + ".mp4");
+const compactMovie = (id) => to("compact/" + compactManifest[id].file);
 const poster = (id) => to("motion/" + id + ".webp");
 const number = (n) => String(n).padStart(2, "0");
 ---
@@ -111,6 +113,7 @@ const number = (n) => String(n).padStart(2, "0");
                         <div
                             id={"story-" + demo.id}
                             data-film={movie(demo.id)}
+                            data-compact={compactMovie(demo.id)}
                             data-poster={poster(demo.id)}
                             data-duration={media[demo.id + ".gif"].duration}
                             aria-hidden={i !== 0 ? "true" : "false"}

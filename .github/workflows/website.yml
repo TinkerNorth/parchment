@@ -52,7 +52,7 @@ jobs:
       - name: Fetch the release and source preview
         run: npm run sources
 
-      - name: Provide FFmpeg for downloadable GIFs
+      - name: Provide FFmpeg for compact videos and downloadable GIFs
         run: |
           if ! command -v ffmpeg >/dev/null; then
             sudo apt-get update
@@ -70,8 +70,9 @@ jobs:
 
       - name: Check browser behavior and accessibility
         run: |
-          ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+          ./node_modules/.bin/playwright install --with-deps --only-shell chromium webkit
           npm run browser
+          npm run browser:webkit
 
       - name: Attach the static site for review
         if: github.event_name == 'pull_request'

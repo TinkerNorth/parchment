@@ -246,10 +246,29 @@ test("without scripts the native player and all GIF downloads remain usable", as
         await expect(page.locator(".manual-link")).toHaveCount(expectedDemos.length);
         await expect(page.locator(".manual-link:visible")).toHaveCount(0);
         await page.goto("/samples/tide-pool-descent/");
-        await expect(page.locator(".sample-film video[controls]")).toHaveAttribute(
-            "src",
-            "/motion/depth.mp4",
+        const sampleVideo = page.locator(".sample-film video[controls]");
+        await expect(sampleVideo).toBeVisible();
+        await expect(sampleVideo).not.toHaveAttribute("src", /.+/);
+        await expect(sampleVideo.locator("source")).toHaveAttribute(
+            "media",
+            "not (scripting: enabled)",
         );
+        await expect(sampleVideo.locator("source")).toHaveAttribute("src", "/motion/depth.mp4");
+        await expect(sampleVideo.locator("source")).toHaveAttribute("type", "video/mp4");
+        await expect(page.locator(".sample-play")).toBeHidden();
+        await sampleVideo.evaluate((v) => {
+            void v.play();
+        });
+        await expect
+            .poll(() =>
+                sampleVideo.evaluate(
+                    (v) =>
+                        new URL(v.currentSrc).pathname === "/motion/depth.mp4" &&
+                        v.videoWidth === 810 &&
+                        v.currentTime > 0,
+                ),
+            )
+            .toBe(true);
         await expect(page.locator(".sample-film a")).toHaveAttribute("href", "/gifs/depth.gif");
     } finally {
         await page.close();
@@ -1788,7 +1807,9 @@ test("switching clips or retrying within 50ms cancels fallback status announceme
 test("showcase passes axe accessibility with error fallback visible in light and dark schemes", async ({
     page,
 }) => {
-    await page.route("**/motion/depth.mp4", (route) => route.abort());
+    await page.route(/\/(?:motion|compact)\/depth(?:-[0-9a-f]{12})?\.mp4$/, (route) =>
+        route.abort(),
+    );
     for (const [width, height] of [
         [1280, 720],
         [390, 844],
