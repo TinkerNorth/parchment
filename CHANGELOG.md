@@ -66,6 +66,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Finite native variable-size lists whose `ItemExtentProvider.getItemExtentPrefix` returns missing, out-of-bounds, or stale values retain up to 2,048 contiguous measured row steps to accelerate subsequent disjoint jumps within that measured span until the extent generation, viewport environment, or adapter changes.
+
 - Consumer R8 builds now shrink unused Parchment widgets instead of keeping every collection view unconditionally, retain `Parcelable.Creator` on retained saved-state classes even without `proguard-android-optimize.txt`, ship standalone `parchment-recyclerview` consumer rules for `PooledRowLayout` and `RecyclerParallaxView`, and suppress missing-class errors for `compileOnly` `androidx.annotation` annotations in zero-AndroidX apps.
 - `AbstractAdapterView` no longer implements the internal `ViewportObservers.Source` interface directly, so zero-AndroidX Java consumers compile cleanly under `javac -Werror` without missing `RestrictTo.Scope` warnings.
 

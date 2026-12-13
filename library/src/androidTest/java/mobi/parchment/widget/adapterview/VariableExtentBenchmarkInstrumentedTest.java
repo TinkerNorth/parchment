@@ -36,6 +36,18 @@ public final class VariableExtentBenchmarkInstrumentedTest {
     private static final int LARGE_COUNT = 1_000_003;
     private static final int JUMP = 48_013;
     private static final int[] EXTENTS = {31, 70, 43, 19, 82};
+    private static final int FIRST_GAP_ROW = firstVisibleAt(HEIGHT - 1) + 1;
+    private static final int END_GAP_ROW = firstVisibleAt(JUMP);
+
+    private static int firstVisibleAt(final int offset) {
+        int position = 0;
+        int start = 0;
+        while (start + extent(position) <= offset) {
+            start += extent(position);
+            position++;
+        }
+        return position;
+    }
 
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mActivity =
@@ -95,6 +107,9 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         private int mMeasures;
         private int mMetadata;
         private int mPrefixes;
+        private int mBadPrefixes;
+        private int mGapPixels;
+        private int mGapBinds;
 
         void reset() {
             mBinds = 0;
@@ -102,6 +117,9 @@ public final class VariableExtentBenchmarkInstrumentedTest {
             mMeasures = 0;
             mMetadata = 0;
             mPrefixes = 0;
+            mBadPrefixes = 0;
+            mGapPixels = 0;
+            mGapBinds = 0;
         }
     }
 
@@ -208,6 +226,12 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                             + mCounts.mMetadata
                             + ",\"prefix_queries\":"
                             + mCounts.mPrefixes
+                            + ",\"incorrect_prefix_reads\":"
+                            + mCounts.mBadPrefixes
+                            + ",\"gap_binds\":"
+                            + mCounts.mGapBinds
+                            + ",\"gap_pixels_bound\":"
+                            + mCounts.mGapPixels
                             + ",\"elapsed_ns\":"
                             + elapsed
                             + ",\"ui_cpu_ns\":"
@@ -221,14 +245,15 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                 assertTrue("visible binds: " + mCounts.mBinds, mCounts.mBinds <= visible + 2);
                 assertEquals(0, mCounts.mMetadata);
             } else if (mContradiction != null) {
-                assertTrue("Falls back to the measured route", mCounts.mBinds > 900);
-                if (phase.equals("cold_forward"))
-                    assertTrue("Attempted prefix lookup", mCounts.mPrefixes > 0);
-                else
-                    assertEquals(
-                            "Retires contradictory metadata until its generation changes",
-                            0,
-                            mCounts.mPrefixes);
+                assertEquals(0, mCounts.mMetadata);
+                if (phase.equals("cold_forward")) {
+                    assertTrue("Encountered a bad prefix", mCounts.mBadPrefixes > 0);
+                    assertEquals(END_GAP_ROW - FIRST_GAP_ROW, mCounts.mGapBinds);
+                } else {
+                    assertEquals("Rejected generation stays retired", 0, mCounts.mPrefixes);
+                    assertEquals(0, mCounts.mGapBinds);
+                    assertTrue("Reuses measured rows", mCounts.mBinds <= visible + 2);
+                }
             } else if (mMode == Mode.INDEXED || mMode == Mode.COMPOSITE) {
                 assertTrue(mCounts.mBinds <= visible + 2);
                 assertEquals(phase.equals("cold_forward") ? ROWS : 0, mCounts.mMetadata);
@@ -279,6 +304,10 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         void bind(final int position) {
             mCounts.mBinds++;
             final int height = extent(position);
+            if (position >= FIRST_GAP_ROW && position < END_GAP_ROW) {
+                mCounts.mGapBinds++;
+                mCounts.mGapPixels += height;
+            }
             final ViewGroup.LayoutParams params = getLayoutParams();
             if (params.height == height) return;
             params.height = height;
@@ -388,7 +417,9 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         public long getItemExtentPrefix(
                 final int end, final ViewGroup viewport, final boolean vertical) {
             final long exact = super.getItemExtentPrefix(end, viewport, vertical);
-            return !mRepaired && end > mWrongRow ? exact + 13 : exact;
+            if (mRepaired || end <= mWrongRow) return exact;
+            mCounts.mBadPrefixes++;
+            return exact + 13;
         }
     }
 

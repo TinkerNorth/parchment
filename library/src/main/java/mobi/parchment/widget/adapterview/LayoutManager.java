@@ -1256,6 +1256,25 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     /**
+     * Prepares a disjoint seek, optionally using a verified local measured span without promising a
+     * complete content index.
+     *
+     * @param prepend {@code true} when the seek moves toward earlier cells, {@code false} otherwise
+     * @return {@code true} when a full index or verified local span is ready for the seek
+     */
+    protected boolean prepareFiniteSeek(final boolean prepend) {
+        return preparePixelIndex();
+    }
+
+    /** Clears temporary seek state when a disjoint seek falls back to measured layout. */
+    protected void abortFiniteSeek() {
+        finishFiniteSeek();
+    }
+
+    /** Releases any temporary local span prepared for a disjoint seek. */
+    protected void finishFiniteSeek() {}
+
+    /**
      * Exact content coordinate of a cell, including the exclusive end of the final cell step.
      *
      * @param cellPosition cell ordinal in {@code [0, getCellCount()]}
@@ -1515,24 +1534,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mAlignmentStartPadding = getStartSizePadding();
         }
         if (mIsFirstLayout) {
-            final boolean hasViews = getAdapterCount() != 0;
-            if (hasViews) {
-                mIsFirstLayout = false;
-                final Move move = Move.none;
-
-                if (mStackFromEnd) mStartCellPosition = getCellPosition(getAdapterCount() - 1);
-                final Cell cell = getLayoutCell(getFirstAdapterPositionInCell(mStartCellPosition));
-                final int cellSize = getCellSize(cell);
-                mOffset =
-                        mStackFromEnd
-                                ? size - getEndSizePadding() - cellSize
-                                : mSnapPositionInterface.getAbsoluteSnapPosition(
-                                        this,
-                                        hasExplicitReadingLine() ? newSize : size,
-                                        cellSize,
-                                        move);
-                recycleViews(cell);
-            }
+            initializeFirstLayoutAnchor(size, newSize);
         }
 
         final int animationId = animation.getId();
@@ -1556,20 +1558,36 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int viewportEnd = size;
         final long movedStart = (long) previousOffset + mFrameDisplacement;
         final int sourceCell = mStartCellPosition;
-        final boolean indexed = seekDisjointWindow(movedStart, viewportEnd);
-        if (movementFrame && !mCells.isEmpty()) {
-            moveCells(mFrameDisplacement, viewportEnd, breadth);
-        } else {
-            layoutCells(viewportEnd, breadth);
-        }
+        try {
+            final boolean indexed = seekDisjointWindow(movedStart, viewportEnd);
+            if (mCellHost == null) {
+                mCellHost = adapterViewHandler;
+                if (mIsFirstLayout) {
+                    initializeFirstLayoutAnchor(size, newSize);
+                    mAnimationDisplacement = 0;
+                    mFrameDisplacement = 0;
+                }
+            }
+            if (movementFrame && !mCells.isEmpty()) {
+                moveCells(mFrameDisplacement, viewportEnd, breadth);
+            } else {
+                layoutCells(viewportEnd, breadth);
+            }
 
-        if (indexed && !measuredIndexIsValid()) {
-            // A newly bound destination can disprove the metadata used to reach it. Replay the
-            // same displacement from the original cell using the ordinary measured walk.
-            while (!mCells.isEmpty()) removeEdgeCell(mCells.size() - 1);
-            mStartCellPosition = sourceCell;
-            mOffset = (int) movedStart;
-            layoutCells(viewportEnd, breadth);
+            final boolean replayRequired = indexed && !measuredIndexIsValid();
+            finishFiniteSeek();
+            if (replayRequired) {
+                // A newly bound destination can disprove the metadata used to reach it. Replay the
+                // same displacement from the original cell using the ordinary measured walk.
+                while (!mCells.isEmpty()) {
+                    removeEdgeCell(mCells.size() - 1);
+                }
+                mStartCellPosition = sourceCell;
+                mOffset = (int) movedStart;
+                layoutCells(viewportEnd, breadth);
+            }
+        } finally {
+            finishFiniteSeek();
         }
 
         // An offset placement can pass either finite end without a motion frame.
@@ -1600,6 +1618,27 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (!mHoldingReveal) checkSelectWhileScrollingAttribute(newSize);
         synchronizeViewportChildren(viewportEnd);
         finishWindowLayout(true);
+    }
+
+    private void initializeFirstLayoutAnchor(final int size, final int newSize) {
+        final boolean hasViews = getAdapterCount() != 0;
+        if (!hasViews) {
+            return;
+        }
+        mIsFirstLayout = false;
+        final Move move = Move.none;
+        if (mStackFromEnd) {
+            mStartCellPosition = getCellPosition(getAdapterCount() - 1);
+        }
+        final int firstPosition = getFirstAdapterPositionInCell(mStartCellPosition);
+        final Cell cell = getLayoutCell(firstPosition);
+        final int cellSize = getCellSize(cell);
+        mOffset =
+                mStackFromEnd
+                        ? size - getEndSizePadding() - cellSize
+                        : mSnapPositionInterface.getAbsoluteSnapPosition(
+                                this, hasExplicitReadingLine() ? newSize : size, cellSize, move);
+        recycleViews(cell);
     }
 
     private void placeAppendedTail(final AdapterViewHandler host, final int size) {
@@ -2652,35 +2691,110 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private boolean seekDisjointWindow(final long movedStart, final int viewportEnd) {
-        if (mCells.isEmpty()) return false;
-        final long span = (long) mNextCellOffset - getCellStart(mCells.get(0)) - getCellSpacing();
-        if (movedStart <= viewportEnd && movedStart + span >= 0) return false;
-        if (!preparePixelIndex()) return false;
+        if (mCells.isEmpty()) {
+            return false;
+        }
+        final int spacing = getCellSpacing();
+        final long span = (long) mNextCellOffset - getCellStart(mCells.get(0)) - spacing;
+        final boolean overlapsViewport = movedStart <= viewportEnd && movedStart + span >= 0L;
+        if (overlapsViewport) {
+            return false;
+        }
+        final boolean prepend = movedStart > viewportEnd;
+        final boolean prepared = isCircular() ? preparePixelIndex() : prepareFiniteSeek(prepend);
+        if (!prepared) {
+            return false;
+        }
+        if (mCells.isEmpty()) {
+            abortFiniteSeek();
+            return false;
+        }
         final long origin = getIndexedCellStart(mStartCellPosition);
         final int count = getCellCount();
         // Prepending walks from the trailing edge. A short circular adapter can occupy only one
         // of two intersecting copies of the same cell, so the fill direction is significant.
-        final boolean prepend = movedStart > viewportEnd;
         final int edge = prepend ? viewportEnd : 0;
         long pixel = origin - movedStart + edge;
         if (isCircular()) {
             final long cycle = getIndexedCellStart(count);
-            if (cycle <= 0) return false;
+            if (cycle <= 0L) {
+                abortFiniteSeek();
+                return false;
+            }
             pixel = Math.floorMod(pixel, cycle);
-            if (!prepend && pixel == 0 && getCellSpacing() == 0) pixel = cycle;
+            final boolean wrapsAtZero = !prepend && pixel == 0L && spacing == 0;
+            if (wrapsAtZero) {
+                pixel = cycle;
+            }
         }
-        final long nextStart = pixel + (prepend ? 1 : getCellSpacing());
+        final long nextStart = pixel + (prepend ? 1L : spacing);
         final int destination = findIndexedCell(nextStart, count);
         final long destinationStart = getIndexedCellStart(destination);
-        if (origin < 0 || destinationStart < 0 || !measuredIndexIsValid()) return false;
-        while (!mCells.isEmpty()) removeEdgeCell(mCells.size() - 1);
+        final boolean invalidTarget =
+                mCells.isEmpty() || origin < 0L || destinationStart < 0L || !measuredIndexIsValid();
+        if (invalidTarget) {
+            abortFiniteSeek();
+            return false;
+        }
+        final long offset = destinationStart - pixel + edge;
+        final boolean offsetFits = offset >= -MAX && offset <= MAX;
+        final boolean safeEndpointClamp =
+                !offsetFits
+                        && !isCircular()
+                        && canClampEndpointOvershoot(
+                                offset,
+                                destination,
+                                destinationStart,
+                                pixel,
+                                edge,
+                                count,
+                                viewportEnd,
+                                spacing);
+        if (!offsetFits && !safeEndpointClamp) {
+            abortFiniteSeek();
+            return false;
+        }
+        while (!mCells.isEmpty()) {
+            removeEdgeCell(mCells.size() - 1);
+        }
         mStartCellPosition = destination;
         // Finite overshoot still goes through the ordinary endpoint snap and stop path.
-        final long offset = destinationStart - pixel + edge;
-        mOffset = (int) Math.max(-Integer.MAX_VALUE / 2, Math.min(Integer.MAX_VALUE / 2, offset));
+        mOffset = (int) Math.max(-MAX, Math.min(MAX, offset));
         mNextCellOffset = mOffset;
         mLayoutSize = 0;
         return true;
+    }
+
+    private boolean canClampEndpointOvershoot(
+            final long offset,
+            final int destination,
+            final long destinationStart,
+            final long pixel,
+            final int edge,
+            final int count,
+            final int viewportEnd,
+            final int spacing) {
+        if (offset > MAX) {
+            final boolean isStartEndpoint = destination == 0;
+            final boolean staysPastViewport = MAX > viewportEnd;
+            return isStartEndpoint && staysPastViewport;
+        }
+        final int lastCell = count - 1;
+        if (destination != lastCell) {
+            return false;
+        }
+        final long contentEnd = getIndexedCellStart(count);
+        if (mCells.isEmpty() || contentEnd < 0L || !measuredIndexIsValid()) {
+            return false;
+        }
+        final long lastCellStep = contentEnd - destinationStart;
+        final long lastCellEnd = contentEnd - spacing;
+        final long lastCellSize = lastCellEnd - destinationStart;
+        final long placedEnd = lastCellEnd - pixel + edge;
+        final boolean endsBeforeViewport = placedEnd < 0L;
+        final boolean clampedEndStaysOffscreen = lastCellSize < MAX;
+        final boolean clampedStepStaysNonPositive = lastCellStep <= MAX;
+        return endsBeforeViewport && clampedEndStaysOffscreen && clampedStepStaysNonPositive;
     }
 
     /**
