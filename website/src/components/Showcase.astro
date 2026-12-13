@@ -1,5 +1,5 @@
 ---
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { demos, motionGuide } from "../lib/motion.mjs";
 import { stable, to } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
@@ -7,6 +7,7 @@ import "../styles/showcase.css";
 
 const { next } = Astro.props;
 const first = demos[0];
+const media = JSON.parse(readFileSync(".astro/motion.json", "utf8"));
 const movie = (id) => to("motion/" + id + ".mp4");
 const poster = (id) => to("motion/" + id + ".webp");
 const number = (n) => String(n).padStart(2, "0");
@@ -49,6 +50,7 @@ const number = (n) => String(n).padStart(2, "0");
             ))}
         </div>
         <noscript>Choose a thumbnail to download its animated GIF.</noscript>
+        <span aria-live="polite" aria-atomic="true" class="demo-change"></span>
         <div class="show-feature">
             <div class="player">
                 <video
@@ -61,13 +63,19 @@ const number = (n) => String(n).padStart(2, "0");
                     preload="none"
                     controls
                     poster={poster(first.id)}
-                    src={movie(first.id)}
                     aria-label={first.title}
                     aria-describedby={"story-" + first.id}
-                ></video>
-                <p class="media-fallback" role="status" hidden>
-                    Video unavailable. Download the GIF to see this demo.
-                </p>
+                >
+                    <source
+                        media="not (scripting: enabled)"
+                        src={movie(first.id)}
+                        type="video/mp4"
+                    />
+                </video>
+                <div class="media-fallback" hidden>
+                    <p role="status"></p>
+                    <button type="button">Retry demo</button>
+                </div>
                 <div class="playbar" hidden>
                     <button type="button" id="playback" aria-label="Play demo">
                         <Icon name="play" />
@@ -84,7 +92,7 @@ const number = (n) => String(n).padStart(2, "0");
                     <span class="runtime" aria-hidden="true"></span>
                 </div>
             </div>
-            <div class="stories" aria-live="polite" aria-atomic="true">
+            <div class="stories">
                 {demos.map((demo, i) => {
                     const prefix = demo.preview || next ? "next/" : "";
                     const version = demo.preview
@@ -97,6 +105,7 @@ const number = (n) => String(n).padStart(2, "0");
                             id={"story-" + demo.id}
                             data-film={movie(demo.id)}
                             data-poster={poster(demo.id)}
+                            data-duration={media[demo.id + ".gif"].duration}
                             aria-hidden={i !== 0 ? "true" : "false"}
                         >
                             <div class="eyebrow">
