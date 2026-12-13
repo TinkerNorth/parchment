@@ -63,6 +63,7 @@ if (gallery) {
             const visible = Math.min(innerHeight, rect.bottom) - Math.max(headerBottom(), rect.top);
             if (rect.height > 0 && visible >= rect.height * 0.25) {
                 inView = true;
+                observer.takeRecords();
                 observer.unobserve(film);
                 observer.observe(film);
             }
@@ -119,7 +120,9 @@ if (gallery) {
     progress();
 
     const observer = new IntersectionObserver(
-        ([entry]) => {
+        (entries) => {
+            const entry = entries.at(-1);
+            if (!entry) return;
             inView = entry.intersectionRatio >= 0.25;
             updatePlayback();
         },

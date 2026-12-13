@@ -721,3 +721,52 @@ test("showcase passes axe accessibility across default, medium and compact lands
         }
     }
 });
+
+test("batched IntersectionObserver entries use the latest visibility state", async ({ page }) => {
+    await page.addInitScript(() => {
+        const NativeObserver = window.IntersectionObserver;
+        window.IntersectionObserver = class extends NativeObserver {
+            constructor(callback, options) {
+                let injectedVisibleBatch = false;
+                let injectedHiddenBatch = false;
+                super((entries, observer) => {
+                    const latest = entries.at(-1);
+                    if (!injectedVisibleBatch && latest && latest.intersectionRatio >= 0.25) {
+                        injectedVisibleBatch = true;
+                        const staleOffscreen = {
+                            target: latest.target,
+                            intersectionRatio: 0,
+                            isIntersecting: false,
+                        };
+                        callback([staleOffscreen, latest], observer);
+                        return;
+                    }
+                    if (
+                        injectedVisibleBatch &&
+                        !injectedHiddenBatch &&
+                        latest &&
+                        latest.intersectionRatio < 0.25
+                    ) {
+                        injectedHiddenBatch = true;
+                        const staleVisible = {
+                            target: latest.target,
+                            intersectionRatio: 1,
+                            isIntersecting: true,
+                        };
+                        callback([staleVisible, latest], observer);
+                        return;
+                    }
+                    callback(entries, observer);
+                }, options);
+            }
+        };
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    await expect(film).toHaveAttribute("src", "/motion/depth.mp4");
+    await expect.poll(() => film.evaluate((v) => v.videoWidth)).toBeGreaterThan(0);
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(film).toHaveJSProperty("paused", true);
+});
