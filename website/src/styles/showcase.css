@@ -299,6 +299,9 @@
     font-weight: 600;
     min-height: 48px;
 }
+.reel picture {
+    display: block;
+}
 .reel img {
     width: 100%;
     height: auto;
@@ -444,6 +447,7 @@
         padding: 6px;
         gap: 10px;
     }
+    .reel picture,
     .reel img {
         display: none;
     }
@@ -470,5 +474,16 @@
     }
     .runtime {
         font-size: 11px;
+    }
+}
+@media (scripting: enabled) {
+    .show-nav[hidden],
+    .media-fallback[hidden] + .playbar[hidden] {
+        display: flex !important;
+        visibility: hidden;
+    }
+    .stories .copy-link[hidden] {
+        display: inline-flex !important;
+        visibility: hidden;
     }
 }

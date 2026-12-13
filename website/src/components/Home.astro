@@ -1,4 +1,5 @@
 ---
+import { artwork } from "../lib/artwork.mjs";
 import { to, stable } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
 import Showcase from "./Showcase.astro";
@@ -89,13 +90,12 @@ const choices = [
                 aria-label="Coastal illustrations arranged as a mosaic"
                 id="scene"
             >
-                {["light", "arch", "wharf"].map((name) => (
+                {["light", "arch", "wharf"].map((name, index) => (
                     <img
                         class={"p-" + name}
-                        src={to("assets/" + name + ".webp")}
+                        {...artwork(name, "mosaic", index)}
+                        fetchpriority={index === 0 ? "high" : "low"}
                         alt=""
-                        width="480"
-                        height="724"
                     />
                 ))}
             </div>

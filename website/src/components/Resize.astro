@@ -6,17 +6,21 @@
     </p>
     <div>
         <label for="width">Available width</label>
-        <output id="size" for="width"></output>
+        <output id="size" for="width">
+            416 dp
+        </output>
     </div>
     <input id="width" type="range" min="200" max="700" value="416" />
     <div class="choices">
-        <button type="button" data-width="415">
+        <button type="button" data-width="415" aria-pressed="false">
             415 dp
         </button>
-        <button type="button" data-width="416">
+        <button type="button" data-width="416" aria-pressed="true">
             416 dp
         </button>
-        <strong id="count" aria-live="polite"></strong>
+        <strong id="count" aria-live="polite">
+            3 columns
+        </strong>
     </div>
     <div class="tray">
         <div id="tiles"></div>

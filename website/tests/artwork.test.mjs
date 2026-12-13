@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { hash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import sharp from "sharp";
+import woff2 from "wawoff2";
+import catalog from "../.astro/artwork.json" with { type: "json" };
+import assetsManifest from "../.astro/assets.json" with { type: "json" };
+
+const expectedPrints = ["light", "arch", "wharf", "spruce", "pool", "stacks"];
+const expectedLayouts = ["portrait", "landscape", "grid", "strip", "adaptive"];
+
+test("every responsive crop is a deduplicated, fingerprinted WebP with exact intrinsic dimensions", async () => {
+    assert.deepEqual(Object.keys(catalog), expectedPrints);
+    const sourceMeta = new Map();
+    for (const name of expectedPrints) {
+        const meta = await sharp(
+            readFileSync("../sample/src/main/res/drawable-nodpi/atlas_" + name + ".webp"),
+        ).metadata();
+        sourceMeta.set(name, meta);
+    }
+
+    for (const [name, layouts] of Object.entries(catalog)) {
+        assert.deepEqual(Object.keys(layouts), expectedLayouts, name);
+        const source = sourceMeta.get(name);
+        for (const [shape, variants] of Object.entries(layouts)) {
+            assert.ok(variants.length > 0, `${name} ${shape}`);
+            let previous = 0;
+            for (const [width, height, version] of variants) {
+                assert.match(version, /^[0-9a-f]{12}$/, `${name} ${shape} ${width}`);
+                assert.ok(
+                    width > previous,
+                    `Duplicate or unsorted width ${width} in ${name} ${shape}`,
+                );
+                assert.ok(
+                    width <= source.width,
+                    `Upscaled width ${width} > ${source.width} in ${name} ${shape}`,
+                );
+                assert.ok(
+                    height <= source.height,
+                    `Upscaled height ${height} > ${source.height} in ${name} ${shape}`,
+                );
+                previous = width;
+                if (shape === "landscape" || shape === "adaptive") {
+                    assert.ok(width > height, `Expected landscape dimensions for ${name} ${shape}`);
+                } else if (shape === "portrait" || shape === "strip") {
+                    assert.ok(height > width, `Expected portrait dimensions for ${name} ${shape}`);
+                }
+                const file = `dist/assets/${name}-${shape}-${width}-${version}.webp`;
+                const bytes = readFileSync(file);
+                assert.equal(hash("sha256", bytes).slice(0, 12), version, file);
+                const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+                assert.equal(info.width, width, file);
+                assert.equal(info.height, height, file);
+            }
+        }
+    }
+
+    // High-DPI variants where source pixels exist without upscaling
+    const widthsOf = (name, shape) => catalog[name][shape].map(([width]) => width);
+    assert.deepEqual(widthsOf("pool", "portrait"), [192, 288, 384, 480, 640, 720]);
+    assert.deepEqual(widthsOf("pool", "landscape"), [192, 288, 384, 480, 640, 720]);
+    assert.deepEqual(widthsOf("wharf", "landscape"), [192, 288, 384, 480, 570]);
+    assert.deepEqual(widthsOf("arch", "landscape"), [192, 288, 384, 480, 510]);
+    assert.deepEqual(widthsOf("spruce", "portrait"), [192, 288, 384, 470]);
+    assert.deepEqual(widthsOf("light", "portrait"), [192, 288, 384, 480]);
+});
+
+test("preview poster is a fingerprinted, smaller WebP matching its manifest dimensions", async () => {
+    const { preview } = assetsManifest;
+    assert.equal(preview.id, "depth");
+    assert.match(preview.file, /^depth-preview-[0-9a-f]{12}\.webp$/);
+    const bytes = readFileSync("dist/assets/" + preview.file);
+    const digest = hash("sha256", bytes);
+    assert.equal(digest, preview.digest);
+    assert.equal(preview.file, `depth-preview-${digest.slice(0, 12)}.webp`);
+    const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+    assert.equal(info.width, preview.width);
+    assert.equal(info.height, preview.height);
+    assert.equal(info.width, 390);
+    assert.equal(info.height, 260);
+    assert.ok(bytes.length < readFileSync("dist/motion/depth.webp").length);
+});
+
+// The sfnt table directory starts after a 12-byte header. Each 16-byte record
+// names a table and gives the byte offset and length of its payload.
+function table(font, tag) {
+    const count = font.readUInt16BE(4);
+    for (let i = 0; i < count; i++) {
+        const entry = 12 + i * 16;
+        if (font.toString("ascii", entry, entry + 4) !== tag) continue;
+        const offset = font.readUInt32BE(entry + 8);
+        return font.subarray(offset, offset + font.readUInt32BE(entry + 12));
+    }
+    assert.fail("Missing font table " + tag);
+}
+
+test("compressed WOFF2 fonts are fingerprinted and preserve Android TTF cmap, name and glyph counts", async () => {
+    for (const [key, slug] of [
+        ["inter_regular", "inter-regular"],
+        ["inter_semibold", "inter-semibold"],
+        ["roboto_mono_semibold", "roboto-mono-semibold"],
+    ]) {
+        const entry = assetsManifest.fonts[key];
+        assert.ok(entry, `Missing font manifest entry for ${key}`);
+        assert.match(entry.file, new RegExp(`^${slug}-[0-9a-f]{12}\\.woff2$`));
+        const source = readFileSync("../sample/src/main/res/font/" + key + ".ttf");
+        const packed = readFileSync("dist/assets/" + entry.file);
+        const digest = hash("sha256", packed);
+        assert.equal(digest, entry.digest, key);
+        assert.equal(entry.file, `${slug}-${digest.slice(0, 12)}.woff2`, key);
+        assert.ok(packed.length < source.length, key);
+        const unpacked = Buffer.from(await woff2.decompress(packed));
+        for (const tag of ["cmap", "name"]) {
+            assert.deepEqual(table(unpacked, tag), table(source, tag), `${key} ${tag}`);
+        }
+        assert.equal(
+            table(unpacked, "maxp").readUInt16BE(4),
+            table(source, "maxp").readUInt16BE(4),
+            key,
+        );
+    }
+});
+
+test("dist/assets contains only expected fingerprinted assets and licenses with zero dead files", () => {
+    const expected = new Set(["Inter-OFL.txt", "RobotoMono-OFL.txt", "Parchment-LICENSE.txt"]);
+    for (const entry of Object.values(assetsManifest.fonts)) expected.add(entry.file);
+    expected.add(assetsManifest.preview.file);
+    for (const [name, layouts] of Object.entries(catalog)) {
+        for (const [shape, variants] of Object.entries(layouts)) {
+            for (const [width, , version] of variants) {
+                expected.add(`${name}-${shape}-${width}-${version}.webp`);
+            }
+        }
+    }
+    const actual = new Set(readdirSync("dist/assets"));
+    assert.ok(!actual.has("light.webp"), "Dead light.webp must not be copied into dist/assets");
+    assert.deepEqual(
+        [...actual].filter((name) => name.endsWith(".ttf")),
+        [],
+        "Obsolete .ttf fonts must not be copied into dist/assets",
+    );
+    assert.deepEqual([...actual].sort(), [...expected].sort());
+});
+
+test("homepage hero emits accurate intrinsic width and height attributes for portrait and landscape crops", () => {
+    const html = readFileSync("dist/index.html", "utf8");
+    const sceneMatch = html.match(/<div[^>]*id="scene"[^>]*>([\s\S]*?)<\/div>/);
+    assert.ok(sceneMatch, "Missing #scene in dist/index.html");
+    const imgs = [...sceneMatch[1].matchAll(/<img\b([^>]+)>/g)].map(([, body]) => {
+        const attrs = {};
+        for (const [, k, v] of body.matchAll(/\s+([\w-]+)="([^"]*)"/g)) attrs[k] = v;
+        return attrs;
+    });
+    assert.equal(imgs.length, 3);
+    const expectedSlots = [
+        ["light", "portrait", "high"],
+        ["arch", "landscape", "low"],
+        ["wharf", "landscape", "low"],
+    ];
+    for (const [index, [name, shape, priority]] of expectedSlots.entries()) {
+        const img = imgs[index];
+        const [w, h, ver] = catalog[name][shape][1];
+        assert.equal(img.class, "p-" + name);
+        assert.equal(img.fetchpriority, priority);
+        assert.equal(Number(img.width), w, `${name} width`);
+        assert.equal(Number(img.height), h, `${name} height`);
+        if (shape === "landscape") {
+            assert.ok(Number(img.width) > Number(img.height), `${name} must be landscape`);
+        } else {
+            assert.ok(Number(img.height) > Number(img.width), `${name} must be portrait`);
+        }
+        assert.match(img.src, new RegExp(`/assets/${name}-${shape}-${w}-${ver}\\.webp$`));
+    }
+});

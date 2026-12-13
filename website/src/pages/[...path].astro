@@ -1,5 +1,6 @@
 ---
 import "../styles/site.css";
+import { fontStyles } from "../lib/fonts.mjs";
 import { pages, descriptionFor } from "../lib/content.mjs";
 import { to, repo, stable } from "../lib/paths.mjs";
 import Icon from "../components/Icon.astro";
@@ -60,13 +61,7 @@ const nav = [
         <meta property="og:image:alt" content={socialAlt} />
         <meta name="twitter:card" content="summary_large_image" />
         <link rel="icon" href={to("mark.svg")} type="image/svg+xml" />
-        <link
-            rel="preload"
-            href={to("assets/inter_regular.ttf")}
-            as="font"
-            type="font/ttf"
-            crossorigin="anonymous"
-        />
+        <style is:inline set:html={fontStyles} />
         <script is:inline>
             try {
                 if (

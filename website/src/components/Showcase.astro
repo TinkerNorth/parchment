@@ -1,5 +1,6 @@
 ---
 import { readFileSync, statSync } from "node:fs";
+import assetsManifest from "../../.astro/assets.json";
 import { demos, motionGuide } from "../lib/motion.mjs";
 import { stable, to } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
@@ -38,13 +39,19 @@ const number = (n) => String(n).padStart(2, "0");
                     id={"demo-" + id}
                     download={"parchment-" + id + ".gif"}
                 >
-                    <img
-                        alt=""
-                        src={to("motion/" + id + "-thumb.webp")}
-                        loading="lazy"
-                        width="180"
-                        height="120"
-                    />
+                    <picture>
+                        <source
+                            media="(scripting: enabled)"
+                            srcset="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+                        />
+                        <img
+                            alt=""
+                            src={to("motion/" + id + "-thumb.webp")}
+                            loading="lazy"
+                            width="180"
+                            height="120"
+                        />
+                    </picture>
                     {label}
                 </a>
             ))}
@@ -62,7 +69,7 @@ const number = (n) => String(n).padStart(2, "0");
                     loop
                     preload="none"
                     controls
-                    poster={poster(first.id)}
+                    poster={to("assets/" + assetsManifest.preview.file)}
                     aria-label={first.title}
                     aria-describedby={"story-" + first.id}
                 >

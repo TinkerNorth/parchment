@@ -265,12 +265,13 @@ export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
         }
     });
 
-    function show(panel, manualPause) {
+    function show(panel, manualPause, { preservePreview = false } = {}) {
         if (typeof manualPause === "boolean") {
             paused = manualPause;
             if (paused) explicit = false;
         }
         if (source !== panel.dataset.film) {
+            const initial = source === undefined;
             playGeneration += 1;
             source = panel.dataset.film;
             explicit = false;
@@ -282,12 +283,17 @@ export function connectPlayer(gallery, { onReveal, onPauseChange } = {}) {
             film.querySelector("source")?.remove();
             film.removeAttribute("src");
             film.load();
-            if (film.getAttribute("poster") !== panel.dataset.poster)
+            if (
+                !(preservePreview && initial) &&
+                film.getAttribute("poster") !== panel.dataset.poster
+            )
                 film.poster = panel.dataset.poster;
             film.setAttribute("aria-label", panel.querySelector("h3").textContent);
             film.setAttribute("aria-describedby", panel.id);
             timeline.set(Number(panel.dataset.duration));
             synchronize();
+        } else if (!preservePreview && film.getAttribute("poster") !== panel.dataset.poster) {
+            film.poster = panel.dataset.poster;
         }
         update();
     }

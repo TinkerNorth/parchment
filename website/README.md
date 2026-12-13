@@ -14,7 +14,7 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-The first command fetches the public release tag and preview revision if they are missing. Astro reads the matching Markdown directly from Git. Development and production builds copy the sample artwork, fonts and licenses into the ignored `public/assets` directory. Screenshots in `public/screens` come from the Android sample. Keep all screenshots free of personal data.
+The first command fetches the public release tag and preview revision if they are missing. Astro reads the matching Markdown directly from Git. Development and production builds use [the artwork generator](scripts/assets.mjs) to create content-hashed responsive WebP crops and a compact homepage preview poster, losslessly compress the bundled Android TTFs to content-hashed WOFF2 fonts with base-path-safe `@font-face` rules, copy the licenses, and clean stale files in the ignored `public/assets` directory. Keep the crop widths and [responsive sizes](src/lib/artwork.mjs) in sync with the CSS. The browser selects the initial hero images directly from the HTML while deferring offscreen showcase thumbnails and full posters until the gallery approaches the viewport or is navigated to directly. Screenshots in `public/screens` come from the Android sample. Keep all screenshots free of personal data.
 
 ## Verify a change
 
@@ -27,7 +27,9 @@ python3 -B scripts/samples.py --check
 npm run browser
 ```
 
-The output tests check links, fragments, search coverage, version boundaries, canonical URLs, the sitemap and funding accounts. Playwright serves `dist` on loopback and tests navigation, responsive layouts, keyboard controls, search and accessibility in both color schemes. Use `npm run preview` for manual inspection.
+The output and artwork tests check links, `srcset` and font URLs, fragments, search coverage, version boundaries, canonical URLs, lossless WOFF2 font coverage (`cmap`, `name`, `maxp`), crop dimensions, the sitemap and funding accounts. Playwright serves `dist` on loopback and tests navigation, responsive layouts, keyboard controls, search and accessibility in both color schemes. Use `npm run preview` for manual inspection.
+
+[Delivery tests](tests/delivery.spec.mjs) run across both Chromium and WebKit, checking cold phone visits at 390 × 844 and a pixel ratio of 2.75 (`/` and `/next/` `<= 450 KB`, `/next/guides/adaptive/` `<= 350 KB`, `/guides/start/` `<= 100 KB`), desktop 1536 × 1080 zero-MP4 deferral, throttled layout stability (`CLS <= 0.01` and `< 1px` hydration geometry stability including `320 × 640` topbar collapse), synchronous direct-link poster upgrades, and no-script imagery and navigation. Recheck the artwork on a high-density display and try the gallery with JavaScript disabled when changing media delivery.
 
 To review a pull request without a local build, download the `documentation-preview` artifact from its documentation workflow within seven days. Extract the zip, then serve the directory containing `index.html` with a local static server that supports HTTP byte ranges. For example, from this project’s website directory run `./node_modules/.bin/vite preview --host 127.0.0.1 --outDir /absolute/path/to/extracted-preview --port 4391`. Visit [the local preview](http://127.0.0.1:4391/).
 

@@ -1,5 +1,6 @@
 ---
 import "../styles/site.css";
+import { fontStyles } from "../lib/fonts.mjs";
 import { to } from "../lib/paths.mjs";
 ---
 
@@ -10,11 +11,12 @@ import { to } from "../lib/paths.mjs";
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <meta name="robots" content="noindex" />
         <title>Page not found · Parchment</title>
+        <style is:inline set:html={fontStyles} />
     </head>
     <body>
         <main class="wrap library">
             <a class="brand" href={to("")}>
-                <img src={to("mark.svg")} alt="" />
+                <img src={to("mark.svg")} alt="" width="36" height="36" />
                 Parchment
             </a>
             <h1>Page not found</h1>

@@ -39,7 +39,22 @@ test("artwork and adaptive grid respond to controls", async ({ page }) => {
     await page.locator("[data-mode=grid]").click();
     await expect(page.locator("#scene img")).toHaveCount(6);
     await page.locator('[data-shift="1"]').click();
-    await expect(page.locator("#scene img").first()).toHaveAttribute("src", "/assets/arch.webp");
+    await expect(page.locator("#scene img").first()).toHaveAttribute(
+        "src",
+        /\/assets\/arch-grid-\d+-[0-9a-f]{12}\.webp$/,
+    );
+    await expect(page.locator("#scene img").first()).toHaveAttribute("srcset", / 384w/);
+    await page.locator("[data-mode=mosaic]").click();
+    const mosaicDims = await page.locator("#scene img").evaluateAll((imgs) =>
+        imgs.map((img) => ({
+            w: Number(img.getAttribute("width")),
+            h: Number(img.getAttribute("height")),
+        })),
+    );
+    expect(mosaicDims).toHaveLength(3);
+    expect(mosaicDims[0].h).toBeGreaterThan(mosaicDims[0].w);
+    expect(mosaicDims[1].w).toBeGreaterThan(mosaicDims[1].h);
+    expect(mosaicDims[2].w).toBeGreaterThan(mosaicDims[2].h);
     await page.goto("/next/guides/adaptive/");
     await page.locator('[data-width="415"]').click();
     await expect(page.locator("#count")).toHaveText("2 columns");
@@ -136,8 +151,24 @@ test("common installation searches lead to the matching guide before API methods
 test("copy puts only the Gradle block on the clipboard and announces success", async ({
     page,
     context,
+    browserName,
 }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    if (browserName === "chromium") {
+        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    } else {
+        await page.addInitScript(() => {
+            window.lastClipboardWrite = "";
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: {
+                    writeText: async (text) => {
+                        window.lastClipboardWrite = text;
+                    },
+                    readText: async () => window.lastClipboardWrite,
+                },
+            });
+        });
+    }
     await page.goto("/");
     await page.locator(".paths .copy").click();
     await expect(page.getByRole("status")).toHaveText("Code copied");

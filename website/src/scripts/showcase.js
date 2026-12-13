@@ -1,5 +1,6 @@
 import { announce } from "./announce.js";
 import { connectPlayer, headerBottom } from "./demo-player.js";
+import { prepareGallery } from "./gallery-assets.js";
 
 const changeClearMs = 1500;
 const pauseHandoffKey = "parchment:demo-pause-handoff";
@@ -77,6 +78,7 @@ if (gallery) {
     const frame = gallery.querySelector(".player");
     const tabs = [...reel.querySelectorAll("a")];
     const panels = [...gallery.querySelectorAll("[data-film]")];
+    const galleryAssets = prepareGallery(film, reel, panels);
     const version = document.querySelector(".version a");
     const versionHref = version?.getAttribute("href")?.split("#")[0];
     const counter = gallery.querySelector("#position");
@@ -111,11 +113,16 @@ if (gallery) {
         };
     }
 
+    function isShowcaseHash(hash) {
+        return hash === "#motion" || tabs.some((tab) => hash === "#" + tab.id);
+    }
+
     function syncVersion() {
         if (!version || !versionHref) return;
-        const showcaseHash =
-            location.hash === "#motion" || tabs.some((tab) => location.hash === "#" + tab.id);
-        version.setAttribute("href", versionHref + (showcaseHash ? location.hash : ""));
+        version.setAttribute(
+            "href",
+            versionHref + (isShowcaseHash(location.hash) ? location.hash : ""),
+        );
     }
 
     function reveal(anchor = reel) {
@@ -148,7 +155,10 @@ if (gallery) {
     }
 
     const player = connectPlayer(gallery, {
-        onReveal: () => reveal(frame),
+        onReveal: () => {
+            galleryAssets.revealAll(panels[active]);
+            reveal(frame);
+        },
         onPauseChange: savePauseState,
     });
 
@@ -177,8 +187,10 @@ if (gallery) {
             copyGeneration += 1;
             announceDemo(panel.querySelector("h3").textContent);
         }
-        if (fromLocation) player.show(panel, readSavedPause());
+        const preservePreview = fromLocation && active === 0 && !isShowcaseHash(location.hash);
+        if (fromLocation) player.show(panel, readSavedPause(), { preservePreview });
         else player.show(panel);
+        if (!preservePreview) galleryAssets.revealAll(panel);
     }
 
     function restore() {
