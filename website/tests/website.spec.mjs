@@ -1,16 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
+import { bridgeArtifact, coreArtifact, stable, trackLabel } from "../src/lib/paths.mjs";
 
 test("primary paths install the published artifacts directly into an app", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Set up your app" }).click();
     await expect(page).toHaveURL(/guides\/start\/$/);
-    await expect(page.locator(".prose")).toContainText("mobi.parchment:parchment:2.4.0");
+    await expect(page.locator(".prose")).toContainText(coreArtifact + ":" + stable);
     await page.locator(".brand").click();
     await page.getByRole("link", { name: "Use RecyclerView", exact: true }).click();
-    await expect(page.locator(".prose")).toContainText(
-        "mobi.parchment:parchment-recyclerview:2.4.0",
-    );
+    await expect(page.locator(".prose")).toContainText(bridgeArtifact + ":" + stable);
     await page.getByRole("link", { name: "Support", exact: true }).click();
     await expect(page.locator(".funding a")).toHaveCount(3);
 });
@@ -20,7 +19,7 @@ test("search separates published types from source changes", async ({ page }) =>
     await expect(page.locator(".members")).not.toContainText("setMinLaneSize");
     await page.locator("#find").click();
     await page.locator("#search").fill("setMinLaneSize");
-    await expect(page.locator("#hits")).toContainText("Only available in Next");
+    await expect(page.locator("#hits")).toContainText("Only available in " + trackLabel(true));
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/next\/api\/GridView\/#member-setMinLaneSize-int$/);
     await expect(page.locator(".members :target")).toContainText("setMinLaneSize(int)");
@@ -174,7 +173,7 @@ test("copy puts only the Gradle block on the clipboard and announces success", a
     await expect(page.getByRole("status")).toHaveText("Code copied");
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toBe(await page.locator(".paths pre").textContent());
-    expect(text).toContain("mobi.parchment:parchment:2.4.0");
+    expect(text).toContain(coreArtifact + ":" + stable);
 });
 
 test("a blocked clipboard leaves the source selected for manual copying", async ({ page }) => {

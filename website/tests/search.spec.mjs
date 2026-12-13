@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
+import { trackLabel } from "../src/lib/paths.mjs";
 
 test("stable search shows both tracks, leads to preview carousel and makes the Android edge-stretch notice accessible", async ({
     page,
@@ -29,7 +30,7 @@ test("stable search shows both tracks, leads to preview carousel and makes the A
 
     await input.fill("carousel");
     await expect(page.locator("#search-note")).toHaveCount(0);
-    await expect(page.locator("#hits h2")).toHaveText(["Next · Source preview", /Stable/]);
+    await expect(page.locator("#hits h2")).toHaveText([trackLabel(true), /Stable/]);
     await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/next/#demo-carousel");
     await expect(page.locator('#hits a[href="/guides/paging/"]')).toHaveCount(1);
     await input.press("Enter");
@@ -51,7 +52,7 @@ test("GIF search prefers the active track on both tracks and supports keyboard e
     await expect(page.locator("#search-status")).toHaveText(
         "7 stable results · 10 preview results",
     );
-    await expect(page.locator("#hits h2")).toHaveText([/Stable/, "Next · Source preview"]);
+    await expect(page.locator("#hits h2")).toHaveText([/Stable/, trackLabel(true)]);
 
     await page.goto("/next/");
     await page.locator("#find").click();
@@ -60,7 +61,7 @@ test("GIF search prefers the active track on both tracks and supports keyboard e
     await expect(page.locator("#search-status")).toHaveText(
         "10 preview results · 7 stable results",
     );
-    const preview = page.getByRole("region", { name: "Next · Source preview" });
+    const preview = page.getByRole("region", { name: trackLabel(true) });
     const more = preview.getByRole("button", { name: /Show 4 more/ });
     await more.press("Enter");
     await expect(preview.getByRole("link")).toHaveCount(10);
@@ -210,7 +211,7 @@ test("overload links stay readable on a phone and target the selected declaratio
     await page.locator("#find").click();
     const input = page.locator("#search");
     await input.fill("AbstractAdapterView.smoothScrollToPosition");
-    const section = page.getByRole("region", { name: "Next · Source preview" });
+    const section = page.getByRole("region", { name: trackLabel(true) });
     const overloads = section.getByRole("link", { name: /smoothScrollToPosition\(/ });
     await expect(overloads.first()).toContainText("smoothScrollToPosition(int)");
     const target = overloads.nth(1);
@@ -266,7 +267,7 @@ test("a wrapped version heading stays clear of keyboard focus on narrow screens"
     await page.locator("#find").click();
     await page.locator("#search").fill("MaskedCarouselView");
     const heading = page.locator("#hits h2");
-    await expect(heading).toHaveText("Only available in Next · Source preview");
+    await expect(heading).toHaveText("Only available in " + trackLabel(true));
     const hits = page.locator("#hits a");
     for (let index = 0; index < 5; index++) await page.keyboard.press("ArrowDown");
     for (let index = 3; index >= 0; index--) {

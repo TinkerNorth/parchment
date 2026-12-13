@@ -8,8 +8,8 @@ The site reads [api.json](../src/data/api.json) directly. Editing a guide or bui
 
 Use Python 3.9 or later and put a JDK with `javap` on your path. No Python packages are required. The generator reads local artifacts and runs offline.
 
-1. Set `STABLE_DIR` to a directory containing the published core and bridge AARs and matching sources JARs. Keep Maven Central’s filenames. For release 2.4.0 the [core directory](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/2.4.0/) contains `parchment-2.4.0.aar` and `parchment-2.4.0-sources.jar`. The [bridge directory](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-recyclerview/2.4.0/) contains `parchment-recyclerview-2.4.0.aar` and `parchment-recyclerview-2.4.0-sources.jar`.
-2. Set `NEXT_DIR` to a checkout of the full commit in `NEXT`. Build its two release AARs or use matching CI outputs. Verify the revision before generating links. Source links for a nested type point to the file containing the outer declaration.
+1. Set `STABLE_DIR` to a directory containing the published core and bridge AARs and matching sources JARs for `stable.version` in [versions.json](../versions.json). Keep Maven Central’s `<artifact>-<version>.aar` and `<artifact>-<version>-sources.jar` filenames matching `artifacts.core` and `artifacts.bridge` (for example, `parchment-2.4.0.aar` and `parchment-recyclerview-2.4.0.aar`).
+2. Set `NEXT_DIR` to a checkout of the full commit in `next.commit` from [versions.json](../versions.json). Build its two release AARs or use matching CI outputs. Verify the revision before generating links. Source links for a nested type point to the file containing the outer declaration.
 
 ## Generate and verify
 
@@ -29,7 +29,7 @@ Use `--check` on the generator command to detect differences without writing. Us
 
 ## Maintain the catalog
 
-- Update `STABLE` only after both Maven artifacts ship. Pin `NEXT` to a full commit hash before generating the next reference. Keep the site’s version labels and installation examples in sync.
+- Update `stable` in [versions.json](../versions.json) only after both Maven artifacts ship. Pin `next.commit` in [versions.json](../versions.json) to a full commit hash before generating the next reference. Run `python3 -B scripts/check_version_consistency.py` and `python3 -B website/scripts/samples.py --check` to verify that the site labels, installation examples and both catalogs stay in sync.
 - Add each intended type to `CATALOG`. Set `stable=True` when it ships. The generator checks the expected types separately in each artifact set and selects only members present in that version.
 - Use a name for a shared public method contract and a short signature for overload-specific guidance. Subclass hooks require the full signature including `protected`, so unrelated implementation hooks stay out of the reference. A selector with `None` includes a self-explanatory declaration without a filler description. For a new contract, check the source, units, failure behavior and a relevant test.
 - Update the version-bound tests when a feature reaches stable. Keep a regression case for a feature available only on the development branch. The reference covers selected developer entry points. A separate compatibility review should inspect the complete binary surface.

@@ -1,6 +1,6 @@
 import { artwork, prints } from "../lib/artwork.mjs";
 import { announce } from "./announce.js";
-import { stable } from "../lib/paths.mjs";
+import { trackLabel as versionTrackLabel } from "../lib/paths.mjs";
 import { createSearchIndex, searchGroups } from "../lib/search.mjs";
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -275,9 +275,8 @@ function node(tag, text) {
     return el;
 }
 function trackLabel(track) {
-    if (track === "next") return "Next · Source preview";
     if (track === "shared") return "All versions";
-    return stable + " · Stable";
+    return versionTrackLabel(track === "next");
 }
 function statusCount({ version: track, items }) {
     const noun = items.length === 1 ? " result" : " results";

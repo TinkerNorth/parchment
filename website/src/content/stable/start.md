@@ -1,6 +1,6 @@
 # Build your first list
 
-Put three place names in a horizontal strip with 10dp gaps and snapping. This guide uses Parchment 2.4.0 in an existing Android Views app. If you already have a `RecyclerView` and want to keep its adapter, follow the [RecyclerView guide](/guides/bridge/).
+Put three place names in a horizontal strip with 10dp gaps and snapping. This guide uses Parchment {{stable}} in an existing Android Views app. If you already have a `RecyclerView` and want to keep its adapter, follow the [RecyclerView guide](/guides/bridge/).
 
 ## Add the dependency
 
@@ -26,7 +26,7 @@ android {
 }
 
 dependencies {
-    implementation("mobi.parchment:parchment:2.4.0")
+    implementation("{{core}}:{{stable}}")
 }
 ```
 

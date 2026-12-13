@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+"""Unit tests for the Android setup guide consumer project generator."""
+
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+import zipfile
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+import check
+
+
+class ConsumerGeneratorTest(unittest.TestCase):
+    def setUp(self):
+        self.manifest = check.load_manifest()
+        artifacts = self.manifest["artifacts"]
+        self.group = artifacts["group"]
+        self.core = f"{self.group}:{artifacts['core']}"
+        self.bridge = f"{self.group}:{artifacts['bridge']}"
+        self.stable = self.manifest["stable"]["version"]
+        self.local_version = self.manifest["next"]["localVersion"]
+
+    def test_stable_project_uses_rendered_manifest_coordinates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            check.project(root)
+            check.examples(root)
+            app_build = (root / "app/build.gradle.kts").read_text(encoding="utf-8")
+            bridge_build = (root / "bridge/build.gradle.kts").read_text(encoding="utf-8")
+            settings = (root / "settings.gradle.kts").read_text(encoding="utf-8")
+            self.assertIn(f'implementation("{self.core}:{self.stable}")', app_build)
+            self.assertIn(f'implementation("{self.bridge}:{self.stable}")', bridge_build)
+            self.assertIn("mavenCentral()", settings)
+            for content in (app_build, bridge_build, settings):
+                self.assertNotIn("{{", content)
+
+    def test_stable_project_with_local_repository_injects_scoped_maven_repo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            repo = tmp / "staged-release"
+            repo.mkdir()
+            root = tmp / "project"
+            check.project(root, repository=repo, preview=False)
+            settings = (root / "settings.gradle.kts").read_text(encoding="utf-8")
+            app_build = (root / "app/build.gradle.kts").read_text(encoding="utf-8")
+            bridge_build = (root / "bridge/build.gradle.kts").read_text(encoding="utf-8")
+            self.assertIn(repo.resolve(strict=True).as_uri(), settings)
+            self.assertIn(f'includeGroup("{self.group}")', settings)
+            self.assertIn(f'implementation("{self.core}:{self.stable}")', app_build)
+            self.assertIn(f'implementation("{self.bridge}:{self.stable}")', bridge_build)
+
+    def test_preview_project_requires_repository(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "--preview requires --repository"):
+                check.project(Path(directory), repository=None, preview=True)
+
+    def test_preview_project_extracts_settings_and_coordinates_from_next_guide(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            repo = tmp / "dev-maven"
+            repo.mkdir()
+            root = tmp / "project"
+            check.project(root, repository=repo, preview=True)
+            settings = (root / "settings.gradle.kts").read_text(encoding="utf-8")
+            app_build = (root / "app/build.gradle.kts").read_text(encoding="utf-8")
+            bridge_build = (root / "bridge/build.gradle.kts").read_text(encoding="utf-8")
+            self.assertIn(repo.resolve(strict=True).as_uri(), settings)
+            self.assertIn(f'includeGroup("{self.group}")', settings)
+            self.assertNotIn(check.PREVIEW_REPO_PLACEHOLDER, settings)
+            self.assertIn(f'implementation("{self.core}:{self.local_version}")', app_build)
+            self.assertIn(f'implementation("{self.bridge}:{self.local_version}")', bridge_build)
+            self.assertNotIn(self.stable, app_build)
+            self.assertNotIn(self.stable, bridge_build)
+
+    def test_preview_compiles_second_kotlin_block_verbatim_so_dsl_typos_surface(self):
+        _, app, _ = check.blocks("start", "kotlin")
+        bridge, _ = check.blocks("bridge", "kotlin")
+        guide = check.tutorial("next", "start")
+        marker = "    // verbatim preview block line"
+        custom_guide = guide.replace(
+            f'implementation("{self.core}:{self.local_version}")',
+            f'implementation("{self.core}:{self.local_version}")\n{marker}',
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            _, updated_app, _ = check.configure_preview(app, bridge, custom_guide, Path(directory), self.manifest)
+            self.assertIn(marker, updated_app)
+            self.assertNotIn(self.stable, updated_app)
+
+    def test_preview_regex_escapes_group_dots_and_rejects_broken_guides(self):
+        _, app, _ = check.blocks("start", "kotlin")
+        bridge, _ = check.blocks("bridge", "kotlin")
+        guide = check.tutorial("next", "start")
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            # Dot in group must be escaped so mobiXparchment never matches mobi.parchment.
+            mangled_group = self.group.replace(".", "X", 1)
+            corrupted_core = guide.replace(
+                f'implementation("{self.core}:{self.local_version}")',
+                f'implementation("{mangled_group}:{self.manifest["artifacts"]["core"]}:{self.local_version}")',
+            )
+            with self.assertRaisesRegex(ValueError, "Missing preview core dependency"):
+                check.configure_preview(app, bridge, corrupted_core, repo, self.manifest)
+
+            corrupted_settings = guide.replace(check.PREVIEW_REPO_PLACEHOLDER, "/wrong/path")
+            with self.assertRaisesRegex(ValueError, "placeholder"):
+                check.configure_preview(app, bridge, corrupted_settings, repo, self.manifest)
+
+            corrupted_bridge = guide.replace(
+                f"`{self.bridge}:{self.local_version}`",
+                f"`{mangled_group}:{self.manifest['artifacts']['bridge']}:{self.local_version}`",
+            )
+            with self.assertRaisesRegex(ValueError, "Missing preview bridge coordinate"):
+                check.configure_preview(app, bridge, corrupted_bridge, repo, self.manifest)
+
+            mangled_bridge = bridge.replace(self.group, mangled_group)
+            with self.assertRaisesRegex(ValueError, "Expected one"):
+                check.configure_preview(app, mangled_bridge, guide, repo, self.manifest)
+
+            with self.assertRaisesRegex(ValueError, "dependencies block"):
+                check.configure_preview("android { compileSdk = 37 }", bridge, guide, repo, self.manifest)
+
+    def test_preview_script_uses_git_archive_instead_of_worktree(self):
+        script = (Path(__file__).with_name("preview.mjs")).read_text(encoding="utf-8")
+        self.assertIn('"archive"', script)
+        self.assertIn('"--no-daemon"', script)
+        self.assertIn("GIT_CONFIG_GLOBAL", script)
+        self.assertNotIn("worktree", script)
+
+    def _write_fake_aar(self, repo, version, abstract_bytes, viewport_bytes=None):
+        artifacts = self.manifest["artifacts"]
+        aar = repo / Path(*artifacts["group"].split(".")) / artifacts["core"] / version / f"{artifacts['core']}-{version}.aar"
+        aar.parent.mkdir(parents=True, exist_ok=True)
+        jar_buffer = io.BytesIO()
+        with zipfile.ZipFile(jar_buffer, "w") as jar:
+            jar.writestr("mobi/parchment/widget/adapterview/AbstractAdapterView.class", abstract_bytes)
+            if viewport_bytes is not None:
+                jar.writestr("mobi/parchment/widget/adapterview/ViewportState.class", viewport_bytes)
+        with zipfile.ZipFile(aar, "w") as bundle:
+            bundle.writestr("classes.jar", jar_buffer.getvalue())
+
+    def test_strict_compiler_flags_and_conditional_annotation_stubs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            stable_root = tmp / "stable"
+            check.project(stable_root)
+            stable_app = (stable_root / "app/build.gradle.kts").read_text(encoding="utf-8")
+            stable_bridge = (stable_root / "bridge/build.gradle.kts").read_text(encoding="utf-8")
+            self.assertIn("compileOnly(libs.androidx.annotation)", stable_app)
+            self.assertNotIn("compileOnly(libs.androidx.annotation)", stable_bridge)
+            for script in (stable_app, stable_bridge):
+                self.assertIn("allWarningsAsErrors.set(true)", script)
+                self.assertIn('"-Xlint:all", "-Werror"', script)
+
+            pre_hygiene_repo = tmp / "pre-hygiene"
+            self._write_fake_aar(
+                pre_hygiene_repo,
+                self.local_version,
+                b"Landroidx/annotation/RequiresApi;",
+            )
+            pre_root = tmp / "preview-pre"
+            check.project(pre_root, repository=pre_hygiene_repo, preview=True)
+            self.assertIn(
+                "compileOnly(libs.androidx.annotation)",
+                (pre_root / "app/build.gradle.kts").read_text(encoding="utf-8"),
+            )
+
+            viewport_repo = tmp / "viewport-hygiene"
+            self._write_fake_aar(
+                viewport_repo,
+                self.local_version,
+                b"clean",
+                b"Landroidx/annotation/RestrictTo;",
+            )
+            self.assertTrue(
+                check.aar_needs_annotation_stubs(viewport_repo, self.local_version, self.manifest["artifacts"])
+            )
+
+            clean_repo = tmp / "clean"
+            self._write_fake_aar(clean_repo, self.local_version, b"clean", b"clean")
+            clean_root = tmp / "preview-clean"
+            check.project(clean_root, repository=clean_repo, preview=True)
+            self.assertNotIn(
+                "compileOnly(libs.androidx.annotation)",
+                (clean_root / "app/build.gradle.kts").read_text(encoding="utf-8"),
+            )
+
+    def test_motion_examples_stages_stable_and_preview_recipes_and_next_grid_guide(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            stable_root = tmp / "stable"
+            check.project(stable_root)
+            check.examples(stable_root)
+            check.motion_examples(stable_root, preview=False)
+            stable_pkg = stable_root / "app/src/main/java/com/example/coast"
+            stable_layouts = stable_root / "app/src/main/res/layout"
+            stable_tests = stable_root / "app/src/test/java/com/example/coast"
+            self.assertTrue((stable_pkg / "DepthActivity.kt").is_file())
+            self.assertTrue((stable_pkg / "MosaicJavaActivity.java").is_file())
+            self.assertFalse((stable_pkg / "CarouselActivity.kt").exists())
+            self.assertFalse((stable_layouts / "motion_carousel.xml").exists())
+            self.assertTrue((stable_tests / "MotionTest.kt").is_file())
+            self.assertFalse((stable_tests / "PreviewMotionTest.kt").exists())
+
+            repo = tmp / "dev-maven"
+            repo.mkdir()
+            preview_root = tmp / "preview"
+            check.project(preview_root, repository=repo, preview=True)
+            check.examples(preview_root)
+            check.motion_examples(preview_root, preview=True)
+            preview_pkg = preview_root / "app/src/main/java/com/example/coast"
+            preview_layouts = preview_root / "app/src/main/res/layout"
+            preview_tests = preview_root / "app/src/test/java/com/example/coast"
+            for name in (
+                "CarouselActivity.kt",
+                "StretchJavaActivity.java",
+                "PinnedActivity.kt",
+                "NextGridActivity.kt",
+                "NextPatternActivity.kt",
+                "NextGridJavaActivity.java",
+                "NextPatternJavaActivity.java",
+            ):
+                self.assertTrue((preview_pkg / name).is_file(), name)
+            for layout in ("motion_carousel.xml", "next_place.xml", "next_coast_grid.xml", "next_coast_pattern.xml"):
+                self.assertTrue((preview_layouts / layout).is_file(), layout)
+            self.assertIn(
+                "R.layout.next_coast_grid",
+                (preview_pkg / "NextGridActivity.kt").read_text(encoding="utf-8"),
+            )
+            self.assertTrue((preview_tests / "PreviewMotionTest.kt").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

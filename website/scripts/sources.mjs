@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { nextRef, repo, stable } from "../src/lib/paths.mjs";
+import { nextRef, releaseRef, repo, stable } from "../src/lib/paths.mjs";
 
 const tag = "refs/tags/" + stable;
 for (const ref of [tag, nextRef]) {
@@ -7,3 +7,9 @@ for (const ref of [tag, nextRef]) {
     const target = ref === tag ? tag + ":" + tag : nextRef;
     execFileSync("git", ["fetch", "--no-tags", repo + ".git", target], { stdio: "inherit" });
 }
+
+const tagCommit = execFileSync("git", ["rev-parse", tag + "^{commit}"], {
+    encoding: "utf8",
+}).trim();
+if (tagCommit !== releaseRef)
+    throw Error("Release tag " + stable + " does not match versions.json");

@@ -15,9 +15,10 @@ import xml.etree.ElementTree as ET
 
 
 WEBSITE = Path(__file__).resolve().parents[1]
+VERSIONS = json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))
 OUTPUT = WEBSITE / "src/data/samples.json"
-STABLE = "2.4.0"
-NEXT = "0ef323559b2a89351eee2abadfde0d6f7b04f76c"
+STABLE = VERSIONS["stable"]["version"]
+NEXT = VERSIONS["next"]["commit"]
 BLOB = "https://github.com/TinkerNorth/parchment/blob"
 APP = "sample/src/main"
 PRESET = "playground/Preset"

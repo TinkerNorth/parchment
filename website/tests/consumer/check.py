@@ -5,6 +5,7 @@
 
 import argparse
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -15,15 +16,29 @@ from textwrap import indent
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+WEBSITE = HERE.parents[1]
 ROOT = HERE.parents[2]
-CONTENT = HERE.parents[1] / "src/content"
-GUIDES = CONTENT / "stable"
-NEXT_GUIDES = CONTENT / "next"
+TUTORIALS = WEBSITE / "scripts/tutorial.mjs"
+PREVIEW_REPO_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
 
 
-def blocks(page, language, directory=GUIDES):
-    source = (directory / f"{page}.md").read_text(encoding="utf-8")
-    return re.findall(rf"^```{language}\n(.*?)\n```$", source, re.M | re.S)
+def load_manifest():
+    return json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))
+
+
+def tutorial(track, page):
+    output = subprocess.check_output(["node", str(TUTORIALS), track, page], encoding="utf-8")
+    if not output.strip():
+        raise ValueError(f"Empty tutorial output for {track}/{page}")
+    return output
+
+
+def blocks_from(source, language):
+    return re.findall(rf"^```{re.escape(language)}\n(.*?)\n```$", source, re.M | re.S)
+
+
+def blocks(page, language, track="stable"):
+    return blocks_from(tutorial(track, page), language)
 
 
 def put(file, content):
@@ -31,8 +46,12 @@ def put(file, content):
     file.write_text(content + "\n", encoding="utf-8")
 
 
-def aar_needs_annotation_stubs(repository, version):
-    aar = repository / "mobi/parchment/parchment" / version / f"parchment-{version}.aar"
+def aar_needs_annotation_stubs(repository, version, artifacts=None):
+    if artifacts is None:
+        artifacts = load_manifest()["artifacts"]
+    group_path = Path(*artifacts["group"].split("."))
+    core = artifacts["core"]
+    aar = repository / group_path / core / version / f"{core}-{version}.aar"
     if not aar.is_file():
         return False
     with zipfile.ZipFile(aar) as bundle:
@@ -52,29 +71,74 @@ def aar_needs_annotation_stubs(repository, version):
         )
 
 
-def project(root, repository, preview=False):
+def configure_preview(app, bridge, preview_guide, repository, manifest):
+    artifacts = manifest["artifacts"]
+    group = artifacts["group"]
+    core_coord = f"{group}:{artifacts['core']}"
+    bridge_coord = f"{group}:{artifacts['bridge']}"
+    preview_blocks = blocks_from(preview_guide, "kotlin")
+    if len(preview_blocks) < 2:
+        raise ValueError("Expected settings and dependency Kotlin blocks in next/start.md")
+    preview_settings, preview_app = preview_blocks[0], preview_blocks[1]
+    if PREVIEW_REPO_PLACEHOLDER not in preview_settings:
+        raise ValueError(
+            f"Expected local repository URI placeholder {PREVIEW_REPO_PLACEHOLDER} in next/start.md settings block"
+        )
+    repo_uri = repository.resolve(strict=True).as_uri()
+    configured_settings = preview_settings.replace(PREVIEW_REPO_PLACEHOLDER, repo_uri, 1)
+
+    core_pattern = re.compile(rf'implementation\("({re.escape(core_coord)}:[^"]+)"\)')
+    core_match = core_pattern.search(preview_app)
+    if not core_match:
+        raise ValueError(f"Missing preview core dependency for {core_coord} in next/start.md")
+    preview_core = core_match[1]
+    version = preview_core.rsplit(":", 1)[1]
+    expected_local = manifest["next"]["localVersion"]
+    if version != expected_local:
+        raise ValueError(
+            f"Preview core dependency version {version} does not match versions.json {expected_local}"
+        )
+
+    bridge_pattern = re.compile(rf"`({re.escape(bridge_coord)}:{re.escape(version)})`")
+    bridge_match = bridge_pattern.search(preview_guide)
+    if not bridge_match:
+        raise ValueError(f"Missing preview bridge coordinate {bridge_coord}:{version} in next/start.md")
+    preview_bridge = bridge_match[1]
+
+    if "\ndependencies {" not in app:
+        raise ValueError("Expected dependencies block in stable/start.md")
+    android, _ = app.split("\ndependencies {", 1)
+    updated_app = android + "\n" + preview_app
+
+    updated_bridge, bridge_count = re.subn(rf'{re.escape(bridge_coord)}:[^"]+', preview_bridge, bridge)
+    if bridge_count != 1:
+        raise ValueError(f"Expected one {bridge_coord} dependency in stable/bridge.md, updated {bridge_count}")
+    return configured_settings, updated_app, updated_bridge
+
+
+def project(root, repository=None, preview=False):
+    manifest = load_manifest()
     settings, app, _ = blocks("start", "kotlin")
     bridge, _ = blocks("bridge", "kotlin")
     needs_annotation_stubs = not preview
     if preview:
-        track = (NEXT_GUIDES / "start.md").read_text(encoding="utf-8")
-        preview_core = re.search(r'implementation\("(mobi\.parchment:parchment:[^"]+)"\)', track)[1]
-        version = preview_core.rsplit(":", 1)[1]
-        app = re.sub(r'mobi\.parchment:parchment:[^"]+', preview_core, app)
-        bridge = re.sub(
-            r'mobi\.parchment:parchment-recyclerview:[^"]+',
-            f"mobi.parchment:parchment-recyclerview:{version}",
-            bridge,
+        if repository is None:
+            raise ValueError("--preview requires --repository")
+        settings, app, bridge = configure_preview(
+            app, bridge, tutorial("next", "start"), repository, manifest
         )
         # Pinned pre-hygiene preview AARs (0ef32355) still expose compileOnly @RequiresApi and
         # ViewportObservers.Source (@RestrictTo(Scope.LIBRARY_GROUP)) on AbstractAdapterView;
         # post-hygiene AARs remove both and need no annotation stubs on the consumer classpath.
-        needs_annotation_stubs = aar_needs_annotation_stubs(repository, version)
-    if repository:
+        needs_annotation_stubs = aar_needs_annotation_stubs(
+            repository, manifest["next"]["localVersion"], manifest["artifacts"]
+        )
+    elif repository:
+        group = manifest["artifacts"]["group"]
         local = (
             'maven { url = uri("'
             + repository.resolve(strict=True).as_uri()
-            + '"); content { includeGroup("mobi.parchment") } }'
+            + f'"); content {{ includeGroup("{group}") }} }}'
         )
         settings = settings.replace("repositories {", "repositories {\n        " + local, 1)
     put(root / "settings.gradle.kts", f"""pluginManagement {{
@@ -166,15 +230,15 @@ def motion_examples(root, preview):
     tests = app / "test/java/com/example/coast"
     shutil.copy(HERE / "MotionTest.kt", tests)
     if preview:
-        next_tile, next_grid, next_pattern = blocks("grid", "xml", NEXT_GUIDES)
+        next_tile, next_grid, next_pattern = blocks("grid", "xml", track="next")
         for name, layout in (
             ("next_place", next_tile),
             ("next_coast_grid", next_grid),
             ("next_coast_pattern", next_pattern),
         ):
             put(app / f"main/res/layout/{name}.xml", layout)
-        next_grid_kt, next_pattern_kt = blocks("grid", "kotlin", NEXT_GUIDES)
-        next_grid_java, next_pattern_java = blocks("grid", "java", NEXT_GUIDES)
+        next_grid_kt, next_pattern_kt = blocks("grid", "kotlin", track="next")
+        next_grid_java, next_pattern_java = blocks("grid", "java", track="next")
         grid_layouts = (("coast_grid", "next_coast_grid"), ("place", "next_place"))
         pattern_layouts = (("coast_pattern", "next_coast_pattern"), ("place", "next_place"))
         put(package / "NextGridActivity.kt", rewrite_next_grid_layouts(next_grid_kt, grid_layouts))

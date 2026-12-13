@@ -1,29 +1,46 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { nextRef, previewVersion } from "../../src/lib/paths.mjs";
+import { tutorial } from "../../scripts/tutorial.mjs";
+import { localVersion, nextRef, sampleCheckout } from "../../src/lib/paths.mjs";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
-const setup = readFileSync(new URL("../../src/content/next/start.md", import.meta.url), "utf8");
-const version = setup.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
-if (!version || version !== previewVersion || !setup.includes("git checkout --detach " + nextRef))
-    throw Error("Check the preview version and checkout commands in the setup guide");
-const offline = process.argv.includes("--offline") ? ["--offline"] : [];
-const directory = mkdtempSync(join(tmpdir(), "parchment-preview-"));
-const branch = join(directory, "source");
-const repository = join(directory, "dev-maven");
-const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" };
-const run = (cwd, command, ...args) =>
-    execFileSync(command, args, { cwd, env, stdio: "inherit" });
+export function gradleInvocation(platform, args, env = process.env) {
+    if (platform === "win32") {
+        return {
+            command: env.ComSpec || "cmd.exe",
+            args: ["/d", "/s", "/c", "gradlew.bat", ...args],
+        };
+    }
+    return { command: "./gradlew", args };
+}
 
-try {
-    run(root, "git", "worktree", "add", "--detach", branch, nextRef);
+export function pythonCommand(platform, env = process.env) {
+    return env.PYTHON || (platform === "win32" ? "python" : "python3");
+}
+
+function main() {
+    const root = fileURLToPath(new URL("../../../", import.meta.url));
+    const setup = tutorial("next", "start");
+    const version = setup.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
+    if (version !== localVersion || !setup.includes(sampleCheckout(true))) {
+        throw Error("Check the preview version and checkout commands in the setup guide");
+    }
+    const offline = process.argv.includes("--offline") ? ["--offline"] : [];
+    const directory = mkdtempSync(join(tmpdir(), "parchment-preview-"));
+    const source = join(directory, "source");
+    const archive = join(directory, "source.tar");
+    const repository = join(directory, "dev-maven");
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" };
+    const run = (cwd, command, ...args) =>
+        execFileSync(command, args, { cwd, env, stdio: "inherit" });
+
     try {
-        run(
-            branch,
-            process.platform === "win32" ? "gradlew.bat" : "./gradlew",
+        mkdirSync(source, { recursive: true });
+        run(root, "git", "archive", "--format=tar", "--output", archive, nextRef);
+        run(root, "tar", "-xf", archive, "-C", source);
+        const gradle = gradleInvocation(process.platform, [
             "--no-daemon",
             ...offline,
             "--max-workers=2",
@@ -31,10 +48,11 @@ try {
             "-Dmaven.repo.local=" + repository,
             ":library:publishToMavenLocal",
             ":recyclerview:publishToMavenLocal",
-        );
+        ]);
+        run(source, gradle.command, ...gradle.args);
         run(
             root,
-            "python3",
+            pythonCommand(process.platform),
             "-B",
             "website/tests/consumer/check.py",
             "--preview",
@@ -43,8 +61,13 @@ try {
             ...offline,
         );
     } finally {
-        run(root, "git", "worktree", "remove", branch);
+        rmSync(directory, { recursive: true, force: true });
     }
-} finally {
-    rmSync(directory, { recursive: true, force: true });
+}
+
+if (
+    process.argv[1] &&
+    realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
+    main();
 }

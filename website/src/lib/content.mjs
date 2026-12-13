@@ -1,8 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import MarkdownIt from "markdown-it";
+import {
+    extractAdaptiveSection,
+    extractChangelogSection,
+    guideGroups as groups,
+    headingKey as heading,
+    rewriteNextBridge,
+} from "./guides.mjs";
 import { demos, motionGuide } from "./motion.mjs";
-import { repo, stable, nextRef, slug, to } from "./paths.mjs";
+import { repo, stable, nextRef, slug, to, trackName } from "./paths.mjs";
+import { renderTutorial } from "./tutorials.mjs";
 
 const read = (name) => readFileSync("src/" + name, "utf8");
 const types = JSON.parse(read("data/api.json"));
@@ -10,12 +18,6 @@ const examples = JSON.parse(read("data/samples.json"));
 const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" });
 const md = new MarkdownIt({ html: false });
 const escape = md.utils.escapeHtml;
-const heading = (value) =>
-    value
-        .trim()
-        .toLowerCase()
-        .replace(/[^\w -]/g, "")
-        .replaceAll(" ", "-");
 const textOf = (raw) =>
     raw
         .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -140,72 +142,6 @@ const topicNames = {
     "the-inherited-adapterview-surface": "Inherited AdapterView methods",
     "serving-sample-artwork-over-usb": "Serve artwork over USB",
 };
-const groups = [
-    [
-        "Layouts",
-        [
-            "xml",
-            "sizing",
-            "dividers",
-            "java",
-            "adaptive",
-            "restarting-a-mosaic-at-chapter-boundaries",
-            "masonry-photo-grids",
-            "justified-photo-rows",
-            "masked-photo-carousels",
-            "paired-parallax",
-            "androidx-foreground",
-        ],
-    ],
-    [
-        "Sections and shelves",
-        [
-            "different-layouts-in-one-collection",
-            "switch-layouts-while-reading",
-            "pin-a-section-heading",
-            "give-a-chapter-a-header-footer-and-background",
-            "navigate-by-accessibility-heading",
-            "remember-an-independently-scrolling-shelf",
-        ],
-    ],
-    [
-        "Scrolling",
-        [
-            "mouse-trackpad-and-rotary-scrolling",
-            "finite-edges-and-fling-friction",
-            "scrolling-programmatically",
-            "completion-for-an-animated-request",
-            "pixel-movement-and-exact-offsets",
-            "scrub-to-a-named-chapter",
-            "seeking-an-item-by-id",
-            "scroll-listener",
-            "current-target-and-settled-items",
-            "snapping",
-            "paging",
-            "fragment-pages-and-tabs",
-            "paging-through-adapter-cells",
-            "reverse-order-and-start-at-the-end",
-            "horizontal-reading-direction",
-            "align-a-keyboard-focused-shelf-control",
-            "long-screenshots",
-        ],
-    ],
-    [
-        "Data and interaction",
-        [
-            "check-multiple-rows",
-            "adapter-updates-and-reuse",
-            "row-resources",
-            "tile-visibility-and-dwell",
-            "upcoming-media",
-            "independent-viewport-observers",
-            "loading-an-empty-result-and-retry",
-            "lists-with-known-variable-row-sizes",
-        ],
-    ],
-    ["Reference", ["the-inherited-adapterview-surface", "xml-attributes"]],
-    ["Sample app", ["exploring-the-sample-app", "serving-sample-artwork-over-usb"]],
-];
 const links = {
     start: ["ListView", "Linear list"],
     grid: ["GridView", "Column grid"],
@@ -322,14 +258,11 @@ function guides(next, ref) {
         const [h, ...rest] = (
             file
                 ? source(ref, file)
-                : read("content/" + (next ? "next" : "stable") + "/" + id + ".md")
+                : renderTutorial(read("content/" + (next ? "next" : "stable") + "/" + id + ".md"))
         ).split("\n");
         let body = rest.join("\n");
         if (next && id === "bridge") {
-            body = body.replace(
-                /To try both Maven artifacts locally,[^]+?same version as the core artifact\./,
-                "To use the AndroidX bridge in another project, [stage an isolated local build](/next/guides/start/#test-a-feature-from-your-own-app).",
-            );
+            body = rewriteNextBridge(body);
         }
         put(id, h.replace(/^# /, ""), group, body, file);
     }
@@ -342,7 +275,7 @@ function guides(next, ref) {
             "adaptive",
             "Build an adaptive grid",
             "Layouts",
-            usage.split("**Adaptive grids.**")[1].split("\n**")[0],
+            extractAdaptiveSection(usage),
             file,
             "#xml-attributes",
         );
@@ -455,11 +388,11 @@ function pagesFor(key) {
             }),
         );
     }
-    const sections = source(nextRef, "CHANGELOG.md").split(/^## /m);
-    const notes = sections.find((s) => s.startsWith(next ? "[Unreleased]" : "[" + stable + "]"));
+    const changelog = source(nextRef, "CHANGELOG.md");
+    const notes = extractChangelogSection(changelog, next);
     pages.push(
         page("releases", "", next ? "Upcoming changes" : "Parchment " + stable, {
-            ...render(notes.slice(notes.indexOf("\n")), "CHANGELOG.md", ref),
+            ...render(notes, "CHANGELOG.md", ref),
         }),
     );
     return pages;
@@ -496,4 +429,4 @@ export const summaryFor = (p) =>
     }[p.kind] ||
     "Use Parchment to add snapping lists, fixed grids, mosaics and paired scrolling to an Android app.";
 export const descriptionFor = (p) =>
-    trimDescription((p.next ? "Parchment Next preview. " : "") + summaryFor(p));
+    trimDescription((p.next ? `Parchment ${trackName(true)} preview. ` : "") + summaryFor(p));

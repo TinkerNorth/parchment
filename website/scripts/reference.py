@@ -14,11 +14,16 @@ from zipfile import ZipFile
 from reference_catalog import BRIDGE, CATALOG
 
 
-STABLE = "2.4.0"
-NEXT = "24e94f1634b218d91f24381ef8ee2d658b47c9bf"
-OUTPUT = Path(__file__).resolve().parents[1] / "src" / "data" / "api.json"
+WEBSITE = Path(__file__).resolve().parents[1]
+VERSIONS = json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))
+STABLE = VERSIONS["stable"]["version"]
+NEXT = VERSIONS["next"]["commit"]
+OUTPUT = WEBSITE / "src" / "data" / "api.json"
 BLOB = "https://github.com/TinkerNorth/parchment/blob"
-MODULES = (("library", "parchment"), ("recyclerview", "parchment-recyclerview"))
+MODULES = (
+    ("library", VERSIONS["artifacts"]["core"]),
+    ("recyclerview", VERSIONS["artifacts"]["bridge"]),
+)
 CLASS = re.compile(r"^public .*?\b(?:class|interface) ([^<\s]+)", re.MULTILINE)
 MEMBER = re.compile(
     r"^  ((?:public|protected) [^\n]+;)\n    descriptor: [^\n]+\n    flags: ([^\n]+)", re.MULTILINE

@@ -1,20 +1,122 @@
-"""Check the build version, release notes, and consumer installation examples."""
+"""Check the build version, release notes, documentation manifest, and consumer installation examples."""
 
 import argparse
+import json
+import os
 import re
+import subprocess
 from datetime import date
 from pathlib import Path
 
 
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+COORDINATE_PART = r"[A-Za-z0-9_.-]+"
 HEADING = re.compile(rf"## \[({VERSION})\] - (In preparation|\d{{4}}-\d{{2}}-\d{{2}})")
-DIRECT = re.compile(r'implementation\("mobi\.parchment:parchment:([^"]+)"\)')
-CATALOG = re.compile(r'parchment = \{ group = "mobi\.parchment", name = "parchment", version = "([^"]+)" \}')
+ARTIFACT_ID_ARG = re.compile(r'\bartifactId\s*=\s*"([^"]+)"')
+PUBLISHED_RELEASE = re.compile(rf"\bpublished ({VERSION}) release\b")
 
-SAMPLE_VERSION_ASSIGNMENT = re.compile(r'^\s*versionName[ \t]*=[ \t]*(.*)$', re.MULTILINE)
+SAMPLE_VERSION_ASSIGNMENT = re.compile(r"^\s*versionName[ \t]*=[ \t]*(.*)$", re.MULTILINE)
 SAMPLE_VERSION_PROPERTY = re.compile(
     r'providers\s*\.\s*gradleProperty\s*\(\s*"VERSION_NAME"\s*\)\s*\.\s*get\s*\(\s*\)\s*;?\s*'
 )
+
+
+def semver(version):
+    return tuple(map(int, version.split(".")))
+
+
+def strip_kotlin_comments(source):
+    out = []
+    i = 0
+    length = len(source)
+    block_depth = 0
+    in_string = False
+    while i < length:
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < length else ""
+        if block_depth:
+            if ch == "/" and nxt == "*":
+                block_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+        elif in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < length:
+                out.append(nxt)
+                i += 2
+            else:
+                if ch == '"':
+                    in_string = False
+                i += 1
+        elif ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and nxt == "/":
+            while i < length and source[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "*":
+            block_depth = 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def extract_coordinates_calls(source):
+    calls = []
+    for match in re.finditer(r"\bcoordinates\s*\(", source):
+        start = match.end()
+        depth = 1
+        in_string = False
+        i = start
+        while i < len(source) and depth > 0:
+            ch = source[i]
+            if in_string:
+                if ch == "\\" and i + 1 < len(source):
+                    i += 2
+                    continue
+                if ch == '"':
+                    in_string = False
+            elif ch == '"':
+                in_string = True
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    calls.append(source[start:i])
+                    break
+            i += 1
+    return calls
+
+
+def parse_property(properties, name):
+    values = [value.rstrip("\r") for value in re.findall(rf"^{re.escape(name)}=(.+)$", properties, re.MULTILINE)]
+    if len(values) != 1 or not re.fullmatch(COORDINATE_PART, values[0]):
+        raise ValueError(f"gradle.properties needs one valid {name}")
+    return values[0]
+
+
+def parse_artifacts(properties, recyclerview_build):
+    group = parse_property(properties, "GROUP")
+    core = parse_property(properties, "POM_ARTIFACT_ID")
+    uncommented = strip_kotlin_comments(recyclerview_build)
+    bridges = [
+        artifact_id
+        for call_args in extract_coordinates_calls(uncommented)
+        for artifact_id in ARTIFACT_ID_ARG.findall(call_args)
+    ]
+    if len(bridges) != 1 or not re.fullmatch(COORDINATE_PART, bridges[0]):
+        raise ValueError('recyclerview/build.gradle.kts needs one coordinates(artifactId = "...") declaration')
+    return {"group": group, "core": core, "bridge": bridges[0]}
 
 
 def check_sample_version(build_script):
@@ -23,8 +125,45 @@ def check_sample_version(build_script):
         raise ValueError("sample/build.gradle.kts must set versionName once from the VERSION_NAME Gradle property")
 
 
-def check_versions(properties, changelog, readme, tag=None):
-    versions = re.findall(r"^VERSION_NAME=(.*)$", properties, re.MULTILINE)
+def check_readme_coordinates(readme, recyclerview_readme, published, artifacts):
+    group = re.escape(artifacts["group"])
+    core = re.escape(artifacts["core"])
+    bridge = re.escape(artifacts["bridge"])
+    direct_core = re.compile(rf'implementation\("{group}:{core}:([^"]+)"\)')
+    catalog_core = re.compile(
+        rf'\b{core}\s*=\s*\{{\s*group\s*=\s*"{group}",\s*name\s*=\s*"{core}",\s*version\s*=\s*"([^"]+)"\s*\}}'
+    )
+    direct_bridge = re.compile(rf'implementation\("{group}:{bridge}:([^"]+)"\)')
+    catalog_bridge = re.compile(
+        rf'\b{bridge}\s*=\s*\{{\s*group\s*=\s*"{group}",\s*name\s*=\s*"{bridge}",\s*version\s*=\s*"([^"]+)"\s*\}}'
+    )
+    any_coordinate = re.compile(
+        rf"{group}:(?:{core}|{bridge}):([A-Za-z0-9][A-Za-z0-9._+-]*[A-Za-z0-9]|[A-Za-z0-9])"
+    )
+
+    for example in (direct_core, catalog_core, direct_bridge, catalog_bridge):
+        if example.findall(readme) != [published]:
+            raise ValueError(
+                f"README installation examples must each reference {published} once "
+                f"for {artifacts['core']} and {artifacts['bridge']}"
+            )
+    if PUBLISHED_RELEASE.findall(readme) != [published]:
+        raise ValueError(f"README must reference the published {published} release once")
+    if any(version != published for version in any_coordinate.findall(readme)):
+        raise ValueError(f"All README Maven coordinates must reference {published}")
+
+    if direct_bridge.findall(recyclerview_readme) != [published]:
+        raise ValueError(
+            f"recyclerview/README.md installation example must reference "
+            f"{artifacts['group']}:{artifacts['bridge']}:{published} once"
+        )
+    if any(version != published for version in any_coordinate.findall(recyclerview_readme)):
+        raise ValueError(f"All recyclerview/README.md Maven coordinates must reference {published}")
+
+
+def check_versions(properties, changelog, readme, recyclerview_build, recyclerview_readme, tag=None):
+    artifacts = parse_artifacts(properties, recyclerview_build)
+    versions = [value.rstrip("\r") for value in re.findall(r"^VERSION_NAME=(.*)$", properties, re.MULTILINE)]
     if len(versions) != 1 or not re.fullmatch(VERSION, versions[0]):
         raise ValueError("gradle.properties needs one X.Y.Z VERSION_NAME")
     build_version = versions[0]
@@ -45,17 +184,80 @@ def check_versions(properties, changelog, readme, tag=None):
                 raise ValueError(f"Invalid release date {heading[2]} for {heading[1]}") from error
     if headings[0][1] != build_version:
         raise ValueError("The newest CHANGELOG version must match VERSION_NAME")
-    numbers = [tuple(map(int, heading[1].split("."))) for heading in headings]
+    numbers = [semver(heading[1]) for heading in headings]
     if numbers != sorted(set(numbers), reverse=True):
         raise ValueError("CHANGELOG versions must be unique and newest first")
     if any(heading[2] == "In preparation" for heading in headings[1:]):
         raise ValueError("Only the newest CHANGELOG version may be in preparation")
-    published = next((heading[1] for heading in headings if heading[2] != "In preparation"), None)
-    if published is None:
+    published_heading = next((heading for heading in headings if heading[2] != "In preparation"), None)
+    if published_heading is None:
         raise ValueError("The installation guide needs a published version")
-    for example in (DIRECT, CATALOG):
-        if example.findall(readme) != [published]:
-            raise ValueError(f"README installation examples must each reference {published} once")
+    published, release_date = published_heading[1], published_heading[2]
+    check_readme_coordinates(readme, recyclerview_readme, published, artifacts)
+    return published, release_date, artifacts
+
+
+def resolve_tag_commit(root, version):
+    if not (root / ".git").exists():
+        return None
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{version}^{{commit}}"],
+        cwd=root,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    commit = result.stdout.strip()
+    return commit or None
+
+
+def check_documentation(manifest, release, catalogs, artifacts, tag_commit=None):
+    stable = manifest["stable"]
+    preview = manifest["next"]
+    if (stable["version"], stable["published"]) != release:
+        raise ValueError("The stable documentation version and publication date must match CHANGELOG")
+    if manifest["artifacts"] != artifacts:
+        raise ValueError(
+            "Check website/versions.json artifacts against gradle.properties and recyclerview/build.gradle.kts coordinates"
+        )
+    if not isinstance(stable.get("label"), str) or not stable["label"].strip():
+        raise ValueError("website/versions.json stable.label must be a non-empty string")
+    if not isinstance(preview.get("label"), str) or not preview["label"].strip():
+        raise ValueError("website/versions.json next.label must be a non-empty string")
+    if not isinstance(preview.get("status"), str) or not preview["status"].strip():
+        raise ValueError("website/versions.json next.status must be a non-empty string")
+    local_match = re.fullmatch(rf"({VERSION})-local", preview["localVersion"])
+    if not local_match:
+        raise ValueError("The Next dependency version must use X.Y.Z-local")
+    if semver(local_match[1]) <= semver(stable["version"]):
+        raise ValueError(
+            f"The Next dependency version {preview['localVersion']} must be strictly greater than stable {stable['version']}"
+        )
+    for track in (stable, preview):
+        if not re.fullmatch(r"[0-9a-f]{40}", track["commit"]) or track["commit"] == "0" * 40:
+            raise ValueError("Use a full Git commit for each documentation track")
+    if tag_commit is not None and tag_commit != stable["commit"]:
+        raise ValueError(
+            f"Git tag {stable['version']} resolves to {tag_commit}, "
+            f"not website/versions.json stable.commit {stable['commit']}"
+        )
+    for catalog in catalogs:
+        for channel, ref in (("stable", stable["version"]), ("next", preview["commit"])):
+            base = f"https://github.com/TinkerNorth/parchment/blob/{ref}/"
+            if not catalog[channel] or not all(row["source"].startswith(base) for row in catalog[channel]):
+                raise ValueError(f"Regenerate the {channel} API and sample catalogs for {ref}")
+
+
+def check_website(root, release, artifacts):
+    site = root / "website"
+    manifest = json.loads((site / "versions.json").read_text(encoding="utf-8"))
+    data = site / "src/data"
+    catalogs = [json.loads((data / name).read_text(encoding="utf-8")) for name in ("api.json", "samples.json")]
+    tag_commit = resolve_tag_commit(root, manifest["stable"]["version"])
+    check_documentation(manifest, release, catalogs, artifacts, tag_commit=tag_commit)
 
 
 if __name__ == "__main__":
@@ -63,12 +265,15 @@ if __name__ == "__main__":
     parser.add_argument("tag", nargs="?")
     root = Path(__file__).resolve().parents[1]
     try:
-        check_versions(
+        published, release_date, artifacts = check_versions(
             (root / "gradle.properties").read_text(encoding="utf-8"),
             (root / "CHANGELOG.md").read_text(encoding="utf-8"),
             (root / "README.md").read_text(encoding="utf-8"),
+            (root / "recyclerview/build.gradle.kts").read_text(encoding="utf-8"),
+            (root / "recyclerview/README.md").read_text(encoding="utf-8"),
             parser.parse_args().tag,
         )
         check_sample_version((root / "sample/build.gradle.kts").read_text(encoding="utf-8"))
-    except ValueError as error:
+        check_website(root, (published, release_date), artifacts)
+    except (ValueError, TypeError, KeyError, OSError) as error:
         parser.exit(1, f"{error}\n")

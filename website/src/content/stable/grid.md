@@ -1,6 +1,6 @@
 # Choose a grid for your collection
 
-Show the same eight places in three columns, then give the first place a larger tile. Both examples use Parchment 2.4.0 and Android’s `ArrayAdapter`. Start with the [first list](/guides/start/) if you still need the dependency or a working activity.
+Show the same eight places in three columns, then give the first place a larger tile. Both examples use Parchment {{stable}} and Android’s `ArrayAdapter`. Start with the [first list](/guides/start/) if you still need the dependency or a working activity.
 
 | Desired result                                                    | View                                   | What you provide                           |
 | ----------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
@@ -66,7 +66,7 @@ Run the screen. The first row reads **Arch**, **Bay**, **Cove**. The last row co
 
 Set `p:parchment_orientation="horizontal"` and `p:parchment_numberOfViewsPerCell="2"`. Now a cell is a column. **Arch** sits above **Bay**, and **Cove** starts the next column. The same eight names fill four columns.
 
-In 2.4.0 the count stays fixed when the window changes size. To choose different counts for phones and wider windows, reference `@integer/places_per_row` from `parchment_numberOfViewsPerCell`. Define that integer in `res/values/integers.xml` and override it in `res/values-w600dp/integers.xml`. Android selects the matching resource when the layout is inflated.
+In {{stable}} the count stays fixed when the window changes size. To choose different counts for phones and wider windows, reference `@integer/places_per_row` from `parchment_numberOfViewsPerCell`. Define that integer in `res/values/integers.xml` and override it in `res/values-w600dp/integers.xml`. Android selects the matching resource when the layout is inflated.
 
 ## Give the first place a larger tile
 
