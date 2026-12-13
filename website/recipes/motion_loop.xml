@@ -1,0 +1,9 @@
+<mobi.parchment.widget.adapterview.listview.ListView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/prints"
+    android:layout_width="match_parent"
+    android:layout_height="288dp"
+    p:parchment_orientation="horizontal"
+    p:parchment_cellSpacing="8dp"
+    p:parchment_isCircularScroll="true" />

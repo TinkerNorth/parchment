@@ -1,7 +1,9 @@
 ---
 import Icon from "./Icon.astro";
 import { memberAnchor } from "../lib/members.mjs";
+import { pairedSourcesFor } from "../lib/recipes.mjs";
 import "../styles/showcase.css";
+import Recipe from "./Recipe.astro";
 import Resize from "./Resize.astro";
 import { pages, titleFor, descriptionFor } from "../lib/content.mjs";
 import { to, slug, repo, stable } from "../lib/paths.mjs";
@@ -23,6 +25,7 @@ const groupLinks = groups.map((group) => ({
     items: index.filter((q) => q.group === group),
 }));
 const source = p.source;
+const pairedSources = kind === "samples" && !demo ? pairedSourcesFor(id, p.ref) : [];
 const others =
     kind === "guides" && id ? index.slice(index.indexOf(p) + 1, index.indexOf(p) + 2) : [];
 ---
@@ -251,6 +254,11 @@ const others =
                                 {next && "You can also search for this title in the gallery."}
                             </p>
                             <div class="related">
+                                {demo && (
+                                    <a href="#build">
+                                        Build this effect <Icon name="down" />
+                                    </a>
+                                )}
                                 <a href={source}>
                                     Open the code <Icon name="jump" />
                                 </a>
@@ -297,6 +305,19 @@ const others =
                                 </a>
                             </figcaption>
                         </figure>
+                    )}
+                    {demo && <Recipe demo={demo} page={p} />}
+                    {pairedSources.length > 0 && (
+                        <>
+                            <h2>How the Android sample pairs its views</h2>
+                            <ul>
+                                {pairedSources.map(({ name, href, note }) => (
+                                    <li>
+                                        <a href={href}>{name}</a> · {note}
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
                     )}
                     <h2>Run this sample</h2>
                     <p>

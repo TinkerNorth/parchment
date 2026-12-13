@@ -31,7 +31,14 @@ The output tests check links, fragments, search coverage, version boundaries, ca
 
 To review a pull request without a local build, download the `documentation-preview` artifact from its documentation workflow within seven days. Extract the zip, then serve the directory containing `index.html` with a local static server that supports HTTP byte ranges. For example, from this project’s website directory run `./node_modules/.bin/vite preview --host 127.0.0.1 --outDir /absolute/path/to/extracted-preview --port 4391`. Visit [the local preview](http://127.0.0.1:4391/).
 
-For the Android examples, use JDK 21 and an Android SDK with platform 37. Set `ANDROID_HOME` and run `python3 tests/consumer/check.py`. It extracts Kotlin, Java, Gradle and XML from the stable guides, assembles two temporary Android apps against published artifacts and exercises them with Robolectric. The test project is independent of the library modules in this checkout.
+For the Android examples, set `ANDROID_HOME` to an SDK with platform 37 and use JDK 21. Run both checks from `website/` after `npm run sources`.
+
+```sh
+python3 -B tests/consumer/check.py
+node tests/consumer/preview.mjs
+```
+
+The first check builds against the published Maven Central artifacts (`2.4.0`). The second stages both preview artifacts from the pinned revision into a temporary Maven repository and verifies all ten motion recipes plus the Next grid guide’s XML, Kotlin, and Java examples. Both checks compile every Java source with `-Xlint:all -Werror` and every Kotlin source with `allWarningsAsErrors = true` (adding `compileOnly(libs.androidx.annotation)` only when the target AAR still exposes `@RequiresApi` or `ViewportObservers.Source` on `AbstractAdapterView`, as in immutable `2.4.0` or pinned `0ef32355`, and omitting it automatically for post-hygiene AARs). The Robolectric suites exercise real runtime scrolling, snapping, paging, parallax, carousel masking, edge effects, and pinned-header behavior. Use `--offline` only when the required artifacts are cached.
 
 ## Update the content
 

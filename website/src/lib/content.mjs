@@ -219,7 +219,7 @@ function guides(next, ref) {
     else for (const key of ["start", "grid", "bridge", "adapters"]) full(key, "Add to your app");
     const file = "docs/USAGE.md";
     const usage = source(ref, file);
-    if (next)
+    if (next) {
         put(
             "adaptive",
             "Build an adaptive grid",
@@ -228,6 +228,8 @@ function guides(next, ref) {
             file,
             "#xml-attributes",
         );
+        full("grid", "Layouts");
+    }
     const headings = [...usage.matchAll(/^#{2,4} (.+)$/gm)];
     headings.forEach(({ index, 0: mark, 1: text }, i) => {
         const key = heading(text),

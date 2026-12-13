@@ -114,7 +114,14 @@ const number = (n) => String(n).padStart(2, "0");
                             <h3>{demo.title}</h3>
                             <p>{demo.description}</p>
                             <div class="film-links">
-                                <a href={to(prefix + "guides/" + motionGuide(demo, next) + "/")}>
+                                <a
+                                    href={to(
+                                        prefix +
+                                            "guides/" +
+                                            motionGuide(demo, Boolean(prefix)) +
+                                            "/",
+                                    )}
+                                >
                                     Read the guide <Icon name="arrow" />
                                 </a>
                                 <a href={to(prefix + "samples/" + demo.sample + "/")}>

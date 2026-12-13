@@ -1,0 +1,8 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="176dp"
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:background="#D8EEE6"
+    android:textColor="#123D39"
+    android:textSize="18sp"
+    android:padding="16dp" />

@@ -1,0 +1,123 @@
+---
+import { previewVersion, stable, to } from "../lib/paths.mjs";
+import { recipeFor } from "../lib/recipes.mjs";
+const { demo, page } = Astro.props;
+const recipe = recipeFor(demo.id, page.id, page.ref, page.next);
+const coordinate = "mobi.parchment:parchment:" + (page.next ? previewVersion : stable);
+---
+
+<section class="prose recipe" id="build" aria-labelledby="build-title">
+    <h2 id="build-title">Build this effect</h2>
+    <p>{recipe.intro}</p>
+    <dl class="recipe-meta">
+        <div>
+            <dt>Prerequisites</dt>
+            <dd>
+                Android Views app, <code>minSdk 21</code>, <code>compileSdk 37</code>, zero runtime
+                dependencies.
+            </dd>
+        </div>
+        <div>
+            <dt>Dependency</dt>
+            <dd>
+                <code>{coordinate}</code> (
+                {page.next ? "staged locally from source preview" : "Maven Central"}).{" "}
+                <a href={to(page.prefix + "guides/start/")}>
+                    {page.next ? "Stage the preview dependency" : "Install Parchment"}
+                </a>{" "}
+                in an Android Views app.
+            </dd>
+        </div>
+        <div>
+            <dt>Implementing APIs</dt>
+            <dd>
+                {recipe.apis.map((type, i) => (
+                    <>
+                        {i > 0 && ", "}
+                        <a href={to(page.prefix + "api/" + type + "/")}>
+                            <code>{type}</code>
+                        </a>
+                    </>
+                ))}
+                {" · "}
+                {recipe.highlights.map((item, i) => (
+                    <>
+                        {i > 0 && ", "}
+                        <code>{item}</code>
+                    </>
+                ))}
+            </dd>
+        </div>
+    </dl>
+    <p>
+        These files use text so you can try the layout without downloading artwork. Save the XML
+        files in <code>res/layout</code>. Choose the Kotlin or Java activity, change its package to
+        your app’s namespace, and register it in your manifest or use it in place of your launcher
+        activity.
+    </p>
+    {recipe.files.map(({ name, code }) => (
+        <details>
+            <summary>{name}</summary>
+            <div class="block">
+                <div>
+                    <span>{name}</span>
+                    <button type="button" class="copy" hidden>
+                        Copy
+                    </button>
+                </div>
+                <pre tabindex="0"><code>{code}</code></pre>
+            </div>
+        </details>
+    ))}
+    <h3>Behavior, edge cases, and accessibility</h3>
+    <p>{recipe.check}</p>
+    {recipe.paired && (
+        <>
+            <h3>How the Android sample pairs its views</h3>
+            <ul>
+                {recipe.sources.map(({ name, href, note }) => (
+                    <li>
+                        <a href={href}>{name}</a> · {note}
+                    </li>
+                ))}
+            </ul>
+        </>
+    )}
+</section>
+<style>
+    .recipe-meta {
+        margin: 18px 0 22px;
+        padding: 14px 16px;
+        border: 1px solid var(--rule);
+        border-radius: 10px;
+        background: var(--sheet);
+    }
+    .recipe-meta > div {
+        margin-bottom: 10px;
+    }
+    .recipe-meta > div:last-child {
+        margin-bottom: 0;
+    }
+    .recipe-meta dt {
+        font-size: 12px;
+        font-family: var(--mono);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--key);
+        margin-bottom: 2px;
+    }
+    .recipe-meta dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+    .recipe details {
+        border-top: 1px solid var(--rule);
+        padding: 0.8rem 0;
+    }
+    .recipe summary {
+        color: var(--key);
+        font-weight: 600;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+</style>

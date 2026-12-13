@@ -1,0 +1,19 @@
+<mobi.parchment.widget.adapterview.ParallaxView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/gallery"
+    android:layout_width="match_parent"
+    android:layout_height="288dp">
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/prints"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        p:parchment_orientation="vertical" />
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/captions"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        p:parchment_orientation="vertical" />
+</mobi.parchment.widget.adapterview.ParallaxView>
