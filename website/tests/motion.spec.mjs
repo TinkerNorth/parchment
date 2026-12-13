@@ -1,6 +1,88 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { demos } from "../src/lib/motion.mjs";
+
+const expectedDemos = [
+    {
+        id: "depth",
+        label: "Parallax",
+        title: "One print, three depths",
+        sample: "tide-pool-descent",
+        stableGuide: "paired-parallax",
+        nextGuide: "paired-parallax",
+    },
+    {
+        id: "carousel",
+        label: "Carousel",
+        title: "A peek at the next print",
+        sample: "coastal-carousel",
+        nextGuide: "masked-photo-carousels",
+        preview: true,
+    },
+    {
+        id: "stretch",
+        label: "Edge stretch",
+        title: "Feel the end of the grid",
+        sample: "motion-and-edges",
+        nextGuide: "finite-edges-and-fling-friction",
+        preview: true,
+    },
+    {
+        id: "loop",
+        label: "Loop",
+        title: "A strip with no last stop",
+        sample: "circular-scroll",
+        stableGuide: "xml-attributes",
+        nextGuide: "snapping",
+    },
+    {
+        id: "parallax",
+        label: "Layers",
+        title: "Two tracks, one gesture",
+        sample: "headland-passage",
+        stableGuide: "paired-parallax",
+        nextGuide: "paired-parallax",
+    },
+    {
+        id: "mosaic",
+        label: "Mosaic",
+        title: "A changing rhythm of tiles",
+        sample: "pattern-grid",
+        stableGuide: "grid",
+        nextGuide: "grid",
+    },
+    {
+        id: "snap",
+        label: "Snap",
+        title: "Bring a card into focus",
+        sample: "center-snap",
+        stableGuide: "snapping",
+        nextGuide: "snapping",
+    },
+    {
+        id: "paging",
+        label: "Paging",
+        title: "One swipe, one print",
+        sample: "paging",
+        stableGuide: "paging",
+        nextGuide: "paging",
+    },
+    {
+        id: "pinned",
+        label: "Headers",
+        title: "Keep the chapter in sight",
+        sample: "pinned-gallery-titles",
+        nextGuide: "pin-a-section-heading",
+        preview: true,
+    },
+    {
+        id: "scenes",
+        label: "Scenes",
+        title: "Cut from scene to scene",
+        sample: "contact-sheets",
+        stableGuide: "paired-parallax",
+        nextGuide: "paired-parallax",
+    },
+];
 
 test("the selected demo plays, pauses off screen and remembers a manual pause", async ({
     page,
@@ -41,30 +123,56 @@ test("every demo decodes and links to a matching Android example and looping GIF
     page,
 }) => {
     await page.goto("/#motion");
-    for (const { id, label, title, preview, sample, guide } of demos) {
-        await page.getByRole("tab", { name: label, exact: true }).click();
+    await expect(page.getByRole("tab")).toHaveCount(expectedDemos.length);
+    let stableCount = 0;
+    for (const demo of expectedDemos) {
+        await page.getByRole("tab", { name: demo.label, exact: true }).click();
         const panel = page.getByRole("tabpanel");
-        const prefix = preview ? "/next/" : "/";
-        await expect(panel).toContainText(title);
+        const prefix = demo.preview ? "/next/" : "/";
+        const guide = demo.preview ? demo.nextGuide : demo.stableGuide;
+        if (!demo.preview) stableCount++;
+        await expect(panel).toContainText(demo.title);
         await expect(panel.getByText("Read the guide")).toHaveAttribute(
             "href",
             prefix + "guides/" + guide + "/",
         );
         await expect(panel.getByText("Android sample")).toHaveAttribute(
             "href",
-            prefix + "samples/" + sample + "/",
+            prefix + "samples/" + demo.sample + "/",
         );
         await expect(panel.getByText("Download GIF")).toHaveAttribute(
             "href",
-            "/gifs/" + id + ".gif",
+            "/gifs/" + demo.id + ".gif",
         );
         const film = page.locator("#film");
-        await expect(film).toHaveAttribute("src", "/motion/" + id + ".mp4");
+        await expect(film).toHaveAttribute("src", "/motion/" + demo.id + ".mp4");
         await expect.poll(() => film.evaluate((v) => v.videoWidth)).toBeGreaterThan(0);
     }
+    expect(stableCount).toBe(7);
     const download = page.waitForEvent("download");
     await page.getByText("Download GIF", { exact: false }).filter({ visible: true }).click();
     expect((await download).suggestedFilename()).toBe("parchment-scenes.gif");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/next/#motion");
+    await expect(page.getByRole("tab")).toHaveCount(expectedDemos.length);
+    for (const demo of expectedDemos) {
+        await page.getByRole("tab", { name: demo.label, exact: true }).click();
+        const panel = page.getByRole("tabpanel");
+        await expect(panel).toContainText(demo.title);
+        await expect(panel.getByText("Read the guide")).toHaveAttribute(
+            "href",
+            "/next/guides/" + demo.nextGuide + "/",
+        );
+        await expect(panel.getByText("Android sample")).toHaveAttribute(
+            "href",
+            "/next/samples/" + demo.sample + "/",
+        );
+        await expect(panel.getByText("Download GIF")).toHaveAttribute(
+            "href",
+            "/gifs/" + demo.id + ".gif",
+        );
+    }
 });
 
 test("reduced motion opts out of auto playback and keyboard navigation wraps", async ({ page }) => {
@@ -132,10 +240,10 @@ test("without scripts the native player and all GIF downloads remain usable", as
         await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
         expect(mediaRequests).toContain("/motion/depth.mp4");
 
-        await expect(page.locator(".reel a[download]")).toHaveCount(demos.length);
-        await expect(page.locator(".copy-link")).toHaveCount(demos.length);
+        await expect(page.locator(".reel a[download]")).toHaveCount(expectedDemos.length);
+        await expect(page.locator(".copy-link")).toHaveCount(expectedDemos.length);
         await expect(page.locator(".copy-link:visible")).toHaveCount(0);
-        await expect(page.locator(".manual-link")).toHaveCount(demos.length);
+        await expect(page.locator(".manual-link")).toHaveCount(expectedDemos.length);
         await expect(page.locator(".manual-link:visible")).toHaveCount(0);
         await page.goto("/samples/tide-pool-descent/");
         await expect(page.locator(".sample-film video[controls]")).toHaveAttribute(
@@ -724,7 +832,7 @@ test("no-script layout keeps thumbnails before the native player without overflo
         await page.goto("about:blank");
         await page.goto("/#motion");
         await expect(page.locator("#film[controls]")).toBeVisible();
-        await expect(page.locator(".reel a[download]")).toHaveCount(demos.length);
+        await expect(page.locator(".reel a[download]")).toHaveCount(expectedDemos.length);
         await expect(page.locator(".showcase noscript")).toBeVisible();
         const layout = await page.evaluate(() => {
             const reel = document.querySelector(".reel").getBoundingClientRect();

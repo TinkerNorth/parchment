@@ -661,3 +661,359 @@ test("Next grid guide is self-contained and paired parallax samples expose verif
         }
     }
 });
+
+test("no page leaks non-endnote Markdown links and all GitHub blob/tree links match Git object types", () => {
+    const typeCache = new Map();
+    const gitType = (ref, filePath) => {
+        const clean = filePath.replace(/\/$/, "");
+        const key = `${ref}:${clean}`;
+        if (!typeCache.has(key)) {
+            typeCache.set(
+                key,
+                execFileSync("git", ["cat-file", "-t", key], { encoding: "utf8" }).trim(),
+            );
+        }
+        return typeCache.get(key);
+    };
+
+    const anchorPattern = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+    const endnotePattern = /<div class="endnotes">([\s\S]*?)<\/div>/g;
+    const repoLinkPattern =
+        /^https:\/\/github\.com\/TinkerNorth\/parchment\/(blob|tree)\/([^/]+)\/([^?#]+)(?:[?#].*)?$/;
+    const markdownLinkPattern = /\/(?:blob|raw)\/[^/]+\/.*\.md([?#]|$)/i;
+    let checkedRepoLinks = 0;
+
+    for (const [path, page] of pages) {
+        if (path === "404.html") continue;
+        const isGuidePage = /^(next\/)?guides\/[^/]+\/$/.test(path);
+        const endnotes = [...page.html.matchAll(endnotePattern)];
+        assert.ok(
+            endnotes.length <= (isGuidePage ? 1 : 0),
+            `/${path} has ${endnotes.length} .endnotes block(s)`,
+        );
+        for (const [, block] of endnotes) {
+            const endnoteAnchors = [...block.matchAll(anchorPattern)];
+            assert.equal(endnoteAnchors.length, 1, `/${path} .endnotes must have 1 link`);
+            const endnoteLabel = endnoteAnchors[0][2]
+                .replace(/<[^>]+>/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+            assert.equal(
+                endnoteLabel,
+                "Original Markdown",
+                `/${path} .endnotes link must be Original Markdown`,
+            );
+        }
+
+        const bodyWithoutEndnotes = page.html.replace(endnotePattern, "");
+        for (const [, rawHref, rawLabel] of bodyWithoutEndnotes.matchAll(anchorPattern)) {
+            const href = unescapeAll(rawHref);
+            const label = rawLabel
+                .replace(/<[^>]+>/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+            assert.doesNotMatch(
+                href,
+                markdownLinkPattern,
+                `/${path} [${label}] must not link to GitHub Markdown: ${href}`,
+            );
+        }
+
+        for (const [, rawHref, rawLabel] of page.html.matchAll(anchorPattern)) {
+            const href = unescapeAll(rawHref);
+            const label = rawLabel
+                .replace(/<[^>]+>/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+            const match = href.match(repoLinkPattern);
+            if (!match) continue;
+            checkedRepoLinks++;
+            const [, urlKind, ref, filePath] = match;
+            assert.equal(
+                gitType(ref, filePath),
+                urlKind,
+                `/${path} [${label}] uses /${urlKind}/ for Git ${gitType(ref, filePath)}: ${href}`,
+            );
+        }
+    }
+    assert.ok(checkedRepoLinks > 100, `Expected >100 repo links checked, got ${checkedRepoLinks}`);
+});
+
+test("every sample route links Read the guide before Open the code to an explicit task destination", () => {
+    const expected = {
+        // Stable (15 routes)
+        "samples/linear-list/": "start/",
+        "samples/column-grid/": "grid/",
+        "samples/pattern-grid/": "grid/",
+        "samples/paging/": "paging/",
+        "samples/center-snap/": "snapping/",
+        "samples/circular-scroll/": "xml-attributes/",
+        "samples/dividers/": "dividers/",
+        "samples/live-selection/": "xml-attributes/",
+        "samples/scroll-listener/": "scroll-listener/",
+        "samples/custom-setup/": "exploring-the-sample-app/",
+        "samples/tidal-atlas/": "paired-parallax/",
+        "samples/headland-passage/": "paired-parallax/",
+        "samples/collectors-notes/": "paired-parallax/",
+        "samples/contact-sheets/": "paired-parallax/",
+        "samples/tide-pool-descent/": "paired-parallax/",
+
+        // Next (45 routes)
+        "next/samples/configure-a-grid/": "adaptive/",
+        "next/samples/design-a-mosaic/": "grid/",
+        "next/samples/linear-list/": "xml/",
+        "next/samples/column-grid/": "grid/",
+        "next/samples/adaptive-grid/": "adaptive/",
+        "next/samples/featured-prints/": "xml-attributes/#per-item-spans",
+        "next/samples/pattern-grid/": "grid/",
+        "next/samples/masonry-prints/": "masonry-photo-grids/",
+        "next/samples/justified-prints/": "justified-photo-rows/",
+        "next/samples/coastal-carousel/": "masked-photo-carousels/",
+        "next/samples/dividers/": "dividers/",
+        "next/samples/custom-setup/": "exploring-the-sample-app/",
+        "next/samples/gallery-sections/": "different-layouts-in-one-collection/",
+        "next/samples/chapter-mosaics/": "scrub-to-a-named-chapter/",
+        "next/samples/pinned-gallery-titles/": "pin-a-section-heading/",
+        "next/samples/chapter-field-guide/": "give-a-chapter-a-header-footer-and-background/",
+        "next/samples/coastal-shelves/": "remember-an-independently-scrolling-shelf/",
+        "next/samples/paired-layout/": "paired-parallax/",
+        "next/samples/headland-passage/": "paired-parallax/",
+        "next/samples/collectors-notes/": "paired-parallax/",
+        "next/samples/contact-sheets/": "paired-parallax/",
+        "next/samples/tide-pool-descent/": "paired-parallax/",
+        "next/samples/shoreline-field-log/": "androidx-foreground/",
+        "next/samples/configure-paging/": "paging-through-adapter-cells/",
+        "next/samples/order-direction/": "horizontal-reading-direction/",
+        "next/samples/center-snap/": "snapping/",
+        "next/samples/paging/": "paging/",
+        "next/samples/circular-scroll/": "snapping/",
+        "next/samples/pixel-controls/": "pixel-movement-and-exact-offsets/",
+        "next/samples/scroll-listener/": "scroll-listener/",
+        "next/samples/motion-and-edges/": "finite-edges-and-fling-friction/",
+        "next/samples/configure-selection/": "xml-attributes/",
+        "next/samples/live-selection/": "xml-attributes/",
+        "next/samples/archive-prints/": "loading-an-empty-result-and-retry/#row-gestures",
+        "next/samples/editable-field-notes/": "update-data/#keep-editable-rows-by-field-id",
+        "next/samples/print-selection/": "check-multiple-rows/",
+        "next/samples/collection-load-states/": "loading-an-empty-result-and-retry/",
+        "next/samples/coastal-dispatches/": "update-data/#follow-a-message-feed",
+        "next/samples/row-recycling/": "row-resources/",
+        "next/samples/survey-index/": "update-data/#combining-adapters",
+        "next/samples/compose-shelves/": "compose/",
+        "next/samples/paging-and-placeholders/": "bridge/#page-remote-data-with-placeholders",
+        "next/samples/fragment-pages-and-tabs/": "fragment-pages-and-tabs/",
+        "next/samples/espresso-actions/": "testing/",
+        "next/samples/build-and-install/": "start/",
+    };
+
+    const actualSampleRoutes = [...pages.keys()]
+        .filter((path) => /^(next\/)?samples\/[^/]+\/$/.test(path))
+        .sort();
+    assert.deepEqual(
+        actualSampleRoutes,
+        Object.keys(expected).sort(),
+        "Expected sample route list must match all 60 built sample pages",
+    );
+    assert.equal(actualSampleRoutes.length, 60);
+
+    const codeGuideSources = {
+        "next/samples/compose-shelves/": {
+            file: "examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt",
+        },
+        "next/samples/paging-and-placeholders/": {
+            file: "recyclerview/src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java",
+        },
+        "next/samples/fragment-pages-and-tabs/": {
+            file: "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
+            symbol: /protected Parcelable onSaveInstanceState\(\)/,
+        },
+        "next/samples/espresso-actions/": {
+            file: "library/src/androidTest/java/mobi/parchment/testing/ParchmentActions.java",
+        },
+        "next/samples/build-and-install/": {
+            file: "sample/build.gradle.kts",
+        },
+    };
+
+    for (const [route, guide] of Object.entries(expected)) {
+        const { html } = pages.get(route);
+        const prefix = route.startsWith("next/") ? "next/" : "";
+        const ref = prefix ? nextRef : stable;
+        const relatedMatch = html.match(/<div class="related">([\s\S]*?)<\/div>/);
+        assert.ok(relatedMatch, `Missing .related links on /${route}`);
+        const related = relatedMatch[1];
+        const anchors = [...related.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(
+            (m) => ({
+                href: unescapeAll(m[1]),
+                label: m[2]
+                    .replace(/<[^>]+>/g, "")
+                    .replace(/\s+/g, " ")
+                    .trim(),
+                index: m.index,
+            }),
+        );
+        const guideLink = anchors.find((a) => a.label === "Read the guide");
+        const codeLink = anchors.find((a) => a.label === "Open the code");
+        assert.ok(guideLink, `Missing "Read the guide" link on /${route}`);
+        assert.ok(codeLink, `Missing "Open the code" link on /${route}`);
+        assert.equal(
+            guideLink.href,
+            site.pathname + prefix + "guides/" + guide,
+            `/${route} "Read the guide" href`,
+        );
+        assert.ok(
+            guideLink.index < codeLink.index,
+            `/${route} must render "Read the guide" before "Open the code"`,
+        );
+        assert.ok(
+            codeLink.href.startsWith(`${repo}/blob/${ref}/`),
+            `/${route} "Open the code" must pin ${ref}, got ${codeLink.href}`,
+        );
+        assert.doesNotMatch(
+            codeLink.href,
+            /\.md(#|$)/i,
+            `/${route} "Open the code" must target code, not Markdown: ${codeLink.href}`,
+        );
+        if (codeGuideSources[route]) {
+            const { file, symbol } = codeGuideSources[route];
+            const expectedBase = `${repo}/blob/${nextRef}/${file}`;
+            if (symbol) {
+                assert.ok(
+                    codeLink.href.startsWith(expectedBase + "#L"),
+                    `/${route} "Open the code" must anchor ${expectedBase}#L<line>, got ${codeLink.href}`,
+                );
+                const lineNumber = Number(codeLink.href.slice((expectedBase + "#L").length));
+                assert.ok(
+                    Number.isInteger(lineNumber) && lineNumber > 0,
+                    `Invalid line anchor in ${codeLink.href}`,
+                );
+                const lines = execFileSync("git", ["show", `${nextRef}:${file}`], {
+                    encoding: "utf8",
+                }).split("\n");
+                assert.ok(
+                    lineNumber <= lines.length,
+                    `Out-of-range #L${lineNumber} in ${nextRef}:${file}`,
+                );
+                assert.match(
+                    lines[lineNumber - 1],
+                    symbol,
+                    `${codeLink.href} pointed to "${lines[lineNumber - 1].trim()}" instead of ${symbol}`,
+                );
+            } else {
+                assert.equal(codeLink.href, expectedBase, `/${route} "Open the code" source path`);
+            }
+        }
+    }
+});
+
+test("every page has unique titles, clean non-code descriptions, and verified social card metadata", () => {
+    const socialCard = readFileSync(join(dist, "social-card.png"));
+    assert.deepEqual(
+        [...socialCard.subarray(0, 8)],
+        [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+        "social-card.png must have a valid PNG signature",
+    );
+    assert.equal(socialCard.toString("ascii", 12, 16), "IHDR");
+    assert.equal(socialCard.readUInt32BE(16), 1200, "social-card.png width must be 1200");
+    assert.equal(socialCard.readUInt32BE(20), 630, "social-card.png height must be 630");
+    assert.ok(socialCard.length > 10_000, "social-card.png must be a composed raster image");
+
+    const demoMeta = new Map([
+        ["tide-pool-descent", { id: "depth", title: "One print, three depths" }],
+        ["coastal-carousel", { id: "carousel", title: "A peek at the next print" }],
+        ["motion-and-edges", { id: "stretch", title: "Feel the end of the grid" }],
+        ["circular-scroll", { id: "loop", title: "A strip with no last stop" }],
+        ["headland-passage", { id: "parallax", title: "Two tracks, one gesture" }],
+        ["pattern-grid", { id: "mosaic", title: "A changing rhythm of tiles" }],
+        ["center-snap", { id: "snap", title: "Bring a card into focus" }],
+        ["paging", { id: "paging", title: "One swipe, one print" }],
+        ["pinned-gallery-titles", { id: "pinned", title: "Keep the chapter in sight" }],
+        ["contact-sheets", { id: "scenes", title: "Cut from scene to scene" }],
+    ]);
+
+    const metaOf = (page, attr, key) =>
+        page.elements.find((el) => el.name === "meta" && el.attrs[attr] === key)?.attrs.content;
+
+    const titles = new Set();
+    const descriptions = new Set();
+    let demoCardCount = 0;
+
+    for (const [path, page] of pages) {
+        if (path === "404.html") continue;
+        const title = unescapeAll(page.html.match(/<title>(.*?)<\/title>/s)?.[1] || "");
+        const description = metaOf(page, "name", "description") || "";
+        const ogTitle = metaOf(page, "property", "og:title") || "";
+        const ogDescription = metaOf(page, "property", "og:description") || "";
+        const ogUrl = metaOf(page, "property", "og:url") || "";
+        const ogType = metaOf(page, "property", "og:type") || "";
+        const ogImage = metaOf(page, "property", "og:image") || "";
+        const ogWidth = metaOf(page, "property", "og:image:width") || "";
+        const ogHeight = metaOf(page, "property", "og:image:height") || "";
+        const ogAlt = metaOf(page, "property", "og:image:alt") || "";
+        const twitterCard = metaOf(page, "name", "twitter:card") || "";
+
+        assert.ok(title && !titles.has(title), `Duplicate or missing title on /${path}: ${title}`);
+        titles.add(title);
+        assert.equal(ogTitle, title, `og:title mismatch on /${path}`);
+
+        assert.ok(
+            description && !descriptions.has(description),
+            `Duplicate or missing description on /${path}: ${description}`,
+        );
+        descriptions.add(description);
+        assert.equal(ogDescription, description, `og:description mismatch on /${path}`);
+        assert.ok(
+            description.length >= 30 && description.length <= 160,
+            `Description length ${description.length} out of bounds [30, 160] on /${path}: ${description}`,
+        );
+        assert.doesNotMatch(
+            description,
+            /<mobi\.|\bfinal ListView\b|^xml\s|^java\s|^kotlin\s|xmlns:android=/i,
+            `Code leaked into description on /${path}: ${description}`,
+        );
+        assert.match(
+            description,
+            /[.!?]$/,
+            `Description must end on a complete sentence without truncation on /${path}: ${description}`,
+        );
+
+        assert.equal(ogType, "website", `og:type on /${path}`);
+        assert.equal(ogUrl, new URL(path, site).href, `og:url on /${path}`);
+        assert.equal(twitterCard, "summary_large_image", `twitter:card on /${path}`);
+        assert.ok(ogAlt.length >= 15, `Missing or too-short og:image:alt on /${path}: ${ogAlt}`);
+
+        if (path.startsWith("next/")) {
+            assert.equal(
+                metaOf(page, "name", "robots"),
+                "noindex, follow",
+                `robots meta on /${path}`,
+            );
+        }
+
+        const sampleSlug = path.match(/^(?:next\/)?samples\/([^/]+)\/$/)?.[1];
+        const demo = sampleSlug ? demoMeta.get(sampleSlug) : undefined;
+        if (demo) {
+            demoCardCount++;
+            const asset = "motion/" + demo.id + ".webp";
+            assert.equal(ogImage, new URL(asset, site).href, `Demo og:image on /${path}`);
+            assert.ok(files.has(asset), `Missing demo poster ${asset}`);
+            assert.equal(ogWidth, "810", `Demo og:image:width on /${path}`);
+            assert.equal(ogHeight, "540", `Demo og:image:height on /${path}`);
+            assert.ok(
+                ogAlt.includes(demo.title),
+                `Demo og:image:alt must describe ${demo.title} on /${path}, got: ${ogAlt}`,
+            );
+        } else {
+            assert.equal(
+                ogImage,
+                new URL("social-card.png", site).href,
+                `Default og:image on /${path}`,
+            );
+            assert.equal(ogWidth, "1200", `Default og:image:width on /${path}`);
+            assert.equal(ogHeight, "630", `Default og:image:height on /${path}`);
+            assert.match(ogAlt, /Parchment/i, `Default og:image:alt on /${path}`);
+        }
+    }
+
+    assert.equal(demoCardCount, 17, "Expected 7 stable + 10 Next static demo sample OG cards");
+});

@@ -26,6 +26,79 @@ const code = (language, example) =>
 md.renderer.rules.fence = (tokens, i) => code(tokens[i].info, tokens[i].content);
 md.renderer.rules.table_open = () => '<div class="tablewrap" tabindex="0"><table>';
 md.renderer.rules.table_close = () => "</table></div>";
+const documentGuides = new Map([
+    ["docs/ADAPTER_UPDATES.md", "update-data"],
+    ["recyclerview/README.md", "bridge"],
+    ["examples/compose/README.md", "compose"],
+    ["docs/TESTING.md", "testing"],
+]);
+const nextOnlyDocumentGuides = new Set(["examples/compose/README.md", "docs/TESTING.md"]);
+const gitTypes = new Map();
+function gitType(ref, path) {
+    const clean = path.replace(/\/$/, "");
+    const key = ref + ":" + clean;
+    if (!gitTypes.has(key)) {
+        gitTypes.set(
+            key,
+            execFileSync("git", ["cat-file", "-t", key], { encoding: "utf8" }).trim(),
+        );
+    }
+    return gitTypes.get(key);
+}
+function guideLink(url, file, ref) {
+    if (url.startsWith("/")) return to(url);
+    if (url.startsWith("#") && !file) return url;
+    const rootUrl = new URL(repo + "/blob/" + ref + "/");
+    const target = new URL(url, new URL(file, rootUrl));
+    if (target.origin !== rootUrl.origin || !target.pathname.startsWith(rootUrl.pathname))
+        return target.href;
+    const path = decodeURIComponent(target.pathname.slice(rootUrl.pathname.length));
+    const anchor = target.hash.slice(1);
+    const prefix = ref === stable ? "" : "next/";
+    if (path === "docs/USAGE.md") return to(prefix + "guides/" + (anchor ? anchor + "/" : ""));
+    const topic = documentGuides.get(path);
+    if (topic && (ref !== stable || !nextOnlyDocumentGuides.has(path)))
+        return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
+    if (path === "CHANGELOG.md") return to(prefix + "releases/");
+    if (gitType(ref, path) === "tree") return repo + "/tree/" + ref + "/" + path.replace(/\/$/, "");
+    return target.href;
+}
+function proseFrom(raw) {
+    const withoutCode = raw.replace(/```[\s\S]*?```/g, "");
+    for (const block of withoutCode.split(/\n\s*\n/)) {
+        const trimmed = block.trim();
+        if (!trimmed || /^[#>*\-]\s?/.test(trimmed)) continue;
+        if (/^\|/.test(trimmed)) break;
+        const plain = textOf(trimmed)
+            .replace(/\bmobi\.parchment\.widget\.adapterview\.(?:[a-z]+\.)*/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (plain.length < 30) continue;
+        return plain;
+    }
+    return "";
+}
+function trimDescription(raw, limit = 160) {
+    const text = raw.replace(/\s+/g, " ").trim().replace(/:$/, ".");
+    if (text.length <= limit) return text;
+    const sentences = text.split(/(?<=[.!?])\s+/);
+    let combined = "";
+    for (const sentence of sentences) {
+        const candidate = combined ? combined + " " + sentence : sentence;
+        if (candidate.length > limit) break;
+        combined = candidate;
+    }
+    if (combined.length >= 38) return combined;
+    const cut = text.slice(0, limit - 1);
+    const space = cut.lastIndexOf(" ");
+    let head = (space > 30 ? cut.slice(0, space) : cut).replace(/[\s,:;\-—.]+$/, "");
+    while (/\s+(?:a|an|and|as|by|for|from|in|its|of|on|or|such|the|to|with)$/i.test(head)) {
+        head = head
+            .replace(/\s+(?:a|an|and|as|by|for|from|in|its|of|on|or|such|the|to|with)$/i, "")
+            .replace(/[\s,:;\-—.]+$/, "");
+    }
+    return head + "…";
+}
 function render(raw, file, ref) {
     const parsed = md.parse(raw, {});
     const seen = new Set();
@@ -49,10 +122,7 @@ function render(raw, file, ref) {
                 url.startsWith("mailto:")
             )
                 continue;
-            const link = url.startsWith("/")
-                ? to(url)
-                : new URL(url, repo + "/blob/" + ref + "/" + file).href;
-            child.attrSet("href", link);
+            child.attrSet("href", guideLink(url, file, ref));
         }
     });
     return {
@@ -167,35 +237,83 @@ const shots = {
     "Survey index": "survey-far",
     Paging: "paging-preview",
 };
+const guideDescriptions = {
+    xml: "Declare a Parchment ListView, GridView, or GridPatternView in Android XML with orientation, spacing, snapping, and paging attributes.",
+    java: "Attach an Android Adapter to a Parchment view in Java and configure repeating GridPatternView tile groups in code.",
+    "lists-with-known-variable-row-sizes":
+        "Implement ItemExtentProvider or FixedItemExtentProvider so Parchment can compute exact scroll distances without binding every row.",
+    "horizontal-reading-direction":
+        "Enable logical scrolling with setUseLogicalDirection(true) so horizontal lists, grids, and mosaics follow RTL layout direction.",
+    "align-a-keyboard-focused-shelf-control":
+        "Center or align keyboard-focused descendants along the padded scroll axis with setFocusAlignment and SnapAlignment.",
+    "navigate-by-accessibility-heading":
+        "Expose Next chapter and Previous chapter accessibility actions on patterned collections with section headers or pinned headers.",
+    "reverse-order-and-start-at-the-end":
+        "Reverse layout order or anchor at the last item with setReverseLayout and setStackFromEnd on native views and PatternLayoutManager.",
+    "upcoming-media":
+        "Prefetch images ahead of the viewport with observeUpcomingMedia or RecyclerUpcomingMedia to get target dimensions before binding.",
+    testing:
+        "Use Espresso actions in ParchmentActions and PatternActions to scroll to stable IDs, await settling, and check tile visibility.",
+};
+const fallbackGuideDescriptions = {
+    "xml-attributes":
+        "Reference of Parchment XML attributes for orientation, spacing, circular scrolling, snapping, selection, paging, and grid layout.",
+};
 const guideFor = {
-    "Survey index": "pixel-movement-and-exact-offsets",
-    "Coastal dispatches": "update-data",
-    "Row recycling": "row-resources",
-    "Scroll listener": "scroll-listener",
-    "Archive prints": "update-data",
-    "Compose shelves": "compose",
-    "Espresso actions": "testing",
-    "Coastal shelves": "remember-an-independently-scrolling-shelf",
-    "Gallery sections": "different-layouts-in-one-collection",
-    "Order & direction": "horizontal-reading-direction",
-    "Fragment pages and tabs": "fragment-pages-and-tabs",
-    "Pixel controls": "pixel-movement-and-exact-offsets",
+    "Linear list": "start",
+    "Column grid": "grid",
+    "Configure a grid": "adaptive",
+    "Design a mosaic": "grid",
     "Adaptive grid": "adaptive",
-    "Paging and placeholders": "bridge",
+    "Featured prints": "xml-attributes#per-item-spans",
+    "Masonry prints": "masonry-photo-grids",
+    "Justified prints": "justified-photo-rows",
+    Dividers: "dividers",
+    "Custom setup": "exploring-the-sample-app",
+    "Tidal atlas": "paired-parallax",
+    "Paired layout": "paired-parallax",
+    "Collector’s notes": "paired-parallax",
+    "Shoreline field log": "androidx-foreground",
+    "Gallery sections": "different-layouts-in-one-collection",
+    "Chapter mosaics": "scrub-to-a-named-chapter",
+    "Chapter field guide": "give-a-chapter-a-header-footer-and-background",
+    "Coastal shelves": "remember-an-independently-scrolling-shelf",
+    "Configure paging": "paging-through-adapter-cells",
+    "Order & direction": "horizontal-reading-direction",
+    "Pixel controls": "pixel-movement-and-exact-offsets",
+    "Scroll listener": "scroll-listener",
+    "Configure selection": "xml-attributes",
+    "Live selection": "xml-attributes",
+    "Archive prints": "loading-an-empty-result-and-retry#row-gestures",
+    "Editable field notes": "update-data#keep-editable-rows-by-field-id",
+    "Print selection": "check-multiple-rows",
+    "Collection load states": "loading-an-empty-result-and-retry",
+    "Coastal dispatches": "update-data#follow-a-message-feed",
+    "Row recycling": "row-resources",
+    "Survey index": "update-data#combining-adapters",
+    "Compose shelves": "compose",
+    "Paging and placeholders": "bridge#page-remote-data-with-placeholders",
+    "Fragment pages and tabs": "fragment-pages-and-tabs",
+    "Espresso actions": "testing",
     "Build and install": "start",
+};
+const nextGuideFor = {
+    "Linear list": "xml",
 };
 function guides(next, ref) {
     const items = [];
     function put(id, title, group, body, file = "", anchor = "") {
         const text = body.trim();
         if (!text) return;
-        const description = textOf(text.split("\n\n")[0]).replace(/\s+/g, " ");
+        const description =
+            guideDescriptions[id] || proseFrom(text) || fallbackGuideDescriptions[id] || "";
+        if (!description) throw new Error("Missing prose description for guide " + id);
         items.push({
             id,
             title,
             group,
             ...render(text, file, ref),
-            description: description.slice(0, 245),
+            description,
             source: file ? repo + "/blob/" + ref + "/" + file + anchor : "",
             related: links[id],
         });
@@ -239,6 +357,10 @@ function guides(next, ref) {
         if (next && key === "paging")
             body +=
                 " \n\n[Page through cells](/next/guides/paging-through-adapter-cells/) or [use fragment pages](/next/guides/fragment-pages-and-tabs/).";
+        if (next && key === "loading-an-empty-result-and-retry")
+            body = body.replace(/\n\*\*Row gestures\.\*\*\s+/, "\n## Row gestures\n\n");
+        if (next && key === "xml-attributes")
+            body = body.replace(/\n\*\*Per-item spans\.\*\*\s+/, "\n## Per-item spans\n\n");
         if (next)
             body = body
                 .replaceAll("All three views", "The collection views")
@@ -287,7 +409,21 @@ function pagesFor(key) {
         const demo = demos.find((d) => d.sample === id);
         const guide = demo
             ? motionGuide(demo, next)
-            : guideFor[sample.title] || allGuides.find((x) => x.related?.[1] === sample.title)?.id;
+            : (next && nextGuideFor[sample.title]) || guideFor[sample.title];
+        if (!guide)
+            throw new Error(
+                "Missing explicit guide mapping for " + (next ? "next " : "stable ") + sample.title,
+            );
+        const [topic, anchor] = guide.split("#");
+        const targetGuide = allGuides.find((entry) => entry.id === topic);
+        if (!targetGuide)
+            throw new Error(
+                "Unknown guide " + topic + " for " + (next ? "next " : "stable ") + sample.title,
+            );
+        if (anchor && !targetGuide.html.includes('id="' + anchor + '"'))
+            throw new Error(
+                "Unknown guide anchor #" + anchor + " in " + topic + " for " + sample.title,
+            );
         pages.push(
             page("samples", id, sample.title, {
                 demo,
@@ -296,7 +432,8 @@ function pagesFor(key) {
                 terms: sample.terms,
                 source: sample.source,
                 photo: next ? shots[sample.title] : null,
-                guide: allGuides.find((x) => x.id === guide)?.id || "exploring-the-sample-app",
+                guide: topic,
+                guideAnchor: anchor,
             }),
         );
     }
@@ -347,7 +484,7 @@ export const titleFor = (kind) =>
         releases: "Releases",
         donate: "Support",
     })[kind];
-export const descriptionFor = (p) =>
+export const summaryFor = (p) =>
     p.description ||
     {
         guides: "Set up Parchment in your Android app with Gradle, XML, Kotlin and Java examples.",
@@ -358,3 +495,5 @@ export const descriptionFor = (p) =>
         donate: "Support Tinker North’s work on Parchment, a free open-source Android library.",
     }[p.kind] ||
     "Use Parchment to add snapping lists, fixed grids, mosaics and paired scrolling to an Android app.";
+export const descriptionFor = (p) =>
+    trimDescription((p.next ? "Parchment Next preview. " : "") + summaryFor(p));

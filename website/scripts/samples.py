@@ -97,6 +97,19 @@ GUIDE_TERMS = {
     "TESTS": "ParchmentActions PatternActions awaitSettled androidTest",
     "BUILD": "Gradle Maven Central SDK requirements sample installDebug Java",
 }
+GUIDE_SOURCES = {
+    "COMPOSE": ("examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt", None),
+    "PAGING": (
+        "recyclerview/src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java",
+        None,
+    ),
+    "FRAGMENTS": (
+        "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
+        r"protected Parcelable onSaveInstanceState\(\)",
+    ),
+    "TESTS": ("library/src/androidTest/java/mobi/parchment/testing/ParchmentActions.java", None),
+    "BUILD": ("sample/build.gradle.kts", None),
+}
 
 
 class Definition(NamedTuple):
@@ -132,20 +145,28 @@ def strings(ref):
 
 def source(ref, path):
     file, _, anchor = path.partition("#")
+    if file.lower().endswith(".md"):
+        raise ValueError(f"Sample code link must not target Markdown: {ref}/{path}")
+    if git("cat-file", "-t", f"{ref}:{file}").strip() != "blob":
+        raise ValueError(f"Sample code link is not a blob: {ref}/{path}")
     content = read(ref, file)
     if re.fullmatch(r"L\d+", anchor):
         if not 1 <= int(anchor[1:]) <= len(content.splitlines()):
             raise ValueError(f"Missing source line in {ref}/{path}")
     elif anchor:
-        headings = re.findall(r"^#+ (.+)", content, re.MULTILINE)
-        slugs = {re.sub("[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in headings}
-        if anchor not in slugs:
-            raise ValueError(f"Missing heading in {ref}/{path}")
+        raise ValueError(f"Unexpected non-line anchor in code link: {ref}/{path}")
     return f"{BLOB}/{ref}/{path}"
 
 
 def java(name):
     return f"{APP}/java/mobi/parchment/{name}.java"
+
+
+def symbol_line(ref, file, pattern):
+    for line, text in enumerate(read(ref, file).splitlines(), start=1):
+        if re.search(pattern, text):
+            return f"{file}#L{line}"
+    raise ValueError(f"Missing symbol {pattern!r} in {ref}/{file}")
 
 
 def declaration(ref, name, key):
@@ -265,7 +286,9 @@ class Gallery:
             r'\s*R\.string\.\w+,\s*"([^"]+)"'
         )
         guide = read(self.ref, java("Guide"))
-        for name, title, detail, path in re.findall(pattern, guide, re.MULTILINE):
+        for name, title, detail, _ in re.findall(pattern, guide, re.MULTILINE):
+            file, symbol = GUIDE_SOURCES[name]
+            path = symbol_line(self.ref, file, symbol) if symbol else file
             self.add(topic, title, self.labels[detail], GUIDE_TERMS[name], path)
 
     def checked(self, expected):

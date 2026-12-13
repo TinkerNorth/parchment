@@ -285,35 +285,35 @@
       "topic": "Code guides",
       "detail": "Keep each shelf’s position and selection inside AndroidView.",
       "terms": "AndroidView shelf reuse Android 24",
-      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/examples/compose/README.md"
+      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
     },
     {
       "title": "Paging and placeholders",
       "topic": "Code guides",
       "detail": "Load tiles into an AndroidX RecyclerView as you scroll.",
       "terms": "PagingDataAdapter PatternLayoutManager PagingBridgeTest unloaded tiles",
-      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/recyclerview/README.md#page-remote-data-with-placeholders"
+      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/recyclerview/src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java"
     },
     {
       "title": "Fragment pages and tabs",
       "topic": "Code guides",
       "detail": "Give each tab its own collection and scroll position.",
       "terms": "ViewPager2 FragmentStateAdapter stable keys restoration",
-      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/docs/USAGE.md#fragment-pages-and-tabs"
+      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java#L1674"
     },
     {
       "title": "Espresso actions",
       "topic": "Code guides",
       "detail": "Seek a stable ID, wait for settling and check tile visibility.",
       "terms": "ParchmentActions PatternActions awaitSettled androidTest",
-      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/docs/TESTING.md"
+      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/androidTest/java/mobi/parchment/testing/ParchmentActions.java"
     },
     {
       "title": "Build and install",
       "topic": "Code guides",
       "detail": "Check runtime requirements and install this sample.",
       "terms": "Gradle Maven Central SDK requirements sample installDebug Java",
-      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/README.md#installation"
+      "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/sample/build.gradle.kts"
     }
   ],
   "stable": [
