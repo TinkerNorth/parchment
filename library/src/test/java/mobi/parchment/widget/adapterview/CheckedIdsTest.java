@@ -1,0 +1,622 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.util.SparseArray;
+import android.view.View;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = {24, 36})
+public final class CheckedIdsTest {
+    private static final int MAX_DIRECT_IDS = 1_024;
+    private static final int OVER_DIRECT_IDS = 1_025;
+    private static final int MAX_RUNS = 512;
+    private static final int MAX_RUN_WORDS = 1_024;
+    private static final int OVER_MAX_RUN_WORDS = 1_026;
+    private static final int MAX_EXPANDED_IDS = 1_000_000;
+    private static final int OVER_EXPANDED_IDS = 1_000_001;
+    private static final int HALF_MAX_EXPANDED_IDS = 500_000;
+    private static final int OVER_HALF_MAX_EXPANDED_IDS = 500_001;
+    private static final int LARGE_CATALOG_COUNT = 150_000;
+    private static final int MAX_ENCODED_PARCEL_BYTES = 8_208;
+    private static final int MAX_SINGLE_RUN_PARCEL_BYTES = 64;
+    private static final int MAX_EXTERNAL_PARCEL_BYTES = 16;
+    private static final int MAX_STATE_PARCEL_BYTES = 10 * 1_024;
+    private static final int SPARSE_STEP = 37;
+    private static final int RUN_GAP = 10;
+    private static final int TRAILING_SENTINEL = 97;
+    private static final int CREATOR_ARRAY_SIZE = 3;
+    private static final int DESCENDING_SAMPLE_COUNT = 1_200;
+    private static final int ASCENDING_SAMPLE_COUNT = 2_500;
+    private static final int NEGATIVE_SAMPLE_COUNT = 155;
+    private static final int RUN_ENCODED_SAMPLE_COUNT = 2_000;
+    private static final long SINGLE_GAP_ID = 53L;
+    private static final long SINGLE_TEST_ID = 42L;
+    private static final long REVERSAL_BASE = 10L;
+    private static final long TWO_ASCENDING_LENGTH = 2L;
+    private static final long THREE_ASCENDING_LENGTH = 3L;
+    private static final long SINGLE_LENGTH = 1L;
+    private static final long INVALID_ZERO_LENGTH = 0L;
+    private static final long INVALID_NEGATIVE_ONE_LENGTH = -1L;
+    private static final long TWO_DESCENDING_LENGTH = -2L;
+    private static final long THREE_DESCENDING_LENGTH = -3L;
+    private static final int LAYOUT_OFFSET = 18;
+    private static final int LAYOUT_START = 3;
+    private static final long ANCHOR_ID = 13L;
+    private static final long SELECTION_ID = 11L;
+    private static final int VIEW_ID_DIRECT = 101;
+    private static final int VIEW_ID_RUNS = 102;
+    private static final int VIEW_ID_EXTERNAL = 103;
+    private static final int VIEW_ID_EMPTY = 104;
+    private static final int VIEW_ID_SINGLE = 105;
+    private static final int VIEW_ID_EMPTY_SUPER = 106;
+    private static final String BUNDLE_STATES_KEY = "checked_states";
+
+    @Test
+    public void emptySelectionRoundTripsAsFlatEmptyArrayAndLeavesTrailingParcelFieldIntact() {
+        final Set<Long> empty = Collections.emptySet();
+        final Parcel parcel = Parcel.obtain();
+        try {
+            CheckedIds.capture(empty).writeTo(parcel);
+            parcel.writeInt(TRAILING_SENTINEL);
+            parcel.setDataPosition(0);
+            final CheckedIds restored = CheckedIds.readFrom(parcel);
+            assertThat(restored.ids()).isNotNull().isEmpty();
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void singleIdRoundTripsAsFlatArrayAndLeavesTrailingParcelFieldIntact() {
+        final long[] singles = {Long.MIN_VALUE, 0L, SINGLE_TEST_ID, Long.MAX_VALUE};
+        for (final long id : singles) {
+            final Set<Long> set = Collections.singleton(id);
+            final Parcel parcel = Parcel.obtain();
+            try {
+                CheckedIds.capture(set).writeTo(parcel);
+                parcel.writeInt(TRAILING_SENTINEL);
+                parcel.setDataPosition(0);
+                final CheckedIds restored = CheckedIds.readFrom(parcel);
+                assertThat(restored.ids()).containsExactly(id);
+                assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+            } finally {
+                parcel.recycle();
+            }
+        }
+    }
+
+    @Test
+    public void existingFlatSelectionsLeaveTheNextParcelFieldIntact() {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeLongArray(new long[] {Long.MIN_VALUE, 23L, Long.MAX_VALUE});
+            parcel.writeInt(TRAILING_SENTINEL);
+            parcel.setDataPosition(0);
+            assertThat(CheckedIds.readFrom(parcel).ids())
+                    .containsExactly(Long.MIN_VALUE, 23L, Long.MAX_VALUE);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void runEncodedAndExternalPayloadsLeaveTheNextParcelFieldIntactAndReuseExternal() {
+        final Set<Long> consecutive = consecutiveAscending(1L, RUN_ENCODED_SAMPLE_COUNT);
+        final Parcel runParcel = Parcel.obtain();
+        try {
+            CheckedIds.capture(consecutive).writeTo(runParcel);
+            assertThat(runParcel.dataSize()).isLessThanOrEqualTo(MAX_SINGLE_RUN_PARCEL_BYTES);
+            runParcel.writeInt(TRAILING_SENTINEL);
+            runParcel.setDataPosition(0);
+            final CheckedIds restored = CheckedIds.readFrom(runParcel);
+            assertThat(restored.ids()).isEqualTo(orderedIds(consecutive));
+            assertThat(runParcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            runParcel.recycle();
+        }
+
+        final Set<Long> sparse = sparseIds(OVER_DIRECT_IDS, SPARSE_STEP);
+        final CheckedIds captured = CheckedIds.capture(sparse);
+        assertThat(captured).isSameAs(CheckedIds.EXTERNAL);
+        final Parcel externalParcel = Parcel.obtain();
+        try {
+            captured.writeTo(externalParcel);
+            assertThat(externalParcel.dataSize()).isLessThanOrEqualTo(MAX_EXTERNAL_PARCEL_BYTES);
+            externalParcel.writeInt(TRAILING_SENTINEL);
+            externalParcel.setDataPosition(0);
+            final CheckedIds restored = CheckedIds.readFrom(externalParcel);
+            assertThat(restored).isSameAs(CheckedIds.EXTERNAL);
+            assertThat(restored.ids()).isNull();
+            assertThat(externalParcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            externalParcel.recycle();
+        }
+    }
+
+    @Test
+    public void exactFlatBoundaryStores1024SparseIdsDirectlyAnd1025RequestsExternalRestore() {
+        final Set<Long> exactFlat = sparseIds(MAX_DIRECT_IDS, SPARSE_STEP);
+        final CheckedIds restoredFlat = roundTrip(exactFlat, MAX_ENCODED_PARCEL_BYTES);
+        assertThat(restoredFlat.ids()).isEqualTo(orderedIds(exactFlat));
+
+        final Set<Long> oneOverFlat = sparseIds(OVER_DIRECT_IDS, SPARSE_STEP);
+        final CheckedIds capturedOver = CheckedIds.capture(oneOverFlat);
+        assertThat(capturedOver).isSameAs(CheckedIds.EXTERNAL);
+        final CheckedIds restoredOver = roundTrip(oneOverFlat, MAX_EXTERNAL_PARCEL_BYTES);
+        assertThat(restoredOver).isSameAs(CheckedIds.EXTERNAL);
+        assertThat(restoredOver.ids()).isNull();
+    }
+
+    @Test
+    public void exactExpandedIdLimitAcceptsOneMillionAscendingAndDescendingAndRejectsOneMore() {
+        final Set<Long> oneMillionAscending = consecutiveAscending(0L, MAX_EXPANDED_IDS);
+        final CheckedIds restoredAsc = roundTrip(oneMillionAscending, MAX_SINGLE_RUN_PARCEL_BYTES);
+        final long[] expandedAsc = restoredAsc.ids();
+        assertThat(expandedAsc).hasSize(MAX_EXPANDED_IDS);
+        assertThat(expandedAsc[0]).isEqualTo(0L);
+        assertThat(expandedAsc[MAX_EXPANDED_IDS - 1]).isEqualTo(MAX_EXPANDED_IDS - 1L);
+
+        final Set<Long> oneMillionDescending =
+                consecutiveDescending(MAX_EXPANDED_IDS, MAX_EXPANDED_IDS);
+        final CheckedIds restoredDesc =
+                roundTrip(oneMillionDescending, MAX_SINGLE_RUN_PARCEL_BYTES);
+        final long[] expandedDesc = restoredDesc.ids();
+        assertThat(expandedDesc).hasSize(MAX_EXPANDED_IDS);
+        assertThat(expandedDesc[0]).isEqualTo((long) MAX_EXPANDED_IDS);
+        assertThat(expandedDesc[MAX_EXPANDED_IDS - 1]).isEqualTo(1L);
+
+        final Set<Long> overLimit = consecutiveAscending(0L, OVER_EXPANDED_IDS);
+        assertThat(CheckedIds.capture(overLimit)).isSameAs(CheckedIds.EXTERNAL);
+        assertThat(roundTrip(overLimit, MAX_EXTERNAL_PARCEL_BYTES).ids()).isNull();
+    }
+
+    @Test
+    public void fullRunBudgetExtends512thRunBothAscendingAndDescendingAnd513thRequestsExternal() {
+        final Set<Long> ascendingRuns = new LinkedHashSet<>();
+        for (int run = 0; run < MAX_RUNS; run++) {
+            final long first = (long) run * RUN_GAP;
+            ascendingRuns.add(first);
+            ascendingRuns.add(first + 1L);
+            ascendingRuns.add(first + 2L);
+        }
+        final long lastAscFirst = (long) (MAX_RUNS - 1) * RUN_GAP;
+        ascendingRuns.add(lastAscFirst + 3L);
+        assertThat(roundTrip(ascendingRuns, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(ascendingRuns));
+
+        ascendingRuns.add((long) MAX_RUNS * RUN_GAP);
+        assertThat(CheckedIds.capture(ascendingRuns)).isSameAs(CheckedIds.EXTERNAL);
+        assertThat(roundTrip(ascendingRuns, MAX_EXTERNAL_PARCEL_BYTES).ids()).isNull();
+
+        final Set<Long> descendingRuns = new LinkedHashSet<>();
+        for (int run = 0; run < MAX_RUNS; run++) {
+            final long first = (long) (run + 1) * RUN_GAP;
+            descendingRuns.add(first);
+            descendingRuns.add(first - 1L);
+            descendingRuns.add(first - 2L);
+        }
+        final long lastDescFirst = (long) MAX_RUNS * RUN_GAP;
+        descendingRuns.add(lastDescFirst - 3L);
+        assertThat(roundTrip(descendingRuns, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(descendingRuns));
+
+        descendingRuns.add((long) (MAX_RUNS + 2) * RUN_GAP);
+        assertThat(CheckedIds.capture(descendingRuns)).isSameAs(CheckedIds.EXTERNAL);
+        assertThat(roundTrip(descendingRuns, MAX_EXTERNAL_PARCEL_BYTES).ids()).isNull();
+    }
+
+    @Test
+    public void mixedDirectionsGapsDirectionReversalsAndExtremesPreserveSelectionOrder() {
+        final Set<Long> ids = new LinkedHashSet<>();
+        for (int index = 0; index < DESCENDING_SAMPLE_COUNT; index++) {
+            ids.add(Long.MAX_VALUE - index);
+        }
+        ids.add(SINGLE_GAP_ID);
+        ids.add(REVERSAL_BASE);
+        ids.add(REVERSAL_BASE + 1L);
+        ids.add(REVERSAL_BASE - 1L);
+        ids.add(REVERSAL_BASE - 2L);
+        final long secondReversalBase = REVERSAL_BASE + RUN_GAP;
+        ids.add(secondReversalBase);
+        ids.add(secondReversalBase - 1L);
+        ids.add(secondReversalBase + 1L);
+        ids.add(secondReversalBase + 2L);
+        for (int index = 0; index < ASCENDING_SAMPLE_COUNT; index++) {
+            ids.add(Long.MIN_VALUE + index);
+        }
+        for (int index = 0; index < NEGATIVE_SAMPLE_COUNT; index++) {
+            ids.add(-((long) index + 100L));
+        }
+
+        final CheckedIds snapshot = roundTrip(ids, MAX_ENCODED_PARCEL_BYTES);
+        assertThat(snapshot.ids()).isEqualTo(orderedIds(ids));
+    }
+
+    @Test
+    public void signed64BitBoundariesNeverWrapAcrossMaxAndMinLong() {
+        final Set<Long> ascAcrossBoundary = new LinkedHashSet<>();
+        for (int run = 0; run < MAX_RUNS - 1; run++) {
+            final long first = (long) run * RUN_GAP;
+            ascAcrossBoundary.add(first);
+            ascAcrossBoundary.add(first + 1L);
+            ascAcrossBoundary.add(first + 2L);
+        }
+        ascAcrossBoundary.add(Long.MAX_VALUE - 1L);
+        ascAcrossBoundary.add(Long.MAX_VALUE);
+        assertThat(roundTrip(ascAcrossBoundary, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(ascAcrossBoundary));
+
+        ascAcrossBoundary.add(Long.MIN_VALUE);
+        ascAcrossBoundary.add(Long.MIN_VALUE + 1L);
+        assertThat(CheckedIds.capture(ascAcrossBoundary)).isSameAs(CheckedIds.EXTERNAL);
+
+        final Set<Long> ascWithinBudget = consecutiveAscending(0L, RUN_ENCODED_SAMPLE_COUNT);
+        ascWithinBudget.add(Long.MAX_VALUE - 1L);
+        ascWithinBudget.add(Long.MAX_VALUE);
+        ascWithinBudget.add(Long.MIN_VALUE);
+        ascWithinBudget.add(Long.MIN_VALUE + 1L);
+        assertThat(roundTrip(ascWithinBudget, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(ascWithinBudget));
+
+        final Set<Long> descAcrossBoundary = new LinkedHashSet<>();
+        for (int run = 0; run < MAX_RUNS - 1; run++) {
+            final long first = (long) run * RUN_GAP;
+            descAcrossBoundary.add(first);
+            descAcrossBoundary.add(first + 1L);
+            descAcrossBoundary.add(first + 2L);
+        }
+        descAcrossBoundary.add(Long.MIN_VALUE + 1L);
+        descAcrossBoundary.add(Long.MIN_VALUE);
+        assertThat(roundTrip(descAcrossBoundary, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(descAcrossBoundary));
+
+        descAcrossBoundary.add(Long.MAX_VALUE);
+        descAcrossBoundary.add(Long.MAX_VALUE - 1L);
+        assertThat(CheckedIds.capture(descAcrossBoundary)).isSameAs(CheckedIds.EXTERNAL);
+
+        final Set<Long> descWithinBudget = consecutiveAscending(0L, RUN_ENCODED_SAMPLE_COUNT);
+        descWithinBudget.add(Long.MIN_VALUE + 1L);
+        descWithinBudget.add(Long.MIN_VALUE);
+        descWithinBudget.add(Long.MAX_VALUE);
+        descWithinBudget.add(Long.MAX_VALUE - 1L);
+        assertThat(roundTrip(descWithinBudget, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(descWithinBudget));
+
+        final Set<Long> singleMaxThenMin = new LinkedHashSet<>();
+        for (int run = 0; run < MAX_RUNS - 1; run++) {
+            final long first = (long) run * RUN_GAP;
+            singleMaxThenMin.add(first);
+            singleMaxThenMin.add(first + 1L);
+            singleMaxThenMin.add(first + 2L);
+        }
+        singleMaxThenMin.add(Long.MAX_VALUE);
+        assertThat(roundTrip(singleMaxThenMin, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(singleMaxThenMin));
+        singleMaxThenMin.add(Long.MIN_VALUE);
+        assertThat(CheckedIds.capture(singleMaxThenMin)).isSameAs(CheckedIds.EXTERNAL);
+
+        final Set<Long> singleMinThenMax = new LinkedHashSet<>();
+        for (int run = 0; run < MAX_RUNS - 1; run++) {
+            final long first = (long) run * RUN_GAP;
+            singleMinThenMax.add(first);
+            singleMinThenMax.add(first + 1L);
+            singleMinThenMax.add(first + 2L);
+        }
+        singleMinThenMax.add(Long.MIN_VALUE);
+        assertThat(roundTrip(singleMinThenMax, MAX_ENCODED_PARCEL_BYTES).ids())
+                .isEqualTo(orderedIds(singleMinThenMax));
+        singleMinThenMax.add(Long.MAX_VALUE);
+        assertThat(CheckedIds.capture(singleMinThenMax)).isSameAs(CheckedIds.EXTERNAL);
+    }
+
+    @Test
+    public void expandedCountRejectsAllMalformedOversizedAndWrappingRuns() {
+        assertThat(expand()).isNull();
+
+        final long[] oversizedWordArray = new long[OVER_MAX_RUN_WORDS];
+        for (int index = 0; index < OVER_MAX_RUN_WORDS; index += 2) {
+            oversizedWordArray[index] = index;
+            oversizedWordArray[index + 1] = SINGLE_LENGTH;
+        }
+        assertThat(expand(oversizedWordArray)).isNull();
+
+        final long[] exactMaxWordArray = new long[MAX_RUN_WORDS];
+        for (int index = 0; index < MAX_RUN_WORDS; index += 2) {
+            exactMaxWordArray[index] = index;
+            exactMaxWordArray[index + 1] = SINGLE_LENGTH;
+        }
+        assertThat(expand(exactMaxWordArray)).hasSize(MAX_RUNS);
+
+        assertThat(expand(1L, 50L, 4L)).isNull();
+        assertThat(expand(15L, INVALID_ZERO_LENGTH)).isNull();
+        assertThat(expand(15L, INVALID_NEGATIVE_ONE_LENGTH)).isNull();
+        assertThat(expand(1L, OVER_EXPANDED_IDS)).isNull();
+        assertThat(expand(OVER_EXPANDED_IDS, -OVER_EXPANDED_IDS)).isNull();
+        assertThat(expand(1L, Long.MAX_VALUE)).isNull();
+        assertThat(expand(1L, Long.MIN_VALUE)).isNull();
+
+        final long[] exactCumulative =
+                expand(0L, HALF_MAX_EXPANDED_IDS, 1_000_000L, HALF_MAX_EXPANDED_IDS);
+        assertThat(exactCumulative).hasSize(MAX_EXPANDED_IDS);
+        assertThat(expand(0L, HALF_MAX_EXPANDED_IDS, 1_000_000L, OVER_HALF_MAX_EXPANDED_IDS))
+                .isNull();
+
+        assertThat(expand(Long.MAX_VALUE, SINGLE_LENGTH)).containsExactly(Long.MAX_VALUE);
+        assertThat(expand(Long.MAX_VALUE - 1L, TWO_ASCENDING_LENGTH))
+                .containsExactly(Long.MAX_VALUE - 1L, Long.MAX_VALUE);
+        assertThat(expand(Long.MAX_VALUE, TWO_ASCENDING_LENGTH)).isNull();
+        assertThat(expand(Long.MAX_VALUE - 1L, THREE_ASCENDING_LENGTH)).isNull();
+
+        assertThat(expand(Long.MIN_VALUE + 1L, TWO_DESCENDING_LENGTH))
+                .containsExactly(Long.MIN_VALUE + 1L, Long.MIN_VALUE);
+        assertThat(expand(Long.MIN_VALUE, TWO_DESCENDING_LENGTH)).isNull();
+        assertThat(expand(Long.MIN_VALUE + 1L, THREE_DESCENDING_LENGTH)).isNull();
+    }
+
+    @Test
+    public void checkedItemsStateSupportsLegacyModernCreatorsBundleAndSparseArrayAcrossAllModes() {
+        final StableLayoutManagerState layoutState =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        LAYOUT_OFFSET,
+                        LAYOUT_START,
+                        new UpdateTarget(LAYOUT_START, ANCHOR_ID),
+                        new UpdateTarget(1, SELECTION_ID),
+                        null,
+                        View.NO_ID);
+        final Set<Long> directSet = setOf(SELECTION_ID, 15L);
+        final Set<Long> denseSet = consecutiveAscending(1L, LARGE_CATALOG_COUNT);
+        final Set<Long> singleSet = Collections.singleton(SINGLE_TEST_ID);
+
+        final CheckedItemsState directState =
+                new CheckedItemsState(layoutState, CheckedIds.capture(directSet));
+        final CheckedItemsState runState =
+                new CheckedItemsState(layoutState, CheckedIds.capture(denseSet));
+        final CheckedItemsState externalState =
+                new CheckedItemsState(layoutState, CheckedIds.EXTERNAL);
+        final CheckedItemsState emptyState =
+                new CheckedItemsState(
+                        layoutState, CheckedIds.capture(Collections.<Long>emptySet()));
+        final CheckedItemsState singleState =
+                new CheckedItemsState(layoutState, CheckedIds.capture(singleSet));
+        final CheckedItemsState emptySuperState =
+                new CheckedItemsState(
+                        View.BaseSavedState.EMPTY_STATE, CheckedIds.capture(directSet));
+
+        verifyModernCreators(directState, new long[] {SELECTION_ID, 15L}, true);
+        verifyModernCreators(runState, orderedIds(denseSet), true);
+        verifyModernCreators(externalState, null, true);
+        verifyModernCreators(emptyState, new long[0], true);
+        verifyModernCreators(singleState, new long[] {SINGLE_TEST_ID}, true);
+        verifyModernCreators(emptySuperState, new long[] {SELECTION_ID, 15L}, false);
+
+        verifyLegacyParcel(
+                layoutState, CheckedIds.capture(directSet), new long[] {SELECTION_ID, 15L}, true);
+        verifyLegacyParcel(layoutState, CheckedIds.capture(denseSet), orderedIds(denseSet), true);
+        verifyLegacyParcel(layoutState, CheckedIds.EXTERNAL, null, true);
+        verifyLegacyParcel(
+                layoutState, CheckedIds.capture(Collections.<Long>emptySet()), new long[0], true);
+        verifyLegacyParcel(
+                layoutState, CheckedIds.capture(singleSet), new long[] {SINGLE_TEST_ID}, true);
+        verifyLegacyParcel(
+                View.BaseSavedState.EMPTY_STATE,
+                CheckedIds.capture(directSet),
+                new long[] {SELECTION_ID, 15L},
+                false);
+        verifyLegacyParcel(null, CheckedIds.EXTERNAL, null, false);
+
+        final CheckedItemsState[] array = CheckedItemsState.CREATOR.newArray(CREATOR_ARRAY_SIZE);
+        assertThat(array).hasSize(CREATOR_ARRAY_SIZE).containsOnlyNulls();
+
+        final SparseArray<CheckedItemsState> states = new SparseArray<>();
+        states.put(VIEW_ID_DIRECT, directState);
+        states.put(VIEW_ID_RUNS, runState);
+        states.put(VIEW_ID_EXTERNAL, externalState);
+        states.put(VIEW_ID_EMPTY, emptyState);
+        states.put(VIEW_ID_SINGLE, singleState);
+        states.put(VIEW_ID_EMPTY_SUPER, emptySuperState);
+
+        final Bundle bundle = new Bundle();
+        bundle.putSparseParcelableArray(BUNDLE_STATES_KEY, states);
+        final Parcel bundleParcel = Parcel.obtain();
+        try {
+            bundleParcel.writeBundle(bundle);
+            assertThat(bundleParcel.dataSize()).isLessThan(MAX_STATE_PARCEL_BYTES);
+            bundleParcel.setDataPosition(0);
+            final Bundle restoredBundle =
+                    bundleParcel.readBundle(CheckedItemsState.class.getClassLoader());
+            assertThat(restoredBundle).isNotNull();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                final SparseArray<CheckedItemsState> fromBundle =
+                        restoredBundle.getSparseParcelableArray(
+                                BUNDLE_STATES_KEY, CheckedItemsState.class);
+                assertAllModes(fromBundle, orderedIds(denseSet));
+            }
+        } finally {
+            bundleParcel.recycle();
+        }
+
+        final Parcel sparseParcel = Parcel.obtain();
+        try {
+            sparseParcel.writeSparseArray(states);
+            assertThat(sparseParcel.dataSize()).isLessThan(MAX_STATE_PARCEL_BYTES);
+            sparseParcel.setDataPosition(0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                final SparseArray<CheckedItemsState> fromSparse =
+                        sparseParcel.readSparseArray(
+                                CheckedItemsState.class.getClassLoader(), CheckedItemsState.class);
+                assertAllModes(fromSparse, orderedIds(denseSet));
+            }
+        } finally {
+            sparseParcel.recycle();
+        }
+    }
+
+    private static void assertAllModes(
+            final SparseArray<CheckedItemsState> states, final long[] expectedDense) {
+        assertThat(states).isNotNull();
+        assertThat(states.get(VIEW_ID_DIRECT).ids()).containsExactly(SELECTION_ID, 15L);
+        assertThat(states.get(VIEW_ID_RUNS).ids()).isEqualTo(expectedDense);
+        assertThat(states.get(VIEW_ID_EXTERNAL).ids()).isNull();
+        assertThat(states.get(VIEW_ID_EMPTY).ids()).isNotNull().isEmpty();
+        assertThat(states.get(VIEW_ID_SINGLE).ids()).containsExactly(SINGLE_TEST_ID);
+        assertThat(states.get(VIEW_ID_EMPTY_SUPER).ids()).containsExactly(SELECTION_ID, 15L);
+    }
+
+    private static void verifyModernCreators(
+            final CheckedItemsState state,
+            final long[] expectedIds,
+            final boolean expectStableSuper) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            state.writeToParcel(parcel, 0);
+            assertThat(parcel.dataSize()).isLessThan(MAX_STATE_PARCEL_BYTES);
+            parcel.writeInt(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState explicit =
+                    CheckedItemsState.CREATOR.createFromParcel(
+                            parcel, CheckedItemsState.class.getClassLoader());
+            assertRestoredState(explicit, expectedIds, expectStableSuper);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState nullLoader =
+                    CheckedItemsState.CREATOR.createFromParcel(parcel, null);
+            assertRestoredState(nullLoader, expectedIds, expectStableSuper);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState singleArg = CheckedItemsState.CREATOR.createFromParcel(parcel);
+            assertRestoredState(singleArg, expectedIds, expectStableSuper);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static void verifyLegacyParcel(
+            final Parcelable superState,
+            final CheckedIds ids,
+            final long[] expectedIds,
+            final boolean expectStableSuper) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeParcelable(superState, 0);
+            ids.writeTo(parcel);
+            assertThat(parcel.dataSize()).isLessThan(MAX_STATE_PARCEL_BYTES);
+            parcel.writeInt(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState explicit =
+                    CheckedItemsState.readLegacy(parcel, CheckedItemsState.class.getClassLoader());
+            assertRestoredState(explicit, expectedIds, expectStableSuper);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState nullLoader = CheckedItemsState.readLegacy(parcel, null);
+            assertRestoredState(nullLoader, expectedIds, expectStableSuper);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static void assertRestoredState(
+            final CheckedItemsState restored,
+            final long[] expectedIds,
+            final boolean expectStableSuper) {
+        if (expectedIds == null) {
+            assertThat(restored.ids()).isNull();
+        } else {
+            assertThat(restored.ids()).isEqualTo(expectedIds);
+        }
+        if (expectStableSuper) {
+            assertThat(restored.getSuperState()).isInstanceOf(StableLayoutManagerState.class);
+            final StableLayoutManagerState layout =
+                    (StableLayoutManagerState) restored.getSuperState();
+            assertThat(layout.getOffset()).isEqualTo(LAYOUT_OFFSET);
+            assertThat(layout.getStartCellPosition()).isEqualTo(LAYOUT_START);
+            assertThat(layout.anchor().getId()).isEqualTo(ANCHOR_ID);
+            assertThat(layout.selection().getId()).isEqualTo(SELECTION_ID);
+        }
+    }
+
+    private static Set<Long> setOf(final long... ids) {
+        final Set<Long> set = new LinkedHashSet<>(ids.length);
+        for (final long id : ids) set.add(id);
+        return set;
+    }
+
+    private static Set<Long> sparseIds(final int count, final int step) {
+        final Set<Long> ids = new LinkedHashSet<>(count);
+        for (int index = 0; index < count; index++) {
+            ids.add(1L + (long) index * step);
+        }
+        return ids;
+    }
+
+    private static Set<Long> consecutiveAscending(final long start, final int count) {
+        final Set<Long> ids = new LinkedHashSet<>(count);
+        for (int index = 0; index < count; index++) {
+            ids.add(start + index);
+        }
+        return ids;
+    }
+
+    private static Set<Long> consecutiveDescending(final long start, final int count) {
+        final Set<Long> ids = new LinkedHashSet<>(count);
+        for (int index = 0; index < count; index++) {
+            ids.add(start - index);
+        }
+        return ids;
+    }
+
+    private static long[] orderedIds(final Set<Long> ids) {
+        final long[] keys = new long[ids.size()];
+        int index = 0;
+        for (final long id : ids) keys[index++] = id;
+        return keys;
+    }
+
+    private static long[] expand(final long... runs) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeLongArray(null);
+            parcel.writeLongArray(runs);
+            parcel.setDataPosition(0);
+            return CheckedIds.readFrom(parcel).ids();
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static CheckedIds roundTrip(final Set<Long> ids, final int maxBytes) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            CheckedIds.capture(ids).writeTo(parcel);
+            assertThat(parcel.dataSize()).isLessThanOrEqualTo(maxBytes);
+            parcel.setDataPosition(0);
+            return CheckedIds.readFrom(parcel);
+        } finally {
+            parcel.recycle();
+        }
+    }
+}

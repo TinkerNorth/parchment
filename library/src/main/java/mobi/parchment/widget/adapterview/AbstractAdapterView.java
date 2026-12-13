@@ -27,6 +27,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
+import androidx.annotation.MainThread;
+import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import mobi.parchment.R;
@@ -45,6 +47,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private static final int NO_ITEMS = 0;
     private static final int FIRST_ADAPTER_POSITION = 0;
+    private static final String CHECKED_IDS_REQUIRED = "Checked IDs must be supplied.";
 
     private OnItemSelectedListener mOnItemSelectedListener;
     private ADAPTER mAdapter;
@@ -776,7 +779,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return accepted;
     }
 
-    /** Enables checked rows backed by unique stable IDs. Row activation toggles the checked ID. */
+    /**
+     * Enables or disables checked rows backed by unique stable IDs. When enabled, row activation
+     * toggles the row's checked ID. Disabling multi-selection clears any checked IDs, cancels any
+     * pending restoration, and clears any pending {@link #isCheckedItemRestoreRequired()} request.
+     *
+     * @param enabled {@code true} to enable stable-ID multi-selection, {@code false} to disable it
+     * @throws IllegalArgumentException if {@code enabled} is {@code true} and the current adapter
+     *     does not report stable IDs
+     */
     public void setMultiSelectEnabled(final boolean enabled) {
         if (enabled == (mCheckedItems != null)) return;
         if (enabled) {
@@ -795,6 +806,54 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mCheckedItems == null ? new long[0] : mCheckedItems.ids();
     }
 
+    /**
+     * Returns whether hierarchy restoration could not fit the complete checked set within the
+     * saved-state budget and the application must supply the selection from its own model.
+     *
+     * <p>When {@code true}, load the matching dataset's checked IDs and pass them to {@link
+     * #restoreCheckedItemIds(long[])}, or discard the request with {@link #clearChoices()} or
+     * {@link #setMultiSelectEnabled(boolean)}. A new user choice also supersedes the request.
+     *
+     * @return {@code true} if the application should restore checked IDs from its model
+     */
+    @MainThread
+    public boolean isCheckedItemRestoreRequired() {
+        return mCheckedItems != null && mCheckedItems.restoreRequired();
+    }
+
+    /**
+     * Restores application-owned checked IDs in selection order, enables multi-selection, and
+     * clears any pending {@link #isCheckedItemRestoreRequired()} request.
+     *
+     * <p>The supplied array is read once during this call and deduplicated in first-occurrence
+     * order. A stable-ID adapter may be installed before or after this call. If the adapter is
+     * currently null or empty, restoration waits for the first nonempty snapshot; otherwise it
+     * reconciles immediately. As with hierarchy restoration, only missing IDs trigger {@link
+     * OnCheckedItemsChangedListener#onCheckedItemsChanged(AbstractAdapterView)}.
+     *
+     * @param ids stable model IDs from the same dataset, in selection order
+     * @throws IllegalArgumentException if {@code ids} is {@code null}, the current adapter does not
+     *     report stable IDs, or scanning an unindexed current adapter encounters a repeated checked
+     *     stable ID
+     */
+    @MainThread
+    public void restoreCheckedItemIds(@NonNull final long[] ids) {
+        if (ids == null) {
+            throw new IllegalArgumentException(CHECKED_IDS_REQUIRED);
+        }
+        ensureCheckedItems().restore(ids);
+    }
+
+    private CheckedItems ensureCheckedItems() {
+        if (mCheckedItems != null) return mCheckedItems;
+        CheckedItems.requireKeys(mAdapter);
+        return new CheckedItems(this, mAdapterViewInitializer.getAdapterViewManager());
+    }
+
+    final void installCheckedItems(final CheckedItems checkedItems) {
+        mCheckedItems = checkedItems;
+    }
+
     /** Returns whether the row at the current adapter position is checked. */
     public boolean isItemChecked(final int position) {
         return mCheckedItems != null && mCheckedItems.checked(position);
@@ -805,7 +864,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mCheckedItems != null) mCheckedItems.set(position, checked);
     }
 
-    /** Clears the current checked IDs and any pending range. */
+    /**
+     * Clears the current checked IDs, any active keyboard range, any pending restoration, and any
+     * pending {@link #isCheckedItemRestoreRequired()} request.
+     */
     public void clearChoices() {
         if (mCheckedItems != null) mCheckedItems.clear();
     }
@@ -1676,7 +1738,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final Parcelable parcelable = super.onSaveInstanceState();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final Parcelable layout = layoutManager.onSaveInstanceState(parcelable);
-        return mCheckedItems == null ? layout : new CheckedItemsState(layout, mCheckedItems.ids());
+        if (mCheckedItems == null) return layout;
+        final CheckedIds snapshot = mCheckedItems.snapshot();
+        return new CheckedItemsState(layout, snapshot);
     }
 
     @Override
@@ -1690,8 +1754,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.onRestoreInstanceState(layout);
         if (checked != null) {
-            setMultiSelectEnabled(true);
-            mCheckedItems.restore(checked.ids());
+            ensureCheckedItems().restoreState(checked.ids());
         }
     }
 

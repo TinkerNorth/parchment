@@ -14,6 +14,10 @@
             android:name="mobi.parchment.widget.adapterview.MultiSelectionInstrumentedTest$AsyncRestoreScreen"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
+            android:name="mobi.parchment.widget.adapterview.MultiSelectionInstrumentedTest$BoundedRestoreScreen"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 
 </manifest>

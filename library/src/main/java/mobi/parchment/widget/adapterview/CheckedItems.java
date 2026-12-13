@@ -23,14 +23,20 @@ final class CheckedItems {
             "Multi-selection requires stable adapter IDs.";
     private static final String UNIQUE_IDS_REQUIRED =
             "Multi-selection requires unique stable adapter IDs.";
+    private static final int NO_CAPACITY = 0;
+    private static final int DEFAULT_HASH_CAPACITY = 16;
+    private static final long HASH_LOAD_NUMERATOR = 4L;
+    private static final long HASH_LOAD_DENOMINATOR = 3L;
+    private static final long HASH_CAPACITY_MARGIN = 1L;
 
     private final AbstractAdapterView<?, ?> mHost;
     private final AdapterViewManager mBindings;
-    private final Map<Long, Integer> mChecked = new LinkedHashMap<>();
+    private Map<Long, Integer> mChecked = new LinkedHashMap<>();
     private Map<Long, Integer> mRangeBase;
     private Long mAnchor;
     private int mAnchorPosition;
     private boolean mAwaitingRestore;
+    private boolean mRestoreRequired;
     private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
 
     CheckedItems(final AbstractAdapterView<?, ?> host, final AdapterViewManager bindings) {
@@ -51,19 +57,62 @@ final class CheckedItems {
         return ids;
     }
 
+    CheckedIds snapshot() {
+        if (mRestoreRequired) return CheckedIds.EXTERNAL;
+        return CheckedIds.capture(mChecked.keySet());
+    }
+
+    boolean restoreRequired() {
+        return mRestoreRequired;
+    }
+
     boolean checked(final int position) {
         final Long id = mBindings.stableIdAt(position);
         return id != null && mChecked.containsKey(id);
     }
 
-    void restore(final long[] ids) {
-        endRange();
-        mChecked.clear();
-        if (ids != null) {
-            for (final long id : ids) mChecked.put(id, LayoutManager.INVALID_POSITION);
+    void restoreState(final long[] ids) {
+        if (ids == null) {
+            requireRestore();
+        } else {
+            restore(ids);
         }
-        mAwaitingRestore = !mChecked.isEmpty();
-        updated(null);
+    }
+
+    void requireRestore() {
+        mHost.installCheckedItems(this);
+        endRange();
+        mChecked = new LinkedHashMap<>();
+        mRestoreRequired = true;
+        mAwaitingRestore = false;
+        final boolean visibleChanged = redraw();
+        if (visibleChanged) {
+            mHost.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        }
+    }
+
+    void restore(final long[] ids) {
+        final Map<Long, Integer> restored = new LinkedHashMap<>(hashCapacity(ids.length));
+        for (final long id : ids) {
+            restored.put(id, LayoutManager.INVALID_POSITION);
+        }
+        final int restoredCount = restored.size();
+        final boolean waitingForFirstSnapshot = restoredCount > 0 && mHost.getCount() == 0;
+        if (restoredCount > 0 && !waitingForFirstSnapshot) {
+            final Reconciliation reconciliation = new Reconciliation(restoredCount);
+            collectPositions(restored, null, reconciliation);
+            if (reconciliation.hasMissing()) {
+                resolveMissing(restored, reconciliation);
+            }
+            reconciliation.applyTo(restored);
+        }
+        mHost.installCheckedItems(this);
+        endRange();
+        mRestoreRequired = false;
+        mChecked = restored;
+        mAwaitingRestore = waitingForFirstSnapshot;
+        if (waitingForFirstSnapshot) return;
+        finishReconciliation(restoredCount);
     }
 
     void updated(final AdapterUpdate update) {
@@ -71,23 +120,39 @@ final class CheckedItems {
         if (waitingForFirstSnapshot) return;
         final boolean resolveById = mAwaitingRestore || update == null;
         final int previousCount = mChecked.size();
-        final Map<Long, Integer> updatedPositions = new HashMap<>(previousCount);
-        final Set<Long> missing = new HashSet<>();
-        collectPositions(update, updatedPositions, missing);
-        if (resolveById && !missing.isEmpty()) resolveMissing(missing, updatedPositions);
-        mAwaitingRestore = false;
-        endRange();
-        applyPositions(updatedPositions, missing);
-        redraw();
-        final boolean membershipChanged = previousCount != mChecked.size();
-        if (membershipChanged) notifyMembershipChanged();
+        if (previousCount > 0) {
+            final int expectedCapacity = mAwaitingRestore ? previousCount : DEFAULT_HASH_CAPACITY;
+            final Reconciliation reconciliation = new Reconciliation(expectedCapacity);
+            collectPositions(mChecked, update, reconciliation);
+            if (resolveById && reconciliation.hasMissing()) {
+                resolveMissing(mChecked, reconciliation);
+            }
+            mAwaitingRestore = false;
+            endRange();
+            reconciliation.applyTo(mChecked);
+        } else {
+            mAwaitingRestore = false;
+            endRange();
+        }
+        finishReconciliation(previousCount);
+    }
+
+    private void finishReconciliation(final int expectedCount) {
+        final boolean visibleChanged = redraw();
+        final boolean membershipChanged = expectedCount != mChecked.size();
+        if (visibleChanged || membershipChanged) {
+            mHost.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        }
+        if (membershipChanged) {
+            mHost.checkedItemsChanged();
+        }
     }
 
     private void collectPositions(
+            final Map<Long, Integer> checked,
             final AdapterUpdate update,
-            final Map<Long, Integer> updatedPositions,
-            final Set<Long> missing) {
-        for (final Map.Entry<Long, Integer> entry : mChecked.entrySet()) {
+            final Reconciliation reconciliation) {
+        for (final Map.Entry<Long, Integer> entry : checked.entrySet()) {
             final Long key = entry.getKey();
             final int oldPosition = entry.getValue();
             final int candidate =
@@ -97,32 +162,33 @@ final class CheckedItems {
             final Long stableId = candidate >= 0 ? mBindings.stableIdAt(candidate) : null;
             final boolean matchesCandidate = key.equals(stableId);
             if (matchesCandidate) {
-                updatedPositions.put(key, candidate);
+                if (candidate != oldPosition) {
+                    reconciliation.recordUpdated(key, candidate);
+                }
             } else {
-                missing.add(key);
+                reconciliation.recordMissing(key);
             }
         }
     }
 
     private void resolveMissing(
-            final Set<Long> missing, final Map<Long, Integer> updatedPositions) {
+            final Map<Long, Integer> checked, final Reconciliation reconciliation) {
         final Adapter adapter = mHost.getAdapter();
         if (adapter == null || !adapter.hasStableIds()) return;
         if (adapter instanceof StableIdLookup) {
-            resolveIndexed(missing, updatedPositions);
+            resolveIndexed(reconciliation);
         } else {
-            resolveByScan(adapter, missing, updatedPositions);
+            resolveByScan(adapter, checked, reconciliation);
         }
     }
 
-    private void resolveIndexed(
-            final Set<Long> missing, final Map<Long, Integer> updatedPositions) {
-        final Iterator<Long> keys = missing.iterator();
+    private void resolveIndexed(final Reconciliation reconciliation) {
+        final Iterator<Long> keys = reconciliation.missing().iterator();
         while (keys.hasNext()) {
             final Long key = keys.next();
             final int position = mBindings.findStableId(key, LayoutManager.INVALID_POSITION);
             if (position >= 0) {
-                updatedPositions.put(key, position);
+                reconciliation.recordUpdated(key, position);
                 keys.remove();
             }
         }
@@ -130,34 +196,33 @@ final class CheckedItems {
 
     private void resolveByScan(
             final Adapter adapter,
-            final Set<Long> missing,
-            final Map<Long, Integer> updatedPositions) {
+            final Map<Long, Integer> checked,
+            final Reconciliation reconciliation) {
         final int count = adapter.getCount();
-        final Map<Long, Integer> found = new HashMap<>(mChecked.size());
+        final Map<Long, Integer> found = new HashMap<>(hashCapacity(checked.size()));
         for (int pos = 0; pos < count; pos++) {
             final long key = adapter.getItemId(pos);
-            final boolean tracked = mChecked.containsKey(key);
+            final boolean tracked = checked.containsKey(key);
             if (!tracked) continue;
             final Integer previous = found.put(key, pos);
             if (previous != null) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
         }
+        final Set<Long> missing = reconciliation.missing();
         for (final Map.Entry<Long, Integer> entry : found.entrySet()) {
             final Long key = entry.getKey();
-            if (missing.remove(key)) updatedPositions.put(key, entry.getValue());
+            if (missing.remove(key)) {
+                reconciliation.recordUpdated(key, entry.getValue());
+            }
         }
     }
 
-    private void applyPositions(
-            final Map<Long, Integer> updatedPositions, final Set<Long> missing) {
-        for (final Map.Entry<Long, Integer> entry : updatedPositions.entrySet()) {
-            mChecked.put(entry.getKey(), entry.getValue());
-        }
-        mChecked.keySet().removeAll(missing);
-    }
-
-    void bind(final View row) {
+    boolean bind(final View row) {
+        final boolean before = row.isActivated();
         final Long id = mBindings.getBoundId(row);
-        row.setActivated(id != null && mChecked.containsKey(id));
+        final boolean activated = id != null && mChecked.containsKey(id);
+        row.setActivated(activated);
+        final boolean after = row.isActivated();
+        return before != after;
     }
 
     private boolean enabled(final int position) {
@@ -182,10 +247,11 @@ final class CheckedItems {
     }
 
     void clear() {
+        mRestoreRequired = false;
         mAwaitingRestore = false;
         endRange();
         if (mChecked.isEmpty()) return;
-        mChecked.clear();
+        mChecked = new LinkedHashMap<>();
         changed();
     }
 
@@ -241,8 +307,16 @@ final class CheckedItems {
     private void selectAll() {
         endRange();
         final int previous = mChecked.size();
-        for (int pos = 0; pos < mHost.getCount(); pos++) {
+        final int count = mHost.getCount();
+        final boolean presized = mChecked.isEmpty() && count > DEFAULT_HASH_CAPACITY;
+        if (presized) {
+            mChecked = new LinkedHashMap<>(hashCapacity(count));
+        }
+        for (int pos = 0; pos < count; pos++) {
             if (enabled(pos)) mChecked.put(mHost.getItemIdAtPosition(pos), pos);
+        }
+        if (presized && mChecked.isEmpty()) {
+            mChecked = new LinkedHashMap<>();
         }
         if (previous != mChecked.size()) changed();
     }
@@ -321,11 +395,69 @@ final class CheckedItems {
     }
 
     private void changed() {
+        mRestoreRequired = false;
         redraw();
         notifyMembershipChanged();
     }
 
-    private void redraw() {
-        for (int i = 0; i < mHost.getChildCount(); i++) bind(mHost.getChildAt(i));
+    private boolean redraw() {
+        boolean changed = false;
+        final int count = mHost.getChildCount();
+        for (int index = 0; index < count; index++) {
+            final View child = mHost.getChildAt(index);
+            if (bind(child)) changed = true;
+        }
+        return changed;
+    }
+
+    private static int hashCapacity(final int expectedSize) {
+        if (expectedSize <= NO_CAPACITY) return NO_CAPACITY;
+        final long needed =
+                ((long) expectedSize * HASH_LOAD_NUMERATOR) / HASH_LOAD_DENOMINATOR
+                        + HASH_CAPACITY_MARGIN;
+        return (int) Math.min(needed, Integer.MAX_VALUE);
+    }
+
+    private static final class Reconciliation {
+        private final int mExpectedCapacity;
+        private Map<Long, Integer> mUpdatedPositions;
+        private Set<Long> mMissing;
+
+        private Reconciliation(final int expectedCapacity) {
+            mExpectedCapacity = expectedCapacity;
+        }
+
+        private void recordUpdated(final Long key, final int position) {
+            if (mUpdatedPositions == null) {
+                mUpdatedPositions = new HashMap<>(hashCapacity(mExpectedCapacity));
+            }
+            mUpdatedPositions.put(key, position);
+        }
+
+        private void recordMissing(final Long key) {
+            if (mMissing == null) {
+                mMissing = new HashSet<>(hashCapacity(mExpectedCapacity));
+            }
+            mMissing.add(key);
+        }
+
+        private boolean hasMissing() {
+            return mMissing != null && !mMissing.isEmpty();
+        }
+
+        private Set<Long> missing() {
+            return mMissing;
+        }
+
+        private void applyTo(final Map<Long, Integer> checked) {
+            if (mUpdatedPositions != null) {
+                for (final Map.Entry<Long, Integer> entry : mUpdatedPositions.entrySet()) {
+                    checked.put(entry.getKey(), entry.getValue());
+                }
+            }
+            if (mMissing != null) {
+                checked.keySet().removeAll(mMissing);
+            }
+        }
     }
 }
