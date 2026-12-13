@@ -1,0 +1,10 @@
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/prints"
+    android:layout_width="match_parent"
+    android:layout_height="288dp"
+    android:overScrollMode="always"
+    p:parchment_orientation="vertical"
+    p:parchment_cellSpacing="8dp"
+    p:parchment_numberOfViewsPerCell="2" />

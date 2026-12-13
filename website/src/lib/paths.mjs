@@ -1,5 +1,6 @@
 export const repo = "https://github.com/TinkerNorth/parchment";
 export const stable = "2.4.0";
+export const previewVersion = "2.5.0-local";
 export const nextRef = "0ef323559b2a89351eee2abadfde0d6f7b04f76c";
 export const base = (import.meta.env?.BASE_URL || "/").replace(/\/$/, "");
 export const to = (path = "") => base + "/" + path.replace(/^\//, "");

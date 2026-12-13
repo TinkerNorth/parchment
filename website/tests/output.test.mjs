@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { demos } from "../src/lib/motion.mjs";
 import MarkdownIt from "markdown-it";
-import { nextRef, stable } from "../src/lib/paths.mjs";
+import { nextRef, repo, stable } from "../src/lib/paths.mjs";
 
 const site = new URL(process.env.SITE_URL || "https://parchment.tinkernorth.com/");
 if (!site.pathname.endsWith("/")) site.pathname += "/";
@@ -361,6 +362,302 @@ test("showcase static HTML preserves downloadable thumbnails and hides copy cont
                 undefined,
                 `Manual link must carry hidden attribute on /${route}`,
             );
+        }
+    }
+});
+
+test("each motion sample teaches its effect with prerequisites, API links, edge notes, and compiled recipes", () => {
+    const cases = [
+        {
+            sample: "tide-pool-descent",
+            name: "Depth",
+            guide: "paired-parallax",
+            nextGuide: "paired-parallax",
+            rows: ["sheet", "note"],
+            apis: ["ParallaxView", "ParallaxOptions.Builder", "ParallaxSceneMap", "ListView"],
+            terms: ["byPosition", "ONE_SCENE", "clamping", "foreground"],
+        },
+        {
+            sample: "headland-passage",
+            name: "Parallax",
+            guide: "paired-parallax",
+            nextGuide: "paired-parallax",
+            rows: ["print", "caption"],
+            apis: ["ParallaxView", "ParallaxOptions.Builder", "ListView"],
+            terms: ["ENDS_TOGETHER", "resize", "synchronized"],
+        },
+        {
+            sample: "contact-sheets",
+            name: "Scenes",
+            guide: "paired-parallax",
+            nextGuide: "paired-parallax",
+            rows: ["print", "caption"],
+            apis: ["ParallaxView", "ParallaxOptions.Builder", "ListView"],
+            terms: ["ONE_SCENE", "handoff(0.5)", "midpoint"],
+        },
+        {
+            sample: "circular-scroll",
+            name: "Loop",
+            guide: "xml-attributes",
+            nextGuide: "snapping",
+            rows: ["card"],
+            apis: ["ListView", "AbstractAdapterView"],
+            terms: [
+                "parchment_isCircularScroll",
+                "parchment_alignCircularItems",
+                "real",
+                "adapter",
+            ],
+        },
+        {
+            sample: "pattern-grid",
+            name: "Mosaic",
+            guide: "grid",
+            nextGuide: "grid",
+            rows: ["card"],
+            apis: ["GridPatternView", "GridPatternItemDefinition", "GridPatternGroupDefinition"],
+            terms: ["addGridPatternGroupDefinition", "(1, 0, 1, 1)", "sixth"],
+        },
+        {
+            sample: "center-snap",
+            name: "Snap",
+            guide: "snapping",
+            nextGuide: "snapping",
+            rows: ["card"],
+            apis: ["ListView", "AbstractAdapterView"],
+            nextApis: ["ListView", "AbstractAdapterView", "SnapAlignment"],
+            terms: ["parchment_snapPosition", "parchment_scrollWithinContent"],
+        },
+        {
+            sample: "paging",
+            name: "Paging",
+            guide: "paging",
+            nextGuide: "paging",
+            rows: ["page"],
+            apis: ["ListView", "AbstractAdapterView"],
+            terms: ["parchment_viewPagerInterval", "parchment_scrollWithinContent", "short"],
+        },
+        {
+            sample: "coastal-carousel",
+            name: "Carousel",
+            guide: "masked-photo-carousels",
+            nextGuide: "masked-photo-carousels",
+            rows: ["card"],
+            previewOnly: true,
+            apis: ["MaskedCarouselView", "MaskedCarouselView.Preset"],
+            terms: ["parchment_carouselPreset", "accessibility bounds", "center"],
+        },
+        {
+            sample: "motion-and-edges",
+            name: "Stretch",
+            guide: "finite-edges-and-fling-friction",
+            nextGuide: "finite-edges-and-fling-friction",
+            rows: ["tile"],
+            previewOnly: true,
+            apis: ["GridView", "AbstractAdapterView", "CollectionEdgeEffectFactory"],
+            terms: ["overScrollMode", "ifContentScrolls", "nested", "not iOS"],
+        },
+        {
+            sample: "pinned-gallery-titles",
+            name: "Pinned",
+            guide: "pin-a-section-heading",
+            nextGuide: "pin-a-section-heading",
+            rows: ["heading", "tile"],
+            previewOnly: true,
+            apis: ["GridPatternView", "SectionAdapter", "SectionLayout", "SectionLayoutLookup"],
+            terms: ["withPinnedHeader", "Next chapter", "Previous chapter", "inserted"],
+        },
+    ];
+    const previewHtml = pages.get("next/guides/start/").html;
+    const localVersion = previewHtml.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
+    assert.ok(localVersion, "Missing local preview version on /next/guides/start/");
+    for (const item of cases) {
+        for (const prefix of ["", "next/"]) {
+            const route = prefix + "samples/" + item.sample + "/";
+            if (!prefix && item.previewOnly) {
+                assert.ok(!pages.has(route), route);
+                continue;
+            }
+            const { html, links } = pages.get(route);
+            const expectedGuide = prefix ? item.nextGuide : item.guide;
+            assert.ok(
+                links.has(site.pathname + prefix + "guides/" + expectedGuide + "/"),
+                `${route} must link to /${prefix}guides/${expectedGuide}/`,
+            );
+            assert.ok(links.has("#build"), `${route} must link to #build`);
+            assert.doesNotMatch(html, /<\/a>in\b/, `${route} must preserve space after link`);
+
+            const recipeMatch = html.match(/<section[^>]*id="build"[^>]*>([\s\S]*?)<\/section>/);
+            assert.ok(recipeMatch, `${route} must render #build recipe section`);
+            const visibleOutsideDetails = recipeMatch[1].replace(
+                /<details[\s\S]*?<\/details>/g,
+                "",
+            );
+            const expectedCoord = "mobi.parchment:parchment:" + (prefix ? localVersion : stable);
+            assert.ok(
+                visibleOutsideDetails.includes("minSdk 21"),
+                `${route} must visibly state minSdk 21`,
+            );
+            assert.ok(
+                visibleOutsideDetails.includes("compileSdk 37"),
+                `${route} must visibly state compileSdk 37`,
+            );
+            assert.ok(
+                visibleOutsideDetails.includes(expectedCoord),
+                `${route} must visibly state ${expectedCoord}`,
+            );
+            const expectedApis = prefix && item.nextApis ? item.nextApis : item.apis;
+            for (const apiType of expectedApis) {
+                const apiUrl = site.pathname + prefix + "api/" + apiType + "/";
+                assert.ok(
+                    visibleOutsideDetails.includes(`href="${apiUrl}"`),
+                    `${route} must visibly link API ${apiType}`,
+                );
+            }
+            if (!prefix && item.nextApis) {
+                for (const nextOnly of item.nextApis.filter((type) => !item.apis.includes(type))) {
+                    assert.ok(
+                        !visibleOutsideDetails.includes(`/api/${nextOnly}/`),
+                        `${route} must not link Next-only API ${nextOnly}`,
+                    );
+                }
+            }
+            for (const term of item.terms) {
+                assert.ok(html.includes(term), `${route} missing term: ${term}`);
+            }
+
+            const snippets = [
+                ...html.matchAll(/<pre[^>]*><code[^>]*>([\s\S]+?)<\/code><\/pre>/g),
+            ].map((match) => unescapeAll(match[1]));
+            const expectedFiles = [
+                "motion_" + item.name.toLowerCase() + ".xml",
+                ...item.rows.map((row) => "motion_" + row + ".xml"),
+                item.name + "Activity.kt",
+                item.name + "JavaActivity.java",
+            ];
+            for (const file of expectedFiles) {
+                const code = readFileSync(join("recipes", file), "utf8").trimEnd();
+                assert.ok(snippets.includes(code), `${route} must include exact ${file}`);
+            }
+        }
+    }
+    const mosaicKt = readFileSync(join("recipes", "MosaicActivity.kt"), "utf8");
+    const mosaicJava = readFileSync(join("recipes", "MosaicJavaActivity.java"), "utf8");
+    for (const [label, source] of [
+        ["MosaicActivity.kt", mosaicKt],
+        ["MosaicJavaActivity.java", mosaicJava],
+    ]) {
+        assert.match(source, /GridPatternItemDefinition\(1, 0, 1, 1\)/, label);
+        assert.doesNotMatch(source, /GridPatternItemDefinition\(0, 1, 1, 1\)/, label);
+    }
+});
+
+test("Next grid guide is self-contained and paired parallax samples expose verified Java source anchors", () => {
+    const nextGrid = pages.get("next/guides/grid/");
+    assert.ok(nextGrid, "Missing /next/guides/grid/");
+    assert.match(nextGrid.html, /GridView/);
+    assert.match(nextGrid.html, /GridPatternView/);
+    assert.match(nextGrid.html, /addGridPatternGroupDefinition/);
+    assert.ok(
+        nextGrid.links.has(site.pathname + "next/guides/start/#test-a-feature-from-your-own-app"),
+        "/next/guides/grid/ must link to preview staging instructions",
+    );
+    assert.ok(
+        nextGrid.links.has(site.pathname + "next/guides/adaptive/"),
+        "/next/guides/grid/ must link to /next/guides/adaptive/",
+    );
+    assert.doesNotMatch(
+        nextGrid.html,
+        /first list/,
+        "/next/guides/grid/ must not reference nonexistent first list on /next/guides/start/",
+    );
+
+    const sourceCache = new Map();
+    const lineAt = (ref, file, lineNumber) => {
+        const key = `${ref}:${file}`;
+        let lines = sourceCache.get(key);
+        if (!lines) {
+            lines = execFileSync("git", ["show", key], { encoding: "utf8" }).split("\n");
+            sourceCache.set(key, lines);
+        }
+        assert.ok(
+            lineNumber >= 1 && lineNumber <= lines.length,
+            `Out-of-range #L${lineNumber} in ${key}`,
+        );
+        return lines[lineNumber - 1];
+    };
+
+    const pairedSamples = [
+        {
+            sample: "tide-pool-descent",
+            expected: (prefix) => [
+                [
+                    "ParallaxGalleryActivity.java",
+                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
+                ],
+                ["AtlasWalk.java", /^    SOUNDINGS\(/],
+                ["AtlasAdapter.java", /public int getItemExtent\(/],
+            ],
+        },
+        {
+            sample: "headland-passage",
+            expected: (prefix) => [
+                [
+                    "ParallaxGalleryActivity.java",
+                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
+                ],
+                ["AtlasWalk.java", /^    PASSAGE\(/],
+                ["AtlasAdapter.java", /public int getItemExtent\(/],
+            ],
+        },
+        {
+            sample: "contact-sheets",
+            expected: (prefix) => [
+                [
+                    "ParallaxGalleryActivity.java",
+                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
+                ],
+                ["AtlasWalk.java", /^    CONTACT_SHEETS\(/],
+                ["AtlasAdapter.java", /public int getItemExtent\(/],
+            ],
+        },
+        {
+            sample: "collectors-notes",
+            expected: (prefix) => [
+                [
+                    "ParallaxGalleryActivity.java",
+                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
+                ],
+                ["AtlasWalk.java", /^    FIELD_CARDS\(/],
+                ["AtlasAdapter.java", /public int getItemExtent\(/],
+                ["FieldNotesPattern.java", /static void addTo\(/],
+            ],
+        },
+    ];
+
+    for (const prefix of ["", "next/"]) {
+        const ref = prefix ? nextRef : stable;
+        for (const { sample, expected } of pairedSamples) {
+            const route = prefix + "samples/" + sample + "/";
+            const page = pages.get(route);
+            assert.ok(page, `Missing ${route}`);
+            for (const [fileName, symbolPattern] of expected(prefix)) {
+                const filePath = `sample/src/main/java/mobi/parchment/${fileName}`;
+                const urlPrefix = `${repo}/blob/${ref}/${filePath}#L`;
+                const match = [...page.links].find((link) => link.startsWith(urlPrefix));
+                assert.ok(match, `${route} must include anchored link ${urlPrefix}<line>`);
+                const lineNumber = Number(match.slice(urlPrefix.length));
+                assert.ok(
+                    Number.isInteger(lineNumber) && lineNumber > 0,
+                    `Invalid line anchor in ${match}`,
+                );
+                const actualLine = lineAt(ref, filePath, lineNumber);
+                assert.match(
+                    actualLine,
+                    symbolPattern,
+                    `${match} pointed to "${actualLine.trim()}" instead of ${symbolPattern}`,
+                );
+            }
         }
     }
 });

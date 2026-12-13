@@ -36,6 +36,7 @@ export const demos = [
             "After the tide pool, the lighthouse slides back into view. Circular scrolling lets people keep browsing in the same direction without a jump to the start.",
         sample: "circular-scroll",
         guide: "xml-attributes",
+        nextGuide: "snapping",
     },
     {
         id: "parallax",
@@ -54,7 +55,6 @@ export const demos = [
             "Tall prints give way to pairs and clusters as the gallery slides sideways. Repeat a sequence of tile groups to give featured images more room in one scrolling view.",
         sample: "pattern-grid",
         guide: "grid",
-        nextGuide: "xml",
     },
     {
         id: "snap",
