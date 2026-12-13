@@ -60,12 +60,13 @@ different license: the project is Apache-2.0 end-to-end.
   named for the behaviour; a comment is the last resort for a constraint
   that cannot be tested (a platform quirk, a build-tool limitation), states
   why in one or two lines, and never narrates what the next line does.
-- Public API includes the standalone collection views, `SectionScrubber`, their XML attributes,
-  `GridPatternItemDefinition`, `SectionLayout`, `SectionLayoutLookup`,
-  `ItemAspectRatios`, `MasonryItemAspectRatios`, and the adapters
-  documented in [Adapter updates](docs/ADAPTER_UPDATES.md). Anything else in `mobi.parchment.widget.adapterview`
-  is an implementation detail even when it is `public` for historical
-  reasons; don't widen it without a reason.
+- Check both Maven artifacts before changing an API. Supported contracts include
+  the native views and XML attributes, adapters, layout and section definitions,
+  listeners, gesture and accessibility callbacks, saved state, parallax configuration
+  and the optional [RecyclerView bridge](recyclerview/README.md). Review the
+  [reference policy](website/scripts/reference.md) and [adapter guide](docs/ADAPTER_UPDATES.md).
+  Some engine classes have public visibility for historical reasons. Check published
+  consumers and subclass hooks before removing or narrowing a declaration.
 
 ### Shape of the code
 
@@ -218,22 +219,41 @@ before the suite, CI restarts that launcher and records its input focus in
 `launcher-recovery.txt`. To collect the timeline on a local emulator, run
 `scripts/record-input-windows.sh scripts/android-gates.sh instrumented`.
 
-The library and sample lock their resolved debug and release runtime
-dependencies. After an intentional dependency change, regenerate the locks
-with `./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
-then review the diff and rerun the gates. The library ships without runtime
-dependencies.
+All four Android modules (`:library`, `:recyclerview`, `:benchmark`, and `:sample`)
+lock their resolved debug and release runtime dependencies. After an intentional
+dependency change, regenerate the locks with
+`./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
+then review the diff and rerun the gates. The core `:library` module ships without
+runtime dependencies.
 
 ## What CI runs
 
 Build + style:
 
-- `android-ci.yml` checks formatting, lint, JVM tests, runtime locks, the library
-  and sample builds, and the API 35 instrumentation suite. On a PR it also
-  stages the Maven publication and rehearses release hardening using a temporary signing key.
-- `version-consistency.yml` checks the build version, release notes, and both
-  published installation examples. It also checks that the sample takes its
-  version from the library’s `VERSION_NAME` property.
+- `android-ci.yml` checks formatting, lint, JVM tests, runtime locks, the library,
+  RecyclerView bridge, benchmark and sample builds, and the API 35 instrumentation
+  suite. On a PR it also stages the Maven publication and rehearses release hardening
+  using a temporary signing key.
+- `website.yml` runs on pull requests touching `website/**`, `docs/**`,
+  `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
+  `recyclerview/**`, `examples/**`, `sample/src/main/**`,
+  `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
+  `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
+  `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`, and `LICENSE` (and on
+  pushes to `main` touching site inputs). It fetches pinned release and preview
+  sources, verifies version consistency and working-tree guide drift
+  (`scripts/check_version_consistency.py` and `website/scripts/check-drift.mjs`),
+  audits npm dependencies, checks the API reference and sample catalogs, runs
+  Prettier, builds the static Astro site, executes the manifest, output, and
+  project-doc tests plus Chromium and WebKit Playwright tests, builds and runs
+  both the published and staged preview Android setup guides in fresh consumer
+  apps, and deploys `website/dist` to GitHub Pages on pushes to `main`. Verify
+  edits to repository Markdown locally with `cd website && node scripts/check-drift.mjs && npm run check`.
+- `version-consistency.yml` checks the build version, release notes, and the
+  `README.md` and `recyclerview/README.md` published installation examples. It
+  also checks that the sample takes its version from the library’s
+  `VERSION_NAME` property.
 - `release.yml` validates a version tag, runs build and security checks,
   verifies the packaged artifacts, and publishes the signed Maven artifacts
   and the associated GitHub release. See [Preparing a release](#preparing-a-release).
@@ -253,9 +273,10 @@ build, emulator, CodeQL, and security checks.
 
 Set `VERSION_NAME` in `gradle.properties` and put the candidate first in
 `CHANGELOG.md` with the heading `## [X.Y.Z] - In preparation`. The sample
-uses the same Gradle property. Keep both README installation examples on
-the latest published Maven coordinate while the next version is in preparation.
-Run `python3 scripts/check_version_consistency.py` before opening the PR.
+uses the same Gradle property. Keep the `README.md` and `recyclerview/README.md`
+installation examples on the latest published Maven coordinate while the next
+version is in preparation. Run `python3 scripts/check_version_consistency.py`
+before opening the PR.
 
 Publishing is a separate maintainer action. A bare version tag on the
 approved commit starts the [release workflow](.github/workflows/release.yml).
@@ -264,9 +285,22 @@ run `gh workflow run release.yml --ref "$tag" -f tag="$tag"` from this checkout.
 The workflow verifies both the selected ref and the input. Maven credentials
 and the signing key come from the repository’s release secrets.
 
-After Maven Central serves the artifact, verify it in a clean Gradle app,
-then record the publication date in the changelog and update both
-installation examples in one PR.
+After Maven Central serves both `mobi.parchment:parchment` and
+`mobi.parchment:parchment-recyclerview`, verify them in a clean Gradle app,
+then record the publication date in `CHANGELOG.md`, update the `README.md` and
+`recyclerview/README.md` installation examples, and update the documentation
+site’s release version, publication date, and pinned revisions in
+[`website/versions.json`](website/versions.json) in one PR. Run `cd website && npm run sources` to fetch both revisions and
+verify the release tag commit, refresh the sample catalog
+(`python3 -B website/scripts/samples.py`) and API reference
+(`python3 -B website/scripts/reference.py`; see
+[website/scripts/reference.md](website/scripts/reference.md)), and verify with
+`python3 -B scripts/check_version_consistency.py`,
+`cd website && node scripts/check-drift.mjs && npm run check`,
+`python3 -B website/scripts/reference_test.py`,
+`python3 -B website/scripts/samples.py --check`,
+`python3 website/tests/consumer/check.py`, and
+`node website/tests/consumer/preview.mjs`.
 
 ## Security
 
@@ -293,7 +327,8 @@ tampering fails resolution, and diff it as a review aid:
 
 ```bash
 ./gradlew --write-verification-metadata sha256 \
-  :library:assembleRelease :sample:assembleDebug :library:test
+  :library:assembleRelease :recyclerview:assembleRelease \
+  :sample:assembleDebug :library:test :recyclerview:test
 ```
 
 ## Reporting bugs

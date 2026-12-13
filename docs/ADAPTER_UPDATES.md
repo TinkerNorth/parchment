@@ -1,6 +1,6 @@
 # Adapter updates
 
-`ListView`, `GridView`, `GridPatternView`, `MasonryGridView` and `JustifiedGridView` accept platform `Adapter` implementations. For row-level notifications, extend `mobi.parchment.widget.adapterview.IncrementalAdapter`. Change the backing data on the UI thread, then report the edit.
+All six native Parchment views accept platform `Adapter` implementations. That covers `ListView`, `GridView`, `GridPatternView`, `MasonryGridView`, `JustifiedGridView` and `MaskedCarouselView`; with the [AndroidX bridge](../recyclerview/README.md), use the notification methods on your `RecyclerView.Adapter`. For row-level notifications, extend `mobi.parchment.widget.adapterview.IncrementalAdapter`. Change the backing data on the UI thread, then report the edit.
 
 | Edit | Notification |
 | --- | --- |

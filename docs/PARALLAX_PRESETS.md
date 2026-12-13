@@ -1,6 +1,6 @@
 # Banked design for image and scenery presets
 
-The [paired layout plan](PARALLAX_PLAN.md) sets the current architecture and implementation order. This earlier proposal preserves the image, drawable and simple configuration ideas for a later design pass. Its release stages describe the earlier sequence.
+Historical proposal. The names, release stages and tuning values below were design ideas. See [paired parallax](USAGE.md#paired-parallax) for supported setup and the [architecture guide](ARCHITECTURE.md#paired-parallax-layouts) for the implemented pipeline.
 
 Parchment should let a developer move scenery behind a collection or artwork inside a card. Build both on the existing scroll engine. Let one collection own input, layout, snap, paging, selection and recycling. Give decorative layers the final geometry or movement they need to draw at a different speed.
 

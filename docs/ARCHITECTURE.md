@@ -16,6 +16,7 @@ Adapter (any android.widget.Adapter)
    ├── GridLayoutManager        Cell = Group (a wrapping row or column)
    ├── GridPatternLayoutManager Cell = GridPatternGroup (one repeat of the pattern)
    ├── MasonryLayoutManager     Cell = View (one item in the shortest column)
+   ├── MaskedCarouselLayout     Cell = View (one card with a moving mask)
    └── JustifiedLayoutManager   Cell = View (one photo in a justified row)
         │  add/remove views, position them
         ▼
@@ -24,6 +25,10 @@ Adapter (any android.widget.Adapter)
         │  scroll / fling / snap displacement per frame
   ChildTouchGestureListener → AdapterAnimator → ScrollAnimator (android.widget.Scroller)
 ```
+
+`MaskedCarouselLayout` specializes the list layout for a finite horizontal strip. Its preset and preferred card width determine the visible part of each measured card. [Carousel setup](USAGE.md#masked-photo-carousels)
+
+The optional `PatternLayoutManager` belongs to a separate AndroidX pipeline. RecyclerView supplies the adapter, view holders, recycler, updates and item animator. The bridge lays out finite pattern groups and exposes their geometry to `PatternSnapHelper`. [Bridge setup and limits](../recyclerview/README.md)
 
 On the built-in patterned layout, a logical group can touch the viewport while none of its tiles do. The group supplies the bounds for snap, clamp, focus navigation and divider geometry. The layout binds intersecting tiles and retains the Views that own focus, selection or visible transformed pixels. Disappearing Views finish their Android animation before recycling can reuse them. A large displacement can locate a group by pixel offset across the repeating definitions. Variable-size list rows follow their measured layout unless the adapter supplies a fixed extent. Regular Android measure, layout and draw passes continue during settling.
 
@@ -503,13 +508,16 @@ The scheduler runs adjacent prefetch after traversal. Active hosts on a looper t
 
 ## Cells
 
-The `Cell` type parameter is what differs between the three views:
+The `Cell` type parameter is what differs across the six native views:
 
 | View | Cell | Cell size |
 |---|---|---|
 | `ListView` | `View` | the view's measured size along the scroll axis |
 | `GridView` | `Group` | `parchment_numberOfViewsPerCell` views laid across the breadth; the tallest (or widest) view sets the cell size, `parchment_gravity` places the rest |
 | `GridPatternView` | `GridPatternGroup` | one repeat of a `GridPatternGroupDefinition`: a list of `GridPatternItemDefinition(top, left, height, width)` in grid units, any that is `null`, starts above or left of the group or spans less than one unit left out; `parchment_ratio` fixes the unit's aspect |
+| `MasonryGridView` | `View` | one item sized from its column width and adapter aspect ratio (`MasonryItemAspectRatios`) in the shortest column |
+| `JustifiedGridView` | `View` | one photo sized to share a full-width row height (`ItemAspectRatios`, `parchment_targetRowHeight`) |
+| `MaskedCarouselView` | `View` | one card measured at its full width and clipped to its exposed preview region (`parchment_carouselPreset`, `parchment_preferredCardWidth`) |
 
 `GridPatternLayoutManager` walks the adapter through the group
 definitions in order, so a pattern of "one hero, two small" followed by
@@ -795,7 +803,7 @@ and a distance from the snap position of zero, the same two answers the ranking
 uses; when more than one is there the snap lands on none of them and the stop
 leaves the selection as it is. Under `start`, `end` and `center` at most one cell
 can be at the snap position, so nothing changes. Under `onScreen`, which circular
-scrolling forces, every cell fully inside the view is at the snap position, so a
+scrolling uses by default (unless `parchment_alignCircularItems` is enabled), every cell fully inside the view is at the snap position, so a
 stop selects only when one cell alone is there, the only cell that fits the view,
 and a tap's selection survives its own snap; without the guard the first drawn
 cell won the tie and overrode the tap (#62). A settle distance of zero alone
@@ -814,7 +822,7 @@ frame, and touches neither the snap geometry nor the clamp path
 When a snapped cell contains multiple items, selection stays on the currently
 selected item if it belongs to that cell. Otherwise the cell's representative
 becomes selected. Selection while scrolling uses the effective snap position:
-circular scrolling uses `onScreen`, so the first fully visible cell does not
+default circular scrolling uses `onScreen`, so the first fully visible cell does not
 override a tap on each frame. Programmatic selection wraps on a circular view
 and clamps on a finite view before the adapter is asked for a child.
 
@@ -1040,10 +1048,15 @@ lands, since the target is still the target
 `parchment_isCircularScroll` is handled entirely in `LayoutManager`: adapter positions
 are wrapped modulo `getCount()` when cells are fetched, and the start/end
 bounds that stop a normal scroll are disabled. The adapter sees only real
-positions. The snap strategy is `onScreen` whatever `parchment_snapPosition` declares,
-so under `parchment_selectOnSnap` a stop selects only when one cell alone is fully
-inside the view (`CircularScrollSelectOnSnapTest`). `GridLayoutManagerCircularScrollTest`
-covers the wrap points.
+positions. By default (`parchment_alignCircularItems="false"`), the snap strategy
+is `onScreen` whatever `parchment_snapPosition` declares, so under
+`parchment_selectOnSnap` a stop selects only when one cell alone is fully inside
+the view (`CircularScrollSelectOnSnapTest`). When `parchment_alignCircularItems="true"`
+is set together with `parchment_snapToPosition="true"` (or a custom `SnapAlignment`
+installed via `setSnapAlignment`), `LayoutManager` honors the configured
+`parchment_snapPosition` (`start`, `center`, `end`) through `getEffectiveSnapPosition()`
+or the custom reading line through `updateSnapStrategy()` across the seam;
+`parchment_scrollWithinContent` remains off because circular scrolling has no ends. `GridLayoutManagerCircularScrollTest` covers the wrap points.
 
 ## ViewPager mode
 
@@ -1143,6 +1156,8 @@ position. For stable-ID adapters, `StableLayoutManagerState` also records the
 identities of the anchor, selection and focused row, along with the focused
 descendant's view ID. Restoration waits until the adapter has rows and can
 resolve those identities. Existing positional parcels remain readable.
+
+For multi-selection, `CheckedItemsState` wraps the layout parcel. `CheckedIds` stores ordered stable keys directly or as consecutive runs within an 8 KiB key budget. If neither fits, a marker lets the app supply its own selection. `CheckedItems` resolves pending IDs against the first nonempty adapter snapshot, including when it arrives by insertion. The layout anchor is independent of checked membership. [Saving large selections](USAGE.md#saving-large-selections)
 
 `ShelfStateStore` gives a nested collection a lifetime tied to a stable outer key. It captures the inner layout manager’s anchor, selection and focus before the holder loses its rows. An attached holder owns that key until it detaches or another holder takes over. A measured holder can prepare the same snapshot during outer prefetch. The store keeps a weak reference to the current holder and persists the focused shelf’s key separately because resource IDs can repeat between shelves. [Nested shelf usage](USAGE.md#remember-an-independently-scrolling-shelf)
 

@@ -4,9 +4,14 @@ import MarkdownIt from "markdown-it";
 import {
     extractAdaptiveSection,
     extractChangelogSection,
+    fallbackGuideDescriptions,
+    guideDescriptions,
     guideGroups as groups,
     headingKey as heading,
+    proseFrom,
     rewriteNextBridge,
+    textOf,
+    trimDescription,
 } from "./guides.mjs";
 import { demos, motionGuide } from "./motion.mjs";
 import { repo, stable, nextRef, slug, to, trackName } from "./paths.mjs";
@@ -18,11 +23,6 @@ const examples = JSON.parse(read("data/samples.json"));
 const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" });
 const md = new MarkdownIt({ html: false });
 const escape = md.utils.escapeHtml;
-const textOf = (raw) =>
-    raw
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replace(/[*`#]/g, "")
-        .trim();
 const code = (language, example) =>
     `<div class="block"><div><span>${escape(language || "Code")}</span><button type="button" class="copy" hidden>Copy</button></div><pre tabindex="0"><code>${escape(example.trimEnd())}</code></pre></div>`;
 md.renderer.rules.fence = (tokens, i) => code(tokens[i].info, tokens[i].content);
@@ -64,42 +64,6 @@ function guideLink(url, file, ref) {
     if (path === "CHANGELOG.md") return to(prefix + "releases/");
     if (gitType(ref, path) === "tree") return repo + "/tree/" + ref + "/" + path.replace(/\/$/, "");
     return target.href;
-}
-function proseFrom(raw) {
-    const withoutCode = raw.replace(/```[\s\S]*?```/g, "");
-    for (const block of withoutCode.split(/\n\s*\n/)) {
-        const trimmed = block.trim();
-        if (!trimmed || /^[#>*\-]\s?/.test(trimmed)) continue;
-        if (/^\|/.test(trimmed)) break;
-        const plain = textOf(trimmed)
-            .replace(/\bmobi\.parchment\.widget\.adapterview\.(?:[a-z]+\.)*/g, "")
-            .replace(/\s+/g, " ")
-            .trim();
-        if (plain.length < 30) continue;
-        return plain;
-    }
-    return "";
-}
-function trimDescription(raw, limit = 160) {
-    const text = raw.replace(/\s+/g, " ").trim().replace(/:$/, ".");
-    if (text.length <= limit) return text;
-    const sentences = text.split(/(?<=[.!?])\s+/);
-    let combined = "";
-    for (const sentence of sentences) {
-        const candidate = combined ? combined + " " + sentence : sentence;
-        if (candidate.length > limit) break;
-        combined = candidate;
-    }
-    if (combined.length >= 38) return combined;
-    const cut = text.slice(0, limit - 1);
-    const space = cut.lastIndexOf(" ");
-    let head = (space > 30 ? cut.slice(0, space) : cut).replace(/[\s,:;\-—.]+$/, "");
-    while (/\s+(?:a|an|and|as|by|for|from|in|its|of|on|or|such|the|to|with)$/i.test(head)) {
-        head = head
-            .replace(/\s+(?:a|an|and|as|by|for|from|in|its|of|on|or|such|the|to|with)$/i, "")
-            .replace(/[\s,:;\-—.]+$/, "");
-    }
-    return head + "…";
 }
 function render(raw, file, ref) {
     const parsed = md.parse(raw, {});
@@ -172,28 +136,6 @@ const shots = {
     "Row recycling": "recycling",
     "Survey index": "survey-far",
     Paging: "paging-preview",
-};
-const guideDescriptions = {
-    xml: "Declare a Parchment ListView, GridView, or GridPatternView in Android XML with orientation, spacing, snapping, and paging attributes.",
-    java: "Attach an Android Adapter to a Parchment view in Java and configure repeating GridPatternView tile groups in code.",
-    "lists-with-known-variable-row-sizes":
-        "Implement ItemExtentProvider or FixedItemExtentProvider so Parchment can compute exact scroll distances without binding every row.",
-    "horizontal-reading-direction":
-        "Enable logical scrolling with setUseLogicalDirection(true) so horizontal lists, grids, and mosaics follow RTL layout direction.",
-    "align-a-keyboard-focused-shelf-control":
-        "Center or align keyboard-focused descendants along the padded scroll axis with setFocusAlignment and SnapAlignment.",
-    "navigate-by-accessibility-heading":
-        "Expose Next chapter and Previous chapter accessibility actions on patterned collections with section headers or pinned headers.",
-    "reverse-order-and-start-at-the-end":
-        "Reverse layout order or anchor at the last item with setReverseLayout and setStackFromEnd on native views and PatternLayoutManager.",
-    "upcoming-media":
-        "Prefetch images ahead of the viewport with observeUpcomingMedia or RecyclerUpcomingMedia to get target dimensions before binding.",
-    testing:
-        "Use Espresso actions in ParchmentActions and PatternActions to scroll to stable IDs, await settling, and check tile visibility.",
-};
-const fallbackGuideDescriptions = {
-    "xml-attributes":
-        "Reference of Parchment XML attributes for orientation, spacing, circular scrolling, snapping, selection, paging, and grid layout.",
 };
 const guideFor = {
     "Linear list": "start",

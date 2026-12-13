@@ -121,7 +121,7 @@ After the hierarchy is restored, check `isCheckedItemRestoreRequired()` on the m
 
 ## Adapter updates and reuse
 
-All three views accept an Android adapter. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
+The native list, regular grid, pattern grid, masonry grid, justified grid and masked carousel accept an Android `Adapter`. The [AndroidX bridge](../recyclerview/README.md) uses a `RecyclerView.Adapter`. Applications that update individual rows, publish list snapshots, or combine adapter sections can use the [adapter update API](ADAPTER_UPDATES.md).
 
 `setItemViewCacheSize(n)` keeps up to `n` detached rows bound to their positions. A short reversal can reuse their contents. The default is zero. Ordinary recycled views still reach `Adapter.getView` as `convertView`. Report range edits or submit immutable snapshots so the cache can follow unchanged items across moves, insertions and removals. A full data-set notification invalidates every cached binding.
 
@@ -175,7 +175,9 @@ the parent, because wrapping there would mean measuring every item in the
 adapter. `GridPatternView` sizes its cells from the view (`parchment_ratio`
 and the pattern), so it has nothing to wrap to and fills the parent on both
 axes whatever it is asked for. `MasonryGridView` and `JustifiedGridView` also take the width offered
-by the parent. Masonry columns determine each photo’s height, and justified rows determine each photo’s width.
+by the parent: masonry columns determine each photo’s height, and justified rows
+determine each photo’s width. `MaskedCarouselView` likewise fills the width and
+height offered by the parent, sizing cards from its preset and preferred width.
 
 The wrapped size comes from the cells present when the view is measured: the
 cells already laid out, or, before the first layout, the cells that fill the
@@ -221,12 +223,16 @@ the layout.
 ## Dividers
 
 `parchment_divider` paints a drawable or a colour on every edge internal to
-the content and on none at the content's outer boundary. Each drawn item is
-asked about its trailing edge along each axis: where another item lies across
-the gap, a divider is painted in that gap, spanning exactly the run the two
-items share along the other axis. An item with no neighbour on a side is at
-the boundary and gets nothing, so nothing is ever painted before the first
-cell, after the last, or down the outside of the content.
+the content and on none at the content's outer boundary. It applies to
+`ListView`, `GridView` and `GridPatternView`; `MasonryGridView`,
+`JustifiedGridView` and `MaskedCarouselView` do not parse divider attributes or
+draw cell dividers — use `parchment_cellSpacing` for gaps between their tiles
+or cards. Each drawn item is asked about its trailing edge along each axis:
+where another item lies across the gap, a divider is painted in that gap,
+spanning exactly the run the two items share along the other axis. An item with
+no neighbour on a side is at the boundary and gets nothing, so nothing is ever
+painted before the first cell, after the last, or down the outside of the
+content.
 
 In a `ListView` a cell is one view and there is one axis, so that is one
 divider between each pair of items and one fewer divider than there are cells
@@ -775,7 +781,7 @@ Native views also support independent synchronous displacement and motion events
 
 ## Scroll listener
 
-`setOnScrollListener` reports scrolling on all three views. It takes the shape
+`setOnScrollListener` reports scrolling on every native collection view. It takes the shape
 of `RecyclerView.OnScrollListener` rather than `AbsListView.OnScrollListener`: a
 state change and this frame's movement, not visible item positions.
 `android.widget.AdapterView` declares no `setOnScrollListener`, so nothing here
@@ -858,9 +864,11 @@ Use `view.getScrollItemState()` for a page indicator or an action that waits for
 
 ## The inherited `AdapterView` surface
 
-The three views extend `android.widget.AdapterView`, so they inherit its whole
-public API. These members answer from the layout engine's own cells and its
-view-to-position map rather than from state Parchment never maintained:
+All six native collection views extend `android.widget.AdapterView`, so they
+inherit its whole public API. On `ListView`, `GridView`, `GridPatternView`,
+`MasonryGridView`, `JustifiedGridView` and `MaskedCarouselView`, these members
+answer from the layout engine's own cells and its view-to-position map rather
+than from state Parchment never maintained:
 
 | Member | What Parchment reports |
 |---|---|
@@ -1028,7 +1036,7 @@ distance beyond that threshold. Later moves and reversals apply their full
 deltas. An accepting nested parent receives the full first distance so it can
 account for the pixels consumed by the parent and child.
 
-**Nested scrolling.** All three views act as platform nested-scrolling
+**Nested scrolling.** All six native collection views act as platform nested-scrolling
 children on API 21 and later. A cooperating parent can consume drag distance
 before Parchment moves, then consume the remaining distance at an edge. The
 parent can also take a fling before Parchment starts one. Set
@@ -1134,7 +1142,7 @@ GridPatternView:
 
 ### Reverse order and start at the end
 
-Native `ListView`, `GridView`, `GridPatternView` and the AndroidX `PatternLayoutManager` expose `setReverseLayout(boolean)` and `setStackFromEnd(boolean)`. Both default to false. In the sample's custom setup, choose **Reverse item order** and **Start at the last item** independently.
+Native `ListView`, `GridView`, `GridPatternView` and the AndroidX `PatternLayoutManager` expose `setReverseLayout(boolean)` and `setStackFromEnd(boolean)`. Both default to false. `MasonryGridView`, `JustifiedGridView` and `MaskedCarouselView` do not support reversed order or end stacking and ignore `parchment_reverseLayout` and `parchment_stackFromEnd`. In the sample's custom setup, choose **Reverse item order** and **Start at the last item** independently.
 
 | Reverse order | Start at last | Initial anchor for an ordinary finite vertical list |
 | --- | --- | --- |
@@ -1148,6 +1156,8 @@ In a horizontal collection, top and bottom become left and right. The final band
 ### Horizontal reading direction
 
 Call `setUseLogicalDirection(true)` on a native list, grid, mosaic or AndroidX pattern manager to follow the horizontal host’s resolved layout direction. Native XML also accepts `parchment_useLogicalDirection="true"`. Enable `android:supportsRtl="true"` in the application manifest. The sample’s **Follow horizontal reading direction** option applies this policy to a custom gallery.
+
+`MaskedCarouselView` follows Android’s resolved horizontal layout direction automatically (starting from the right in RTL) and ignores `parchment_useLogicalDirection`. `MasonryGridView` and `JustifiedGridView` are vertical collections and ignore `parchment_useLogicalDirection`; in RTL, `JustifiedGridView` orders items within each row from right to left while `MasonryGridView` keeps columns ordered from left to right.
 
 In RTL, adapter position zero begins at the padded right edge and increasing positions run left. A sparse pattern mirrors its scroll-axis coordinates while the contents of each tile retain their normal Android layout. The left D-pad key follows neighbors on the left, and accessibility forward follows adapter order. The end anchor continues to select the final band. Enabling reverse layout as well reverses adapter order a second time. A configured or one-request `SnapAlignment` measures viewport and cell fractions from the right in RTL, and a positive offset moves toward the left. Runtime layout-direction changes retain the visible position and its signed inset. A running seek ends with `INTERRUPTED` when the effective direction flips. The pixel APIs continue to measure a target from the physical padded left and to report positive movement toward the right. Vertical collections and physical-mode horizontal collections retain their existing geometry.
 
@@ -1164,7 +1174,11 @@ The **Coastal shelves** sample combines a centered focus line with `ShelfStateSt
 ## Snapping
 
 `parchment_snapToPosition="true"` settles the nearest cell on `parchment_snapPosition`
-after a drag or fling. With `start` or `end` that includes the last or first cell:
+after a drag or fling. Snapping applies to `ListView`, `GridView` and
+`GridPatternView`; `MasonryGridView`, `JustifiedGridView` and
+`MaskedCarouselView` are finite, free-scrolling collections that do not parse
+snap attributes or expose `setSnapAlignment`. With `start` or `end` that
+includes the last or first cell:
 the content can be dragged until the last cell sits at the start edge, leaving the
 rest of the view empty, which is what lets `parchment_selectOnSnap` select that
 cell. `parchment_scrollWithinContent="true"` keeps the content inside the view
@@ -1193,9 +1207,11 @@ gallery.setSnapAlignment(new SnapAlignment(0.25, 0.5, 6));
 
 Import `mobi.parchment.widget.adapterview.SnapAlignment`. The first fraction
 selects a point in the viewport and the second selects a point in the cell.
-Both accept values from 0 through 1. The optional signed offset is in physical
-pixels. Positive moves the cell toward the bottom or right in either layout
-direction. Placement truncates the difference between the two fractional
+Both accept values from 0 through 1. The optional signed offset is in pixels.
+By default, a positive offset moves the cell toward the bottom or right in
+either layout direction; on a horizontal host with
+`parchment_useLogicalDirection="true"` in RTL, fractions and positive offsets
+run from right to left. Placement truncates the difference between the two fractional
 distances toward zero, then adds the leading padding and the offset.
 For a 340 px vertical viewport with 12/28 px padding and an 80 px cell, the
 example places the top at 53 px. A resized viewport resolves the fractions again.

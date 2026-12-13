@@ -4,29 +4,31 @@
 [![Security](https://github.com/TinkerNorth/parchment/actions/workflows/security.yml/badge.svg)](https://github.com/TinkerNorth/parchment/actions/workflows/security.yml)
 [![CodeQL](https://github.com/TinkerNorth/parchment/actions/workflows/codeql.yml/badge.svg)](https://github.com/TinkerNorth/parchment/actions/workflows/codeql.yml)
 
-Horizontal and vertical **ListView**, **GridView**, **GridPatternView**, and a
-**ViewPager** mode for Android, built directly on `AdapterView` with its own
-view recycler and layout engine. Snap positioning, circular scrolling, and
-repeating grid patterns are single XML attributes rather than add-on helpers.
+Parchment gives Android Views apps horizontal and vertical lists, regular grids
+and repeating mosaics. Use an Android `Adapter` with Parchment’s own views or
+keep your `RecyclerView` and install the optional pattern layout manager.
 
 [Set up your app](https://parchment.tinkernorth.com/guides/start/) ·
 [Use RecyclerView](https://parchment.tinkernorth.com/guides/bridge/) ·
+[Watch the scrolling demos](https://parchment.tinkernorth.com/#motion) ·
 [API reference](https://parchment.tinkernorth.com/api/) ·
 [Support Parchment](https://parchment.tinkernorth.com/donate/)
 
+| What you want | Where to start |
+| --- | --- |
+| A row of cards that snaps, pages or loops | [Horizontal list](#a-horizontal-list) · [Snap to a card](https://parchment.tinkernorth.com/samples/center-snap/) |
+| Different tile sizes in a repeating group | [Repeating mosaic](#a-repeating-mosaic) · [Kotlin, Java and XML](https://parchment.tinkernorth.com/guides/grid/) |
+| Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
+| Adaptive columns, masonry, justified rows or a masked carousel (`Next` source preview) | [Build the source preview](https://parchment.tinkernorth.com/next/guides/start/) |
+
 The documentation opens on the published 2.4.0 release. Choose
-[Next](https://parchment.tinkernorth.com/next/) for unreleased features and
-instructions for trying them in a local build.
-
-Source builds also include two vertical photo galleries. Masonry places photos in the shortest column. Justified rows give neighboring photos a common height so each completed row fits the gallery width. [Masonry grids](docs/USAGE.md#masonry-photo-grids) · [Justified photo rows](docs/USAGE.md#justified-photo-rows)
-
-The **Coastal carousel** sample opens cropped previews of full-size prints as you swipe. Switch between a single hero and several large prints with the same adapter. [Masked photo carousels](docs/USAGE.md#masked-photo-carousels)
-
-Parchment predates `RecyclerView`: it was written in 2013 for Google TV and
-tablet carousels, when `Gallery` was the only horizontal widget and it kept
-every child in memory. The story, and a feature-by-feature comparison with
-`RecyclerView`, is in
-[the Parchment article on tinkernorth.com](https://tinkernorth.com/parchment-android-adapterview-library/).
+[Next](https://parchment.tinkernorth.com/next/) for unreleased features —
+including adaptive grids, [masonry photo grids](docs/USAGE.md#masonry-photo-grids),
+[justified photo rows](docs/USAGE.md#justified-photo-rows), and
+[masked photo carousels](docs/USAGE.md#masked-photo-carousels) — and
+instructions for trying them in a local build. A checkout of `main` can contain
+newer work than the pinned preview; use the revision shown on a sample page to
+reproduce that example.
 
 The [scrolling benchmark](benchmark/README.md) runs Parchment and RecyclerView
 through the same list and patterned-carousel workloads. Its [emulator results](benchmark/results/README.md)
@@ -73,7 +75,7 @@ build with `compileSdk` 37 or later. An app can compile with SDK 37 and keep
 names and packages are unchanged. [`CHANGELOG.md`](CHANGELOG.md) lists every
 change, with the breaking ones marked.
 
-Apps can exercise stable-ID scrolls, settling and clipped tile visibility with the source-distributed [Espresso actions](docs/TESTING.md).
+Unreleased source builds (`Next` preview) also include copyable [Espresso actions](docs/TESTING.md) for testing stable-ID scrolls, settling and clipped tile visibility.
 
 ## A horizontal list
 
@@ -100,15 +102,46 @@ Import `mobi.parchment.widget.adapterview.listview.ListView` and
 `android.widget.BaseAdapter`. For a grid, paging, dividers, snap positions,
 or scroll callbacks, see the [usage and XML attribute guide](docs/USAGE.md).
 
+## A repeating mosaic
+
+Declare `GridPatternView` in XML, then register its tile groups in code before
+setting the adapter. Each `GridPatternItemDefinition(top, left, height, width)`
+describes one tile in grid units, and the registered groups repeat in order.
+
+```kotlin
+val places = findViewById<GridPatternView<ArrayAdapter<String>>>(R.id.places)
+val names = arrayOf("Arch", "Bay", "Cove", "Dock", "Elm", "Fort", "Gulf", "Hill")
+
+val feature = listOf(
+    GridPatternItemDefinition(0, 0, 2, 2),
+    GridPatternItemDefinition(0, 2, 1, 1),
+    GridPatternItemDefinition(1, 2, 1, 1)
+)
+val pair = listOf(
+    GridPatternItemDefinition(0, 0, 1, 1),
+    GridPatternItemDefinition(0, 1, 1, 1)
+)
+places.addGridPatternGroupDefinition(feature)
+places.addGridPatternGroupDefinition(pair)
+places.adapter = ArrayAdapter(this, R.layout.place, names)
+```
+
+The first group places one large tile beside two smaller tiles, and the second
+adds a pair before the sequence repeats. For the full layout XML, imports, and
+Java equivalent, see the [grid guide](https://parchment.tinkernorth.com/guides/grid/#give-the-first-place-a-larger-tile)
+and the [pattern grid sample](https://parchment.tinkernorth.com/samples/pattern-grid/).
+
 ## Paired parallax
 
-`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. The optional `RecyclerParallaxView` pairs an AndroidX patterned foreground with a native Parchment background. [Native pairing](docs/USAGE.md#paired-parallax) · [AndroidX foreground](docs/USAGE.md#androidx-foreground)
+`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. In unreleased source builds (`Next` preview), the optional `RecyclerParallaxView` also pairs an AndroidX patterned foreground with a native Parchment background. [Native pairing](docs/USAGE.md#paired-parallax) · [AndroidX foreground](docs/USAGE.md#androidx-foreground)
 
-Open **Tidal atlas** in the sample app and use **Choose a walk** to explore five fixed examples. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time. Shoreline field log uses an AndroidX RecyclerView to open field notes and moves the native atlas prints in route order.
+Open **Tidal atlas** in the sample app and use **Choose a walk** to explore the fixed examples: four walks in the published release, plus a fifth unreleased walk (**Shoreline field log**) in source builds. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time. Shoreline field log (`Next` source preview) uses `RecyclerParallaxView` with an AndroidX RecyclerView to open field notes and moves the native atlas prints in route order.
 
 ![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
 
 ## Sample app
+
+The gallery in this source tree includes unreleased (`Next`) features such as the adaptive grid, masonry and justified photo galleries, masked carousel, and **Shoreline field log**. The published [release samples](https://parchment.tinkernorth.com/samples/) target the published Maven Central release; to try unreleased views in your own app, follow the [source build instructions](https://parchment.tinkernorth.com/next/guides/start/).
 
 Start with **Tidal atlas** for paired scrolling, **Carousel** for expanding previews or **Mosaics** for an editable chapter grid. Search for terms like `scrubber`, `RTL` or `prefetch`, or [browse by feature](docs/USAGE.md#exploring-the-sample-app).
 
@@ -125,9 +158,15 @@ Try **Data &amp; recycling → Survey index** to jump across 100,000 readings. *
 Install the SDK declared in [the version catalog](gradle/libs.versions.toml)
 and use a JDK 17+ launcher.
 Gradle provisions the JDK 21 daemon. Run `./gradlew :library:assembleRelease` to
-build the AAR, or `./gradlew :sample:installDebug` to install the playground.
+build the AAR, or `./gradlew :sample:installDebug` to install the sample gallery.
 
 [Development and testing](CONTRIBUTING.md) · [Layout engine](docs/ARCHITECTURE.md) · [Security policy](SECURITY.md) · [Release notes](CHANGELOG.md)
+
+## Project history
+
+Parchment predates `RecyclerView`: it was written in 2013 for Google TV and
+tablet carousels, when `Gallery` was the only horizontal widget and it kept
+every child in memory. [Read the background and a feature-by-feature comparison with RecyclerView](https://tinkernorth.com/parchment-android-adapterview-library/).
 
 ## Acknowledgements
 
