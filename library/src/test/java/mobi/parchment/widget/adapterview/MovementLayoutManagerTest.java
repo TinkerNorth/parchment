@@ -205,8 +205,7 @@ public final class MovementLayoutManagerTest {
         final int creations = mAdapter.mCreates;
         list.setSelection(800);
         layout(list, BREADTH, EIGHT_CARD_VIEWPORT);
-        // One offscreen sizing probe and eight newly attached ignored rows.
-        assertThat(mAdapter.mCreates - creations).isEqualTo(9);
+        assertThat(mAdapter.mCreates - creations).isEqualTo(8);
     }
 
     @Test

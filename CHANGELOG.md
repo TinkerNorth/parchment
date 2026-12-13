@@ -64,6 +64,10 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native collections support stable-ID multi-selection, keyboard ranges, and accessibility select and clear actions. [Multi-selection](docs/USAGE.md#check-multiple-rows)
 
+### Changed
+
+- Native collections defer snapped `setSelection()` teardown into `onLayout()`, coalesce child add/remove invalidations to at most one host `invalidate()` per frame, reuse overlapping views via `detachViewFromParent()`/`attachViewToParent()`, skip unused `start`/`onScreen` jump redraw probes and unchanged child re-measures, retain jump-cache donors during offscreen `scrollToPositionWithOffset()`, and skip interior-move prefetch scheduling when no adjacent tile or cell is approaching the viewport.
+
 ### Fixed
 
 - Finite native variable-size lists whose `ItemExtentProvider.getItemExtentPrefix` returns missing, out-of-bounds, or stale values retain up to 2,048 contiguous measured row steps to accelerate subsequent disjoint jumps within that measured span until the extent generation, viewport environment, or adapter changes.

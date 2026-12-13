@@ -272,7 +272,7 @@ public final class JumpCacheLayoutManagerTest {
             jump(positions.nextInt(COUNT / PAGE) * PAGE);
             assertRetainedBudget(2);
         }
-        assertThat(mTiles.mBinds - binds).isEqualTo(94);
+        assertThat(mTiles.mBinds - binds).isEqualTo(93);
         assertThat(mTiles.mCreates).isEqualTo(creates);
         assertThat(creates).isEqualTo(mWindow + 2);
     }

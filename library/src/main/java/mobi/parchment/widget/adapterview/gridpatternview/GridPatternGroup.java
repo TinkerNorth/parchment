@@ -28,7 +28,8 @@ public class GridPatternGroup {
 
     private int mFirstPosition = -1;
     private int mLogicalCount;
-    Long mAnchorId;
+    long mAnchorId;
+    boolean mHasAnchorId;
     private final SparseBooleanArray mTileIndices = new SparseBooleanArray(0);
 
     private final List<View> mViews = new ArrayList<View>();
@@ -70,6 +71,20 @@ public class GridPatternGroup {
                 && mSelectedPosition == selected
                 && start >= mMinimumStart
                 && start <= mMaximumStart;
+    }
+
+    boolean retainsStartInDirection(
+            final PatternGeometry geometry,
+            final int viewportEnd,
+            final long nextStart,
+            final boolean forward) {
+        if (geometry == null || mVisibleGeometry != geometry || mViewportEnd != viewportEnd) {
+            return false;
+        }
+        if (forward) {
+            return nextStart >= mMinimumStart;
+        }
+        return nextStart <= mMaximumStart;
     }
 
     void rememberViewport(

@@ -489,6 +489,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mCompletion = completion;
         mStableSeek = request;
         request.mLayout.cancelReveal();
+        request.mLayout.clearPendingJump();
         mKeepItemAlignment = true;
         request.mLayout.setSeekLine(alignment);
         aimAtStableSeek(request);

@@ -40,6 +40,7 @@ public class AdapterViewManager {
     private BindingGeneration mBindings = new BindingGeneration(0);
     private int mSceneBindingDepth;
     private final boolean mExactItemDimensions;
+    private AbstractAdapterView<?, ?> mDetachedHost;
 
     /** Creates a view recycler using standard child layout-parameter measurement. */
     public AdapterViewManager() {
@@ -116,7 +117,9 @@ public class AdapterViewManager {
         private final View mView;
         private final int mType;
         private int mPosition;
-        private Long mId;
+        private long mId;
+        private boolean mHasId;
+        private boolean mMeasured;
         private int mWidthSpec;
         private int mHeightSpec;
         private boolean mFromUpdateScrap;
@@ -138,6 +141,16 @@ public class AdapterViewManager {
         }
     }
 
+    void setDetachedHost(final AbstractAdapterView<?, ?> detachedHost) {
+        mDetachedHost = detachedHost;
+    }
+
+    private void finalizeDetached(final View view) {
+        if (mDetachedHost != null && view != null) {
+            mDetachedHost.finishDetachedView(view);
+        }
+    }
+
     private static final class ReleaseAfterDetach implements View.OnAttachStateChangeListener {
         private static final ReleaseAfterDetach INSTANCE = new ReleaseAfterDetach();
 
@@ -147,7 +160,8 @@ public class AdapterViewManager {
         @Override
         public void onViewDetachedFromWindow(final View row) {
             row.removeOnAttachStateChangeListener(this);
-            releaseBound(row);
+            unbind(row);
+            release(row);
         }
     }
 
@@ -159,7 +173,8 @@ public class AdapterViewManager {
         SharedRowPool.release(row);
     }
 
-    private static void releaseBound(final View row) {
+    private void releaseBound(final View row) {
+        finalizeDetached(row);
         unbind(row);
         release(row);
     }
@@ -175,11 +190,12 @@ public class AdapterViewManager {
     }
 
     private void addToScrap(final Entry entry) {
-        if (!canKeepBinding(entry)) {
+        final int generation = bindingGeneration();
+        finalizeDetached(entry.mView);
+        if (generation != bindingGeneration() || !canKeepBinding(entry)) {
             releaseBound(entry.mView);
             return;
         }
-        final int generation = bindingGeneration();
         unbind(entry.mView);
         if (generation != bindingGeneration()) {
             release(entry.mView);
@@ -238,8 +254,16 @@ public class AdapterViewManager {
         return mAdapter != null && mAdapter.hasStableIds();
     }
 
+    boolean hasStableIdAt(final int position) {
+        return hasStableIds() && position >= 0 && position < getAdapterCount();
+    }
+
+    long stableIdValueAt(final int position) {
+        return mAdapter.getItemId(position);
+    }
+
     Long stableIdAt(final int position) {
-        if (!hasStableIds() || position < 0 || position >= getAdapterCount()) return null;
+        if (!hasStableIdAt(position)) return null;
         return mAdapter.getItemId(position);
     }
 
@@ -254,14 +278,24 @@ public class AdapterViewManager {
 
     Long recordedId(final View view) {
         final Entry entry = mAttached.get(view);
-        return entry == null ? null : entry.mId;
+        return entry == null || !entry.mHasId ? null : entry.mId;
     }
 
     int findStableId(final Long id, final int previous) {
-        if (id == null || !hasStableIds()) return LayoutManager.INVALID_POSITION;
+        if (id == null) {
+            return LayoutManager.INVALID_POSITION;
+        }
+        return findStableIdPrimitive(id.longValue(), previous);
+    }
+
+    int findStableIdPrimitive(final long id, final int previous) {
+        if (!hasStableIds()) {
+            return LayoutManager.INVALID_POSITION;
+        }
         final int count = getAdapterCount();
-        if (previous >= 0 && previous < count && mAdapter.getItemId(previous) == id.longValue())
+        if (previous >= 0 && previous < count && mAdapter.getItemId(previous) == id) {
             return previous;
+        }
         return findStableId(mAdapter, id, count);
     }
 
@@ -377,9 +411,17 @@ public class AdapterViewManager {
             return;
         }
         final Entry entry = mAttached.remove(view);
-        if (entry == null) return;
-        if (!canKeepBinding(entry)) {
-            releaseBound(view);
+        if (entry == null) {
+            return;
+        }
+        recycleOutgoingEntry(entry);
+    }
+
+    private void recycleOutgoingEntry(final Entry entry) {
+        final int generation = bindingGeneration();
+        finalizeDetached(entry.mView);
+        if (generation != bindingGeneration() || !canKeepBinding(entry)) {
+            releaseBound(entry.mView);
             return;
         }
         if (mPartialJumpRemaining != NO_BOUND_JUMP) {
@@ -393,6 +435,11 @@ public class AdapterViewManager {
             mRetainedPartialRow = true;
         }
         mBound.add(entry);
+    }
+
+    boolean canKeepBinding(final View view) {
+        final Entry entry = mAttached.get(view);
+        return entry != null && canKeepBinding(entry);
     }
 
     private static boolean canKeepBinding(final Entry entry) {
@@ -456,7 +503,7 @@ public class AdapterViewManager {
         }
         if (!refresh) return entry.mPosition;
         final int previous = entry.mPosition;
-        final int next = entry.mId == null ? previous : findStableId(entry.mId, previous);
+        final int next = !entry.mHasId ? previous : findStableIdPrimitive(entry.mId, previous);
         if (next < 0 || next >= getAdapterCount() || generation != bindingGeneration())
             return LayoutManager.INVALID_POSITION;
         if (!rebind(parent, row, next, null) || generation != bindingGeneration())
@@ -495,8 +542,13 @@ public class AdapterViewManager {
         final int generation = bindingGeneration();
         for (int index = 0; index < remaining.size(); index++) {
             final Entry entry = remaining.valueAt(index);
-            if (generation == bindingGeneration()) addToScrap(entry);
-            else releaseBound(entry.mView);
+            if (generation != bindingGeneration()) {
+                releaseBound(entry.mView);
+            } else if (mPriorBindingBudget != NO_BOUND_JUMP) {
+                recycleOutgoingEntry(entry);
+            } else {
+                addToScrap(entry);
+            }
         }
     }
 
@@ -520,7 +572,7 @@ public class AdapterViewManager {
         if (entry.mView.hasTransientState()
                 || mAdapter.getItemViewType(next) != entry.mType
                 || generation != bindingGeneration()) return false;
-        if (entry.mId != null && mAdapter.getItemId(next) != entry.mId.longValue()) return false;
+        if (entry.mHasId && mAdapter.getItemId(next) != entry.mId) return false;
         if (generation != bindingGeneration()) return false;
         entry.mPosition = next;
         return true;
@@ -796,7 +848,9 @@ public class AdapterViewManager {
         entry.mSharedPool = shared;
         entry.mHostContext = shared == null ? null : viewGroup.getContext();
         entry.mPosition = position;
-        entry.mId = stableIdAt(position);
+        final boolean hasStableId = hasStableIdAt(position);
+        entry.mHasId = hasStableId;
+        entry.mId = hasStableId ? mAdapter.getItemId(position) : 0L;
         takeView(entry, widthMeasureSpec, heightMeasureSpec, !localDonor);
         if (mPrefetchCount != 0 && pool != null) pool.record(reused, nanoTime() - start);
         return view;
@@ -827,12 +881,10 @@ public class AdapterViewManager {
         entry.mFromUpdateScrap = false;
         final View view = entry.mView;
         mAttached.put(view, entry);
-        if (fresh
-                || view.isLayoutRequested()
-                || entry.mWidthSpec != width
-                || entry.mHeightSpec != height) {
-            measureView(view, width, height);
+        if (fresh) {
+            entry.mMeasured = false;
         }
+        measureView(view, width, height);
         return view;
     }
 
@@ -862,12 +914,23 @@ public class AdapterViewManager {
                         ? heightMeasureSpec
                         : ViewGroup.getChildMeasureSpec(heightMeasureSpec, 0, layoutParams.height);
 
+        final Entry entry = mAttached.get(view);
+        final boolean alreadyMeasured =
+                entry != null
+                        && entry.mMeasured
+                        && !view.isLayoutRequested()
+                        && entry.mWidthSpec == childWidthMeasureSpec
+                        && entry.mHeightSpec == childHeightMeasureSpec;
+        if (alreadyMeasured) {
+            return layoutParams;
+        }
+
         view.measure(childWidthMeasureSpec, childHeightMeasureSpec);
 
-        final Entry entry = mAttached.get(view);
         if (entry != null) {
-            entry.mWidthSpec = widthMeasureSpec;
-            entry.mHeightSpec = heightMeasureSpec;
+            entry.mMeasured = true;
+            entry.mWidthSpec = childWidthMeasureSpec;
+            entry.mHeightSpec = childHeightMeasureSpec;
         }
         return layoutParams;
     }

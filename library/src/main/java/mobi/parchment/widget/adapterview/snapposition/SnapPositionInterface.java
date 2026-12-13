@@ -153,6 +153,16 @@ public interface SnapPositionInterface<Cell> {
             final LayoutManager<Cell> layoutManager, final int size, final Cell cell);
 
     /**
+     * Returns whether {@link #getRedrawOffset} inspects {@code incomingView}.
+     *
+     * @return {@code true} when {@code getRedrawOffset} requires the incoming view, {@code false}
+     *     otherwise.
+     */
+    default boolean needsIncomingViewForRedrawOffset() {
+        return true;
+    }
+
+    /**
      * Returns the anchor coordinate for an incoming view replacing an outgoing view.
      *
      * @param scrollDirectionManager orientation helper

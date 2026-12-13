@@ -53,18 +53,26 @@ public class SelectedPositionManager {
      * @param positions map from drawn child views to their adapter positions
      */
     public void onViewsDrawn(final Map<View, Integer> positions) {
-        if (mSelectedPosition < 0 || mItemSelectedListenerCalled) return;
+        if (mSelectedPosition < 0 || mItemSelectedListenerCalled) {
+            return;
+        }
 
         View selectedView = null;
-        for (final View view : positions.keySet())
-            if (mSelectedPosition == positions.get(view)) {
-                selectedView = view;
+        for (final Map.Entry<View, Integer> entry : positions.entrySet()) {
+            final Integer drawnPosition = entry.getValue();
+            if (drawnPosition != null && drawnPosition.intValue() == mSelectedPosition) {
+                selectedView = entry.getKey();
                 break;
             }
+        }
 
-        if (selectedView == null) return;
+        if (selectedView == null) {
+            return;
+        }
 
-        if (mOnSelectedListener != null) mOnSelectedListener.onSelected(selectedView);
+        if (mOnSelectedListener != null) {
+            mOnSelectedListener.onSelected(selectedView);
+        }
         mItemSelectedListenerCalled = true;
     }
 

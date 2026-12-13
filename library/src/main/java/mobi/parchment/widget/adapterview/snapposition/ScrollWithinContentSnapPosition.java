@@ -116,6 +116,11 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
     }
 
     @Override
+    public boolean needsIncomingViewForRedrawOffset() {
+        return mSnapPosition.needsIncomingViewForRedrawOffset();
+    }
+
+    @Override
     public int getRedrawOffset(
             final ScrollDirectionManager scrollDirectionManager,
             final View incomingView,
