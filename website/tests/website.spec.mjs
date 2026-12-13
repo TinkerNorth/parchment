@@ -56,9 +56,9 @@ test("mobile menu and topic filter", async ({ page }) => {
     await expect(page.locator("h1")).toHaveText("Row recycling");
     await expect(page.locator(".device img")).toBeVisible();
 });
-test("guides, code and support routes also work without scripts", async ({ browser }) => {
-    const page = await browser.newPage({ javaScriptEnabled: false });
-    await page.goto("http://127.0.0.1:4391/");
+test("guides, code and support routes also work without scripts", async ({ browser, baseURL }) => {
+    const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
+    await page.goto("/");
     await page.locator(".primary").click();
     await expect(page.locator("h1")).toHaveText("Build your first list");
     await expect(page.locator("code").first()).toBeVisible();
@@ -156,3 +156,394 @@ test("a blocked clipboard leaves the source selected for manual copying", async 
         await page.locator("pre").first().textContent(),
     );
 });
+
+function tabKeys(browserName) {
+    if (browserName === "webkit" && process.platform === "darwin") {
+        return { forward: "Alt+Tab", backward: "Alt+Shift+Tab" };
+    }
+    return { forward: "Tab", backward: "Shift+Tab" };
+}
+
+async function expectUnobscuredNavLink(link) {
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 0.95 });
+    const hit = await link.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const top = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+        );
+        const navRect = el.closest("nav").getBoundingClientRect();
+        return {
+            hitsLink: Boolean(top && el.contains(top)),
+            withinNav: rect.top >= navRect.top - 1 && rect.bottom <= navRect.bottom + 1,
+            withinViewport: rect.top >= 0 && rect.bottom <= window.innerHeight + 1,
+        };
+    });
+    expect(hit).toEqual({ hitsLink: true, withinNav: true, withinViewport: true });
+}
+
+async function expectUnobscuredControl(locator) {
+    await expect(locator).toBeFocused();
+    const hit = await locator.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const top = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+        );
+        return Boolean(top && el.contains(top));
+    });
+    expect(hit).toBe(true);
+}
+
+test("keyboard navigation keeps the landscape menu in view and dismisses it on exit", async ({
+    page,
+    browserName,
+}) => {
+    const { forward } = tabKeys(browserName);
+    await page.setViewportSize({ width: 600, height: 285 });
+    await page.goto("/");
+    const menu = page.locator("#menu");
+    const nav = page.locator("nav");
+    const links = nav.locator("a");
+    await expect(menu).toHaveAttribute("aria-controls", "main-nav");
+    await expect(nav).toHaveAttribute("id", "main-nav");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.press("Enter");
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(nav).toBeVisible();
+    const layout = await nav.evaluate((el) => ({
+        bottom: el.getBoundingClientRect().bottom,
+        viewportHeight: window.innerHeight,
+        scrollable: el.scrollHeight > el.clientHeight,
+    }));
+    expect(layout.bottom).toBeLessThanOrEqual(layout.viewportHeight + 1);
+    expect(layout.scrollable).toBe(true);
+    const items = await links.all();
+    expect(items.length).toBeGreaterThanOrEqual(5);
+    for (const link of items) {
+        await page.keyboard.press(forward);
+        await expectUnobscuredNavLink(link);
+    }
+    await expect(items.at(-1)).toHaveText("Support");
+    await page.keyboard.press(forward);
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expectUnobscuredControl(page.getByRole("link", { name: "Set up your app" }));
+    await page.setViewportSize({ width: 740, height: 360 });
+    await menu.press("Space");
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press(forward);
+    await expectUnobscuredNavLink(links.first());
+    await page.keyboard.press("Escape");
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeFocused();
+});
+
+test("zoomed and short viewports keep every mobile menu link reachable by keyboard", async ({
+    page,
+    browserName,
+}) => {
+    const { forward } = tabKeys(browserName);
+    for (const viewport of [
+        { width: 320, height: 180 },
+        { width: 640, height: 360 },
+    ]) {
+        await page.setViewportSize(viewport);
+        await page.goto("/");
+        const menu = page.locator("#menu");
+        const nav = page.locator("nav");
+        const links = nav.locator("a");
+        await menu.press("Enter");
+        await expect(menu).toHaveAttribute("aria-expanded", "true");
+        await expect(nav).toBeVisible();
+        const metrics = await nav.evaluate((el) => ({
+            bottom: el.getBoundingClientRect().bottom,
+            scrollable: el.scrollHeight > el.clientHeight,
+        }));
+        expect(metrics.bottom).toBeLessThanOrEqual(viewport.height + 1);
+        if (viewport.height === 180) {
+            expect(metrics.scrollable).toBe(true);
+        }
+        const items = await links.all();
+        for (const link of items) {
+            await page.keyboard.press(forward);
+            await expectUnobscuredNavLink(link);
+        }
+        if (viewport.height === 180) {
+            expect(await nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        }
+        await page.keyboard.press(forward);
+        await expect(nav).toBeHidden();
+        await expect(menu).toHaveAttribute("aria-expanded", "false");
+        await expectUnobscuredControl(page.getByRole("link", { name: "Set up your app" }));
+    }
+});
+
+test("mobile menu closes on backward Shift+Tab past trigger and on outside click", async ({
+    page,
+    browserName,
+}) => {
+    const { forward, backward } = tabKeys(browserName);
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.goto("/");
+    const menu = page.locator("#menu");
+    const nav = page.locator("nav");
+    const links = nav.locator("a");
+    await menu.press("Enter");
+    await page.keyboard.press(forward);
+    await expect(links.first()).toBeFocused();
+    await page.keyboard.press(backward);
+    await expect(menu).toBeFocused();
+    await expect(nav).toBeVisible();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press(backward);
+    await expect(page.locator("#theme")).toBeFocused();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await page.setViewportSize({ width: 320, height: 480 });
+    await menu.press("Enter");
+    await expect(nav).toBeVisible();
+    await page.keyboard.press(backward);
+    await expect(page.locator("#find")).toBeFocused();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await menu.click();
+    await expect(nav).toBeVisible();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await nav.click({ position: { x: 4, y: 4 } });
+    await expect(nav).toBeVisible();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await page.locator(".scene").click();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.click();
+    await expect(nav).toBeVisible();
+    await menu.click();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("mobile menu preserves keyboard focus across compact and desktop resizes", async ({
+    page,
+    browserName,
+}) => {
+    const { forward } = tabKeys(browserName);
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.goto("/");
+    const menu = page.locator("#menu");
+    const nav = page.locator("nav");
+    const links = nav.locator("a");
+    await menu.press("Enter");
+    await page.keyboard.press(forward);
+    await page.keyboard.press(forward);
+    const secondLink = links.nth(1);
+    await expect(secondLink).toBeFocused();
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeHidden();
+    await expect(links.last()).toBeVisible();
+    await expect(secondLink).toBeFocused();
+    const navBeforeFind = await page.evaluate(() => {
+        const navEl = document.querySelector("nav");
+        const findEl = document.querySelector("#find");
+        return Boolean(navEl.compareDocumentPosition(findEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(navBeforeFind).toBe(true);
+
+    await page.setViewportSize({ width: 740, height: 360 });
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeFocused();
+
+    await menu.press("Enter");
+    await page.setViewportSize({ width: 1200, height: 740 });
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(links.last()).toBeVisible();
+    await page.locator("#find").focus();
+    await page.setViewportSize({ width: 320, height: 260 });
+    await expect(nav).toBeHidden();
+    await expect(page.locator("#find")).toBeFocused();
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await links.first().focus();
+    await expect(links.first()).toBeFocused();
+    await page.locator(".scene").click();
+    await page.setViewportSize({ width: 740, height: 360 });
+    await expect(nav).toBeHidden();
+    await expect(menu).not.toBeFocused();
+});
+
+test("mobile menu transfers trigger focus to desktop nav on resize unless blurred", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.goto("/");
+    const menu = page.locator("#menu");
+    const nav = page.locator("#main-nav");
+    const links = nav.locator("a");
+
+    await menu.press("Enter");
+    await expect(menu).toBeFocused();
+    await expect(nav).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(links.first()).toBeFocused();
+
+    await page.setViewportSize({ width: 740, height: 360 });
+    await menu.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(nav).toBeHidden();
+    await expect(menu).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(links.first()).toBeFocused();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await menu.press("Enter");
+    await expect(menu).toBeFocused();
+    await page.locator(".scene").click();
+    await expect(nav).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(links.last()).toBeVisible();
+    await expect(links.first()).not.toBeFocused();
+});
+
+test("nav padding clicks keep compact menu interactive without leaking nav focus across resizes", async ({
+    page,
+    browserName,
+}) => {
+    const { forward } = tabKeys(browserName);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const menu = page.locator("#menu");
+    const nav = page.locator("#main-nav");
+    const links = nav.locator("a");
+
+    await expect(nav).toHaveAttribute("tabindex", "-1");
+    await menu.press("Enter");
+    await nav.click({ position: { x: 4, y: 4 } });
+    await expect(nav).toBeVisible();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press(forward);
+    await expect(links.first()).toBeFocused();
+
+    await nav.click({ position: { x: 4, y: 4 } });
+    await expect(nav).toBeVisible();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeFocused();
+
+    await menu.press("Enter");
+    await nav.click({ position: { x: 4, y: 4 } });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(nav).not.toHaveAttribute("tabindex", /.*/);
+    await expect(nav).not.toBeFocused();
+    await expect(links.first()).not.toBeFocused();
+
+    await links.first().focus();
+    await expect(links.first()).toBeFocused();
+    const gap = await nav.evaluate((el) => {
+        const [first, second] = el.querySelectorAll("a");
+        const r0 = first.getBoundingClientRect();
+        const r1 = second.getBoundingClientRect();
+        const x = (r0.right + r1.left) / 2;
+        const y = (r0.top + r0.bottom) / 2;
+        return { x, y, hitsNav: document.elementFromPoint(x, y) === el };
+    });
+    expect(gap.hitsNav).toBe(true);
+    await page.mouse.click(gap.x, gap.y);
+    await page.setViewportSize({ width: 740, height: 360 });
+    await expect(nav).toBeHidden();
+    await expect(menu).not.toBeFocused();
+});
+
+test("opening search or version switcher closes an open mobile menu and preserves search return focus", async ({
+    page,
+    browserName,
+}) => {
+    const { forward } = tabKeys(browserName);
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.goto("/");
+    const menu = page.locator("#menu");
+    const nav = page.locator("#main-nav");
+    const links = nav.locator("a");
+    const dialog = page.locator("#finder");
+
+    await menu.click();
+    await expect(nav).toBeVisible();
+    await page.locator("#find").click();
+    await expect(dialog).toBeVisible();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await menu.press("Enter");
+    await page.keyboard.press(forward);
+    await expect(links.first()).toBeFocused();
+    await page.keyboard.press("Control+k");
+    await expect(dialog).toBeVisible();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(menu).toBeFocused();
+
+    await menu.press("Enter");
+    await page.keyboard.press(forward);
+    await expect(links.first()).toBeFocused();
+    await page.keyboard.press("/");
+    await expect(dialog).toBeVisible();
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(menu).toBeFocused();
+
+    await menu.click();
+    await expect(nav).toBeVisible();
+    await page.locator(".version summary").click();
+    await expect(page.locator(".version")).toHaveAttribute("open", "");
+    await expect(nav).toBeHidden();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+test("narrow navigation still reaches Support without scripting", async ({ browser, baseURL }) => {
+    const page = await browser.newPage({
+        javaScriptEnabled: false,
+        baseURL,
+        viewport: { width: 320, height: 300 },
+    });
+    await page.goto("/");
+    await page.locator("nav").getByText("Support").click();
+    await expect(page).toHaveURL(/\/donate\/$/);
+    await page.close();
+});
+
+for (const colorScheme of ["light", "dark"]) {
+    test(colorScheme + " compact mobile menu accessibility closed and open", async ({ page }) => {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto("/");
+        const closedResults = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+            .analyze();
+        expect(closedResults.violations.map((v) => [v.id, v.nodes.map((x) => x.target)])).toEqual(
+            [],
+        );
+        await page.locator("#menu").click();
+        await expect(page.locator("#menu")).toHaveAttribute("aria-expanded", "true");
+        await expect(page.locator("nav")).toBeVisible();
+        const openResults = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+            .analyze();
+        expect(openResults.violations.map((v) => [v.id, v.nodes.map((x) => x.target)])).toEqual([]);
+    });
+}
