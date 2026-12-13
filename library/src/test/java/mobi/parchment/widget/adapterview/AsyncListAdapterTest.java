@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.fail;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
@@ -31,6 +32,9 @@ import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public class AsyncListAdapterTest {
+    private static final String DUPLICATE_ID_ERROR =
+            "AsyncListAdapter requires unique stable IDs. Duplicate ID: ";
+
     private final Tasks mTasks = new Tasks();
     private final Labels mLabels = new Labels(mTasks);
     private final Changes mChanges = new Changes();
@@ -295,6 +299,69 @@ public class AsyncListAdapterTest {
 
         assertThat(mChanges.mUpdate.payloadAt(0)).isNull();
         assertThat(mChanges.mUpdate.payloadAt(1)).isSameAs(AdapterUpdate.UNCHANGED);
+    }
+
+    @Test
+    public void duplicateStableIdsRejectOnMainWithoutCorruptingPublishedSnapshot() {
+        mLabels.registerDataSetObserver(mChanges);
+        submit("apple", "banana");
+        mLabels.submitList(Arrays.asList("apple", "apricot"));
+        mTasks.run(0);
+        try {
+            idle();
+            fail("Expected IllegalArgumentException");
+        } catch (final IllegalArgumentException expected) {
+            assertThat(expected).hasMessage(DUPLICATE_ID_ERROR + (int) 'a');
+        }
+        assertThat(mLabels.getCount()).isEqualTo(2);
+        assertThat(mLabels.getItem(0)).isEqualTo("apple");
+        assertThat(mLabels.getItem(1)).isEqualTo("banana");
+        assertThat(mLabels.positionForStableId('a')).isZero();
+        assertThat(mLabels.positionForStableId('b')).isOne();
+        assertThat(mChanges.mCount).isEqualTo(1);
+
+        submit("cherry", "date");
+        assertThat(mLabels.getCount()).isEqualTo(2);
+        assertThat(mLabels.getItem(0)).isEqualTo("cherry");
+        assertThat(mLabels.getItem(1)).isEqualTo("date");
+        assertThat(mLabels.positionForStableId('c')).isZero();
+        assertThat(mLabels.positionForStableId('d')).isOne();
+        assertThat(mLabels.positionForStableId('a')).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(mChanges.mCount).isEqualTo(2);
+    }
+
+    @Test
+    public void supersededDuplicateSubmissionDoesNotThrowOnMain() {
+        mLabels.registerDataSetObserver(mChanges);
+        mLabels.submitList(Arrays.asList("apple", "apricot"));
+        mTasks.run(0);
+        mLabels.submitList(Arrays.asList("banana", "cherry"));
+        idle();
+        mTasks.run(0);
+        idle();
+        assertThat(mLabels.getCount()).isEqualTo(2);
+        assertThat(mLabels.getItem(0)).isEqualTo("banana");
+        assertThat(mLabels.getItem(1)).isEqualTo("cherry");
+        assertThat(mChanges.mCount).isEqualTo(1);
+    }
+
+    @Test
+    public void supersededDuplicateDuringWorkerComparisonDoesNotPostRejection()
+            throws InterruptedException {
+        mLabels.registerDataSetObserver(mChanges);
+        mLabels.mPauseAtId = "apricot";
+        mLabels.submitList(Arrays.asList("apple", "apricot"));
+        final Thread worker = new Thread(mTasks.mPending.remove(0));
+        worker.start();
+        try {
+            assertThat(mLabels.mComparing.await(10, TimeUnit.SECONDS)).isTrue();
+            mLabels.submitList(Collections.singletonList("latest"));
+        } finally {
+            mLabels.mContinue.countDown();
+            worker.join(TimeUnit.SECONDS.toMillis(10));
+        }
+        assertThat(worker.isAlive()).isFalse();
+        commitLatest();
     }
 
     private void submit(final String... labels) {

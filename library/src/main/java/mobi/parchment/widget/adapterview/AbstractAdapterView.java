@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.AttributeSet;
+import android.view.AbsSavedState;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -1680,18 +1681,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected void onRestoreInstanceState(final Parcelable parcelable) {
-        Parcelable layout = parcelable;
-        if (parcelable instanceof CheckedItemsState) {
-            final CheckedItemsState checked = (CheckedItemsState) parcelable;
-            layout = checked.getSuperState();
-            setMultiSelectEnabled(true);
-            mCheckedItems.restore(checked.ids());
-        }
-        final BaseSavedState baseSavedState = (BaseSavedState) layout;
-        final Parcelable superState = baseSavedState.getSuperState();
+        final CheckedItemsState checked =
+                parcelable instanceof CheckedItemsState ? (CheckedItemsState) parcelable : null;
+        final Parcelable layout = checked == null ? parcelable : checked.getSuperState();
+        final Parcelable superState =
+                layout instanceof AbsSavedState ? ((AbsSavedState) layout).getSuperState() : layout;
         super.onRestoreInstanceState(superState);
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.onRestoreInstanceState(layout);
+        if (checked != null) {
+            setMultiSelectEnabled(true);
+            mCheckedItems.restore(checked.ids());
+        }
     }
 
     @Override

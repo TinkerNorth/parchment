@@ -19,6 +19,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * Compares immutable items on the supplied worker executor and publishes the newest list on main.
  */
 public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements StableIdLookup {
+    private static final String DUPLICATE_ID_ERROR =
+            "AsyncListAdapter requires unique stable IDs. Duplicate ID: ";
+
     private final Executor mWorker;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private Map<Long, Integer> mPositions = Collections.emptyMap();
@@ -130,7 +133,15 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
                 if (isSuperseded()) return;
                 final T next = mNext.get(index);
                 final long id = mAdapter.getStableId(next);
-                nextPositions.put(id, index);
+                final Integer existing = nextPositions.put(id, index);
+                if (existing != null) {
+                    if (!isSuperseded()) {
+                        final RejectDuplicateId<T> rejection =
+                                new RejectDuplicateId<>(mAdapter, mGeneration, id);
+                        mAdapter.mMain.post(rejection);
+                    }
+                    return;
+                }
                 final Integer previous = mPreviousPositions.get(id);
                 if (previous == null) {
                     difference.mStructureChanged = true;
@@ -214,6 +225,25 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
             if (mDifference.mStructureChanged || mDifference.mContentChanged) {
                 mAdapter.dispatchUpdate(mDifference);
             }
+        }
+    }
+
+    private static final class RejectDuplicateId<T> implements Runnable {
+        private final AsyncListAdapter<T> mAdapter;
+        private final long mGeneration;
+        private final long mDuplicateId;
+
+        private RejectDuplicateId(
+                final AsyncListAdapter<T> adapter, final long generation, final long duplicateId) {
+            mAdapter = adapter;
+            mGeneration = generation;
+            mDuplicateId = duplicateId;
+        }
+
+        @Override
+        public void run() {
+            if (mGeneration != mAdapter.mGeneration) return;
+            throw new IllegalArgumentException(DUPLICATE_ID_ERROR + mDuplicateId);
         }
     }
 }
