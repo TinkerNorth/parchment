@@ -5,7 +5,7 @@ import { pairedSourcesFor } from "../lib/recipes.mjs";
 import "../styles/showcase.css";
 import Recipe from "./Recipe.astro";
 import Resize from "./Resize.astro";
-import { pages, titleFor, descriptionFor } from "../lib/content.mjs";
+import { pages, titleFor, summaryFor } from "../lib/content.mjs";
 import { to, slug, repo, stable } from "../lib/paths.mjs";
 const { page: p } = Astro.props;
 const { kind, id, next, prefix } = p;
@@ -19,7 +19,7 @@ const run =
     "git checkout --detach " +
     p.ref +
     "\n./gradlew :sample:installDebug";
-const info = descriptionFor(p);
+const info = summaryFor(p);
 const groupLinks = groups.map((group) => ({
     group,
     items: index.filter((q) => q.group === group),
@@ -259,11 +259,19 @@ const others =
                                         Build this effect <Icon name="down" />
                                     </a>
                                 )}
+                                <a
+                                    href={to(
+                                        prefix +
+                                            "guides/" +
+                                            p.guide +
+                                            "/" +
+                                            (p.guideAnchor ? "#" + p.guideAnchor : ""),
+                                    )}
+                                >
+                                    Read the guide <Icon name="arrow" />
+                                </a>
                                 <a href={source}>
                                     Open the code <Icon name="jump" />
-                                </a>
-                                <a href={to(prefix + "guides/" + p.guide + "/")}>
-                                    Read the guide <Icon name="arrow" />
                                 </a>
                             </div>
                         </div>

@@ -14,8 +14,20 @@ export function getStaticPaths() {
 }
 const { page } = Astro.props;
 const { kind, prefix, next } = page;
-const title = page.title + " · Parchment" + (next ? " Next" : "");
+const section = kind === "samples" && page.id ? " sample" : "";
+const title = page.title + section + " · Parchment" + (next ? " Next" : "");
+const description = descriptionFor(page);
 const canonical = new URL(to(page.path), Astro.site);
+const demoCard = kind === "samples" && page.demo;
+const socialImage = new URL(
+    to(demoCard ? "motion/" + page.demo.id + ".webp" : "social-card.png"),
+    Astro.site,
+);
+const socialWidth = demoCard ? "810" : "1200";
+const socialHeight = demoCard ? "540" : "630";
+const socialAlt = demoCard
+    ? page.demo.title + " — " + page.title + " scrolling demo in Parchment"
+    : "Parchment — scrolling layouts for Android featuring coastal mosaic artwork";
 const other =
     pages.find((p) => p.next !== next && p.kind === kind && p.id === page.id) ??
     pages.find((p) => p.next !== next && p.kind === kind && !p.id);
@@ -35,14 +47,18 @@ const nav = [
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <title>{title}</title>
-        <meta name="description" content={descriptionFor(page)} />
+        <meta name="description" content={description} />
         {next && <meta name="robots" content="noindex, follow" />}
         <link rel="canonical" href={canonical} />
         <meta property="og:title" content={title} />
         <meta property="og:type" content="website" />
-        <meta property="og:description" content={descriptionFor(page)} />
+        <meta property="og:description" content={description} />
         <meta property="og:url" content={canonical} />
-        <meta property="og:image" content={new URL(to("assets/light.webp"), Astro.site)} />
+        <meta property="og:image" content={socialImage} />
+        <meta property="og:image:width" content={socialWidth} />
+        <meta property="og:image:height" content={socialHeight} />
+        <meta property="og:image:alt" content={socialAlt} />
+        <meta name="twitter:card" content="summary_large_image" />
         <link rel="icon" href={to("mark.svg")} type="image/svg+xml" />
         <link
             rel="preload"
