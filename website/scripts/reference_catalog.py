@@ -62,7 +62,9 @@ CATALOG = {
             "ListView": None,
             "ListView(Context)": "Start with a vertical list. Use the XML orientation attribute for a horizontal shelf.",
             **SNAP,
-            "setFollowTailThreshold": "Follow new rows if the old end was within this many pixels. Zero follows only at the end.",
+            "setFollowTailThreshold":
+                "Follow appended rows on the UI thread when the previous end was within this distance in pixels. "
+                "Zero follows only when already at the end. Negative values throw IllegalArgumentException.",
             "clearFollowTailThreshold": "Stop automatically following appended items.",
         },
         stable=True,
@@ -74,8 +76,12 @@ CATALOG = {
             "GridView": None,
             "GridView(Context)": "Start with one lane. A vertical grid uses columns and a horizontal grid uses rows.",
             **SNAP,
-            "setMinLaneSize": "Choose a positive minimum lane size in pixels. The next measurement fits as many lanes as possible. Spacing must be nonnegative.",
-            "setFixedLaneCount": "Replace adaptive sizing with a fixed count at the next measurement.",
+            "setMinLaneSize":
+                "Choose a positive minimum lane size in pixels. The next measurement fits as many lanes as possible. "
+                "Values <= 0 or negative cell spacing throw IllegalArgumentException.",
+            "setFixedLaneCount":
+                "Replace adaptive sizing with a positive fixed lane count at the next measurement. "
+                "Values <= 0 throw IllegalArgumentException.",
             "setSpanSizeLookup": "Pack items in adapter order using a span policy. Pass null to restore one lane per item.",
             "getResolvedLaneCount": "Read the most recently measured count. Adaptive grids report one before the first measurement.",
         },
@@ -123,7 +129,10 @@ CATALOG = {
             "isMultiSelectEnabled": "Check whether the host maintains an independent set of checked IDs.",
             "setSelection": "Set the primary adapter position. Use scrolling APIs to move independently of selection.",
             "setEdgeEffectFactory": "Customize feedback at finite edges. Pass null to restore the platform effect.",
-            "setFlingFriction": "Set a positive friction coefficient for subsequent user flings.",
+            "setFlingFriction":
+                "Set a positive finite friction coefficient for subsequent user flings. "
+                "The default is Android’s ViewConfiguration.getScrollFriction(). "
+                "Zero, negative, NaN and infinite values throw IllegalArgumentException.",
             "setOverScrollMode": "Choose Android edge feedback for always, only when scrollable or never.",
             "setItemViewCacheSize": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
             "setItemPrefetchEnabled": "Allow row preparation when the current frame has enough time left.",
@@ -159,13 +168,19 @@ CATALOG = {
     ),
     "GridSpanSizeLookup": Entry(
         LAYOUT, "Choose how many lanes an item occupies for the current lane count.",
-        {"getSpanSize": "Return a value from one through the current lane count without binding a view."},
+        {
+            "getSpanSize":
+                "Return a value from one through the current lane count without binding a view. "
+                "Out-of-range values cause the grid to throw IllegalArgumentException.",
+        },
     ),
     "MasonryGridView": Entry(
         LAYOUT, "Place the next photo in the shortest column of a vertical gallery.",
         {
             "MasonryGridView": None, "getLaneCount": None,
-            "setFixedLaneCount": "Set a positive fixed column count. The gallery reflows at the next measurement.",
+            "setFixedLaneCount":
+                "Set a positive fixed column count. The gallery reflows at the next measurement. "
+                "Values <= 0 throw IllegalArgumentException.",
         },
     ),
     "JustifiedGridView": Entry(
@@ -173,20 +188,31 @@ CATALOG = {
         {
             "JustifiedGridView": None,
             "getTargetRowHeight": "Read the preferred row height in pixels. The default is 120dp.",
-            "setTargetRowHeight": "Set a positive target height in pixels. Actual heights can change to fill the available width.",
+            "setTargetRowHeight":
+                "Set a positive target height in pixels. Actual heights can change to fill the available width. "
+                "Values <= 0 throw IllegalArgumentException.",
         },
     ),
     "ItemAspectRatios": Entry(
         LAYOUT, "Supply photo width divided by height without binding a view.",
         {"getItemAspectRatio": "Return a finite positive width-to-height ratio. Notify the adapter when it changes. The default is one."},
     ),
+    "MasonryItemAspectRatios": Entry(
+        LAYOUT,
+        "Supply masonry photo width divided by height before views are bound. Extends ItemAspectRatios without adding new methods.",
+        {},
+    ),
     "MaskedCarouselView": Entry(
         LAYOUT, "Show a horizontal strip with clipped previews that open as you scroll.",
         {
             "MaskedCarouselView": None, "getPreset": None,
-            "setPreset": "Switch between the hero and multi-browse arrangements while keeping the adapter.",
+            "setPreset":
+                "Switch between the hero and multi-browse arrangements while keeping the adapter. "
+                "The default is HERO. Passing null throws NullPointerException.",
             "getPreferredCardWidth": "Read the preferred multi-browse card width in pixels. The default is 180dp.",
-            "setPreferredCardWidth": "Set a positive width in pixels to determine how many large multi-browse cards fit.",
+            "setPreferredCardWidth":
+                "Set a positive width in pixels to determine how many large multi-browse cards fit. "
+                "Values <= 0 throw IllegalArgumentException.",
         },
     ),
     "MaskedCarouselView.Preset": Entry(
@@ -310,7 +336,8 @@ CATALOG = {
         {"DEFAULT": "Pair scenes by ordinal with linear motion, content bounds and centered underfill."}, stable=True,
     ),
     "ParallaxOptions.Builder": Entry(
-        PARALLAX, "Set scene alignment, edge handling, motion and mapping before building the options.",
+        PARALLAX, "Set scene alignment, edge handling and mapping. Each enum setter rejects null. "
+        "Configure one builder at a time and share only the immutable result.",
         {
             "Builder": None,
             "presentation": "Display neighboring scenes in a strip or isolate one scene at a time.",
@@ -321,9 +348,72 @@ CATALOG = {
             "seam": "Control the background as a circular foreground crosses from the final scene to the first.",
             "interior": "Pan within oversized scenes or hold a single aligned position.",
             "curve": "Choose linear or smoothstep interpolation between aligned positions.",
-            "handoff": "Choose the fraction at which the next scene takes over. The default is 0.5.",
+            "handoff": "The next scene takes over at this fraction, inclusive. The default is 0.5. "
+                       "NaN, infinity and values outside 0 through 1 throw IllegalArgumentException.",
             "sceneMap": "Use an explicit correspondence. Pass null for ordinal pairing of equal-length sequences.",
             "build": "Return an immutable snapshot of the current options.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Presentation": Entry(
+        PARALLAX, "Choose which background scenes can be visible at once.",
+        {
+            "STRIP": "Show all scenes intersecting the viewport, including neighbors. This is the default.",
+            "ONE_SCENE": "Paint only the active scene. The handoff fraction decides when its replacement appears.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Alignment": Entry(
+        PARALLAX, "Match the reading line in each padded viewport.",
+        {
+            "SNAP": "Follow the foreground snap line. Free scrolling and onScreen use the center. This is the default.",
+            "START": "Register the two start lines.",
+            "CENTER": "Register the centers of the two viewports.",
+            "END": "Register the two end lines.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Edges": Entry(
+        PARALLAX, "Control the endpoints of a finite background strip.",
+        {
+            "CONTENT": "Clamp the strip to its content bounds. This is the default.",
+            "GUTTERS": "Allow empty space before or after the content to keep the reading lines aligned.",
+            "ENDS_TOGETHER": "Match the foreground’s reachable endpoints to the two ends of the background.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Gravity": Entry(
+        PARALLAX, "Place the whole background strip, gaps included, when it fits inside its viewport.",
+        {
+            "START": "Place the strip at the start of the viewport.",
+            "CENTER": "Center the strip. This is the default.",
+            "END": "Place the strip at the end of the viewport.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Fallback": Entry(
+        PARALLAX, "Choose how to obtain geometry between distant scenes.",
+        {
+            "LOCAL": "Require exact metadata for distant spans. This is the default.",
+            "MEASURE": "Permit a walk through every intervening cell when metadata is missing. "
+                       "This can bind and measure many rows on the UI thread.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Seam": Entry(
+        PARALLAX, "Choose the transition as a circular foreground wraps past its last scene.",
+        {
+            "WRAP": "Repeat the background each cycle. This is the default.",
+            "CUT": "Switch finite backgrounds at the configured handoff fraction.",
+            "HOLD": "Keep the outgoing finite background until the next scene’s entry landmark.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Interior": Entry(
+        PARALLAX, "Choose how a scene larger than the viewport moves between its edges.",
+        {
+            "PAN": "Move proportionally between flush edges. This is the default.",
+            "LANDMARK": "Hold the scene at one aligned position.",
+        }, stable=True,
+    ),
+    "ParallaxOptions.Curve": Entry(
+        PARALLAX, "Interpolate between consecutive landmarks. Both curves reach the same endpoints.",
+        {
+            "LINEAR": "Move in direct proportion to foreground progress. This is the default.",
+            "SMOOTHSTEP": "Ease away from one landmark and slow down near the next.",
         }, stable=True,
     ),
     "ParallaxSceneMap": Entry(
@@ -385,7 +475,9 @@ CATALOG = {
     "SharedRowPool": Entry(
         ADAPTERS, "Share compatible unbound rows across collections on the same screen.",
         {
-            "SharedRowPool": "Set the total capacity. A row can be reused by a host with the same context instance.",
+            "SharedRowPool":
+                "Set the total capacity. Negative values throw IllegalArgumentException. "
+                "A row can be reused by a host with the same context instance.",
             "clear": "Release the currently pooled rows while leaving the pool available for later offers.",
             "close": "Release current rows and reject future offers when the screen ends.",
         },
@@ -411,8 +503,12 @@ CATALOG = {
     "SnapAlignment": Entry(
         MOTION, "Align a fractional point on the item with a fractional point in the viewport.",
         {
-            "SnapAlignment(double, double)": "Pass the padded viewport fraction first and the cell fraction second. Both range from zero to one.",
-            "SnapAlignment(double, double, int)": "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL.",
+            "SnapAlignment(double, double)":
+                "Pass the padded viewport fraction first and the cell fraction second, each in [0, 1]. "
+                "NaN, infinity and out-of-range values throw IllegalArgumentException.",
+            "SnapAlignment(double, double, int)":
+                "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL. "
+                "Fractions outside [0, 1], NaN and infinity throw IllegalArgumentException.",
         },
     ),
     "OnItemGestureListener": Entry(
@@ -435,12 +531,30 @@ CATALOG = {
         MOTION, "Create Android edge feedback for a collection.",
         {"createEdgeEffect": "Create a separate effect for each physical edge using Gravity.TOP, BOTTOM, LEFT or RIGHT, independent of adapter order."},
     ),
+    "NestedFlingConnection": Entry(
+        MOTION, "Share the non-touch frames of a user fling with a parent. Set the connection on the "
+        "collection’s UI thread. Replacing it or passing null ends the previous session.",
+        {
+            "start": "Receive View.SCROLL_AXIS_HORIZONTAL or View.SCROLL_AXIS_VERTICAL. Return true "
+                     "to accept this session. A rejected session receives no frame or stop callbacks.",
+            "preScroll": "Before child layout, return the signed pixels the parent took from the offered "
+                         "distance. Consumption is clamped between zero and the offer in its direction.",
+            "scroll": "After layout, receive the child’s signed consumption and remainder in pixels. "
+                      "Return only the parent’s share of the remainder. The host clamps it to the remaining distance.",
+            "stop": "Release the accepted session once when it ends or is interrupted. A new drag, "
+                    "detachment or disabling nested scrolling can end it early.",
+        }, stable=True,
+    ),
     "OnScrollListener": Entry(
         MOTION, "Observe content movement and changes in the scroll state.",
         {
-            "onScrollItemsChanged": "Read distinct current, target and settled item snapshots after layout or an accepted seek.",
-            "onScrolled": "Read signed content displacement in pixels. Positive moves content right or down, the opposite sign from RecyclerView deltas.",
-            "onScrollStateChanged": "Observe transitions between dragging, settling and idle.",
+            "onScrollItemsChanged":
+                "Called on the UI thread after layout or an accepted seek produces a distinct current, target or settled item snapshot.",
+            "onScrolled":
+                "Called on the UI thread with nonzero signed content displacement in pixels before any ScrollState.idle transition for that frame. "
+                "Positive moves content right or down, the opposite sign from RecyclerView deltas.",
+            "onScrollStateChanged":
+                "Called on the UI thread when transitioning between dragging, settling and idle, after any displacement callback for the same frame.",
         }, stable=True,
     ),
     "ScrollState": Entry(
@@ -585,4 +699,39 @@ CATALOG = {
             "onRowReleased": "Dispatch AndroidX release to the remaining pooled descendants when Parchment releases this row.",
         }, stable=True,
     ),
+}
+
+# Classic views read ancestor styleables in Java via Attributes/AbstractAdapterView in addition to
+# attrs.xml reuse (spatial views MasonryGridView, JustifiedGridView, MaskedCarouselView skip
+# cell-order attributes and only consume attributes explicitly listed in their own styleable).
+INHERITED_STYLEABLES = {
+    "ListView": ("AbstractAdapterView",),
+    "GridView": ("AbstractAdapterView", "ListView"),
+    "GridPatternView": ("AbstractAdapterView", "ListView"),
+}
+
+XML_CONTRACTS = {
+    "orientation": "Choose the scroll axis. A vertical grid uses columns and a horizontal grid uses rows.",
+    "cellSpacing": "Set the gap between cells. Use Android padding for the outside edges.",
+    "isCircularScroll": "Wrap from the last item to the first on a collection that supports circular motion.",
+    "snapToPosition": "Settle on a cell after dragging or flinging.",
+    "selectOnSnap": "Notify the item selection listener when a snap completes.",
+    "isViewPager": "Advance one page per gesture.",
+    "viewPagerInterval": "Set the page step in cells. Omitted, zero and negative values use a viewport of whole cells.",
+    "snapPosition": "Choose the line at which the cell settles. onScreen keeps the target visible.",
+    "selectWhileScrolling": "Follow the nearest item while moving with start, center or end snapping.",
+    "scrollWithinContent": "Keep the first and last cells within the viewport edges when snapping.",
+    "divider": "Draw a divider between items. A color needs an explicit size to be visible.",
+    "dividerSize": "Set thickness along the scroll axis. Otherwise the drawable’s intrinsic size applies.",
+    "numberOfViewsPerCell": "Set the number of columns in a vertical grid or rows in a horizontal grid.",
+    "gravity": "Position shorter items inside a wrapping cell. Combine horizontal and vertical flags with |.",
+    "ratio": "Set the aspect ratio of one pattern cell. Define the tile groups separately in code.",
+    "useLogicalDirection": "Follow Android’s resolved layout direction for horizontal content.",
+    "reverseLayout": "Place increasing adapter positions toward the top or left.",
+    "stackFromEnd": "Open at the final band and align short content to the end.",
+    "alignCircularItems": "Use the snap line in a circular collection. Disabled by default.",
+    "minLaneSize": "Set a positive minimum lane dimension. This overrides the fixed lane count.",
+    "targetRowHeight": "Set a preferred photo row height. The final size depends on the image aspect ratios.",
+    "carouselPreset": "Choose the card arrangement for a masked carousel.",
+    "preferredCardWidth": "Set the preferred width of a multi-browse card.",
 }

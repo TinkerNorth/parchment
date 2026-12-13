@@ -2,7 +2,7 @@
 
 [parchment.tinkernorth.com](https://parchment.tinkernorth.com/) is a static Astro site. The default guides target the artifacts available on Maven Central. [Next](https://parchment.tinkernorth.com/next/) previews a specific source revision and has separate install instructions. Search runs in the browser and loads its index on demand. Reading guides and following source links works with JavaScript disabled.
 
-Search indexes demos, guides, samples, shared pages and declared API members, grouping published, preview and shared results by relevance while preferring the current version on a tie. Try `carousel`, `GIF`, `sticky`, `overscroll` or a full signature such as `AbstractAdapterView.smoothScrollToPosition(int, ScrollCompletion)`. Each signature in the reference links to its own overload while existing numbered fragments still resolve. Use `/` or Ctrl/⌘ K to search and the arrow keys to choose a result.
+Search indexes demos, guides, samples, shared pages, declared API members and XML attributes, grouping published, preview and shared results by relevance while preferring the current version on a tie. Try `carousel`, `GIF`, `sticky`, `overscroll`, `app:parchment_minLaneSize`, `multiBrowse` or a full signature such as `AbstractAdapterView.smoothScrollToPosition(int, ScrollCompletion)`. Each signature and field in the reference links to a collision-free anchor while existing numbered fragments still resolve via `member-aliases.json`. Use `/` or Ctrl/⌘ K to search and the arrow keys to choose a result.
 
 ## Work locally
 
@@ -23,7 +23,7 @@ npm run format
 npm run check
 node scripts/check-drift.mjs
 python3 -B ../scripts/check_version_consistency.py
-python3 -B scripts/reference_test.py
+python3 -B -m unittest discover -s scripts -p '*_test.py' -v
 python3 -B scripts/samples.py --check
 python3 -B -m unittest discover -s tests/consumer -p '*_test.py'
 ./node_modules/.bin/playwright install --only-shell chromium webkit
@@ -49,9 +49,9 @@ Both extract Kotlin, Java, Gradle, shell and XML blocks from the rendered guide 
 ## Update the content
 
 - Edit the setup tutorials in `src/content`. See `src/lib/content.mjs` for the mapping from pinned usage guides, Android samples and changelog sections to pages. Keep the default install path on Maven Central.
-- Set the stable tag, publication date, peeled release commit, source preview commit, local development version, track labels and Maven artifact coordinates in [versions.json](versions.json). Run `npm run sources` to fetch both revisions and verify the release tag commit. Only advance stable after both Maven artifacts can be consumed. Setup guides use `{{stable}}`, `{{nextRef}}`, `{{localVersion}}`, `{{group}}`, `{{core}}`, `{{bridge}}` and `{{sampleCheckoutNext}}`, rendered by the same Node module for the site and Android consumer tests.
+- Set the stable tag, publication date, peeled release commit, source preview commit, local development version, track labels and Maven artifact coordinates in [versions.json](versions.json) (consumed by `src/lib/paths.mjs`, `scripts/reference.py`, `scripts/check_reference.py` and `scripts/samples.py`). Run `npm run sources` to fetch both revisions and verify the release tag commit. Only advance stable after both Maven artifacts can be consumed. Setup guides use `{{stable}}`, `{{nextRef}}`, `{{localVersion}}`, `{{group}}`, `{{core}}`, `{{bridge}}` and `{{sampleCheckoutNext}}`, rendered by the same Node module for the site and Android consumer tests.
 - Run `python3 scripts/samples.py` to regenerate the sample index. Review the source links, example names and screenshots together.
-- Follow the [API reference instructions](scripts/reference.md) to regenerate declarations from actual AARs. Keep the focused guide links and the declared signatures in sync.
+- Follow the [API reference instructions](scripts/reference.md) to regenerate and verify declarations, supertypes and XML attributes from actual AARs via `python3 -B scripts/check_reference.py`. Keep the focused guide links in `src/lib/api.mjs` and the declared signatures in sync.
 - Keep the three support links in `src/lib/paths.mjs` aligned with [the project funding accounts](../.github/FUNDING.yml).
 
 ## Motion gallery
@@ -68,6 +68,6 @@ The [homepage gallery](https://parchment.tinkernorth.com/#motion) and sample pag
 
 ## Deploy
 
-[The documentation workflow](../.github/workflows/website.yml) tests pull requests. Only a successful build and Android example run on `main` can publish the static artifact to the `github-pages` environment. The deploy job alone gets the Pages and identity token permissions. The workflow can also be run manually on `main`.
+[The documentation workflow](../.github/workflows/website.yml) tests pull requests across site build/Playwright checks, Android consumer examples, and AAR-derived API/XML reference verification (`check_reference.py`). Only a successful run of all three jobs on `main` can publish the static artifact to the `github-pages` environment. The deploy job alone gets the Pages and identity token permissions. The workflow can also be run manually on `main`.
 
 GitHub Pages holds the custom domain setting. Public DNS maps `parchment.tinkernorth.com` to `tinkernorth.github.io`. Leave HTTPS enforcement enabled. Check the homepage, both setup paths, the version switch and the support links after deployment. To roll back, revert the site changes through a pull request and let the same checks publish the previous site. This workflow does not publish Android artifacts or create release tags.

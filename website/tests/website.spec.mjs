@@ -16,7 +16,7 @@ test("primary paths install the published artifacts directly into an app", async
 
 test("search separates published types from source changes", async ({ page }) => {
     await page.goto("/api/GridView/");
-    await expect(page.locator(".members")).not.toContainText("setMinLaneSize");
+    await expect(page.locator(".article")).not.toContainText("setMinLaneSize");
     await page.locator("#find").click();
     await page.locator("#search").fill("setMinLaneSize");
     await expect(page.locator("#hits")).toContainText("Only available in " + trackLabel(true));

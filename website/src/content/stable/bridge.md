@@ -103,3 +103,7 @@ Pass the view to `installGallery(gallery)` in Kotlin or `GalleryLayout.install(g
 Try seven photos. You should see two complete groups followed by one wide photo. The collection stops at the content edge, so the last group may stop short of the top. Each group must contain a drawable tile. The manager copies the definitions when you install it. To change the pattern, install a new [PatternLayoutManager](/api/PatternLayoutManager/).
 
 The {{stable}} bridge supports finite patterns. RecyclerView can animate ordinary item changes, but this manager does not run predictive pre-layout. For circular scrolling, explore the native examples in [Samples](/samples/).
+
+## Share a fling with a scrolling parent
+
+A native Parchment collection inside an AndroidX nested scrolling parent can share motion after touch release. Enable nested scrolling on the child and call [`AndroidXNestedFling.install(collection)`](/api/AndroidXNestedFling/). The bridge uses a [`NestedFlingConnection`](/api/NestedFlingConnection/) to offer the parent part of each frame before child layout and the remainder afterward. Call `collection.setNestedFlingConnection(null)` to disconnect it.

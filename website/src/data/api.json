@@ -13,6 +13,129 @@
             ],
             "methodDescriptions": {
                 "public ListView(Context)": "Start with a vertical list. Use the XML orientation attribute for a horizontal shelf."
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_cellSpacing": {
+                    "owner": "ListView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Set the gap between cells. Use Android padding for the outside edges."
+                },
+                "parchment_divider": {
+                    "owner": "ListView",
+                    "format": "reference|color",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Draw a divider between items. A color needs an explicit size to be visible."
+                },
+                "parchment_dividerSize": {
+                    "owner": "ListView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Set thickness along the scroll axis. Otherwise the drawable’s intrinsic size applies."
+                },
+                "parchment_isCircularScroll": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Wrap from the last item to the first on a collection that supports circular motion."
+                },
+                "parchment_isViewPager": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Advance one page per gesture."
+                },
+                "parchment_orientation": {
+                    "owner": "ListView",
+                    "format": "enum",
+                    "values": {
+                        "horizontal": "0",
+                        "vertical": "1"
+                    },
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Choose the scroll axis. A vertical grid uses columns and a horizontal grid uses rows."
+                },
+                "parchment_scrollWithinContent": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Keep the first and last cells within the viewport edges when snapping."
+                },
+                "parchment_selectOnSnap": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Notify the item selection listener when a snap completes."
+                },
+                "parchment_selectWhileScrolling": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Follow the nearest item while moving with start, center or end snapping."
+                },
+                "parchment_snapPosition": {
+                    "owner": "ListView",
+                    "format": "enum",
+                    "values": {
+                        "center": "0",
+                        "start": "1",
+                        "end": "2",
+                        "onScreen": "3"
+                    },
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Choose the line at which the cell settles. onScreen keeps the target visible."
+                },
+                "parchment_snapToPosition": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Settle on a cell after dragging or flinging."
+                },
+                "parchment_viewPagerInterval": {
+                    "owner": "ListView",
+                    "format": "integer",
+                    "values": {
+                        "viewport": "0"
+                    },
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Set the page step in cells. Omitted, zero and negative values use a viewport of whole cells."
+                }
             }
         },
         {
@@ -28,6 +151,48 @@
             ],
             "methodDescriptions": {
                 "public GridView(Context)": "Start with one lane. A vertical grid uses columns and a horizontal grid uses rows."
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_gravity": {
+                    "owner": "GridView",
+                    "format": "flags",
+                    "values": {
+                        "left": "0x02",
+                        "right": "0x04",
+                        "top": "0x08",
+                        "bottom": "0x10"
+                    },
+                    "styleables": [
+                        "GridView"
+                    ],
+                    "description": "Position shorter items inside a wrapping cell. Combine horizontal and vertical flags with |."
+                },
+                "parchment_numberOfViewsPerCell": {
+                    "owner": "GridView",
+                    "format": "integer",
+                    "values": {},
+                    "styleables": [
+                        "GridView"
+                    ],
+                    "description": "Set the number of columns in a vertical grid or rows in a horizontal grid."
+                }
+            },
+            "sharedAttributes": {
+                "parchment_cellSpacing": "ListView",
+                "parchment_divider": "ListView",
+                "parchment_dividerSize": "ListView",
+                "parchment_isCircularScroll": "ListView",
+                "parchment_isViewPager": "ListView",
+                "parchment_orientation": "ListView",
+                "parchment_scrollWithinContent": "ListView",
+                "parchment_selectOnSnap": "ListView",
+                "parchment_selectWhileScrolling": "ListView",
+                "parchment_snapPosition": "ListView",
+                "parchment_snapToPosition": "ListView",
+                "parchment_viewPagerInterval": "ListView"
             }
         },
         {
@@ -46,6 +211,39 @@
             "methodDescriptions": {
                 "public void addGridPatternGroupDefinition(List<GridPatternItemDefinition>)": "Append a snapshot of the tile definitions. The groups repeat in the order added.",
                 "public void clear()": "Remove the pattern groups. The next layout uses one full-breadth item per row or column."
+            },
+            "memberTypes": {
+                "public void addGridPatternGroupDefinition(List<GridPatternItemDefinition>)": [
+                    "GridPatternItemDefinition"
+                ]
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_ratio": {
+                    "owner": "GridPatternView",
+                    "format": "float",
+                    "values": {},
+                    "styleables": [
+                        "GridPatternView"
+                    ],
+                    "description": "Set the aspect ratio of one pattern cell. Define the tile groups separately in code."
+                }
+            },
+            "sharedAttributes": {
+                "parchment_cellSpacing": "ListView",
+                "parchment_divider": "ListView",
+                "parchment_dividerSize": "ListView",
+                "parchment_isCircularScroll": "ListView",
+                "parchment_isViewPager": "ListView",
+                "parchment_orientation": "ListView",
+                "parchment_scrollWithinContent": "ListView",
+                "parchment_selectOnSnap": "ListView",
+                "parchment_selectWhileScrolling": "ListView",
+                "parchment_snapPosition": "ListView",
+                "parchment_snapToPosition": "ListView",
+                "parchment_viewPagerInterval": "ListView"
             }
         },
         {
@@ -96,6 +294,17 @@
                 "public void setItemAnimationsEnabled(boolean)": "Animate visible rows after granular adapter changes. Animations are off by default.",
                 "public void setOnScrollListener(OnScrollListener)": "Replace the primary listener for motion and displacement.",
                 "public int getPositionForView(View)": "Resolve an attached row or one of its descendants to an adapter position."
+            },
+            "memberTypes": {
+                "public void setNestedFlingConnection(NestedFlingConnection)": [
+                    "NestedFlingConnection"
+                ],
+                "public void setOnItemGestureListener(OnItemGestureListener)": [
+                    "OnItemGestureListener"
+                ],
+                "public void setOnScrollListener(OnScrollListener)": [
+                    "OnScrollListener"
+                ]
             }
         },
         {
@@ -133,6 +342,14 @@
                 "public int getNumberOfItems()": "Count the accepted tiles in one occurrence of this group.",
                 "public int getWidth()": "Read the group width in grid units, including leading empty columns.",
                 "public int getHeight()": "Read the group height in grid units, including leading empty rows."
+            },
+            "memberTypes": {
+                "public GridPatternGroupDefinition(boolean, List<GridPatternItemDefinition>)": [
+                    "GridPatternItemDefinition"
+                ],
+                "public List<GridPatternItemDefinition> getGridPatternItemDefinitions()": [
+                    "GridPatternItemDefinition"
+                ]
             }
         },
         {
@@ -168,7 +385,17 @@
                 "public int positionForStableId(long)": "Return the current position of a stable ID, or −1 when the ID is absent.",
                 "public int getViewTypeCount()": "Read the type capacity reserved at construction.",
                 "public int getItemViewType(int)": "Resolve the row’s composite view type using the configured isolation policy."
-            }
+            },
+            "memberTypes": {
+                "public SectionAdapter(int, SectionAdapter.StableIdMode, SectionAdapter.ViewTypeMode)": [
+                    "SectionAdapter.StableIdMode",
+                    "SectionAdapter.ViewTypeMode"
+                ]
+            },
+            "supertypes": [
+                "IncrementalAdapter",
+                "StableIdLookup"
+            ]
         },
         {
             "name": "SectionAdapter.StableIdMode",
@@ -220,6 +447,14 @@
                 "public void setOptions(ParallaxOptions)": "Apply an immutable set of presentation and scene mapping rules.",
                 "public ParallaxOptions getOptions()": "Read the current placement policies and scene map.",
                 "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply."
+            },
+            "memberTypes": {
+                "public void setOptions(ParallaxOptions)": [
+                    "ParallaxOptions"
+                ],
+                "public ParallaxOptions getOptions()": [
+                    "ParallaxOptions"
+                ]
             }
         },
         {
@@ -239,7 +474,7 @@
             "name": "ParallaxOptions.Builder",
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
-            "blurb": "Set scene alignment, edge handling, motion and mapping before building the options.",
+            "blurb": "Set scene alignment, edge handling and mapping. Each enum setter rejects null. Configure one builder at a time and share only the immutable result.",
             "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public Builder()",
@@ -264,9 +499,171 @@
                 "public ParallaxOptions.Builder seam(ParallaxOptions.Seam)": "Control the background as a circular foreground crosses from the final scene to the first.",
                 "public ParallaxOptions.Builder interior(ParallaxOptions.Interior)": "Pan within oversized scenes or hold a single aligned position.",
                 "public ParallaxOptions.Builder curve(ParallaxOptions.Curve)": "Choose linear or smoothstep interpolation between aligned positions.",
-                "public ParallaxOptions.Builder handoff(double)": "Choose the fraction at which the next scene takes over. The default is 0.5.",
+                "public ParallaxOptions.Builder handoff(double)": "The next scene takes over at this fraction, inclusive. The default is 0.5. NaN, infinity and values outside 0 through 1 throw IllegalArgumentException.",
                 "public ParallaxOptions.Builder sceneMap(ParallaxSceneMap)": "Use an explicit correspondence. Pass null for ordinal pairing of equal-length sequences.",
                 "public ParallaxOptions build()": "Return an immutable snapshot of the current options."
+            },
+            "memberTypes": {
+                "public ParallaxOptions.Builder presentation(ParallaxOptions.Presentation)": [
+                    "ParallaxOptions.Presentation"
+                ],
+                "public ParallaxOptions.Builder alignment(ParallaxOptions.Alignment)": [
+                    "ParallaxOptions.Alignment"
+                ],
+                "public ParallaxOptions.Builder edges(ParallaxOptions.Edges)": [
+                    "ParallaxOptions.Edges"
+                ],
+                "public ParallaxOptions.Builder underfill(ParallaxOptions.Gravity)": [
+                    "ParallaxOptions.Gravity"
+                ],
+                "public ParallaxOptions.Builder fallback(ParallaxOptions.Fallback)": [
+                    "ParallaxOptions.Fallback"
+                ],
+                "public ParallaxOptions.Builder seam(ParallaxOptions.Seam)": [
+                    "ParallaxOptions.Seam"
+                ],
+                "public ParallaxOptions.Builder interior(ParallaxOptions.Interior)": [
+                    "ParallaxOptions.Interior"
+                ],
+                "public ParallaxOptions.Builder curve(ParallaxOptions.Curve)": [
+                    "ParallaxOptions.Curve"
+                ],
+                "public ParallaxOptions.Builder sceneMap(ParallaxSceneMap)": [
+                    "ParallaxSceneMap"
+                ],
+                "public ParallaxOptions build()": [
+                    "ParallaxOptions"
+                ]
+            }
+        },
+        {
+            "name": "ParallaxOptions.Presentation",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose which background scenes can be visible at once.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Presentation STRIP",
+                "public static final ParallaxOptions.Presentation ONE_SCENE"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Presentation STRIP": "Show all scenes intersecting the viewport, including neighbors. This is the default.",
+                "public static final ParallaxOptions.Presentation ONE_SCENE": "Paint only the active scene. The handoff fraction decides when its replacement appears."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Alignment",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Match the reading line in each padded viewport.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Alignment SNAP",
+                "public static final ParallaxOptions.Alignment START",
+                "public static final ParallaxOptions.Alignment CENTER",
+                "public static final ParallaxOptions.Alignment END"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Alignment SNAP": "Follow the foreground snap line. Free scrolling and onScreen use the center. This is the default.",
+                "public static final ParallaxOptions.Alignment START": "Register the two start lines.",
+                "public static final ParallaxOptions.Alignment CENTER": "Register the centers of the two viewports.",
+                "public static final ParallaxOptions.Alignment END": "Register the two end lines."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Edges",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Control the endpoints of a finite background strip.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Edges CONTENT",
+                "public static final ParallaxOptions.Edges GUTTERS",
+                "public static final ParallaxOptions.Edges ENDS_TOGETHER"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Edges CONTENT": "Clamp the strip to its content bounds. This is the default.",
+                "public static final ParallaxOptions.Edges GUTTERS": "Allow empty space before or after the content to keep the reading lines aligned.",
+                "public static final ParallaxOptions.Edges ENDS_TOGETHER": "Match the foreground’s reachable endpoints to the two ends of the background."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Gravity",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Place the whole background strip, gaps included, when it fits inside its viewport.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Gravity START",
+                "public static final ParallaxOptions.Gravity CENTER",
+                "public static final ParallaxOptions.Gravity END"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Gravity START": "Place the strip at the start of the viewport.",
+                "public static final ParallaxOptions.Gravity CENTER": "Center the strip. This is the default.",
+                "public static final ParallaxOptions.Gravity END": "Place the strip at the end of the viewport."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Fallback",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose how to obtain geometry between distant scenes.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Fallback LOCAL",
+                "public static final ParallaxOptions.Fallback MEASURE"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Fallback LOCAL": "Require exact metadata for distant spans. This is the default.",
+                "public static final ParallaxOptions.Fallback MEASURE": "Permit a walk through every intervening cell when metadata is missing. This can bind and measure many rows on the UI thread."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Seam",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose the transition as a circular foreground wraps past its last scene.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Seam WRAP",
+                "public static final ParallaxOptions.Seam CUT",
+                "public static final ParallaxOptions.Seam HOLD"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Seam WRAP": "Repeat the background each cycle. This is the default.",
+                "public static final ParallaxOptions.Seam CUT": "Switch finite backgrounds at the configured handoff fraction.",
+                "public static final ParallaxOptions.Seam HOLD": "Keep the outgoing finite background until the next scene’s entry landmark."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Interior",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose how a scene larger than the viewport moves between its edges.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Interior PAN",
+                "public static final ParallaxOptions.Interior LANDMARK"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Interior PAN": "Move proportionally between flush edges. This is the default.",
+                "public static final ParallaxOptions.Interior LANDMARK": "Hold the scene at one aligned position."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Curve",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Interpolate between consecutive landmarks. Both curves reach the same endpoints.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Curve LINEAR",
+                "public static final ParallaxOptions.Curve SMOOTHSTEP"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Curve LINEAR": "Move in direct proportion to foreground progress. This is the default.",
+                "public static final ParallaxOptions.Curve SMOOTHSTEP": "Ease away from one landmark and slow down near the next."
             }
         },
         {
@@ -334,7 +731,11 @@
                 "public final T getItem(int)": "Read an item from the published snapshot.",
                 "public final long getItemId(int)": "Read the stable ID of the item in the published snapshot.",
                 "public final int positionForStableId(long)": "Return the current position of a stable ID, or −1 when the ID is absent."
-            }
+            },
+            "supertypes": [
+                "IncrementalAdapter",
+                "StableIdLookup"
+            ]
         },
         {
             "name": "StableIdLookup",
@@ -431,6 +832,25 @@
             }
         },
         {
+            "name": "NestedFlingConnection",
+            "group": "Scrolling and input",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Share the non-touch frames of a user fling with a parent. Set the connection on the collection’s UI thread. Replacing it or passing null ends the previous session.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/2.4.0/library/src/main/java/mobi/parchment/widget/adapterview/NestedFlingConnection.java",
+            "members": [
+                "public abstract boolean start(int)",
+                "public abstract int preScroll(int)",
+                "public abstract int scroll(int, int)",
+                "public abstract void stop()"
+            ],
+            "methodDescriptions": {
+                "public abstract boolean start(int)": "Receive View.SCROLL_AXIS_HORIZONTAL or View.SCROLL_AXIS_VERTICAL. Return true to accept this session. A rejected session receives no frame or stop callbacks.",
+                "public abstract int preScroll(int)": "Before child layout, return the signed pixels the parent took from the offered distance. Consumption is clamped between zero and the offer in its direction.",
+                "public abstract int scroll(int, int)": "After layout, receive the child’s signed consumption and remainder in pixels. Return only the parent’s share of the remainder. The host clamps it to the remaining distance.",
+                "public abstract void stop()": "Release the accepted session once when it ends or is interrupted. A new drag, detachment or disabling nested scrolling can end it early."
+            }
+        },
+        {
             "name": "OnScrollListener",
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
@@ -441,8 +861,17 @@
                 "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)"
             ],
             "methodDescriptions": {
-                "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)": "Read signed content displacement in pixels. Positive moves content right or down, the opposite sign from RecyclerView deltas.",
-                "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)": "Observe transitions between dragging, settling and idle."
+                "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)": "Called on the UI thread with nonzero signed content displacement in pixels before any ScrollState.idle transition for that frame. Positive moves content right or down, the opposite sign from RecyclerView deltas.",
+                "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)": "Called on the UI thread when transitioning between dragging, settling and idle, after any displacement callback for the same frame."
+            },
+            "memberTypes": {
+                "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)": [
+                    "AbstractAdapterView"
+                ],
+                "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)": [
+                    "AbstractAdapterView",
+                    "ScrollState"
+                ]
             }
         },
         {
@@ -477,6 +906,11 @@
                 "public PatternLayoutManager(int, int, float, List<GridPatternGroupDefinition>)": "Supply orientation, nonnegative spacing in pixels, tile ratio and a list of repeating groups. The manager copies the definitions.",
                 "public void scrollToPosition(int)": "Reveal an individual tile even when it lies deep inside a wide group.",
                 "public void smoothScrollToPosition(RecyclerView, RecyclerView.State, int)": "RecyclerView calls this layout hook for an animated position request."
+            },
+            "memberTypes": {
+                "public PatternLayoutManager(int, int, float, List<GridPatternGroupDefinition>)": [
+                    "GridPatternGroupDefinition"
+                ]
             }
         },
         {
@@ -508,7 +942,15 @@
             ],
             "methodDescriptions": {
                 "public static void install(AbstractAdapterView<?, ?>)": "Let the parent consume distance before and after each user fling frame. Use setNestedFlingConnection(null) to disconnect."
-            }
+            },
+            "memberTypes": {
+                "public static void install(AbstractAdapterView<?, ?>)": [
+                    "AbstractAdapterView"
+                ]
+            },
+            "supertypes": [
+                "NestedFlingConnection"
+            ]
         },
         {
             "name": "PooledRowLayout",
@@ -523,7 +965,10 @@
             ],
             "methodDescriptions": {
                 "public void onRowReleased()": "Dispatch AndroidX release to the remaining pooled descendants when Parchment releases this row."
-            }
+            },
+            "supertypes": [
+                "RowLifecycle"
+            ]
         }
     ],
     "next": [
@@ -548,7 +993,7 @@
             ],
             "methodDescriptions": {
                 "public ListView(Context)": "Start with a vertical list. Use the XML orientation attribute for a horizontal shelf.",
-                "public void setFollowTailThreshold(int)": "Follow new rows if the old end was within this many pixels. Zero follows only at the end.",
+                "public void setFollowTailThreshold(int)": "Follow appended rows on the UI thread when the previous end was within this distance in pixels. Zero follows only when already at the end. Negative values throw IllegalArgumentException.",
                 "public void clearFollowTailThreshold()": "Stop automatically following appended items.",
                 "public final void setSnapAlignment(SnapAlignment)": "Set a reading line for the cell. Pass null to restore the configured snap rule.",
                 "public final void setUseLogicalDirection(boolean)": "Follow Android’s layout direction for horizontal content and reading lines.",
@@ -556,6 +1001,150 @@
                 "public final void setStackFromEnd(boolean)": "Start a fresh viewport at the final item. This does not reverse the item order.",
                 "public final boolean smoothScrollToItemId(long, SnapAlignment)": "Seek a stable ID. Pass null for the current snap rule. A missing ID leaves an active seek running.",
                 "public final boolean smoothScrollToItemId(long, SnapAlignment, ScrollCompletion)": "Follow the same stable item through a reorder. Each accepted request reports one outcome."
+            },
+            "memberTypes": {
+                "public final void setSnapAlignment(SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public final boolean smoothScrollToItemId(long, SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public final boolean smoothScrollToItemId(long, SnapAlignment, ScrollCompletion)": [
+                    "ScrollCompletion",
+                    "SnapAlignment"
+                ]
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_cellSpacing": {
+                    "owner": "ListView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "JustifiedGridView",
+                        "ListView",
+                        "MaskedCarouselView",
+                        "MasonryGridView"
+                    ],
+                    "description": "Set the gap between cells. Use Android padding for the outside edges."
+                },
+                "parchment_divider": {
+                    "owner": "ListView",
+                    "format": "reference|color",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Draw a divider between items. A color needs an explicit size to be visible."
+                },
+                "parchment_dividerSize": {
+                    "owner": "ListView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Set thickness along the scroll axis. Otherwise the drawable’s intrinsic size applies."
+                },
+                "parchment_isCircularScroll": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Wrap from the last item to the first on a collection that supports circular motion."
+                },
+                "parchment_isViewPager": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Advance one page per gesture."
+                },
+                "parchment_orientation": {
+                    "owner": "ListView",
+                    "format": "enum",
+                    "values": {
+                        "horizontal": "0",
+                        "vertical": "1"
+                    },
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Choose the scroll axis. A vertical grid uses columns and a horizontal grid uses rows."
+                },
+                "parchment_scrollWithinContent": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Keep the first and last cells within the viewport edges when snapping."
+                },
+                "parchment_selectOnSnap": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Notify the item selection listener when a snap completes."
+                },
+                "parchment_selectWhileScrolling": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Follow the nearest item while moving with start, center or end snapping."
+                },
+                "parchment_snapPosition": {
+                    "owner": "ListView",
+                    "format": "enum",
+                    "values": {
+                        "center": "0",
+                        "start": "1",
+                        "end": "2",
+                        "onScreen": "3"
+                    },
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Choose the line at which the cell settles. onScreen keeps the target visible."
+                },
+                "parchment_snapToPosition": {
+                    "owner": "ListView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Settle on a cell after dragging or flinging."
+                },
+                "parchment_viewPagerInterval": {
+                    "owner": "ListView",
+                    "format": "integer",
+                    "values": {
+                        "viewport": "0"
+                    },
+                    "styleables": [
+                        "ListView"
+                    ],
+                    "description": "Set the page step in cells. Omitted, zero and negative values use a viewport of whole cells."
+                }
+            },
+            "sharedAttributes": {
+                "parchment_alignCircularItems": "AbstractAdapterView",
+                "parchment_reverseLayout": "AbstractAdapterView",
+                "parchment_stackFromEnd": "AbstractAdapterView",
+                "parchment_useLogicalDirection": "AbstractAdapterView"
             }
         },
         {
@@ -587,10 +1176,81 @@
                 "public final void setStackFromEnd(boolean)": "Start a fresh viewport at the final item. This does not reverse the item order.",
                 "public final boolean smoothScrollToItemId(long, SnapAlignment)": "Seek a stable ID. Pass null for the current snap rule. A missing ID leaves an active seek running.",
                 "public final boolean smoothScrollToItemId(long, SnapAlignment, ScrollCompletion)": "Follow the same stable item through a reorder. Each accepted request reports one outcome.",
-                "public void setMinLaneSize(int)": "Choose a positive minimum lane size in pixels. The next measurement fits as many lanes as possible. Spacing must be nonnegative.",
-                "public void setFixedLaneCount(int)": "Replace adaptive sizing with a fixed count at the next measurement.",
+                "public void setMinLaneSize(int)": "Choose a positive minimum lane size in pixels. The next measurement fits as many lanes as possible. Values <= 0 or negative cell spacing throw IllegalArgumentException.",
+                "public void setFixedLaneCount(int)": "Replace adaptive sizing with a positive fixed lane count at the next measurement. Values <= 0 throw IllegalArgumentException.",
                 "public void setSpanSizeLookup(GridSpanSizeLookup)": "Pack items in adapter order using a span policy. Pass null to restore one lane per item.",
                 "public int getResolvedLaneCount()": "Read the most recently measured count. Adaptive grids report one before the first measurement."
+            },
+            "memberTypes": {
+                "public final void setSnapAlignment(SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public final boolean smoothScrollToItemId(long, SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public final boolean smoothScrollToItemId(long, SnapAlignment, ScrollCompletion)": [
+                    "ScrollCompletion",
+                    "SnapAlignment"
+                ],
+                "public void setSpanSizeLookup(GridSpanSizeLookup)": [
+                    "GridSpanSizeLookup"
+                ]
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_gravity": {
+                    "owner": "GridView",
+                    "format": "flags",
+                    "values": {
+                        "left": "0x02",
+                        "right": "0x04",
+                        "top": "0x08",
+                        "bottom": "0x10"
+                    },
+                    "styleables": [
+                        "GridView"
+                    ],
+                    "description": "Position shorter items inside a wrapping cell. Combine horizontal and vertical flags with |."
+                },
+                "parchment_minLaneSize": {
+                    "owner": "GridView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "GridView"
+                    ],
+                    "description": "Set a positive minimum lane dimension. This overrides the fixed lane count."
+                },
+                "parchment_numberOfViewsPerCell": {
+                    "owner": "GridView",
+                    "format": "integer",
+                    "values": {},
+                    "styleables": [
+                        "GridView",
+                        "MasonryGridView"
+                    ],
+                    "description": "Set the number of columns in a vertical grid or rows in a horizontal grid."
+                }
+            },
+            "sharedAttributes": {
+                "parchment_alignCircularItems": "AbstractAdapterView",
+                "parchment_cellSpacing": "ListView",
+                "parchment_divider": "ListView",
+                "parchment_dividerSize": "ListView",
+                "parchment_isCircularScroll": "ListView",
+                "parchment_isViewPager": "ListView",
+                "parchment_orientation": "ListView",
+                "parchment_reverseLayout": "AbstractAdapterView",
+                "parchment_scrollWithinContent": "ListView",
+                "parchment_selectOnSnap": "ListView",
+                "parchment_selectWhileScrolling": "ListView",
+                "parchment_snapPosition": "ListView",
+                "parchment_snapToPosition": "ListView",
+                "parchment_stackFromEnd": "AbstractAdapterView",
+                "parchment_useLogicalDirection": "AbstractAdapterView",
+                "parchment_viewPagerInterval": "ListView"
             }
         },
         {
@@ -625,6 +1285,56 @@
                 "public void setPatternChapterStarts(int...)": "Restart the pattern at strictly increasing adapter positions. Position zero is implicit.",
                 "public void setSectionLayoutLookup(SectionLayoutLookup<? super Adapter>)": "Choose a layout per child of a SectionAdapter. Reapply the lookup when the rules change.",
                 "public void clear()": "Remove the pattern groups. The next layout uses one full-breadth item per row or column."
+            },
+            "memberTypes": {
+                "public final void setSnapAlignment(SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public final boolean smoothScrollToItemId(long, SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public final boolean smoothScrollToItemId(long, SnapAlignment, ScrollCompletion)": [
+                    "ScrollCompletion",
+                    "SnapAlignment"
+                ],
+                "public void addGridPatternGroupDefinition(List<GridPatternItemDefinition>)": [
+                    "GridPatternItemDefinition"
+                ],
+                "public void setSectionLayoutLookup(SectionLayoutLookup<? super Adapter>)": [
+                    "SectionLayoutLookup"
+                ]
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_ratio": {
+                    "owner": "GridPatternView",
+                    "format": "float",
+                    "values": {},
+                    "styleables": [
+                        "GridPatternView"
+                    ],
+                    "description": "Set the aspect ratio of one pattern cell. Define the tile groups separately in code."
+                }
+            },
+            "sharedAttributes": {
+                "parchment_alignCircularItems": "AbstractAdapterView",
+                "parchment_cellSpacing": "ListView",
+                "parchment_divider": "ListView",
+                "parchment_dividerSize": "ListView",
+                "parchment_isCircularScroll": "ListView",
+                "parchment_isViewPager": "ListView",
+                "parchment_orientation": "ListView",
+                "parchment_reverseLayout": "AbstractAdapterView",
+                "parchment_scrollWithinContent": "ListView",
+                "parchment_selectOnSnap": "ListView",
+                "parchment_selectWhileScrolling": "ListView",
+                "parchment_snapPosition": "ListView",
+                "parchment_snapToPosition": "ListView",
+                "parchment_stackFromEnd": "AbstractAdapterView",
+                "parchment_useLogicalDirection": "AbstractAdapterView",
+                "parchment_viewPagerInterval": "ListView"
             }
         },
         {
@@ -713,7 +1423,7 @@
                 "public boolean isMultiSelectEnabled()": "Check whether the host maintains an independent set of checked IDs.",
                 "public void setSelection(int)": "Set the primary adapter position. Use scrolling APIs to move independently of selection.",
                 "public void setEdgeEffectFactory(CollectionEdgeEffectFactory)": "Customize feedback at finite edges. Pass null to restore the platform effect.",
-                "public void setFlingFriction(float)": "Set a positive friction coefficient for subsequent user flings.",
+                "public void setFlingFriction(float)": "Set a positive finite friction coefficient for subsequent user flings. The default is Android’s ViewConfiguration.getScrollFriction(). Zero, negative, NaN and infinite values throw IllegalArgumentException.",
                 "public void setOverScrollMode(int)": "Choose Android edge feedback for always, only when scrollable or never.",
                 "public void setItemViewCacheSize(int)": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
                 "public void setItemPrefetchEnabled(boolean)": "Allow row preparation when the current frame has enough time left.",
@@ -727,6 +1437,93 @@
                 "public void addOnScrollListener(OnScrollListener)": "Subscribe without replacing the primary listener. Duplicate registration of the same listener delivers each event once.",
                 "public void removeOnScrollListener(OnScrollListener)": "Remove the additional registration. A primary registration remains active.",
                 "public int getPositionForView(View)": "Resolve an attached row or one of its descendants to an adapter position."
+            },
+            "memberTypes": {
+                "public void setFocusAlignment(SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public TileExposureSubscription observeTileExposure(double, long, OnTileExposureListener)": [
+                    "OnTileExposureListener",
+                    "TileExposureSubscription"
+                ],
+                "public MediaForecastSubscription observeUpcomingMedia(OnUpcomingMediaListener)": [
+                    "MediaForecastSubscription",
+                    "OnUpcomingMediaListener"
+                ],
+                "public ViewportState getViewportState()": [
+                    "ViewportState"
+                ],
+                "public void addOnViewportChangedListener(OnViewportChangedListener)": [
+                    "OnViewportChangedListener"
+                ],
+                "public void removeOnViewportChangedListener(OnViewportChangedListener)": [
+                    "OnViewportChangedListener"
+                ],
+                "public ScrollItemState getScrollItemState()": [
+                    "ScrollItemState"
+                ],
+                "public boolean smoothScrollToPosition(int, ScrollCompletion)": [
+                    "ScrollCompletion"
+                ],
+                "public void setOnCheckedItemsChangedListener(AbstractAdapterView.OnCheckedItemsChangedListener)": [
+                    "AbstractAdapterView.OnCheckedItemsChangedListener"
+                ],
+                "public void setEdgeEffectFactory(CollectionEdgeEffectFactory)": [
+                    "CollectionEdgeEffectFactory"
+                ],
+                "public void setNestedFlingConnection(NestedFlingConnection)": [
+                    "NestedFlingConnection"
+                ],
+                "public void setOnItemGestureListener(OnItemGestureListener)": [
+                    "OnItemGestureListener"
+                ],
+                "public void setOnScrollListener(OnScrollListener)": [
+                    "OnScrollListener"
+                ],
+                "public void addOnScrollListener(OnScrollListener)": [
+                    "OnScrollListener"
+                ],
+                "public void removeOnScrollListener(OnScrollListener)": [
+                    "OnScrollListener"
+                ]
+            },
+            "attributes": {
+                "parchment_alignCircularItems": {
+                    "owner": "AbstractAdapterView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "AbstractAdapterView"
+                    ],
+                    "description": "Use the snap line in a circular collection. Disabled by default."
+                },
+                "parchment_reverseLayout": {
+                    "owner": "AbstractAdapterView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "AbstractAdapterView"
+                    ],
+                    "description": "Place increasing adapter positions toward the top or left."
+                },
+                "parchment_stackFromEnd": {
+                    "owner": "AbstractAdapterView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "AbstractAdapterView"
+                    ],
+                    "description": "Open at the final band and align short content to the end."
+                },
+                "parchment_useLogicalDirection": {
+                    "owner": "AbstractAdapterView",
+                    "format": "boolean",
+                    "values": {},
+                    "styleables": [
+                        "AbstractAdapterView"
+                    ],
+                    "description": "Follow Android’s resolved layout direction for horizontal content."
+                }
             }
         },
         {
@@ -764,6 +1561,14 @@
                 "public int getNumberOfItems()": "Count the accepted tiles in one occurrence of this group.",
                 "public int getWidth()": "Read the group width in grid units, including leading empty columns.",
                 "public int getHeight()": "Read the group height in grid units, including leading empty rows."
+            },
+            "memberTypes": {
+                "public GridPatternGroupDefinition(boolean, List<GridPatternItemDefinition>)": [
+                    "GridPatternItemDefinition"
+                ],
+                "public List<GridPatternItemDefinition> getGridPatternItemDefinitions()": [
+                    "GridPatternItemDefinition"
+                ]
             }
         },
         {
@@ -776,7 +1581,7 @@
                 "public abstract int getSpanSize(int, int)"
             ],
             "methodDescriptions": {
-                "public abstract int getSpanSize(int, int)": "Return a value from one through the current lane count without binding a view."
+                "public abstract int getSpanSize(int, int)": "Return a value from one through the current lane count without binding a view. Out-of-range values cause the grid to throw IllegalArgumentException."
             }
         },
         {
@@ -793,7 +1598,14 @@
                 "public void setFixedLaneCount(int)"
             ],
             "methodDescriptions": {
-                "public void setFixedLaneCount(int)": "Set a positive fixed column count. The gallery reflows at the next measurement."
+                "public void setFixedLaneCount(int)": "Set a positive fixed column count. The gallery reflows at the next measurement. Values <= 0 throw IllegalArgumentException."
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "sharedAttributes": {
+                "parchment_cellSpacing": "ListView",
+                "parchment_numberOfViewsPerCell": "GridView"
             }
         },
         {
@@ -811,7 +1623,24 @@
             ],
             "methodDescriptions": {
                 "public int getTargetRowHeight()": "Read the preferred row height in pixels. The default is 120dp.",
-                "public void setTargetRowHeight(int)": "Set a positive target height in pixels. Actual heights can change to fill the available width."
+                "public void setTargetRowHeight(int)": "Set a positive target height in pixels. Actual heights can change to fill the available width. Values <= 0 throw IllegalArgumentException."
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "sharedAttributes": {
+                "parchment_cellSpacing": "ListView"
+            },
+            "attributes": {
+                "parchment_targetRowHeight": {
+                    "owner": "JustifiedGridView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "JustifiedGridView"
+                    ],
+                    "description": "Set a preferred photo row height. The final size depends on the image aspect ratios."
+                }
             }
         },
         {
@@ -826,6 +1655,18 @@
             "methodDescriptions": {
                 "public abstract float getItemAspectRatio(int)": "Return a finite positive width-to-height ratio. Notify the adapter when it changes. The default is one."
             }
+        },
+        {
+            "name": "MasonryItemAspectRatios",
+            "group": "Layouts",
+            "package": "mobi.parchment.widget.adapterview.masonrygridview",
+            "blurb": "Supply masonry photo width divided by height before views are bound. Extends ItemAspectRatios without adding new methods.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/masonrygridview/MasonryItemAspectRatios.java",
+            "members": [],
+            "methodDescriptions": {},
+            "supertypes": [
+                "ItemAspectRatios"
+            ]
         },
         {
             "name": "MaskedCarouselView",
@@ -843,9 +1684,46 @@
                 "public void setPreferredCardWidth(int)"
             ],
             "methodDescriptions": {
-                "public void setPreset(MaskedCarouselView.Preset)": "Switch between the hero and multi-browse arrangements while keeping the adapter.",
+                "public void setPreset(MaskedCarouselView.Preset)": "Switch between the hero and multi-browse arrangements while keeping the adapter. The default is HERO. Passing null throws NullPointerException.",
                 "public int getPreferredCardWidth()": "Read the preferred multi-browse card width in pixels. The default is 180dp.",
-                "public void setPreferredCardWidth(int)": "Set a positive width in pixels to determine how many large multi-browse cards fit."
+                "public void setPreferredCardWidth(int)": "Set a positive width in pixels to determine how many large multi-browse cards fit. Values <= 0 throw IllegalArgumentException."
+            },
+            "memberTypes": {
+                "public MaskedCarouselView.Preset getPreset()": [
+                    "MaskedCarouselView.Preset"
+                ],
+                "public void setPreset(MaskedCarouselView.Preset)": [
+                    "MaskedCarouselView.Preset"
+                ]
+            },
+            "supertypes": [
+                "AbstractAdapterView"
+            ],
+            "attributes": {
+                "parchment_carouselPreset": {
+                    "owner": "MaskedCarouselView",
+                    "format": "enum",
+                    "values": {
+                        "hero": "0",
+                        "multiBrowse": "1"
+                    },
+                    "styleables": [
+                        "MaskedCarouselView"
+                    ],
+                    "description": "Choose the card arrangement for a masked carousel."
+                },
+                "parchment_preferredCardWidth": {
+                    "owner": "MaskedCarouselView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "MaskedCarouselView"
+                    ],
+                    "description": "Set the preferred width of a multi-browse card."
+                }
+            },
+            "sharedAttributes": {
+                "parchment_cellSpacing": "ListView"
             }
         },
         {
@@ -904,7 +1782,19 @@
                 "public int positionForStableId(long)": "Return the current position of a stable ID, or −1 when the ID is absent.",
                 "public int getViewTypeCount()": "Read the type capacity reserved at construction.",
                 "public int getItemViewType(int)": "Resolve the row’s composite view type using the configured isolation policy."
-            }
+            },
+            "memberTypes": {
+                "public SectionAdapter(int, SectionAdapter.StableIdMode, SectionAdapter.ViewTypeMode)": [
+                    "SectionAdapter.StableIdMode",
+                    "SectionAdapter.ViewTypeMode"
+                ]
+            },
+            "supertypes": [
+                "IncrementalAdapter",
+                "StableIdLookup",
+                "FixedItemExtentProvider",
+                "ItemExtentProvider"
+            ]
         },
         {
             "name": "SectionAdapter.StableIdMode",
@@ -961,6 +1851,14 @@
                 "public SectionLayout withHeader(int)": "Reserve the first item as a full-breadth heading that scrolls with the body.",
                 "public SectionLayout withFooter(int)": "Reserve the last item as a full-breadth footer with a fixed size in pixels.",
                 "public SectionLayout withDecoration(SectionDecoration)": "Add background and overlay drawing to this section."
+            },
+            "memberTypes": {
+                "public static SectionLayout mosaic(GridPatternGroupDefinition...)": [
+                    "GridPatternGroupDefinition"
+                ],
+                "public SectionLayout withDecoration(SectionDecoration)": [
+                    "SectionDecoration"
+                ]
             }
         },
         {
@@ -974,6 +1872,11 @@
             ],
             "methodDescriptions": {
                 "public abstract SectionLayout layoutFor(A)": "Choose the layout for the supplied child. Returning null uses the host’s fallback pattern."
+            },
+            "memberTypes": {
+                "public abstract SectionLayout layoutFor(A)": [
+                    "SectionLayout"
+                ]
             }
         },
         {
@@ -989,6 +1892,14 @@
             "methodDescriptions": {
                 "public default void drawBackground(Canvas, SectionDrawBounds)": "Paint behind the section’s visible content, including any unfilled grid cells.",
                 "public default void drawOverlay(Canvas, SectionDrawBounds)": "Paint above the body. The active pinned heading is excluded from the overlay."
+            },
+            "memberTypes": {
+                "public default void drawBackground(Canvas, SectionDrawBounds)": [
+                    "SectionDrawBounds"
+                ],
+                "public default void drawOverlay(Canvas, SectionDrawBounds)": [
+                    "SectionDrawBounds"
+                ]
             }
         },
         {
@@ -1043,6 +1954,17 @@
                 "public void setOnSectionScrubListener(SectionScrubber.OnSectionScrubListener)": "Handle the selected chapter and navigate to its current opening item.",
                 "public void showPosition(int)": "Follow manual scrolling without requesting another jump. During a drag, touch controls the thumb.",
                 "public boolean scrubToKey(long)": "Request a chapter by its latest position. Returns false when unavailable or disabled."
+            },
+            "memberTypes": {
+                "public void setSections(List<SectionScrubber.Section>)": [
+                    "SectionScrubber.Section"
+                ],
+                "public SectionScrubber.Section getCurrentSection()": [
+                    "SectionScrubber.Section"
+                ],
+                "public void setOnSectionScrubListener(SectionScrubber.OnSectionScrubListener)": [
+                    "SectionScrubber.OnSectionScrubListener"
+                ]
             }
         },
         {
@@ -1073,6 +1995,11 @@
             ],
             "methodDescriptions": {
                 "public abstract void onScrubTo(SectionScrubber.Section)": "Use the current position of the selected key, including edits made during a drag."
+            },
+            "memberTypes": {
+                "public abstract void onScrubTo(SectionScrubber.Section)": [
+                    "SectionScrubber.Section"
+                ]
             }
         },
         {
@@ -1094,6 +2021,11 @@
                 "public Bundle saveState()": "Include the returned Bundle in the screen’s saved instance state.",
                 "public void restoreState(Bundle)": "Restore saved history for the screen, including any shelves already bound.",
                 "public void forget(long)": "Discard the saved state for a shelf key."
+            },
+            "memberTypes": {
+                "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A)": [
+                    "AbstractAdapterView"
+                ]
             }
         },
         {
@@ -1114,6 +2046,14 @@
                 "public void setOptions(ParallaxOptions)": "Apply an immutable set of presentation and scene mapping rules.",
                 "public ParallaxOptions getOptions()": "Read the current placement policies and scene map.",
                 "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply."
+            },
+            "memberTypes": {
+                "public void setOptions(ParallaxOptions)": [
+                    "ParallaxOptions"
+                ],
+                "public ParallaxOptions getOptions()": [
+                    "ParallaxOptions"
+                ]
             }
         },
         {
@@ -1133,7 +2073,7 @@
             "name": "ParallaxOptions.Builder",
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
-            "blurb": "Set scene alignment, edge handling, motion and mapping before building the options.",
+            "blurb": "Set scene alignment, edge handling and mapping. Each enum setter rejects null. Configure one builder at a time and share only the immutable result.",
             "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public Builder()",
@@ -1158,9 +2098,171 @@
                 "public ParallaxOptions.Builder seam(ParallaxOptions.Seam)": "Control the background as a circular foreground crosses from the final scene to the first.",
                 "public ParallaxOptions.Builder interior(ParallaxOptions.Interior)": "Pan within oversized scenes or hold a single aligned position.",
                 "public ParallaxOptions.Builder curve(ParallaxOptions.Curve)": "Choose linear or smoothstep interpolation between aligned positions.",
-                "public ParallaxOptions.Builder handoff(double)": "Choose the fraction at which the next scene takes over. The default is 0.5.",
+                "public ParallaxOptions.Builder handoff(double)": "The next scene takes over at this fraction, inclusive. The default is 0.5. NaN, infinity and values outside 0 through 1 throw IllegalArgumentException.",
                 "public ParallaxOptions.Builder sceneMap(ParallaxSceneMap)": "Use an explicit correspondence. Pass null for ordinal pairing of equal-length sequences.",
                 "public ParallaxOptions build()": "Return an immutable snapshot of the current options."
+            },
+            "memberTypes": {
+                "public ParallaxOptions.Builder presentation(ParallaxOptions.Presentation)": [
+                    "ParallaxOptions.Presentation"
+                ],
+                "public ParallaxOptions.Builder alignment(ParallaxOptions.Alignment)": [
+                    "ParallaxOptions.Alignment"
+                ],
+                "public ParallaxOptions.Builder edges(ParallaxOptions.Edges)": [
+                    "ParallaxOptions.Edges"
+                ],
+                "public ParallaxOptions.Builder underfill(ParallaxOptions.Gravity)": [
+                    "ParallaxOptions.Gravity"
+                ],
+                "public ParallaxOptions.Builder fallback(ParallaxOptions.Fallback)": [
+                    "ParallaxOptions.Fallback"
+                ],
+                "public ParallaxOptions.Builder seam(ParallaxOptions.Seam)": [
+                    "ParallaxOptions.Seam"
+                ],
+                "public ParallaxOptions.Builder interior(ParallaxOptions.Interior)": [
+                    "ParallaxOptions.Interior"
+                ],
+                "public ParallaxOptions.Builder curve(ParallaxOptions.Curve)": [
+                    "ParallaxOptions.Curve"
+                ],
+                "public ParallaxOptions.Builder sceneMap(ParallaxSceneMap)": [
+                    "ParallaxSceneMap"
+                ],
+                "public ParallaxOptions build()": [
+                    "ParallaxOptions"
+                ]
+            }
+        },
+        {
+            "name": "ParallaxOptions.Presentation",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose which background scenes can be visible at once.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Presentation STRIP",
+                "public static final ParallaxOptions.Presentation ONE_SCENE"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Presentation STRIP": "Show all scenes intersecting the viewport, including neighbors. This is the default.",
+                "public static final ParallaxOptions.Presentation ONE_SCENE": "Paint only the active scene. The handoff fraction decides when its replacement appears."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Alignment",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Match the reading line in each padded viewport.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Alignment SNAP",
+                "public static final ParallaxOptions.Alignment START",
+                "public static final ParallaxOptions.Alignment CENTER",
+                "public static final ParallaxOptions.Alignment END"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Alignment SNAP": "Follow the foreground snap line. Free scrolling and onScreen use the center. This is the default.",
+                "public static final ParallaxOptions.Alignment START": "Register the two start lines.",
+                "public static final ParallaxOptions.Alignment CENTER": "Register the centers of the two viewports.",
+                "public static final ParallaxOptions.Alignment END": "Register the two end lines."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Edges",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Control the endpoints of a finite background strip.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Edges CONTENT",
+                "public static final ParallaxOptions.Edges GUTTERS",
+                "public static final ParallaxOptions.Edges ENDS_TOGETHER"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Edges CONTENT": "Clamp the strip to its content bounds. This is the default.",
+                "public static final ParallaxOptions.Edges GUTTERS": "Allow empty space before or after the content to keep the reading lines aligned.",
+                "public static final ParallaxOptions.Edges ENDS_TOGETHER": "Match the foreground’s reachable endpoints to the two ends of the background."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Gravity",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Place the whole background strip, gaps included, when it fits inside its viewport.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Gravity START",
+                "public static final ParallaxOptions.Gravity CENTER",
+                "public static final ParallaxOptions.Gravity END"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Gravity START": "Place the strip at the start of the viewport.",
+                "public static final ParallaxOptions.Gravity CENTER": "Center the strip. This is the default.",
+                "public static final ParallaxOptions.Gravity END": "Place the strip at the end of the viewport."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Fallback",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose how to obtain geometry between distant scenes.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Fallback LOCAL",
+                "public static final ParallaxOptions.Fallback MEASURE"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Fallback LOCAL": "Require exact metadata for distant spans. This is the default.",
+                "public static final ParallaxOptions.Fallback MEASURE": "Permit a walk through every intervening cell when metadata is missing. This can bind and measure many rows on the UI thread."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Seam",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose the transition as a circular foreground wraps past its last scene.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Seam WRAP",
+                "public static final ParallaxOptions.Seam CUT",
+                "public static final ParallaxOptions.Seam HOLD"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Seam WRAP": "Repeat the background each cycle. This is the default.",
+                "public static final ParallaxOptions.Seam CUT": "Switch finite backgrounds at the configured handoff fraction.",
+                "public static final ParallaxOptions.Seam HOLD": "Keep the outgoing finite background until the next scene’s entry landmark."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Interior",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Choose how a scene larger than the viewport moves between its edges.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Interior PAN",
+                "public static final ParallaxOptions.Interior LANDMARK"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Interior PAN": "Move proportionally between flush edges. This is the default.",
+                "public static final ParallaxOptions.Interior LANDMARK": "Hold the scene at one aligned position."
+            }
+        },
+        {
+            "name": "ParallaxOptions.Curve",
+            "group": "Parallax",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Interpolate between consecutive landmarks. Both curves reach the same endpoints.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "members": [
+                "public static final ParallaxOptions.Curve LINEAR",
+                "public static final ParallaxOptions.Curve SMOOTHSTEP"
+            ],
+            "methodDescriptions": {
+                "public static final ParallaxOptions.Curve LINEAR": "Move in direct proportion to foreground progress. This is the default.",
+                "public static final ParallaxOptions.Curve SMOOTHSTEP": "Ease away from one landmark and slow down near the next."
             }
         },
         {
@@ -1228,7 +2330,11 @@
                 "public final T getItem(int)": "Read an item from the published snapshot.",
                 "public final long getItemId(int)": "Read the stable ID of the item in the published snapshot.",
                 "public final int positionForStableId(long)": "Return the current position of a stable ID, or −1 when the ID is absent."
-            }
+            },
+            "supertypes": [
+                "IncrementalAdapter",
+                "StableIdLookup"
+            ]
         },
         {
             "name": "StableIdLookup",
@@ -1289,7 +2395,7 @@
                 "public void close()"
             ],
             "methodDescriptions": {
-                "public SharedRowPool(int)": "Set the total capacity. A row can be reused by a host with the same context instance.",
+                "public SharedRowPool(int)": "Set the total capacity. Negative values throw IllegalArgumentException. A row can be reused by a host with the same context instance.",
                 "public void clear()": "Release the currently pooled rows while leaving the pool available for later offers.",
                 "public void close()": "Release current rows and reject future offers when the screen ends."
             }
@@ -1305,6 +2411,11 @@
             ],
             "methodDescriptions": {
                 "public abstract SharedRowPool getSharedRowPool(int)": "Return the same pool for interchangeable rows, or null to keep the type private."
+            },
+            "memberTypes": {
+                "public abstract SharedRowPool getSharedRowPool(int)": [
+                    "SharedRowPool"
+                ]
             }
         },
         {
@@ -1350,8 +2461,8 @@
                 "public SnapAlignment(double, double, int)"
             ],
             "methodDescriptions": {
-                "public SnapAlignment(double, double)": "Pass the padded viewport fraction first and the cell fraction second. Both range from zero to one.",
-                "public SnapAlignment(double, double, int)": "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL."
+                "public SnapAlignment(double, double)": "Pass the padded viewport fraction first and the cell fraction second, each in [0, 1]. NaN, infinity and out-of-range values throw IllegalArgumentException.",
+                "public SnapAlignment(double, double, int)": "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL. Fractions outside [0, 1], NaN and infinity throw IllegalArgumentException."
             }
         },
         {
@@ -1390,6 +2501,11 @@
             ],
             "methodDescriptions": {
                 "public abstract void onCheckedItemsChanged(AbstractAdapterView<?, ?>)": "Read the new membership from the supplied view using getCheckedItemIds()."
+            },
+            "memberTypes": {
+                "public abstract void onCheckedItemsChanged(AbstractAdapterView<?, ?>)": [
+                    "AbstractAdapterView"
+                ]
             }
         },
         {
@@ -1403,6 +2519,30 @@
             ],
             "methodDescriptions": {
                 "public abstract EdgeEffect createEdgeEffect(AbstractAdapterView<?, ?>, int)": "Create a separate effect for each physical edge using Gravity.TOP, BOTTOM, LEFT or RIGHT, independent of adapter order."
+            },
+            "memberTypes": {
+                "public abstract EdgeEffect createEdgeEffect(AbstractAdapterView<?, ?>, int)": [
+                    "AbstractAdapterView"
+                ]
+            }
+        },
+        {
+            "name": "NestedFlingConnection",
+            "group": "Scrolling and input",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Share the non-touch frames of a user fling with a parent. Set the connection on the collection’s UI thread. Replacing it or passing null ends the previous session.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/0ef323559b2a89351eee2abadfde0d6f7b04f76c/library/src/main/java/mobi/parchment/widget/adapterview/NestedFlingConnection.java",
+            "members": [
+                "public abstract boolean start(int)",
+                "public abstract int preScroll(int)",
+                "public abstract int scroll(int, int)",
+                "public abstract void stop()"
+            ],
+            "methodDescriptions": {
+                "public abstract boolean start(int)": "Receive View.SCROLL_AXIS_HORIZONTAL or View.SCROLL_AXIS_VERTICAL. Return true to accept this session. A rejected session receives no frame or stop callbacks.",
+                "public abstract int preScroll(int)": "Before child layout, return the signed pixels the parent took from the offered distance. Consumption is clamped between zero and the offer in its direction.",
+                "public abstract int scroll(int, int)": "After layout, receive the child’s signed consumption and remainder in pixels. Return only the parent’s share of the remainder. The host clamps it to the remaining distance.",
+                "public abstract void stop()": "Release the accepted session once when it ends or is interrupted. A new drag, detachment or disabling nested scrolling can end it early."
             }
         },
         {
@@ -1417,9 +2557,22 @@
                 "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)"
             ],
             "methodDescriptions": {
-                "public default void onScrollItemsChanged(AbstractAdapterView<?, ?>, ScrollItemState)": "Read distinct current, target and settled item snapshots after layout or an accepted seek.",
-                "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)": "Read signed content displacement in pixels. Positive moves content right or down, the opposite sign from RecyclerView deltas.",
-                "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)": "Observe transitions between dragging, settling and idle."
+                "public default void onScrollItemsChanged(AbstractAdapterView<?, ?>, ScrollItemState)": "Called on the UI thread after layout or an accepted seek produces a distinct current, target or settled item snapshot.",
+                "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)": "Called on the UI thread with nonzero signed content displacement in pixels before any ScrollState.idle transition for that frame. Positive moves content right or down, the opposite sign from RecyclerView deltas.",
+                "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)": "Called on the UI thread when transitioning between dragging, settling and idle, after any displacement callback for the same frame."
+            },
+            "memberTypes": {
+                "public default void onScrollItemsChanged(AbstractAdapterView<?, ?>, ScrollItemState)": [
+                    "AbstractAdapterView",
+                    "ScrollItemState"
+                ],
+                "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)": [
+                    "AbstractAdapterView"
+                ],
+                "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)": [
+                    "AbstractAdapterView",
+                    "ScrollState"
+                ]
             }
         },
         {
@@ -1457,6 +2610,11 @@
                 "public int getCurrentPosition()": "Read the item at the alignment line, or the first visible item on a free-scrolling collection.",
                 "public int getTargetPosition()": "Read the accepted or provisional destination, or −1 when no destination is known.",
                 "public int getSettledPosition()": "Read the previous resting item during motion, or −1 before the collection first comes to rest."
+            },
+            "memberTypes": {
+                "public ScrollState getScrollState()": [
+                    "ScrollState"
+                ]
             }
         },
         {
@@ -1470,6 +2628,11 @@
             ],
             "methodDescriptions": {
                 "public abstract void onFinished(ScrollCompletion.Outcome)": "Called once on the main thread for each accepted request. A callback may issue a new request."
+            },
+            "memberTypes": {
+                "public abstract void onFinished(ScrollCompletion.Outcome)": [
+                    "ScrollCompletion.Outcome"
+                ]
             }
         },
         {
@@ -1502,6 +2665,11 @@
             ],
             "methodDescriptions": {
                 "public abstract void onViewportChanged(View, ViewportState)": "Read the new snapshot from the callback, including changes that occur while idle."
+            },
+            "memberTypes": {
+                "public abstract void onViewportChanged(View, ViewportState)": [
+                    "ViewportState"
+                ]
             }
         },
         {
@@ -1531,6 +2699,11 @@
                 "public int getWidthPixels()": "Read the viewport width inside padding.",
                 "public int getHeightPixels()": "Read the viewport height inside padding.",
                 "public long getScrollOffsetPixels()": "Read the exact signed offset, or UNKNOWN_SCROLL_OFFSET when the origin is unavailable."
+            },
+            "memberTypes": {
+                "public ScrollState getScrollState()": [
+                    "ScrollState"
+                ]
             }
         },
         {
@@ -1546,6 +2719,14 @@
             "methodDescriptions": {
                 "public abstract void onTileEntered(TileExposure)": "The tile met the visible fraction for the full dwell interval.",
                 "public abstract void onTileExited(TileExposure)": "The previously reported tile no longer meets the visibility condition."
+            },
+            "memberTypes": {
+                "public abstract void onTileEntered(TileExposure)": [
+                    "TileExposure"
+                ],
+                "public abstract void onTileExited(TileExposure)": [
+                    "TileExposure"
+                ]
             }
         },
         {
@@ -1592,6 +2773,14 @@
             "methodDescriptions": {
                 "public abstract void onMediaRequested(MediaTarget)": "Start speculative work for this item and target size. The listener owns the request.",
                 "public abstract void onMediaCancelled(MediaTarget)": "Cancel work matching the prior request for this item and size."
+            },
+            "memberTypes": {
+                "public abstract void onMediaRequested(MediaTarget)": [
+                    "MediaTarget"
+                ],
+                "public abstract void onMediaCancelled(MediaTarget)": [
+                    "MediaTarget"
+                ]
             }
         },
         {
@@ -1667,6 +2856,29 @@
                 "public void removeOnViewportChangedListener(OnViewportChangedListener)": "Pass the same listener instance that was registered.",
                 "public boolean smoothScrollToPosition(int, ScrollCompletion)": "Return true when accepted. A successful arrival includes RecyclerView’s final deceleration.",
                 "public void smoothScrollToPosition(RecyclerView, RecyclerView.State, int)": "RecyclerView calls this layout hook for an animated position request."
+            },
+            "memberTypes": {
+                "public PatternLayoutManager(int, int, float, List<GridPatternGroupDefinition>)": [
+                    "GridPatternGroupDefinition"
+                ],
+                "public void setSectionLayoutLookup(SectionLayoutLookup<? super RecyclerView.Adapter<?>>)": [
+                    "SectionLayoutLookup"
+                ],
+                "public void setFocusAlignment(SnapAlignment)": [
+                    "SnapAlignment"
+                ],
+                "public ViewportState getViewportState()": [
+                    "ViewportState"
+                ],
+                "public void addOnViewportChangedListener(OnViewportChangedListener)": [
+                    "OnViewportChangedListener"
+                ],
+                "public void removeOnViewportChangedListener(OnViewportChangedListener)": [
+                    "OnViewportChangedListener"
+                ],
+                "public boolean smoothScrollToPosition(int, ScrollCompletion)": [
+                    "ScrollCompletion"
+                ]
             }
         },
         {
@@ -1689,6 +2901,11 @@
                 "public int[] calculateDistanceToFinalSnap(RecyclerView.LayoutManager, View)": "Compute the remaining horizontal and vertical distances to the target group’s snap point.",
                 "public View findSnapView(RecyclerView.LayoutManager)": "Choose the visible target nearest the group snap line.",
                 "public int findTargetSnapPosition(RecyclerView.LayoutManager, int, int)": "Inspect the destination for a possible fling without starting it."
+            },
+            "memberTypes": {
+                "public ScrollItemState getScrollItemState()": [
+                    "ScrollItemState"
+                ]
             }
         },
         {
@@ -1711,6 +2928,17 @@
                 "public void setOptions(ParallaxOptions)": "Apply an immutable set of presentation and scene mapping rules.",
                 "public ParallaxOptions getOptions()": "Read the current placement policies and scene map.",
                 "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply."
+            },
+            "memberTypes": {
+                "public void setPlanes(AbstractAdapterView<?, ?>, RecyclerView)": [
+                    "AbstractAdapterView"
+                ],
+                "public void setOptions(ParallaxOptions)": [
+                    "ParallaxOptions"
+                ],
+                "public ParallaxOptions getOptions()": [
+                    "ParallaxOptions"
+                ]
             }
         },
         {
@@ -1724,6 +2952,12 @@
             ],
             "methodDescriptions": {
                 "public static TileExposureSubscription observe(RecyclerView, double, long, OnTileExposureListener)": "Report continuous visibility using a minimum visible fraction and dwell time in milliseconds. Close the subscription when finished."
+            },
+            "memberTypes": {
+                "public static TileExposureSubscription observe(RecyclerView, double, long, OnTileExposureListener)": [
+                    "OnTileExposureListener",
+                    "TileExposureSubscription"
+                ]
             }
         },
         {
@@ -1737,6 +2971,12 @@
             ],
             "methodDescriptions": {
                 "public static MediaForecastSubscription observe(RecyclerView, OnUpcomingMediaListener)": "Observe upcoming stable items and their target sizes. Close the subscription when the screen stops using it."
+            },
+            "memberTypes": {
+                "public static MediaForecastSubscription observe(RecyclerView, OnUpcomingMediaListener)": [
+                    "MediaForecastSubscription",
+                    "OnUpcomingMediaListener"
+                ]
             }
         },
         {
@@ -1750,7 +2990,15 @@
             ],
             "methodDescriptions": {
                 "public static void install(AbstractAdapterView<?, ?>)": "Let the parent consume distance before and after each user fling frame. Use setNestedFlingConnection(null) to disconnect."
-            }
+            },
+            "memberTypes": {
+                "public static void install(AbstractAdapterView<?, ?>)": [
+                    "AbstractAdapterView"
+                ]
+            },
+            "supertypes": [
+                "NestedFlingConnection"
+            ]
         },
         {
             "name": "PooledRowLayout",
@@ -1765,7 +3013,10 @@
             ],
             "methodDescriptions": {
                 "public void onRowReleased()": "Dispatch AndroidX release to the remaining pooled descendants when Parchment releases this row."
-            }
+            },
+            "supertypes": [
+                "RowLifecycle"
+            ]
         }
     ]
 }

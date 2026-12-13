@@ -1,7 +1,7 @@
 ---
 import Icon from "./Icon.astro";
 import compactManifest from "../../.astro/compact.json";
-import { memberAnchor } from "../lib/members.mjs";
+import { legacyMemberId, memberAnchor } from "../lib/members.mjs";
 import { pairedSourcesFor } from "../lib/recipes.mjs";
 import "../styles/showcase.css";
 import Recipe from "./Recipe.astro";
@@ -41,7 +41,9 @@ const others =
         <div class="eyebrow">{eyebrowLabel(next)}</div>
         <h1>{p.title}</h1>
         <p class="lead">
-            {info} {kind === "api" && "Select a type to see its declared API and Java source."}
+            {info}{" "}
+            {kind === "api" &&
+                "Select a type for supported declarations, examples and Java source."}
         </p>
         {next && (
             <p class="notice">
@@ -56,7 +58,7 @@ const others =
                 aria-label={"Filter " + p.title}
                 placeholder={
                     kind === "api"
-                        ? "Find a type or method"
+                        ? "Find a type, method or XML attribute"
                         : kind === "guides"
                           ? "Find a task or setting"
                           : "Find a sample or behavior"
@@ -192,35 +194,33 @@ const others =
                         <a href={source}>
                             Read the Java source <Icon name="jump" />
                         </a>
-                        {id === "AsyncListAdapter" ? (
-                            <a
-                                href={to(
-                                    next
-                                        ? "next/guides/update-data/#asynchronous-snapshots"
-                                        : "guides/adapters/#submit-snapshots-from-a-repository",
-                                )}
-                            >
-                                Submit snapshots <Icon name="arrow" />
-                            </a>
-                        ) : (
-                            p.guide && (
-                                <a href={to(prefix + "guides/" + p.guide + "/")}>
-                                    Open the guide <Icon name="arrow" />
-                                </a>
-                            )
-                        )}
+                        <a href={to(prefix + "guides/" + p.guide)}>
+                            {id === "AsyncListAdapter" ? "Submit snapshots" : "Open the guide"}
+                            <Icon name="arrow" />
+                        </a>
                     </div>
+                    {p.title === "ParallaxOptions" && (
+                        <p>
+                            Use{" "}
+                            <a href={to(prefix + "api/ParallaxOptions.Builder/")}>
+                                ParallaxOptions.Builder
+                            </a>{" "}
+                            to customize the defaults, then apply the result with{" "}
+                            <code>setOptions</code>.
+                        </p>
+                    )}
                     {p.members.length > 0 && (
                         <>
                             <h2>Declared API</h2>
                             <p>
-                                Selected signatures, including subclass hooks. For inherited
-                                behavior, see the declaring type.
+                                These signatures are supported entry points, including the listed
+                                subclass hooks. Inherited members are documented on their declaring
+                                type. Other Java-visible implementation details may change.
                             </p>
                             <div class="members">
-                                {p.members.map((member, i) => (
+                                {p.members.map((member) => (
                                     <section id={memberAnchor(member)} tabindex="-1">
-                                        <div id={"member-" + i}>
+                                        <div id={legacyMemberId(p.legacyAnchors, member)}>
                                             <a href={"#" + memberAnchor(member)}>
                                                 <code>{member}</code>
                                             </a>
@@ -231,22 +231,165 @@ const others =
                                         {p.methodDescriptions[member] && (
                                             <p>{p.methodDescriptions[member]}</p>
                                         )}
+                                        {p.memberTypes?.[member] && (
+                                            <p class="member-types">
+                                                {p.memberTypes[member].map((name) => (
+                                                    <a href={to(prefix + "api/" + name + "/")}>
+                                                        {name}
+                                                    </a>
+                                                ))}
+                                            </p>
+                                        )}
                                     </section>
                                 ))}
                             </div>
                         </>
                     )}
-                    {[
-                        "GridView",
-                        "ListView",
-                        "GridPatternView",
-                        "MasonryGridView",
-                        "JustifiedGridView",
-                        "MaskedCarouselView",
-                    ].includes(p.title) && (
-                        <a class="inline" href={to(prefix + "api/AbstractAdapterView/")}>
-                            Shared collection methods <Icon name="arrow" />
-                        </a>
+                    {(p.attributes || p.sharedAttributeDetails?.length > 0) && (
+                        <>
+                            <h2>XML attributes</h2>
+                            <p>
+                                Use the app namespace for these attributes.{" "}
+                                <a href={to(prefix + "guides/xml-attributes/")}>
+                                    See examples by layout
+                                </a>
+                                .
+                            </p>
+                            {p.attributes && (
+                                <div class="members">
+                                    {Object.entries(p.attributes).map(([name, attr]) => {
+                                        const consumers = (
+                                            p.attributeConsumers?.[name] || attr.styleables
+                                        ).filter((owner) => owner !== p.title);
+                                        return (
+                                            <section id={"attr-" + name} tabindex="-1">
+                                                <div>
+                                                    <a href={"#attr-" + name}>
+                                                        <code>{"app:" + name}</code>
+                                                    </a>
+                                                    <span>{attr.format}</span>
+                                                </div>
+                                                <p>{attr.description}</p>
+                                                {Object.keys(attr.values).length > 0 && (
+                                                    <p>
+                                                        Named values include{" "}
+                                                        <code>
+                                                            {Object.keys(attr.values).join(", ")}
+                                                        </code>
+                                                        .
+                                                    </p>
+                                                )}
+                                                {consumers.length > 0 && (
+                                                    <p class="member-types">
+                                                        {consumers.map((owner) => (
+                                                            <a
+                                                                href={to(
+                                                                    prefix + "api/" + owner + "/",
+                                                                )}
+                                                            >
+                                                                {owner}
+                                                            </a>
+                                                        ))}
+                                                    </p>
+                                                )}
+                                            </section>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            {p.sharedAttributeDetails?.length > 0 && (
+                                <>
+                                    <h3>Shared XML attributes</h3>
+                                    <p>
+                                        These XML attributes are shared with or inherited from their
+                                        declaring styleables.
+                                    </p>
+                                    <div class="members">
+                                        {p.sharedAttributeDetails.map((attr) => (
+                                            <section>
+                                                <div>
+                                                    <a
+                                                        href={to(
+                                                            prefix +
+                                                                "api/" +
+                                                                attr.owner +
+                                                                "/#attr-" +
+                                                                attr.name,
+                                                        )}
+                                                    >
+                                                        <code>{"app:" + attr.name}</code>
+                                                    </a>
+                                                    <span>{attr.owner}</span>
+                                                </div>
+                                                <p>{attr.description}</p>
+                                            </section>
+                                        ))}
+                                    </div>
+                                </>
+                            )}
+                        </>
+                    )}
+                    {p.supertypeDetails?.length > 0 && (
+                        <>
+                            <h2>Inherited API</h2>
+                            {p.supertypes.includes("AbstractAdapterView") && (
+                                <p>
+                                    See{" "}
+                                    <a href={to(prefix + "api/AbstractAdapterView/")}>
+                                        shared collection methods
+                                    </a>{" "}
+                                    and{" "}
+                                    <a
+                                        href={to(
+                                            prefix + "guides/the-inherited-adapterview-surface/",
+                                        )}
+                                    >
+                                        Android AdapterView behavior
+                                    </a>{" "}
+                                    for selection, child lookup and listeners.
+                                </p>
+                            )}
+                            {p.supertypeDetails.filter(
+                                (parent) => parent.name !== "AbstractAdapterView",
+                            ).length > 0 && (
+                                <div class="members">
+                                    {p.supertypeDetails
+                                        .filter((parent) => parent.name !== "AbstractAdapterView")
+                                        .map((parent) => (
+                                            <section>
+                                                <div>
+                                                    <a
+                                                        href={to(
+                                                            prefix + "api/" + parent.name + "/",
+                                                        )}
+                                                    >
+                                                        <code>{parent.name}</code>
+                                                    </a>
+                                                </div>
+                                                <p>{parent.blurb}</p>
+                                                {p.members.length === 0 &&
+                                                    parent.members.length > 0 && (
+                                                        <p class="member-types">
+                                                            {parent.members.map((member) => (
+                                                                <a
+                                                                    href={to(
+                                                                        prefix +
+                                                                            "api/" +
+                                                                            parent.name +
+                                                                            "/#" +
+                                                                            memberAnchor(member),
+                                                                    )}
+                                                                >
+                                                                    <code>{member}</code>
+                                                                </a>
+                                                            ))}
+                                                        </p>
+                                                    )}
+                                            </section>
+                                        ))}
+                                </div>
+                            )}
+                        </>
                     )}
                 </>
             )}

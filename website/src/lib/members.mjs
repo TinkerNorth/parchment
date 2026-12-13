@@ -3,11 +3,18 @@ export function memberSignature(declaration) {
 }
 
 export function memberAnchor(declaration) {
+    const signature = memberSignature(declaration);
+    const kind = signature.includes("(") ? "member-" : "field-";
     return (
-        "member-" +
-        memberSignature(declaration)
+        kind +
+        signature
             .replace(/\[\]|\.\.\./g, "-array")
             .replace(/[^\w$]+/g, "-")
             .replace(/-$/, "")
     );
+}
+
+export function legacyMemberId(aliases, declaration) {
+    const index = aliases.indexOf(memberAnchor(declaration));
+    return index < 0 ? undefined : "member-" + index;
 }
