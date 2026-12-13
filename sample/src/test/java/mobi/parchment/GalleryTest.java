@@ -7,16 +7,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.app.Application;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Looper;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.BuildConfig;
@@ -33,6 +44,12 @@ import org.robolectric.fakes.RoboMenuItem;
 
 @RunWith(RobolectricTestRunner.class)
 public final class GalleryTest {
+    private static final String SAMPLE_COMMIT_REVISION = "0123456789abcdef0123456789abcdef01234567";
+    private static final String SAMPLE_SHORT_COMMIT = "01234567";
+    private static final String SAMPLE_RELEASE_TAG = "2.4.0";
+    private static final String REPOSITORY_BLOB_PREFIX =
+            "https://github.com/TinkerNorth/parchment/blob/";
+
     @Test
     public void homeStartsWithThreeWorkingExamplesAndKeepsTheCatalogOneTapAway() {
         final MenuActivity home = Robolectric.buildActivity(MenuActivity.class).setup().get();
@@ -289,6 +306,7 @@ public final class GalleryTest {
     @Test
     public void codeGuidesOpenLocallyAndOnlyFollowTheMatchingRepositoryLinkOnRequest() {
         final CatalogActivity catalog = GalleryDriver.topic("Code guides");
+        final String buildRevision = BuildConfig.SOURCE_REVISION;
         for (final Guide guide : Guide.values()) {
             final String title = catalog.getString(guide.mTitle);
             GalleryDriver.card(catalog, title).performClick();
@@ -300,55 +318,335 @@ public final class GalleryTest {
             assertThat(page.getTitle()).isEqualTo(title);
             assertThat(shadowOf(page).getNextStartedActivity()).isNull();
             final TextView command = page.findViewById(R.id.guide_command);
-            if (guide.mCommand == null) assertThat(command.isShown()).isFalse();
-            else assertThat(command.getText().toString()).startsWith("./gradlew ");
+            if (guide.mCommand == null) {
+                assertThat(command.isShown()).isFalse();
+            } else {
+                assertThat(command.getText().toString()).startsWith("./gradlew ");
+            }
             final TextView path = page.findViewById(R.id.guide_source);
             assertThat(path.getText().toString()).isEqualTo(guide.mSource);
             assertThat(path.isTextSelectable()).isTrue();
             final TextView body = page.findViewById(R.id.guide_body);
             assertThat(body.getText().toString()).isNotBlank();
-            if (BuildConfig.SOURCE_REVISION.isEmpty()) {
+            final TextView device = page.findViewById(R.id.guide_device);
+            if (buildRevision.isEmpty()) {
+                final String expectedLocal =
+                        page.getString(R.string.guide_local, Build.VERSION.SDK_INT);
+                assertThat(device.getText().toString()).isEqualTo(expectedLocal);
                 assertThat(page.findViewById(R.id.guide_open).isShown()).isFalse();
                 continue;
             }
+            final String expectedLabel = GuideActivity.formatRevisionLabel(buildRevision);
+            final String expectedPinned =
+                    page.getString(R.string.guide_device, expectedLabel, Build.VERSION.SDK_INT);
+            assertThat(device.getText().toString()).isEqualTo(expectedPinned);
             final Intent link = open(page, R.id.guide_open);
             assertThat(link.getAction()).isEqualTo(Intent.ACTION_VIEW);
-            assertThat(link.getData().getPathSegments().get(3)).matches("[0-9a-f]{40}");
-            assertThat(link.getDataString())
-                    .isEqualTo(
-                            "https://github.com/TinkerNorth/parchment/blob/"
-                                    + BuildConfig.SOURCE_REVISION
-                                    + "/"
-                                    + guide.mSource);
+            final String revisionSegment = link.getData().getPathSegments().get(3);
+            assertThat(revisionSegment).isEqualTo(buildRevision);
+            assertThat(revisionSegment).matches("([0-9a-f]{40}|[0-9]+\\.[0-9]+\\.[0-9]+)");
+            final String expectedUrl = REPOSITORY_BLOB_PREFIX + buildRevision + "/" + guide.mSource;
+            assertThat(link.getDataString()).isEqualTo(expectedUrl);
         }
     }
 
     @Test
-    public void aDeviceWithoutABrowserShowsASelectableRepositoryAddress() {
-        final Intent guide =
-                GuideActivity.intentFor(RuntimeEnvironment.getApplication(), Guide.COMPOSE);
+    public void guideWithCommitRevisionPinsLinksAndShowsShortCommitLabel() {
+        final Application application = RuntimeEnvironment.getApplication();
+        final Intent request =
+                GuideActivity.intentFor(application, Guide.COMPOSE, SAMPLE_COMMIT_REVISION);
         final GuideActivity page =
-                Robolectric.buildActivity(GuideActivity.class, guide).setup().get();
-        if (BuildConfig.SOURCE_REVISION.isEmpty()) {
-            assertThat(page.findViewById(R.id.guide_open).isShown()).isFalse();
-            assertThat(shadowOf(page).getNextStartedActivity()).isNull();
-            return;
+                Robolectric.buildActivity(GuideActivity.class, request).setup().get();
+        final TextView device = page.findViewById(R.id.guide_device);
+        final String expectedCaption =
+                page.getString(R.string.guide_device, SAMPLE_SHORT_COMMIT, Build.VERSION.SDK_INT);
+        assertThat(device.getText().toString()).isEqualTo(expectedCaption);
+        final TextView source = page.findViewById(R.id.guide_source);
+        assertThat(source.getText().toString()).isEqualTo(Guide.COMPOSE.mSource);
+        assertThat(source.isTextSelectable()).isTrue();
+        final TextView openButton = page.findViewById(R.id.guide_open);
+        assertThat(openButton.isShown()).isTrue();
+        assertThat(openButton.isEnabled()).isTrue();
+        assertThat(openButton.getText().toString()).isEqualTo(page.getString(R.string.guide_link));
+        final Intent link = open(page, R.id.guide_open);
+        assertThat(link.getAction()).isEqualTo(Intent.ACTION_VIEW);
+        final String expectedUrl =
+                REPOSITORY_BLOB_PREFIX + SAMPLE_COMMIT_REVISION + "/" + Guide.COMPOSE.mSource;
+        assertThat(link.getDataString()).isEqualTo(expectedUrl);
+    }
+
+    @Test
+    public void guideWithReleaseTagPinsLinksAndShowsFullReleaseTag() {
+        final Application application = RuntimeEnvironment.getApplication();
+        final Intent request =
+                GuideActivity.intentFor(application, Guide.PAGING, SAMPLE_RELEASE_TAG);
+        final GuideActivity page =
+                Robolectric.buildActivity(GuideActivity.class, request).setup().get();
+        final TextView device = page.findViewById(R.id.guide_device);
+        final String expectedCaption =
+                page.getString(R.string.guide_device, SAMPLE_RELEASE_TAG, Build.VERSION.SDK_INT);
+        assertThat(device.getText().toString()).isEqualTo(expectedCaption);
+        assertThat(GuideActivity.formatRevisionLabel("10.20.300")).isEqualTo("10.20.300");
+        final TextView source = page.findViewById(R.id.guide_source);
+        assertThat(source.getText().toString()).isEqualTo(Guide.PAGING.mSource);
+        final Intent link = open(page, R.id.guide_open);
+        assertThat(link.getAction()).isEqualTo(Intent.ACTION_VIEW);
+        final String expectedUrl =
+                REPOSITORY_BLOB_PREFIX + SAMPLE_RELEASE_TAG + "/" + Guide.PAGING.mSource;
+        assertThat(link.getDataString()).isEqualTo(expectedUrl);
+    }
+
+    @Test
+    public void guideWithEmptyOrInvalidRevisionHidesRepositoryLinkAndShowsLocalCaption() {
+        final Application application = RuntimeEnvironment.getApplication();
+        final Intent emptyRequest = GuideActivity.intentFor(application, Guide.FRAGMENTS, "");
+        final GuideActivity localPage =
+                Robolectric.buildActivity(GuideActivity.class, emptyRequest).setup().get();
+        final TextView device = localPage.findViewById(R.id.guide_device);
+        final String expectedLocal =
+                localPage.getString(R.string.guide_local, Build.VERSION.SDK_INT);
+        assertThat(device.getText().toString()).isEqualTo(expectedLocal);
+        assertThat(localPage.findViewById(R.id.guide_open).isShown()).isFalse();
+        assertThat(localPage.findViewById(R.id.guide_command_title).isShown()).isFalse();
+        assertThat(localPage.findViewById(R.id.guide_command).isShown()).isFalse();
+        final TextView source = localPage.findViewById(R.id.guide_source);
+        assertThat(source.getText().toString()).isEqualTo(Guide.FRAGMENTS.mSource);
+        assertThat(source.isTextSelectable()).isTrue();
+        localPage.onClick(localPage.findViewById(R.id.guide_open));
+        assertThat(shadowOf(localPage).getNextStartedActivity()).isNull();
+
+        assertThat(GuideActivity.formatRevisionLabel(null)).isEmpty();
+        assertThat(GuideActivity.resolveRevision(null)).isEmpty();
+        final Intent nullRevisionRequest = GuideActivity.intentFor(application, Guide.BUILD, null);
+        assertThat(GuideActivity.resolveRevision(nullRevisionRequest)).isEmpty();
+
+        final String[] rejectedRevisions = {
+            "main",
+            "../other",
+            "0123456789ABCDEF0123456789ABCDEF01234567",
+            "0123456789abcdef0123456789abcdef0123456",
+            "0123456789abcdef0123456789abcdef012345678",
+            "v2.4.0",
+            "2.4.0?x=1",
+            "2.4.0#x",
+            "2.4.0\n"
+        };
+        for (final String rejectedRevision : rejectedRevisions) {
+            final Intent rejectedRequest =
+                    GuideActivity.intentFor(application, Guide.BUILD, rejectedRevision);
+            assertThat(GuideActivity.resolveRevision(rejectedRequest))
+                    .as("Rejected revision %s", rejectedRevision)
+                    .isEmpty();
         }
-        shadowOf(page.getApplication()).checkActivities(true);
+        final Intent branchRequest = GuideActivity.intentFor(application, Guide.BUILD, "main");
+        final GuideActivity sanitizedPage =
+                Robolectric.buildActivity(GuideActivity.class, branchRequest).setup().get();
+        assertThat(sanitizedPage.findViewById(R.id.guide_open).isShown()).isFalse();
+        final TextView sanitizedDevice = sanitizedPage.findViewById(R.id.guide_device);
+        assertThat(sanitizedDevice.getText().toString()).isEqualTo(expectedLocal);
+    }
+
+    @Test
+    public void aDeviceWithoutABrowserShowsASelectableRepositoryAddressAndSurvivesRotation() {
+        assertOfflineFallbackSurvivesRotation(Guide.COMPOSE, SAMPLE_COMMIT_REVISION);
+        assertOfflineFallbackSurvivesRotation(Guide.PAGING, SAMPLE_RELEASE_TAG);
+    }
+
+    @Test
+    public void guideActivityFinishesCleanlyWhenGuideExtraIsMissingOrUnknown() {
+        final Application application = RuntimeEnvironment.getApplication();
+        final Intent missingExtra = new Intent(application, GuideActivity.class);
+        final GuideActivity missingPage =
+                Robolectric.buildActivity(GuideActivity.class, missingExtra).setup().get();
+        assertThat(missingPage.isFinishing()).isTrue();
+
+        final Intent nullExtra = new Intent(application, GuideActivity.class);
+        nullExtra.putExtra("guide", (String) null);
+        final GuideActivity nullPage =
+                Robolectric.buildActivity(GuideActivity.class, nullExtra).setup().get();
+        assertThat(nullPage.isFinishing()).isTrue();
+
+        final Intent emptyExtra = new Intent(application, GuideActivity.class);
+        emptyExtra.putExtra("guide", "");
+        final GuideActivity emptyPage =
+                Robolectric.buildActivity(GuideActivity.class, emptyExtra).setup().get();
+        assertThat(emptyPage.isFinishing()).isTrue();
+
+        final Intent unknownExtra = new Intent(application, GuideActivity.class);
+        unknownExtra.putExtra("guide", "NON_EXISTENT");
+        final GuideActivity unknownPage =
+                Robolectric.buildActivity(GuideActivity.class, unknownExtra).setup().get();
+        assertThat(unknownPage.isFinishing()).isTrue();
+    }
+
+    @Test
+    public void guideActivityOnlyFinishesOnUpNavigation() {
+        final Application application = RuntimeEnvironment.getApplication();
+        final Intent request =
+                GuideActivity.intentFor(application, Guide.TESTS, SAMPLE_RELEASE_TAG);
+        final GuideActivity page =
+                Robolectric.buildActivity(GuideActivity.class, request).setup().get();
+        final RoboMenuItem otherAction = new RoboMenuItem(android.R.id.copy);
+        assertThat(page.onOptionsItemSelected(otherAction)).isFalse();
+        assertThat(page.isFinishing()).isFalse();
+        final RoboMenuItem upAction = new RoboMenuItem(android.R.id.home);
+        assertThat(page.onOptionsItemSelected(upAction)).isTrue();
+        assertThat(page.isFinishing()).isTrue();
+    }
+
+    @Test
+    public void everyCodeGuidePointsToAnExistingRepositoryFileAndHeadingAnchor()
+            throws IOException {
+        final File repositoryRoot = locateRepositoryRoot();
+        for (final Guide guide : Guide.values()) {
+            final int hashIndex = guide.mSource.indexOf('#');
+            final String relativePath;
+            final String anchor;
+            if (hashIndex < 0) {
+                relativePath = guide.mSource;
+                anchor = null;
+            } else {
+                relativePath = guide.mSource.substring(0, hashIndex);
+                anchor = guide.mSource.substring(hashIndex + 1);
+            }
+            final File targetFile = new File(repositoryRoot, relativePath);
+            assertThat(targetFile).as("Target file for %s", guide.name()).isFile();
+            final List<String> lines =
+                    Files.readAllLines(targetFile.toPath(), StandardCharsets.UTF_8);
+            assertThat(lines).as("Content for %s", guide.name()).isNotEmpty();
+            if (anchor != null) {
+                final Set<String> anchors = extractMarkdownHeadingAnchors(lines);
+                assertThat(anchors)
+                        .as("Heading anchor #%s in %s", anchor, relativePath)
+                        .contains(anchor);
+            }
+        }
+    }
+
+    private static void assertOfflineFallbackSurvivesRotation(
+            final Guide guide, final String revision) {
+        final Application application = RuntimeEnvironment.getApplication();
+        final Intent request = GuideActivity.intentFor(application, guide, revision);
+        final ActivityController<GuideActivity> controller =
+                Robolectric.buildActivity(GuideActivity.class, request).setup();
+        controller.recreate();
+        final GuideActivity beforeOffline = controller.get();
+        final TextView initialSource = beforeOffline.findViewById(R.id.guide_source);
+        final TextView initialOpen = beforeOffline.findViewById(R.id.guide_open);
+        assertThat(initialSource.getText().toString()).isEqualTo(guide.mSource);
+        assertThat(initialOpen.isEnabled()).isTrue();
+        assertThat(initialOpen.getText().toString())
+                .isEqualTo(beforeOffline.getString(R.string.guide_link));
+
+        final String expectedUrl = REPOSITORY_BLOB_PREFIX + revision + "/" + guide.mSource;
+        final String expectedLabel = GuideActivity.formatRevisionLabel(revision);
+        final String expectedCaption =
+                beforeOffline.getString(
+                        R.string.guide_device, expectedLabel, Build.VERSION.SDK_INT);
+        shadowOf(beforeOffline.getApplication()).checkActivities(true);
         try {
-            final View open = page.findViewById(R.id.guide_open);
-            open.performClick();
-            assertThat(open.isEnabled()).isFalse();
-            final TextView source = page.findViewById(R.id.guide_source);
-            assertThat(source.getText().toString())
-                    .isEqualTo(
-                            "https://github.com/TinkerNorth/parchment/blob/"
-                                    + BuildConfig.SOURCE_REVISION
-                                    + "/examples/compose/README.md");
-            assertThat(source.isTextSelectable()).isTrue();
+            initialOpen.performClick();
+            assertOfflineState(beforeOffline, expectedUrl, expectedCaption);
+
+            controller.recreate();
+            final GuideActivity firstRecreated = controller.get();
+            assertOfflineState(firstRecreated, expectedUrl, expectedCaption);
+
+            controller.recreate();
+            final GuideActivity secondRecreated = controller.get();
+            assertOfflineState(secondRecreated, expectedUrl, expectedCaption);
         } finally {
-            shadowOf(page.getApplication()).checkActivities(false);
+            shadowOf(beforeOffline.getApplication()).checkActivities(false);
         }
+    }
+
+    private static void assertOfflineState(
+            final GuideActivity page, final String expectedUrl, final String expectedCaption) {
+        final TextView openView = page.findViewById(R.id.guide_open);
+        final TextView sourceView = page.findViewById(R.id.guide_source);
+        final TextView deviceView = page.findViewById(R.id.guide_device);
+        assertThat(openView.isShown()).isTrue();
+        assertThat(openView.isEnabled()).isFalse();
+        assertThat(openView.getText().toString()).isEqualTo(page.getString(R.string.guide_offline));
+        assertThat(sourceView.getText().toString()).isEqualTo(expectedUrl);
+        assertThat(sourceView.isTextSelectable()).isTrue();
+        assertThat(deviceView.getText().toString()).isEqualTo(expectedCaption);
+    }
+
+    private static File locateRepositoryRoot() {
+        final String workingDirectory = System.getProperty("user.dir", ".");
+        File candidate = new File(workingDirectory).getAbsoluteFile();
+        while (candidate != null) {
+            final File settingsFile = new File(candidate, "settings.gradle.kts");
+            if (settingsFile.isFile()) {
+                return candidate;
+            }
+            candidate = candidate.getParentFile();
+        }
+        throw new AssertionError("Could not locate repository root containing settings.gradle.kts");
+    }
+
+    private static Set<String> extractMarkdownHeadingAnchors(final List<String> lines) {
+        final Set<String> anchors = new HashSet<>();
+        final Map<String, Integer> seenCounts = new HashMap<>();
+        boolean inCodeFence = false;
+        for (final String line : lines) {
+            final String trimmed = line.trim();
+            final boolean isFenceBoundary = trimmed.startsWith("```") || trimmed.startsWith("~~~");
+            if (isFenceBoundary) {
+                inCodeFence = !inCodeFence;
+                continue;
+            }
+            if (inCodeFence) {
+                continue;
+            }
+            final String headingText = extractAtxHeadingText(trimmed);
+            if (headingText == null) {
+                continue;
+            }
+            final String baseSlug = toGitHubHeadingAnchor(headingText);
+            final Integer previousCount = seenCounts.get(baseSlug);
+            if (previousCount == null) {
+                seenCounts.put(baseSlug, 1);
+                anchors.add(baseSlug);
+            } else {
+                final int nextCount = previousCount + 1;
+                seenCounts.put(baseSlug, nextCount);
+                anchors.add(baseSlug + "-" + previousCount);
+            }
+        }
+        return anchors;
+    }
+
+    private static String extractAtxHeadingText(final String trimmedLine) {
+        int hashes = 0;
+        final int length = trimmedLine.length();
+        while (hashes < length && trimmedLine.charAt(hashes) == '#') {
+            hashes++;
+        }
+        final boolean isValidHeadingPrefix =
+                hashes >= 1 && hashes <= 6 && hashes < length && trimmedLine.charAt(hashes) == ' ';
+        if (!isValidHeadingPrefix) {
+            return null;
+        }
+        return trimmedLine.substring(hashes + 1).trim();
+    }
+
+    private static String toGitHubHeadingAnchor(final String headingText) {
+        final String lower = headingText.toLowerCase(Locale.ROOT);
+        final StringBuilder slug = new StringBuilder();
+        final int length = lower.length();
+        for (int index = 0; index < length; index++) {
+            final char character = lower.charAt(index);
+            final boolean isWordCharacter =
+                    Character.isLetterOrDigit(character) || character == '-' || character == '_';
+            if (isWordCharacter) {
+                slug.append(character);
+            } else if (character == ' ') {
+                slug.append('-');
+            }
+        }
+        return slug.toString();
     }
 
     private static PlaygroundOptions previewFirstPanel(

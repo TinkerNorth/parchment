@@ -19,6 +19,7 @@
         android:id="@id/demo_scroll_to_position"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:importantForAutofill="no"
         android:inputType="number"
         android:minHeight="48dp"
         android:selectAllOnFocus="true" />

@@ -6,17 +6,31 @@ plugins {
 
 val usbArtwork = providers.gradleProperty("parchmentUsbArtwork").map(String::toBooleanStrict).orElse(false)
 
+val commitRevision = Regex("[0-9a-f]{40}")
+val releaseTagRevision = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
 val sourceRevision = providers.gradleProperty("parchmentSourceRevision").orNull
     ?: if (rootProject.file(".git").exists()) {
-        providers.exec {
-            workingDir = rootDir
-            commandLine("git", "rev-parse", "--verify", "HEAD")
-        }.standardOutput.asText.get().trim()
+        runCatching {
+            val head = providers.exec {
+                workingDir = rootDir
+                isIgnoreExitValue = true
+                commandLine("git", "rev-parse", "--verify", "HEAD")
+            }
+            if (head.result.get().exitValue == 0) {
+                head.standardOutput.asText.get().trim()
+            } else {
+                ""
+            }
+        }.getOrDefault("")
     } else {
         ""
     }
-require(sourceRevision.isEmpty() || sourceRevision.matches(Regex("[0-9a-f]{40}"))) {
-    "Use the full commit ID for parchmentSourceRevision, or leave it empty for local-only guides."
+require(
+    sourceRevision.isEmpty() ||
+        commitRevision.matches(sourceRevision) ||
+        releaseTagRevision.matches(sourceRevision)
+) {
+    "Use a 40-character commit ID or X.Y.Z release tag for parchmentSourceRevision, or leave it empty for local-only guides."
 }
 
 android {

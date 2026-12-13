@@ -544,7 +544,7 @@ The three illustrated shortcuts open **Tidal atlas**, **Coastal carousel** and *
 | **Data & recycling → Survey index** | Mark a reading. Jump to 90,001, swap stations and return to the start. Each station has its own 50,000 readings, including independent marks for the same local number. |
 | **Code guides** | Find the Compose consumer, Paging bridge test, fragment tab guide, Espresso actions and build instructions. Repository links open only when requested. |
 
-Each code guide includes offline notes and a selectable repository path. **Read on GitHub** opens the commit used for the build. Publish that commit to the repository before sharing the APK. When building from a source archive, pass `-PparchmentSourceRevision=<full commit ID>` to include links. Without a revision the guides stay local. Use `-PparchmentSourceRevision=` for local-only builds from a checkout.
+Each code guide includes offline notes and a selectable repository path. **Read on GitHub** opens the commit or release tag used for the build. Publish that revision to the repository before sharing the APK. When building from a source archive, pass `-PparchmentSourceRevision=<full commit ID or X.Y.Z tag>` to include links. Without a revision the guides stay local. Use `-PparchmentSourceRevision=` for local-only builds from a checkout.
 
 The examples use local data. **Collection load states** simulates retry and refresh. The [Paging bridge test](../recyclerview/README.md#page-remote-data-with-placeholders) exercises AndroidX load and placeholder behavior separately. In the preset player, **View XML** shows the layout to copy. For an Android 12 or newer device with scrolling screenshots, open **Column grid** and try **Capture more** in the system screenshot tool.
 

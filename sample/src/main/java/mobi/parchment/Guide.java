@@ -55,4 +55,17 @@ enum Guide {
         mSource = source;
         mCommand = command;
     }
+
+    static Guide findByName(final String name) {
+        if (name == null) {
+            return null;
+        }
+        for (final Guide guide : values()) {
+            final String guideName = guide.name();
+            if (guideName.equals(name)) {
+                return guide;
+            }
+        }
+        return null;
+    }
 }

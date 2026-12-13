@@ -200,6 +200,38 @@ public final class RecyclingTest {
         assertThat(total(R.id.recycling_prepared)).isZero();
     }
 
+    @Test
+    public void destroyingTheScreenDetachesTheAdapterAndReleasesCharts() {
+        final ActivityController<RecyclingActivity> controller =
+                Robolectric.buildActivity(RecyclingActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        final RecyclingActivity screen = controller.get();
+        final ListView<RecyclingActivity.Tides> strip = screen.findViewById(R.id.parchment_view);
+        final RecyclingActivity.Tides adapter = strip.getAdapter();
+        final ExecutorService worker = (ExecutorService) adapter.getItemPreparationExecutor();
+        final View firstCard = strip.getChildAt(0);
+        final TextView released = screen.findViewById(R.id.recycling_released);
+        final String releasedBeforeDestroy = released.getText().toString();
+        assertThat(adapter).isNotNull();
+        assertThat(image(firstCard).getDrawable()).isNotNull();
+        controller.pause().stop().destroy();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(strip.getAdapter()).isNull();
+        assertThat(image(firstCard).getDrawable()).isNull();
+        assertThat(released.getText().toString()).isEqualTo(releasedBeforeDestroy);
+        assertThat(worker.isShutdown()).isTrue();
+    }
+
+    @Test
+    public void destroyingBeforeCreateShutsDownTheWorkerWithoutCrashing() {
+        final ActivityController<RecyclingActivity> controller =
+                Robolectric.buildActivity(RecyclingActivity.class);
+        final RecyclingActivity screen = controller.get();
+        assertThat(screen.isWorkerShutdown()).isFalse();
+        controller.destroy();
+        assertThat(screen.isWorkerShutdown()).isTrue();
+    }
+
     private static Bitmap prepare(
             final RecyclingActivity.Tides adapter,
             final int position,

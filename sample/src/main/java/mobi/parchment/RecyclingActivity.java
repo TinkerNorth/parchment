@@ -3,6 +3,7 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.os.Bundle;
@@ -33,7 +34,10 @@ public final class RecyclingActivity extends Activity
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_recycling);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setDisplayHomeAsUpEnabled(true);
+        }
         mCharts = findViewById(R.id.parchment_view);
         mTotals = new Totals(findViewById(R.id.recycling_page));
         mCharts.setAdapter(new Tides(mWorker, mTotals));
@@ -58,8 +62,21 @@ public final class RecyclingActivity extends Activity
 
     @Override
     protected void onDestroy() {
-        mWorker.shutdownNow();
-        super.onDestroy();
+        try {
+            if (mCharts != null) {
+                mCharts.setAdapter(null);
+            }
+            if (mTotals != null) {
+                mTotals.cancel();
+            }
+        } finally {
+            mWorker.shutdownNow();
+            super.onDestroy();
+        }
+    }
+
+    boolean isWorkerShutdown() {
+        return mWorker.isShutdown();
     }
 
     @Override
@@ -189,6 +206,11 @@ public final class RecyclingActivity extends Activity
         void released() {
             mReleased++;
             changed();
+        }
+
+        void cancel() {
+            mPending = false;
+            mPage.removeCallbacks(this);
         }
 
         private int binds() {
