@@ -3,46 +3,78 @@
 
 package mobi.parchment.widget.adapterview;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.database.DataSetObserver;
+import android.os.Bundle;
 import android.os.Parcelable;
 import android.os.SystemClock;
 import android.util.SparseArray;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import android.widget.TextView;
-import androidx.test.ext.junit.rules.ActivityScenarioRule;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
-import org.junit.Rule;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class MultiSelectionInstrumentedTest {
-    @Rule
-    public final ActivityScenarioRule<HarnessActivity> mRule =
-            new ActivityScenarioRule<>(HarnessActivity.class);
+    private static final int SURFACE_WIDTH = 180;
+    private static final int SURFACE_HEIGHT = 180;
+    private static final int ASYNC_SURFACE_WIDTH = 240;
+    private static final int ASYNC_SURFACE_HEIGHT = 300;
+    private static final int ROW_HEIGHT = 60;
+    private static final long ASYNC_TIMEOUT_SECONDS = 15L;
+    private static final long IDLE_DELAY_MS = 80L;
+    private static final long IDLE_TIMEOUT_MS = 6000L;
+
+    private ActivityScenario<HarnessActivity> mHarness;
+
+    @After
+    public void closeHarness() {
+        if (mHarness != null) {
+            mHarness.close();
+            mHarness = null;
+        }
+    }
 
     @Test
     public void hardwareModifierKeysGrowAndShrinkARangeAcrossAViewportBoundary() {
         final ParchmentViewHarness<ListView<BaseAdapter>> host = open();
         key(KeyEvent.KEYCODE_SPACE, KeyEvent.META_CTRL_ON);
-        for (int step = 0; step < 4; step++)
+        for (int step = 0; step < 4; step++) {
             key(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_SHIFT_ON);
+        }
         host.apply(new Checked(105, 101, 102, 103, 104, 105));
         key(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.META_SHIFT_ON);
         host.apply(new Checked(104, 101, 102, 103, 104));
@@ -56,16 +88,19 @@ public final class MultiSelectionInstrumentedTest {
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         final ParchmentViewHarness<ListView<BaseAdapter>> host = open();
         AccessibilityNodeInfo item = item(service, 102);
+        final AccessibilityNodeInfo parent = item.getParent();
+        final AccessibilityNodeInfo.CollectionInfo collection = parent.getCollectionInfo();
         assertEquals(
                 AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE,
-                item.getParent().getCollectionInfo().getSelectionMode());
+                collection.getSelectionMode());
         assertTrue(item.performAction(AccessibilityNodeInfo.ACTION_SELECT));
         item = item(service, 102);
         assertTrue(item.getCollectionItemInfo().isSelected());
         assertTrue(item.performAction(mobi.parchment.R.id.parchment_move_later));
         item = item(service, 102);
-        assertEquals(2, item.getCollectionItemInfo().getRowIndex());
-        assertTrue(item.getCollectionItemInfo().isSelected());
+        final AccessibilityNodeInfo.CollectionItemInfo reordered = item.getCollectionItemInfo();
+        assertEquals(2, reordered.getRowIndex());
+        assertTrue(reordered.isSelected());
         host.apply(new Checked(101, 102));
         assertTrue(item.performAction(AccessibilityNodeInfo.ACTION_CLEAR_SELECTION));
         host.apply(new Checked(101));
@@ -75,21 +110,307 @@ public final class MultiSelectionInstrumentedTest {
     public void restoredChecksFollowTheFirstInsertedRowsIntoAccessibility()
             throws TimeoutException {
         final SparseArray<Parcelable> state = new SparseArray<>();
-        open().apply(new SaveChecks(state));
-        mRule.getScenario().recreate();
+        final ParchmentViewHarness<ListView<BaseAdapter>> initial = open();
+        initial.apply(new SaveChecks(state));
+        mHarness.recreate();
         final ParchmentViewHarness<ListView<BaseAdapter>> restored =
                 ParchmentViewHarness.attach(
-                        mRule.getScenario(), R.layout.instrumented_surface_list, 180, 180);
+                        mHarness,
+                        R.layout.instrumented_surface_list,
+                        SURFACE_WIDTH,
+                        SURFACE_HEIGHT);
         final Prints prints = new Prints();
         prints.mIds.clear();
         restored.setAdapter(prints);
         restored.apply(new RestoreChecks(state, prints));
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        final AccessibilityNodeInfo.CollectionItemInfo moved =
-                item(service, 102).getCollectionItemInfo();
+        final AccessibilityNodeInfo movedNode = item(service, 102);
+        final AccessibilityNodeInfo.CollectionItemInfo moved = movedNode.getCollectionItemInfo();
         assertEquals(2, moved.getRowIndex());
         assertTrue(moved.isSelected());
-        assertFalse(item(service, 101).getCollectionItemInfo().isSelected());
+        final AccessibilityNodeInfo uncheckedNode = item(service, 101);
+        final AccessibilityNodeInfo.CollectionItemInfo unchecked =
+                uncheckedNode.getCollectionItemInfo();
+        assertFalse(unchecked.isSelected());
+    }
+
+    @Test
+    public void recreatedActivityRestoresChecksAcrossRealAsyncSnapshot()
+            throws InterruptedException, TimeoutException {
+        try (final ActivityScenario<AsyncRestoreScreen> scenario =
+                ActivityScenario.launch(AsyncRestoreScreen.class)) {
+            final CountDownLatch initialCommit = new CountDownLatch(1);
+            final List<Long> initialRows = Arrays.asList(101L, 102L, 103L, 104L);
+            scenario.onActivity(new SubmitSnapshot(initialRows, initialCommit));
+            assertTrue(
+                    "Initial async snapshot committed",
+                    initialCommit.await(ASYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            waitForLayout(scenario);
+
+            scenario.onActivity(new CheckInitialRows());
+            scenario.recreate();
+
+            final CountDownLatch restoredCommit = new CountDownLatch(1);
+            final List<Long> reorderedRows = Arrays.asList(103L, 101L, 104L, 102L);
+            scenario.onActivity(new VerifyPendingAndSubmit(reorderedRows, restoredCommit));
+            assertTrue(
+                    "Reordered async snapshot committed",
+                    restoredCommit.await(ASYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            waitForLayout(scenario);
+
+            scenario.onActivity(new VerifyRestoredRows());
+            verifyRestoredAccessibility();
+        }
+    }
+
+    private static void verifyRestoredAccessibility() throws TimeoutException {
+        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final AccessibilityNodeInfo firstCheckedNode = item(service, 104);
+        final AccessibilityNodeInfo parentNode = firstCheckedNode.getParent();
+        final AccessibilityNodeInfo.CollectionInfo collection = parentNode.getCollectionInfo();
+        assertEquals(
+                AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE,
+                collection.getSelectionMode());
+        final AccessibilityNodeInfo.CollectionItemInfo firstChecked =
+                firstCheckedNode.getCollectionItemInfo();
+        assertEquals(2, firstChecked.getRowIndex());
+        assertTrue(firstChecked.isSelected());
+
+        final AccessibilityNodeInfo secondCheckedNode = item(service, 102);
+        final AccessibilityNodeInfo.CollectionItemInfo secondChecked =
+                secondCheckedNode.getCollectionItemInfo();
+        assertEquals(3, secondChecked.getRowIndex());
+        assertTrue(secondChecked.isSelected());
+
+        final AccessibilityNodeInfo firstUncheckedNode = item(service, 103);
+        final AccessibilityNodeInfo.CollectionItemInfo firstUnchecked =
+                firstUncheckedNode.getCollectionItemInfo();
+        assertEquals(0, firstUnchecked.getRowIndex());
+        assertFalse(firstUnchecked.isSelected());
+
+        final AccessibilityNodeInfo secondUncheckedNode = item(service, 101);
+        final AccessibilityNodeInfo.CollectionItemInfo secondUnchecked =
+                secondUncheckedNode.getCollectionItemInfo();
+        assertEquals(1, secondUnchecked.getRowIndex());
+        assertFalse(secondUnchecked.isSelected());
+    }
+
+    private static void waitForLayout(final ActivityScenario<AsyncRestoreScreen> scenario)
+            throws InterruptedException {
+        final long timeoutMs = TimeUnit.SECONDS.toMillis(ASYNC_TIMEOUT_SECONDS);
+        final long deadlineMs = SystemClock.uptimeMillis() + timeoutMs;
+        while (true) {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            final LayoutReady ready = new LayoutReady();
+            scenario.onActivity(ready);
+            if (ready.mLaidOut) return;
+            final long remainingMs = deadlineMs - SystemClock.uptimeMillis();
+            assertTrue("Activity laid out updated rows", remainingMs > 0);
+            final CountDownLatch nextFrame = new CountDownLatch(1);
+            scenario.onActivity(new WaitForNextFrame(nextFrame));
+            assertTrue(
+                    "Activity laid out updated rows",
+                    nextFrame.await(remainingMs, TimeUnit.MILLISECONDS));
+        }
+    }
+
+    public static final class AsyncRestoreScreen extends Activity {
+        private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
+        private final AsyncChanges mChanges = new AsyncChanges();
+        private AsyncPrints mAdapter;
+        private ListView<BaseAdapter> mList;
+
+        @Override
+        protected void onCreate(final Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            mAdapter = new AsyncPrints(mWorker);
+            final FrameLayout root = new FrameLayout(this);
+            final LayoutInflater inflater = LayoutInflater.from(this);
+            final View inflated = inflater.inflate(R.layout.instrumented_surface_list, root, false);
+            mList = inflated.findViewById(R.id.parchment_view);
+            mList.setAdapter(mAdapter);
+            mList.setOnCheckedItemsChangedListener(mChanges);
+            final FrameLayout.LayoutParams params =
+                    new FrameLayout.LayoutParams(
+                            ASYNC_SURFACE_WIDTH, ASYNC_SURFACE_HEIGHT, Gravity.CENTER);
+            root.addView(mList, params);
+            setContentView(root);
+        }
+
+        @Override
+        protected void onDestroy() {
+            mWorker.shutdownNow();
+            super.onDestroy();
+        }
+    }
+
+    private static final class AsyncChanges
+            implements AbstractAdapterView.OnCheckedItemsChangedListener {
+        private final List<Integer> mCounts = new ArrayList<>();
+
+        @Override
+        public void onCheckedItemsChanged(final AbstractAdapterView<?, ?> host) {
+            final long[] ids = host.getCheckedItemIds();
+            mCounts.add(ids.length);
+        }
+    }
+
+    private static final class WaitForCommit extends DataSetObserver {
+        private final AsyncPrints mAdapter;
+        private final CountDownLatch mCommitted;
+
+        private WaitForCommit(final AsyncPrints adapter, final CountDownLatch committed) {
+            mAdapter = adapter;
+            mCommitted = committed;
+        }
+
+        @Override
+        public void onChanged() {
+            mAdapter.unregisterDataSetObserver(this);
+            mCommitted.countDown();
+        }
+    }
+
+    private static final class SubmitSnapshot implements ActivityAction<AsyncRestoreScreen> {
+        private final List<Long> mItems;
+        private final CountDownLatch mCommitted;
+
+        private SubmitSnapshot(final List<Long> items, final CountDownLatch committed) {
+            mItems = items;
+            mCommitted = committed;
+        }
+
+        @Override
+        public void perform(final AsyncRestoreScreen screen) {
+            final WaitForCommit observer = new WaitForCommit(screen.mAdapter, mCommitted);
+            screen.mAdapter.registerDataSetObserver(observer);
+            screen.mAdapter.submitList(mItems);
+        }
+    }
+
+    private static final class CheckInitialRows implements ActivityAction<AsyncRestoreScreen> {
+        @Override
+        public void perform(final AsyncRestoreScreen screen) {
+            screen.mList.setMultiSelectEnabled(true);
+            screen.mList.setItemChecked(1, true);
+            screen.mList.setItemChecked(3, true);
+            assertArrayEquals(new long[] {102L, 104L}, screen.mList.getCheckedItemIds());
+        }
+    }
+
+    private static final class VerifyPendingAndSubmit
+            implements ActivityAction<AsyncRestoreScreen> {
+        private final List<Long> mItems;
+        private final CountDownLatch mCommitted;
+
+        private VerifyPendingAndSubmit(final List<Long> items, final CountDownLatch committed) {
+            mItems = items;
+            mCommitted = committed;
+        }
+
+        @Override
+        public void perform(final AsyncRestoreScreen screen) {
+            assertEquals(0, screen.mAdapter.getCount());
+            assertTrue(screen.mList.isMultiSelectEnabled());
+            assertArrayEquals(new long[] {102L, 104L}, screen.mList.getCheckedItemIds());
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+            final WaitForCommit observer = new WaitForCommit(screen.mAdapter, mCommitted);
+            screen.mAdapter.registerDataSetObserver(observer);
+            screen.mAdapter.submitList(mItems);
+        }
+    }
+
+    private static final class VerifyRestoredRows implements ActivityAction<AsyncRestoreScreen> {
+        @Override
+        public void perform(final AsyncRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            assertArrayEquals(new long[] {102L, 104L}, list.getCheckedItemIds());
+            assertFalse(list.isItemChecked(0));
+            assertFalse(list.isItemChecked(1));
+            assertTrue(list.isItemChecked(2));
+            assertTrue(list.isItemChecked(3));
+            assertEquals(4, list.getChildCount());
+            assertFalse(childAtPosition(list, 0).isActivated());
+            assertFalse(childAtPosition(list, 1).isActivated());
+            assertTrue(childAtPosition(list, 2).isActivated());
+            assertTrue(childAtPosition(list, 3).isActivated());
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+        }
+
+        private static View childAtPosition(final ListView<BaseAdapter> list, final int position) {
+            for (int index = 0; index < list.getChildCount(); index++) {
+                final View child = list.getChildAt(index);
+                if (list.getPositionForView(child) == position) return child;
+            }
+            throw new AssertionError("Missing attached child for position " + position);
+        }
+    }
+
+    private static final class LayoutReady implements ActivityAction<AsyncRestoreScreen> {
+        private boolean mLaidOut;
+
+        @Override
+        public void perform(final AsyncRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            final int expectedChildren = screen.mAdapter.getCount();
+            mLaidOut =
+                    list.isLaidOut()
+                            && !list.isLayoutRequested()
+                            && list.getChildCount() == expectedChildren;
+        }
+    }
+
+    private static final class WaitForNextFrame implements ActivityAction<AsyncRestoreScreen> {
+        private final CountDownLatch mFrame;
+
+        private WaitForNextFrame(final CountDownLatch frame) {
+            mFrame = frame;
+        }
+
+        @Override
+        public void perform(final AsyncRestoreScreen screen) {
+            final View decor = screen.getWindow().getDecorView();
+            decor.postOnAnimation(new SignalFrame(mFrame));
+        }
+    }
+
+    private static final class SignalFrame implements Runnable {
+        private final CountDownLatch mFrame;
+
+        private SignalFrame(final CountDownLatch frame) {
+            mFrame = frame;
+        }
+
+        @Override
+        public void run() {
+            mFrame.countDown();
+        }
+    }
+
+    private static final class AsyncPrints extends AsyncListAdapter<Long> {
+        private AsyncPrints(final Executor worker) {
+            super(worker);
+        }
+
+        @Override
+        protected long getStableId(final Long item) {
+            return item;
+        }
+
+        @Override
+        protected boolean areContentsTheSame(final Long previous, final Long next) {
+            return previous.equals(next);
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final TextView row =
+                    convert == null ? new TextView(parent.getContext()) : (TextView) convert;
+            row.setText("Print " + getItemId(position));
+            row.setFocusableInTouchMode(true);
+            row.setLayoutParams(new ViewGroup.LayoutParams(ASYNC_SURFACE_WIDTH, ROW_HEIGHT));
+            return row;
+        }
     }
 
     private static final class SaveChecks
@@ -127,9 +448,13 @@ public final class MultiSelectionInstrumentedTest {
     }
 
     private ParchmentViewHarness<ListView<BaseAdapter>> open() {
+        mHarness = ActivityScenario.launch(HarnessActivity.class);
         final ParchmentViewHarness<ListView<BaseAdapter>> host =
                 ParchmentViewHarness.attach(
-                        mRule.getScenario(), R.layout.instrumented_surface_list, 180, 180);
+                        mHarness,
+                        R.layout.instrumented_surface_list,
+                        SURFACE_WIDTH,
+                        SURFACE_HEIGHT);
         final Prints prints = new Prints();
         host.setAdapter(prints);
         host.apply(prints);
@@ -148,7 +473,7 @@ public final class MultiSelectionInstrumentedTest {
 
     private static AccessibilityNodeInfo item(final UiAutomation service, final int id)
             throws TimeoutException {
-        service.waitForIdle(80, 6000);
+        service.waitForIdle(IDLE_DELAY_MS, IDLE_TIMEOUT_MS);
         final AccessibilityNodeInfo root = service.getRootInActiveWindow();
         assertNotNull(root);
         final List<AccessibilityNodeInfo> matches =
@@ -172,8 +497,9 @@ public final class MultiSelectionInstrumentedTest {
         @Override
         public void setUp(final ListView<BaseAdapter> list) {
             assertArrayEquals(mIds, list.getCheckedItemIds());
-            assertEquals(
-                    mFocused, list.getItemIdAtPosition(list.getPositionForView(list.findFocus())));
+            final View focused = list.findFocus();
+            final int focusedPosition = list.getPositionForView(focused);
+            assertEquals(mFocused, list.getItemIdAtPosition(focusedPosition));
         }
     }
 
@@ -187,7 +513,8 @@ public final class MultiSelectionInstrumentedTest {
         public void setUp(final ListView<BaseAdapter> list) {
             list.setMultiSelectEnabled(true);
             list.setOnItemGestureListener(this);
-            assertTrue(list.getChildAt(0).requestFocusFromTouch());
+            final View firstRow = list.getChildAt(0);
+            assertTrue(firstRow.requestFocusFromTouch());
         }
 
         @Override
@@ -216,7 +543,7 @@ public final class MultiSelectionInstrumentedTest {
                     convert == null ? new TextView(parent.getContext()) : (TextView) convert;
             row.setText("Print " + getItemId(pos));
             row.setFocusableInTouchMode(true);
-            row.setLayoutParams(new ViewGroup.LayoutParams(180, 60));
+            row.setLayoutParams(new ViewGroup.LayoutParams(SURFACE_WIDTH, ROW_HEIGHT));
             return row;
         }
 

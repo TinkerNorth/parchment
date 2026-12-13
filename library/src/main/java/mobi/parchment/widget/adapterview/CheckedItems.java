@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -18,6 +19,11 @@ import java.util.Set;
 
 /** Stable keys are the selection; ordinal hints keep range and edit lookups local. */
 final class CheckedItems {
+    private static final String STABLE_IDS_REQUIRED =
+            "Multi-selection requires stable adapter IDs.";
+    private static final String UNIQUE_IDS_REQUIRED =
+            "Multi-selection requires unique stable adapter IDs.";
+
     private final AbstractAdapterView<?, ?> mHost;
     private final AdapterViewManager mBindings;
     private final Map<Long, Integer> mChecked = new LinkedHashMap<>();
@@ -33,8 +39,9 @@ final class CheckedItems {
     }
 
     static void requireKeys(final Adapter adapter) {
-        if (adapter != null && !adapter.hasStableIds())
-            throw new IllegalArgumentException("Multi-selection requires stable adapter IDs.");
+        if (adapter != null && !adapter.hasStableIds()) {
+            throw new IllegalArgumentException(STABLE_IDS_REQUIRED);
+        }
     }
 
     long[] ids() {
@@ -50,49 +57,102 @@ final class CheckedItems {
     }
 
     void restore(final long[] ids) {
+        endRange();
         mChecked.clear();
-        for (final long id : ids) mChecked.put(id, LayoutManager.INVALID_POSITION);
-        mAwaitingRestore = true;
+        if (ids != null) {
+            for (final long id : ids) mChecked.put(id, LayoutManager.INVALID_POSITION);
+        }
+        mAwaitingRestore = !mChecked.isEmpty();
         updated(null);
     }
 
     void updated(final AdapterUpdate update) {
-        if (mAwaitingRestore && mHost.getCount() == 0) return;
+        final boolean waitingForFirstSnapshot = mAwaitingRestore && mHost.getCount() == 0;
+        if (waitingForFirstSnapshot) return;
         final boolean resolveById = mAwaitingRestore || update == null;
+        final int previousCount = mChecked.size();
+        final Map<Long, Integer> updatedPositions = new HashMap<>(previousCount);
+        final Set<Long> missing = new HashSet<>();
+        collectPositions(update, updatedPositions, missing);
+        if (resolveById && !missing.isEmpty()) resolveMissing(missing, updatedPositions);
         mAwaitingRestore = false;
         endRange();
-        final int previousCount = mChecked.size();
-        final Set<Long> missing = new HashSet<>();
-        for (final Map.Entry<Long, Integer> entry : mChecked.entrySet()) {
-            final int old = entry.getValue();
-            final int pos = update != null && old >= 0 ? update.mapPosition(old) : old;
-            if (entry.getKey().equals(mBindings.stableIdAt(pos))) entry.setValue(pos);
-            else missing.add(entry.getKey());
-        }
-        if (resolveById && !missing.isEmpty()) resolveMissing(missing);
-        mChecked.keySet().removeAll(missing);
+        applyPositions(updatedPositions, missing);
         redraw();
-        if (previousCount != mChecked.size()) mHost.checkedItemsChanged();
+        final boolean membershipChanged = previousCount != mChecked.size();
+        if (membershipChanged) notifyMembershipChanged();
     }
 
-    private void resolveMissing(final Set<Long> missing) {
-        final Adapter adapter = mHost.getAdapter();
-        if (adapter instanceof StableIdLookup) {
-            final Iterator<Long> keys = missing.iterator();
-            while (keys.hasNext()) {
-                final long key = keys.next();
-                final int pos = mBindings.findStableId(key, LayoutManager.INVALID_POSITION);
-                if (pos >= 0) {
-                    mChecked.put(key, pos);
-                    keys.remove();
-                }
-            }
-        } else {
-            for (int pos = 0; pos < mHost.getCount() && !missing.isEmpty(); pos++) {
-                final long key = mHost.getItemIdAtPosition(pos);
-                if (missing.remove(key)) mChecked.put(key, pos);
+    private void collectPositions(
+            final AdapterUpdate update,
+            final Map<Long, Integer> updatedPositions,
+            final Set<Long> missing) {
+        for (final Map.Entry<Long, Integer> entry : mChecked.entrySet()) {
+            final Long key = entry.getKey();
+            final int oldPosition = entry.getValue();
+            final int candidate =
+                    update != null && oldPosition >= 0
+                            ? update.mapPosition(oldPosition)
+                            : oldPosition;
+            final Long stableId = candidate >= 0 ? mBindings.stableIdAt(candidate) : null;
+            final boolean matchesCandidate = key.equals(stableId);
+            if (matchesCandidate) {
+                updatedPositions.put(key, candidate);
+            } else {
+                missing.add(key);
             }
         }
+    }
+
+    private void resolveMissing(
+            final Set<Long> missing, final Map<Long, Integer> updatedPositions) {
+        final Adapter adapter = mHost.getAdapter();
+        if (adapter == null || !adapter.hasStableIds()) return;
+        if (adapter instanceof StableIdLookup) {
+            resolveIndexed(missing, updatedPositions);
+        } else {
+            resolveByScan(adapter, missing, updatedPositions);
+        }
+    }
+
+    private void resolveIndexed(
+            final Set<Long> missing, final Map<Long, Integer> updatedPositions) {
+        final Iterator<Long> keys = missing.iterator();
+        while (keys.hasNext()) {
+            final Long key = keys.next();
+            final int position = mBindings.findStableId(key, LayoutManager.INVALID_POSITION);
+            if (position >= 0) {
+                updatedPositions.put(key, position);
+                keys.remove();
+            }
+        }
+    }
+
+    private void resolveByScan(
+            final Adapter adapter,
+            final Set<Long> missing,
+            final Map<Long, Integer> updatedPositions) {
+        final int count = adapter.getCount();
+        final Map<Long, Integer> found = new HashMap<>(mChecked.size());
+        for (int pos = 0; pos < count; pos++) {
+            final long key = adapter.getItemId(pos);
+            final boolean tracked = mChecked.containsKey(key);
+            if (!tracked) continue;
+            final Integer previous = found.put(key, pos);
+            if (previous != null) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
+        }
+        for (final Map.Entry<Long, Integer> entry : found.entrySet()) {
+            final Long key = entry.getKey();
+            if (missing.remove(key)) updatedPositions.put(key, entry.getValue());
+        }
+    }
+
+    private void applyPositions(
+            final Map<Long, Integer> updatedPositions, final Set<Long> missing) {
+        for (final Map.Entry<Long, Integer> entry : updatedPositions.entrySet()) {
+            mChecked.put(entry.getKey(), entry.getValue());
+        }
+        mChecked.keySet().removeAll(missing);
     }
 
     void bind(final View row) {
@@ -122,6 +182,7 @@ final class CheckedItems {
     }
 
     void clear() {
+        mAwaitingRestore = false;
         endRange();
         if (mChecked.isEmpty()) return;
         mChecked.clear();
@@ -225,32 +286,43 @@ final class CheckedItems {
         return true;
     }
 
-    @SuppressWarnings("deprecation") // setChecked(boolean) supports Android 21 through 35.
     void describe(final int position, final AccessibilityNodeInfo info) {
         final boolean checked = checked(position);
         info.setCheckable(true);
-        if (Build.VERSION.SDK_INT >= 36) {
-            info.setChecked(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            final int state =
                     checked
                             ? AccessibilityNodeInfo.CHECKED_STATE_TRUE
-                            : AccessibilityNodeInfo.CHECKED_STATE_FALSE);
+                            : AccessibilityNodeInfo.CHECKED_STATE_FALSE;
+            info.setChecked(state);
         } else {
-            info.setChecked(checked);
+            setLegacyChecked(info, checked);
         }
         info.setSelected(checked);
         info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT);
         info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION);
-        if (enabled(position))
-            info.addAction(
+        if (enabled(position)) {
+            final AccessibilityNodeInfo.AccessibilityAction action =
                     checked
                             ? AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION
-                            : AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT);
+                            : AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT;
+            info.addAction(action);
+        }
+    }
+
+    @SuppressWarnings("deprecation") // setChecked(boolean) supports Android 21 through 35.
+    private static void setLegacyChecked(final AccessibilityNodeInfo info, final boolean checked) {
+        info.setChecked(checked);
+    }
+
+    private void notifyMembershipChanged() {
+        mHost.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        mHost.checkedItemsChanged();
     }
 
     private void changed() {
         redraw();
-        mHost.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-        mHost.checkedItemsChanged();
+        notifyMembershipChanged();
     }
 
     private void redraw() {

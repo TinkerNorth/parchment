@@ -11,22 +11,30 @@ import androidx.annotation.RequiresApi;
 
 /** Adds stable checked IDs to an otherwise ordinary collection layout state. */
 public final class CheckedItemsState extends View.BaseSavedState {
+    private static final long[] EMPTY_IDS = new long[0];
+
     private final long[] mIds;
 
     CheckedItemsState(final Parcelable layout, final long[] ids) {
-        super(layout);
-        mIds = ids;
+        super(nonNullSuperState(layout));
+        mIds = nonNullIds(ids);
     }
 
     private CheckedItemsState(final Parcelable layout, final Parcel parcel) {
-        super(layout);
-        mIds = parcel.createLongArray();
+        super(nonNullSuperState(layout));
+        mIds = nonNullIds(parcel.createLongArray());
     }
 
-    @RequiresApi(24)
+    @RequiresApi(Build.VERSION_CODES.N)
     private CheckedItemsState(final Parcel parcel, final ClassLoader loader) {
         super(parcel, loader);
-        mIds = parcel.createLongArray();
+        mIds = nonNullIds(parcel.createLongArray());
+    }
+
+    static CheckedItemsState readLegacy(final Parcel parcel, final ClassLoader loader) {
+        final ClassLoader resolved = resolveLoader(loader);
+        final Parcelable layout = readLegacySuperState(parcel, resolved);
+        return new CheckedItemsState(layout, parcel);
     }
 
     long[] ids() {
@@ -39,19 +47,35 @@ public final class CheckedItemsState extends View.BaseSavedState {
         parcel.writeLongArray(mIds);
     }
 
+    private static ClassLoader resolveLoader(final ClassLoader loader) {
+        return loader == null ? CheckedItemsState.class.getClassLoader() : loader;
+    }
+
+    private static Parcelable nonNullSuperState(final Parcelable layout) {
+        return layout == null ? EMPTY_STATE : layout;
+    }
+
+    private static long[] nonNullIds(final long[] ids) {
+        return ids == null ? EMPTY_IDS : ids;
+    }
+
+    @SuppressWarnings("deprecation") // API 21–23 do not provide the superclass loader constructor.
+    private static Parcelable readLegacySuperState(final Parcel parcel, final ClassLoader loader) {
+        return parcel.readParcelable(loader);
+    }
+
     public static final Parcelable.ClassLoaderCreator<CheckedItemsState> CREATOR =
             new StateCreator();
 
     private static final class StateCreator
             implements Parcelable.ClassLoaderCreator<CheckedItemsState> {
         @Override
-        @SuppressWarnings(
-                "deprecation") // API 21–23 do not provide the superclass loader constructor.
         public CheckedItemsState createFromParcel(final Parcel parcel, final ClassLoader loader) {
-            final ClassLoader app =
-                    loader == null ? CheckedItemsState.class.getClassLoader() : loader;
-            if (Build.VERSION.SDK_INT >= 24) return new CheckedItemsState(parcel, app);
-            return new CheckedItemsState(parcel.<Parcelable>readParcelable(app), parcel);
+            final ClassLoader resolved = resolveLoader(loader);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                return new CheckedItemsState(parcel, resolved);
+            }
+            return readLegacy(parcel, resolved);
         }
 
         @Override

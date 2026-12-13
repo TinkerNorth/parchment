@@ -63,7 +63,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
-- A restored collection now retains checked IDs when an initially empty adapter loads its first rows through a range insertion or an asynchronous snapshot.
+- A restored collection now retains checked IDs when an initially empty or null adapter loads its first rows through a range insertion, an asynchronous snapshot, a full refresh, or a replacement adapter. Restoration now completes view and layout state before notifying checked-item listeners, emits a window-content-changed accessibility event on membership changes, handles empty or null legacy `CheckedItemsState` parcels, cancels pending restoration on `clearChoices()`, and rejects duplicate stable IDs in multi-selection scans and `AsyncListAdapter` snapshots without corrupting state.
 
 - Patterned RecyclerView tiles already on screen expose their collection coordinates and pinned heading when an accessibility service starts. Application item delegates and nested focus remain available.
 
