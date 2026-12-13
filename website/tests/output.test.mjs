@@ -215,16 +215,27 @@ test("every built HTML page has unique id attributes", () => {
 
 test("internal links, assets, srcset candidates, fonts and fragment targets resolve under the configured base", () => {
     let srcsetCount = 0;
+    const escapedBase = site.pathname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     for (const [path, page] of pages) {
         srcsetCount += page.srcsetUrls.size;
         assert.doesNotMatch(page.html, /\.ttf\b/i, `Obsolete .ttf reference on /${path}`);
         assert.match(
             page.html,
             new RegExp(
-                `url\\("${site.pathname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}assets/inter-regular-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:swap`,
+                `url\\("${escapedBase}assets/inter-regular-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:swap`,
             ),
             `Missing base-resolved WOFF2 @font-face on /${path}`,
         );
+        for (const fallbackFamily of ["Inter Fallback", "Inter Fallback DejaVu", "Mono Fallback"]) {
+            assert.ok(
+                page.html.includes(`font-family:"${fallbackFamily}"`),
+                `Missing metric-matched fallback @font-face "${fallbackFamily}" on /${path}`,
+            );
+        }
+        const preloads = page.elements.filter(
+            (el) => el.name === "link" && el.attrs.rel === "preload" && el.attrs.as === "font",
+        );
+        assert.equal(preloads.length, 0, `Font preload causes WebKit double-fetch on /${path}`);
         for (const ref of page.references) {
             const context = `/${path} → ${ref}`;
             assert.ok(ref.trim(), `Empty URL on /${path}`);

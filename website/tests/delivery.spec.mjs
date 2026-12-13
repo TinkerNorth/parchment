@@ -315,15 +315,25 @@ test.describe("throttled hydration layout stability", () => {
                     ),
                 );
                 await new Promise((resolve) => requestAnimationFrame(resolve));
-                await Promise.all([...document.fonts].map((font) => font.load().catch(() => {})));
+                const webFonts = [...document.fonts].filter((font) => {
+                    const family = font.family.replace(/^["']|["']$/g, "");
+                    return family === "Inter" || family === "Mono";
+                });
+                await Promise.all(webFonts.map((font) => font.load().catch(() => {})));
                 await new Promise((resolve) =>
                     requestAnimationFrame(() => requestAnimationFrame(resolve)),
                 );
             });
             expect(
-                await page.evaluate(() =>
-                    [...document.fonts].every((font) => font.status === "loaded"),
-                ),
+                await page.evaluate(() => {
+                    const webFonts = [...document.fonts].filter((font) => {
+                        const family = font.family.replace(/^["']|["']$/g, "");
+                        return family === "Inter" || family === "Mono";
+                    });
+                    return (
+                        webFonts.length === 3 && webFonts.every((font) => font.status === "loaded")
+                    );
+                }),
                 "pre-hydration precondition: web fonts loaded before geometry snapshot",
             ).toBe(true);
             expect(
@@ -647,6 +657,142 @@ test.describe("throttled hydration layout stability", () => {
             ).toBeLessThanOrEqual(0.01);
         }
     });
+
+    for (const { route, viewport } of [
+        { route: "/", viewport: { width: 1440, height: 900 } },
+        { route: "/", viewport: { width: 320, height: 640 } },
+        { route: "/guides/", viewport: { width: 390, height: 844 } },
+    ]) {
+        const label = `${route} at ${viewport.width}x${viewport.height}`;
+        test(`delayed WOFF2 font swap on ${label} keeps CLS <= 0.01`, async ({
+            browser,
+            baseURL,
+        }) => {
+            const context = await browser.newContext({ baseURL, viewport });
+            const page = await context.newPage();
+            await page.addInitScript(() => {
+                if (window.__clsInstalled) return;
+                window.__clsInstalled = true;
+                window.__cls = 0;
+                window.__shifts = [];
+                window.__clsSupported =
+                    typeof PerformanceObserver !== "undefined" &&
+                    Array.isArray(PerformanceObserver.supportedEntryTypes) &&
+                    PerformanceObserver.supportedEntryTypes.includes("layout-shift");
+                if (window.__clsSupported) {
+                    new PerformanceObserver((list) => {
+                        for (const entry of list.getEntries()) {
+                            if (entry.hadRecentInput) continue;
+                            window.__cls += entry.value;
+                            window.__shifts.push({
+                                value: entry.value,
+                                sources: (entry.sources || []).map((source) =>
+                                    source.node
+                                        ? `${source.node.nodeName}#${source.node.id}.${source.node.className}`
+                                        : "unknown",
+                                ),
+                            });
+                        }
+                    }).observe({ type: "layout-shift", buffered: true });
+                }
+            });
+
+            const heldFonts = [];
+            const heldJs = [];
+            let released = false;
+            await page.route("**/*.woff2", async (routeReq) => {
+                if (!released) await new Promise((resolve) => heldFonts.push(resolve));
+                await routeReq.continue().catch(() => {});
+            });
+            await page.route("**/_astro/*.js", async (routeReq) => {
+                if (!released) await new Promise((resolve) => heldJs.push(resolve));
+                await routeReq.continue().catch(() => {});
+            });
+
+            try {
+                await page.goto(route, { waitUntil: "commit" });
+                await expect(page.locator("footer")).toBeAttached();
+                await page.evaluate(async () => {
+                    const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
+                    await Promise.all(
+                        links.map((link) =>
+                            link.sheet
+                                ? Promise.resolve()
+                                : new Promise((resolve) => {
+                                      link.addEventListener("load", resolve, { once: true });
+                                      link.addEventListener("error", resolve, { once: true });
+                                  }),
+                        ),
+                    );
+                    await new Promise((resolve) =>
+                        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                    );
+                });
+                await expect.poll(() => heldFonts.length).toBeGreaterThanOrEqual(2);
+                await expect.poll(() => heldJs.length).toBeGreaterThan(0);
+                expect(
+                    await page.evaluate(() =>
+                        [...document.fonts]
+                            .filter((font) => {
+                                const family = font.family.replace(/^["']|["']$/g, "");
+                                return family === "Inter" || family === "Mono";
+                            })
+                            .some((font) => font.status === "loaded"),
+                    ),
+                    `${label} precondition: first paint rendered before WOFF2 arrival`,
+                ).toBe(false);
+
+                released = true;
+                while (heldFonts.length) heldFonts.pop()();
+                while (heldJs.length) heldJs.pop()();
+                await page.unroute("**/*.woff2");
+                await page.unroute("**/_astro/*.js");
+
+                await expect(page.locator("#find")).toBeVisible();
+                await expect
+                    .poll(() =>
+                        page.evaluate(async () => {
+                            await document.fonts.ready;
+                            const webFonts = [...document.fonts].filter((font) => {
+                                const family = font.family.replace(/^["']|["']$/g, "");
+                                return family === "Inter" || family === "Mono";
+                            });
+                            return (
+                                webFonts.length === 3 &&
+                                webFonts.every((font) => font.status === "loaded")
+                            );
+                        }),
+                    )
+                    .toBe(true);
+                await page.evaluate(
+                    () =>
+                        new Promise((resolve) =>
+                            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                        ),
+                );
+                const result = await page.evaluate(() => ({
+                    clsSupported: window.__clsSupported,
+                    cls: window.__cls,
+                    shifts: window.__shifts,
+                    overflow: document.documentElement.scrollWidth - window.innerWidth,
+                }));
+                expect(result.overflow, `${label} horizontal overflow`).toBeLessThan(2);
+                if (result.clsSupported) {
+                    expect(
+                        result.cls,
+                        `${label} font-swap CLS=${result.cls} shifts=${JSON.stringify(result.shifts)}`,
+                    ).toBeLessThanOrEqual(0.01);
+                }
+            } finally {
+                released = true;
+                while (heldFonts.length) heldFonts.pop()();
+                while (heldJs.length) heldJs.pop()();
+                await page.unroute("**/*.woff2").catch(() => {});
+                await page.unroute("**/_astro/*.js").catch(() => {});
+                await context.close();
+            }
+        });
+    }
 });
 
 test.describe("showcase poster and thumbnail upgrades", () => {
