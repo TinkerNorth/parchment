@@ -7,10 +7,16 @@ import android.graphics.Rect;
 import android.view.View;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 
+/** Projects divider bounds along the primary scroll axis. */
 public final class SizeDividerAxis implements DividerAxisInterface {
 
     private final ScrollDirectionManager mScrollDirectionManager;
 
+    /**
+     * Creates a scroll-axis divider projector.
+     *
+     * @param scrollDirectionManager orientation helper used to read and map view bounds
+     */
     public SizeDividerAxis(final ScrollDirectionManager scrollDirectionManager) {
         mScrollDirectionManager = scrollDirectionManager;
     }

@@ -16,7 +16,11 @@ public final class SharedRowPool implements AutoCloseable {
     private final List<Donor> mRows = new ArrayList<>();
     private boolean mClosed;
 
-    /** Bounds the total number of retained rows across all participating hosts. */
+    /**
+     * Bounds the total number of retained rows across all participating hosts.
+     *
+     * @param capacity maximum number of detached rows kept in the pool
+     */
     public SharedRowPool(final int capacity) {
         if (capacity < 0) throw new IllegalArgumentException("Negative pool capacity");
         mCapacity = capacity;

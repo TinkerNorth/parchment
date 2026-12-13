@@ -13,6 +13,14 @@ public final class ScrollItemState {
     private final int mSettled;
     private final ScrollState mScrollState;
 
+    /**
+     * Creates an immutable scroll-item snapshot.
+     *
+     * @param current current item position at the alignment line, or {@code -1}
+     * @param target active destination item position, or {@code -1}
+     * @param settled most recently settled item position, or {@code -1}
+     * @param scrollState current motion state
+     */
     public ScrollItemState(
             final int current, final int target, final int settled, final ScrollState scrollState) {
         mCurrent = current;
@@ -43,21 +51,36 @@ public final class ScrollItemState {
 
     /**
      * The viewport item at the alignment line, or the first visible item on a free-scrolling host.
+     *
+     * @return current adapter position, or {@code -1} when unavailable
      */
     public int getCurrentPosition() {
         return mCurrent;
     }
 
-    /** The accepted or provisional destination, or -1 when the motion has no item target. */
+    /**
+     * The accepted or provisional destination, or -1 when the motion has no item target.
+     *
+     * @return target adapter position, or {@code -1}
+     */
     public int getTargetPosition() {
         return mTarget;
     }
 
-    /** The item from the last committed idle viewport, or -1 before it settles. */
+    /**
+     * The item from the last committed idle viewport, or -1 before it settles.
+     *
+     * @return last settled adapter position, or {@code -1}
+     */
     public int getSettledPosition() {
         return mSettled;
     }
 
+    /**
+     * Returns the collection's motion state for this snapshot.
+     *
+     * @return scroll motion state
+     */
     public ScrollState getScrollState() {
         return mScrollState;
     }

@@ -22,6 +22,7 @@ import mobi.parchment.widget.adapterview.SectionAdapter;
 import mobi.parchment.widget.adapterview.SnapPosition;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
+/** Layout manager for repeating mosaic patterns and sectioned {@link GridPatternView} hosts. */
 public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     private static final int FALLBACK_ITEM_TOP = 0;
@@ -61,6 +62,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private PatternChapterIndex.Pixels mChapterPixels;
     private final GridPatternLayoutManagerAttributes mGridPatternLayoutManagerAttributes;
 
+    /**
+     * Creates a pattern layout manager.
+     *
+     * @param viewGroup host collection view
+     * @param onSelectedListener callback notified when the selected position changes
+     * @param adapterViewManager view binding and recycling coordinator
+     * @param layoutManagerAttributes pattern layout configuration attributes
+     */
     public GridPatternLayoutManager(
             final ViewGroup viewGroup,
             final OnSelectedListener onSelectedListener,
@@ -91,6 +100,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return new GridPatternGroupDefinition(fallback, isVerticalScroll);
     }
 
+    /**
+     * Appends one repeating pattern group definition to the configured sequence.
+     *
+     * @param gridPatternGroupDefinition group definition to add
+     */
     public void addGridPatternGroupDefinition(
             final GridPatternGroupDefinition gridPatternGroupDefinition) {
         admitGridPatternGroupDefinition(gridPatternGroupDefinition);
@@ -337,6 +351,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return children;
     }
 
+    /**
+     * Replaces all configured repeating pattern group definitions.
+     *
+     * @param gridPatternGroupDefinitions replacement group definitions, or {@code null} to clear
+     */
     public void setGridPatternGroupDefinitions(
             final List<GridPatternGroupDefinition> gridPatternGroupDefinitions) {
         removeAllGridPatternGroupDefinitions();
@@ -1359,6 +1378,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return cellPosition;
     }
 
+    /** Clears all configured repeating pattern group definitions and rebuilds drawn cells. */
     public void clearGridPatternGroupDefinition() {
         if (hasNoGridPatternGroupDefinition()) return;
         final int firstPosition = getFirstDrawnAdapterPosition();

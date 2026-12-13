@@ -11,6 +11,13 @@ import mobi.parchment.widget.adapterview.OnUpcomingMediaListener;
 public final class RecyclerUpcomingMedia {
     private RecyclerUpcomingMedia() {}
 
+    /**
+     * Observes upcoming stable media targets forecast by a patterned RecyclerView.
+     *
+     * @param host RecyclerView using a {@link PatternLayoutManager}
+     * @param listener callback notified when forecast media targets change
+     * @return subscription handle used to stop observation
+     */
     public static MediaForecastSubscription observe(
             final RecyclerView host, final OnUpcomingMediaListener listener) {
         return MediaForecastSubscription.observe(host, new Rows(host), listener);

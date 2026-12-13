@@ -15,7 +15,12 @@ public final class SnapAlignment {
     private final double mCellFraction;
     private final int mOffsetPx;
 
-    /** Places a fraction of the cell at the given fraction of the padded viewport. */
+    /**
+     * Places a fraction of the cell at the given fraction of the padded viewport.
+     *
+     * @param viewportFraction alignment point across the padded viewport in {@code [0, 1]}
+     * @param cellFraction alignment point across the cell in {@code [0, 1]}
+     */
     public SnapAlignment(final double viewportFraction, final double cellFraction) {
         this(viewportFraction, cellFraction, 0);
     }
@@ -26,6 +31,10 @@ public final class SnapAlignment {
      * right to left. The difference between the two fractional distances is truncated toward zero
      * before applying the offset. At least one pixel of a nonempty cell stays inside a nonempty
      * viewport.
+     *
+     * @param viewportFraction alignment point across the padded viewport in {@code [0, 1]}
+     * @param cellFraction alignment point across the cell in {@code [0, 1]}
+     * @param offsetPx additional pixel offset applied after fractional alignment
      */
     public SnapAlignment(
             final double viewportFraction, final double cellFraction, final int offsetPx) {

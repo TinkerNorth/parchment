@@ -16,6 +16,9 @@ import java.util.List;
 public abstract class IncrementalAdapter extends BaseAdapter {
     private final Updates mUpdates = new Updates();
 
+    /** Creates an incremental adapter with granular range notification support. */
+    public IncrementalAdapter() {}
+
     @Override
     public void registerDataSetObserver(final DataSetObserver observer) {
         mUpdates.registerObserver(observer);
@@ -36,7 +39,13 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         mUpdates.notifyInvalidated();
     }
 
-    /** Binds the changed rows in the range. A null payload requests a full bind. */
+    /**
+     * Binds the changed rows in the range. A null payload requests a full bind.
+     *
+     * @param start starting adapter index of the changed range
+     * @param count number of contiguous changed items
+     * @param payload optional change payload for partial rebinding, or {@code null} for a full bind
+     */
     @MainThread
     public final void notifyItemRangeChanged(
             final int start, final int count, final Object payload) {
@@ -45,6 +54,12 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.CHANGE, start, count, 0, payload));
     }
 
+    /**
+     * Notifies observers that {@code count} items were inserted starting at {@code start}.
+     *
+     * @param start insertion starting adapter index
+     * @param count number of inserted items
+     */
     @MainThread
     public final void notifyItemRangeInserted(final int start, final int count) {
         checkRange(start, count, countForUpdate());
@@ -52,6 +67,12 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.INSERT, start, count, 0, null));
     }
 
+    /**
+     * Notifies observers that {@code count} items were removed starting at {@code start}.
+     *
+     * @param start removal starting adapter index
+     * @param count number of removed items
+     */
     @MainThread
     public final void notifyItemRangeRemoved(final int start, final int count) {
         final long previousCount = (long) countForUpdate() + count;
@@ -60,7 +81,13 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         dispatchUpdate(new RangeUpdate(RangeUpdate.Kind.REMOVE, start, count, 0, null));
     }
 
-    /** Moves the contiguous range at from to the final starting index to. */
+    /**
+     * Moves the contiguous range at from to the final starting index to.
+     *
+     * @param from previous starting adapter index
+     * @param to final starting adapter index after the move
+     * @param count number of moved items
+     */
     @MainThread
     public final void notifyItemRangeMoved(final int from, final int to, final int count) {
         final int size = countForUpdate();
@@ -81,7 +108,15 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         }
     }
 
-    /** Override to apply a non-null payload to an attached, compatible row. */
+    /**
+     * Override to apply a non-null payload to an attached, compatible row.
+     *
+     * @param position adapter item position
+     * @param view attached compatible child view to update
+     * @param parent collection parent view
+     * @param payload non-null partial-bind payload supplied to {@link #notifyItemRangeChanged}
+     * @return updated child view
+     */
     public View getView(
             final int position, final View view, final ViewGroup parent, final Object payload) {
         return getView(position, view, parent);

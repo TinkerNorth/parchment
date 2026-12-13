@@ -15,8 +15,20 @@ public interface OnScrollListener {
     default void onScrollItemsChanged(
             final AbstractAdapterView<?, ?> view, final ScrollItemState state) {}
 
+    /**
+     * Called when the collection moves along its scroll axis.
+     *
+     * @param view collection that scrolled
+     * @param displacement signed scroll delta in pixels
+     */
     public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement);
 
+    /**
+     * Called when the collection transitions between idle, dragging, and settling states.
+     *
+     * @param view collection whose motion state changed
+     * @param scrollState new motion state
+     */
     public void onScrollStateChanged(
             final AbstractAdapterView<?, ?> view, final ScrollState scrollState);
 }

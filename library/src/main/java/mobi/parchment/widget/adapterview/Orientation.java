@@ -3,7 +3,10 @@
 
 package mobi.parchment.widget.adapterview;
 
+/** Scroll axis orientation for a Parchment collection. */
 public enum Orientation {
+    /** Scrolls horizontally along the X axis. */
     horizontal,
+    /** Scrolls vertically along the Y axis. */
     vertical
 }

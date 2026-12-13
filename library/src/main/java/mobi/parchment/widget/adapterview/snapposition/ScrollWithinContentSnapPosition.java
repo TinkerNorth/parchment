@@ -9,6 +9,11 @@ import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.Move;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 
+/**
+ * Decorates a snap strategy so finite collections do not scroll past their content edges.
+ *
+ * @param <Cell> layout cell type managed by the host
+ */
 public final class ScrollWithinContentSnapPosition<Cell> implements SnapPositionInterface<Cell> {
 
     private static final int FIRST_ADAPTER_POSITION = 0;
@@ -17,6 +22,11 @@ public final class ScrollWithinContentSnapPosition<Cell> implements SnapPosition
 
     private final SnapPositionInterface<Cell> mSnapPosition;
 
+    /**
+     * Wraps a snap strategy with finite content-edge bounds.
+     *
+     * @param snapPosition underlying alignment strategy
+     */
     public ScrollWithinContentSnapPosition(final SnapPositionInterface<Cell> snapPosition) {
         mSnapPosition = snapPosition;
     }

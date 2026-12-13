@@ -12,6 +12,7 @@ import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
+/** Layout manager for fixed, adaptive, and spanning {@link GridView} collections. */
 public class GridLayoutManager extends LayoutManager<Group> {
     private static final int MAX_MEASURE_SPEC_SIZE = (1 << 30) - 1;
 
@@ -22,6 +23,14 @@ public class GridLayoutManager extends LayoutManager<Group> {
     private GridSpanSizeLookup mSpanLookup;
     private GridSpanIndex mSpans;
 
+    /**
+     * Creates a grid layout manager with a fixed lane count from the supplied attributes.
+     *
+     * @param viewGroup host collection view
+     * @param onSelectedListener callback notified when the selected position changes
+     * @param adapterViewManager view binding and recycling coordinator
+     * @param gridLayoutManagerAttributes grid layout configuration attributes
+     */
     public GridLayoutManager(
             final ViewGroup viewGroup,
             final OnSelectedListener onSelectedListener,
@@ -353,6 +362,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
         else bounds.set(0, lane, 1, lane + mSpans.span(position));
     }
 
+    /**
+     * Returns the resolved number of lanes across the breadth axis.
+     *
+     * @return positive lane count
+     */
     public int getNumberOfViewsPerCell() {
         return mLaneCount;
     }
@@ -567,6 +581,12 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return group.getMeasuredWidth();
     }
 
+    /**
+     * Returns the measured extent of a grid group perpendicular to the scroll axis.
+     *
+     * @param group laid-out grid group
+     * @return breadth in pixels
+     */
     protected int getGroupBreadth(final Group group) {
         if (isVerticalScroll()) return group.getMeasuredWidth();
         return group.getMeasuredHeight();

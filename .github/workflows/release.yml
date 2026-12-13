@@ -122,7 +122,7 @@ jobs:
         with:
           name: release-notes
           path: notes
-      - name: Verify checksums and the Maven AAR
+      - name: Verify checksums and Maven artifacts
         id: central
         run: |
           set -euo pipefail
@@ -130,7 +130,7 @@ jobs:
           python3 scripts/check_release_inventory.py release
           tasks=$(python3 scripts/pending_publications.py release "$GITHUB_REF_NAME")
           echo "tasks=$tasks" >> "$GITHUB_OUTPUT"
-      - name: Compare the staged AAR and POM before publishing to Maven Central
+      - name: Compare staged Maven artifacts before publishing to Maven Central
         if: steps.central.outputs.tasks != ''
         run: |
           scripts/stage-release.sh

@@ -51,6 +51,22 @@ public final class ViewportState {
         mMotion = motion;
     }
 
+    /**
+     * Returns an immutable viewport snapshot, reusing {@code previous} when all values match.
+     *
+     * @param previous prior snapshot to reuse if unchanged
+     * @param first first visible adapter position, or {@code -1}
+     * @param last last visible adapter position, or {@code -1}
+     * @param firstEdge leading physical edge of the first visible item relative to padding
+     * @param count total adapter item count
+     * @param width padded viewport width in pixels
+     * @param height padded viewport height in pixels
+     * @param offset exact scroll coordinate in pixels, or {@link
+     *     AbstractAdapterView#UNKNOWN_SCROLL_OFFSET}
+     * @param vertical {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param motion current scroll motion state
+     * @return matching prior snapshot or a new immutable instance
+     */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public static ViewportState capture(
             final ViewportState previous,
@@ -91,12 +107,20 @@ public final class ViewportState {
                 && mMotion == motion;
     }
 
-    /** First visible adapter position, or -1 for an empty viewport. */
+    /**
+     * First visible adapter position, or -1 for an empty viewport.
+     *
+     * @return first visible adapter position, or {@code -1}
+     */
     public int getFirstVisiblePosition() {
         return mFirst;
     }
 
-    /** Last visible adapter position. Circular endpoints may wrap. */
+    /**
+     * Last visible adapter position. Circular endpoints may wrap.
+     *
+     * @return last visible adapter position, or {@code -1}
+     */
     public int getLastVisiblePosition() {
         return mLast;
     }
@@ -104,32 +128,63 @@ public final class ViewportState {
     /**
      * Physical leading edge of the first visible item relative to padding, or zero without a drawn
      * item.
+     *
+     * @return leading edge offset in pixels
      */
     public int getFirstVisibleEdgePixels() {
         return mFirstEdge;
     }
 
+    /**
+     * Returns the adapter item count captured in this snapshot.
+     *
+     * @return total item count
+     */
     public int getItemCount() {
         return mCount;
     }
 
+    /**
+     * Returns the padded viewport width in pixels.
+     *
+     * @return padded width in pixels
+     */
     public int getWidthPixels() {
         return mWidth;
     }
 
+    /**
+     * Returns the padded viewport height in pixels.
+     *
+     * @return padded height in pixels
+     */
     public int getHeightPixels() {
         return mHeight;
     }
 
-    /** Signed exact scroll coordinate, or AbstractAdapterView.UNKNOWN_SCROLL_OFFSET. */
+    /**
+     * Signed exact scroll coordinate, or AbstractAdapterView.UNKNOWN_SCROLL_OFFSET.
+     *
+     * @return scroll coordinate in pixels, or {@link AbstractAdapterView#UNKNOWN_SCROLL_OFFSET}
+     */
     public long getScrollOffsetPixels() {
         return mOffset;
     }
 
+    /**
+     * Returns whether the host collection scrolls vertically.
+     *
+     * @return {@code true} for vertical scrolling, {@code false} for horizontal
+     */
     public boolean isVertical() {
         return mVertical;
     }
 
+    /**
+     * Returns the scroll motion state at the time of capture.
+     *
+     * @return scroll motion state
+     */
     public ScrollState getScrollState() {
         return mMotion;
     }

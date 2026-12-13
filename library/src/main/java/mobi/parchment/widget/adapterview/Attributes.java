@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import mobi.parchment.R;
 
+/** Parsed shared XML attributes for Parchment collection views. */
 public class Attributes {
 
     private static class DefaultValues {
@@ -42,6 +43,12 @@ public class Attributes {
     private Drawable mDivider;
     private int mDividerSize;
 
+    /**
+     * Parses shared Parchment XML attributes.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     */
     public Attributes(final Context context, final AttributeSet attributeSet) {
         initialize(context, attributeSet);
     }
@@ -132,42 +139,92 @@ public class Attributes {
         mIsVertical = isVertical;
     }
 
+    /**
+     * Returns whether circular wraparound scrolling is enabled.
+     *
+     * @return {@code true} for circular scrolling
+     */
     public boolean isCircularScroll() {
         return mIsCircularScroll;
     }
 
+    /**
+     * Returns whether pager fling mode is enabled.
+     *
+     * @return {@code true} for pager mode
+     */
     public boolean isViewPager() {
         return mIsViewPager;
     }
 
+    /**
+     * Returns whether cells snap into alignment when scrolling settles.
+     *
+     * @return {@code true} when snapping is enabled
+     */
     public boolean isSnapToPosition() {
         return mSnapToPosition;
     }
 
+    /**
+     * Returns the configured snap alignment mode.
+     *
+     * @return snap position mode
+     */
     public SnapPosition getSnapPosition() {
         return mSnapPosition;
     }
 
+    /**
+     * Returns the spacing between adjacent cells in pixels.
+     *
+     * @return cell spacing in pixels
+     */
     public float getCellSpacing() {
         return mCellSpacing;
     }
 
+    /**
+     * Returns the configured pager cell step, or {@code 0} for viewport-sized paging.
+     *
+     * @return nonnegative pager interval
+     */
     public int getViewPagerInterval() {
         return mViewPagerInterval;
     }
 
+    /**
+     * Returns whether selection updates when scrolling settles on a cell.
+     *
+     * @return {@code true} to select on snap
+     */
     public boolean selectOnSnap() {
         return mSelectOnSnap;
     }
 
+    /**
+     * Returns whether the collection scrolls vertically.
+     *
+     * @return {@code true} for vertical scrolling, {@code false} for horizontal
+     */
     public boolean isVertical() {
         return mIsVertical;
     }
 
+    /**
+     * Returns whether selection updates continuously during scrolling.
+     *
+     * @return {@code true} to select while scrolling
+     */
     public boolean selectWhileScrolling() {
         return mSelectWhileScrolling;
     }
 
+    /**
+     * Returns whether scrolling is clamped inside finite content bounds.
+     *
+     * @return {@code true} when bounded to content edges
+     */
     public boolean scrollWithinContent() {
         return mScrollWithinContent;
     }
@@ -188,18 +245,38 @@ public class Attributes {
         return Math.max(dividerSize, DefaultValues.NO_DIVIDER_SIZE);
     }
 
+    /**
+     * Returns the divider drawable drawn between cells, if configured.
+     *
+     * @return divider drawable, or {@code null}
+     */
     public Drawable getDivider() {
         return mDivider;
     }
 
+    /**
+     * Returns the divider thickness in pixels, or {@link CellDivider#INTRINSIC_SIZE}.
+     *
+     * @return divider thickness in pixels or intrinsic sentinel
+     */
     public int getDividerSize() {
         return mDividerSize;
     }
 
+    /**
+     * Overrides the vertical scroll axis flag.
+     *
+     * @param isVertical {@code true} for vertical scrolling, {@code false} for horizontal
+     */
     protected void setIsVertical(final boolean isVertical) {
         mIsVertical = isVertical;
     }
 
+    /**
+     * Returns the configured scroll orientation.
+     *
+     * @return scroll orientation
+     */
     public Orientation getOrientation() {
         return mOrientation;
     }

@@ -20,7 +20,11 @@ public final class AndroidXNestedFling implements NestedFlingConnection {
         mChild.setNestedScrollingEnabled(true);
     }
 
-    /** Installs the bridge on a Parchment list or grid. */
+    /**
+     * Installs the bridge on a Parchment list or grid.
+     *
+     * @param view host collection whose settling flings dispatch to nested scrolling parents
+     */
     public static void install(final AbstractAdapterView<?, ?> view) {
         view.setNestedFlingConnection(new AndroidXNestedFling(view));
     }

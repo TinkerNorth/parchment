@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the real Maven publication into a private local repository. Stage its versioned
-# AAR and POM under their Maven names for the release checksums and signature bundles.
+# Rehearse the Maven publication in a private repository. Verify the companion archives
+# before staging all four files under their Maven names for checksums and signatures.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repository=$(mktemp -d)
@@ -9,6 +9,14 @@ scripts/gradle-with-maven-retry.sh "$@" --console=plain "-Dmaven.repo.local=$rep
   :library:publishToMavenLocal :recyclerview:publishToMavenLocal
 
 version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
+for module in library recyclerview; do
+  artifact=parchment
+  if [[ "$module" == recyclerview ]]; then artifact=parchment-recyclerview; fi
+  source="$repository/mobi/parchment/$artifact/$version/$artifact-$version"
+  python3 scripts/check_maven_archives.py "$module" "$source"
+done
+python3 scripts/verify_consumer_archives.py "$repository" "$version"
+
 destination=build/release-inputs
 mkdir -p "$destination"
 find "$destination" -maxdepth 1 -type f -name 'parchment-*' -delete
@@ -16,7 +24,7 @@ for module in library recyclerview; do
   artifact=parchment
   if [[ "$module" == recyclerview ]]; then artifact=parchment-recyclerview; fi
   source="$repository/mobi/parchment/$artifact/$version/$artifact-$version"
-  for suffix in .aar .pom; do cp "$source$suffix" "$destination/"; done
+  for suffix in .aar .pom -sources.jar -javadoc.jar; do cp "$source$suffix" "$destination/"; done
   python3 scripts/maven_inventory.py "$source.pom" "$source.aar" "$module/gradle.lockfile" \
     > "$destination/$artifact-components.cdx.json"
 done

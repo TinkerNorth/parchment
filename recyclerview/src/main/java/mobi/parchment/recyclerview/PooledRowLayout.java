@@ -14,10 +14,21 @@ import mobi.parchment.widget.adapterview.RowLifecycle;
 public final class PooledRowLayout extends FrameLayout implements RowLifecycle {
     private final Children mChildren = new Children();
 
+    /**
+     * Creates a pooling-container row layout.
+     *
+     * @param context view context
+     */
     public PooledRowLayout(final Context context) {
         this(context, null);
     }
 
+    /**
+     * Creates a pooling-container row layout from XML attributes.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     */
     public PooledRowLayout(final Context context, final AttributeSet attrs) {
         super(context, attrs);
         PoolingContainer.setPoolingContainer(this, true);

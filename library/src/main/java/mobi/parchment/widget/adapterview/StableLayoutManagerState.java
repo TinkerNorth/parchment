@@ -95,6 +95,7 @@ public final class StableLayoutManagerState extends LayoutManagerState<Object> {
         return new UpdateTarget(position, parcel.readLong());
     }
 
+    /** Parcel creator for restoring saved stable-anchor layout state. */
     public static final Parcelable.Creator<StableLayoutManagerState> CREATOR = new StateCreator();
 
     private static final class StateCreator

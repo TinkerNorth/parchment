@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 /** Receives one terminal outcome for one accepted animated scroll on the main looper. */
 public interface ScrollCompletion {
+    /** Terminal state of an accepted animated scroll request. */
     enum Outcome {
         /** The target reached its resting location. */
         COMPLETED,
@@ -16,5 +17,10 @@ public interface ScrollCompletion {
         TARGET_REMOVED
     }
 
+    /**
+     * Called once on the main looper when the accepted scroll finishes or terminates.
+     *
+     * @param outcome terminal scroll outcome
+     */
     void onFinished(Outcome outcome);
 }

@@ -9,7 +9,15 @@ import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.Move;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 
+/**
+ * Snaps cells to the trailing edge of the padded viewport.
+ *
+ * @param <Cell> layout cell type managed by the host
+ */
 public class EndSnapPosition<Cell> implements SnapPositionInterface<Cell> {
+
+    /** Creates a trailing-edge snap strategy. */
+    public EndSnapPosition() {}
 
     @Override
     public int getDrawLimitMoveForwardOverDrawAdjust(

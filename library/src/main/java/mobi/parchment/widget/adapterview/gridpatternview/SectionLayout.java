@@ -37,12 +37,21 @@ public final class SectionLayout {
         mFooterExtent = footerExtent;
     }
 
-    /** Places one geometric tile across the collection in each row or column. */
+    /**
+     * Places one geometric tile across the collection in each row or column.
+     *
+     * @return single-lane section layout policy
+     */
     public static SectionLayout rows() {
         return ROWS;
     }
 
-    /** Places up to the specified number of equal-width lanes across each band. */
+    /**
+     * Places up to the specified number of equal-width lanes across each band.
+     *
+     * @param lanes positive number of lanes across the breadth axis
+     * @return equal-lane grid section layout policy
+     */
     public static SectionLayout grid(final int lanes) {
         if (lanes < 1)
             throw new IllegalArgumentException("A section grid needs a positive lane count");
@@ -52,6 +61,9 @@ public final class SectionLayout {
     /**
      * Repeats the supplied groups in order. The policy takes a snapshot of the physical tile
      * coordinates. Supply at least one drawable tile per group.
+     *
+     * @param groups one or more repeating tile group definitions
+     * @return mosaic section layout policy
      */
     public static SectionLayout mosaic(final GridPatternGroupDefinition... groups) {
         if (groups == null || groups.length == 0) {
@@ -73,6 +85,9 @@ public final class SectionLayout {
     /**
      * Reserves the first item of each nonempty section for a full-breadth heading. Its extent along
      * the scrolling axis is in pixels. The first unreserved item starts the body pattern.
+     *
+     * @param extentPx positive extent of the pinned header in pixels
+     * @return derived policy with a pinned header
      */
     public SectionLayout withPinnedHeader(final int extentPx) {
         return withHeader(extentPx, true);
@@ -82,6 +97,9 @@ public final class SectionLayout {
      * Reserves the first item of a nonempty section for a full-breadth, in-flow heading. Its extent
      * along the scrolling axis must be positive, in pixels. Calling this on a policy with a pinned
      * heading makes the new heading scroll with its section.
+     *
+     * @param extentPx positive extent of the in-flow header in pixels
+     * @return derived policy with an in-flow header
      */
     public SectionLayout withHeader(final int extentPx) {
         return withHeader(extentPx, false);
@@ -97,6 +115,9 @@ public final class SectionLayout {
      * Reserves the last item of a nonempty section for a full-breadth footer. Its extent along the
      * scrolling axis must be positive, in pixels. In a section with both roles and only one item,
      * that item is the heading. Two items form a heading and a footer with no body.
+     *
+     * @param extentPx positive extent of the footer in pixels
+     * @return derived policy with a footer
      */
     public SectionLayout withFooter(final int extentPx) {
         if (extentPx <= 0)
@@ -108,6 +129,9 @@ public final class SectionLayout {
     /**
      * Returns a policy that paints this section. Passing null clears its decoration. Changes to the
      * drawing object's own appearance need only invalidate the host view.
+     *
+     * @param decoration background/overlay painter for the section, or {@code null} to clear
+     * @return derived policy with the requested decoration
      */
     public SectionLayout withDecoration(final SectionDecoration decoration) {
         if (decoration == mDecoration) return this;

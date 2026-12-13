@@ -10,6 +10,7 @@ import android.view.View.OnLongClickListener;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
+/** Touch gesture controller routing child taps, long-presses, drags, and nested flings. */
 public class ChildTouchGestureListener extends AdapterAnimator {
 
     private NestedDrag mNestedDrag;
@@ -23,6 +24,19 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private boolean mIsChildConsumingTouch;
     private boolean mIsSingleTapUp;
 
+    /**
+     * Creates a child-touch gesture listener.
+     *
+     * @param viewGroup host collection view
+     * @param frameScheduler animation frame scheduler
+     * @param isViewPager {@code true} for paging mode
+     * @param isVertical {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param onClickListener item click listener, or {@code null}
+     * @param onLongClickListener item long-click listener, or {@code null}
+     * @param layoutManagerBridge bridge to the host's layout manager
+     * @param viewConfiguration system view configuration supplying touch slop and velocities
+     * @param scrollListenerDispatcher scroll event dispatcher
+     */
     public ChildTouchGestureListener(
             final ViewGroup viewGroup,
             final AnimationFrameScheduler frameScheduler,
@@ -240,6 +254,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         mOnClickListener.onClick(view);
     }
 
+    /** Cancels an active touch gesture and stops any nested fling. */
     public void onCancel() {
         if (mNestedDrag != null) mNestedDrag.stopFling();
         stopTouch();
@@ -262,6 +277,11 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         mIsChildConsumingTouch = false;
     }
 
+    /**
+     * Records whether a child view is currently consuming touch events.
+     *
+     * @param isChildConsumingTouch {@code true} when a child handles the active gesture
+     */
     public void setIsChildConsumingTouch(final boolean isChildConsumingTouch) {
         mIsChildConsumingTouch = isChildConsumingTouch;
     }

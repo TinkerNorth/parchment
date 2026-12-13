@@ -9,6 +9,15 @@ import android.view.View;
 public final class JustifiedLayoutManager extends SpatialLayoutManager<JustifiedIndex> {
     private int mTargetHeight;
 
+    /**
+     * Creates a justified-row layout manager.
+     *
+     * @param host collection host view
+     * @param listener selection listener
+     * @param recycler view binding and recycling coordinator
+     * @param targetHeight positive target row height in pixels
+     * @param spacing inter-item spacing in pixels
+     */
     public JustifiedLayoutManager(
             final AbstractAdapterView<?, View> host,
             final OnSelectedListener listener,
@@ -24,10 +33,20 @@ public final class JustifiedLayoutManager extends SpatialLayoutManager<Justified
         return height;
     }
 
+    /**
+     * Returns the configured target row height in pixels.
+     *
+     * @return target row height in pixels
+     */
     public int getTargetRowHeight() {
         return mTargetHeight;
     }
 
+    /**
+     * Sets a positive target row height and requests reflow.
+     *
+     * @param height positive target row height in pixels
+     */
     public void setTargetRowHeight(final int height) {
         if (height == mTargetHeight) return;
         mTargetHeight = checkedHeight(height);

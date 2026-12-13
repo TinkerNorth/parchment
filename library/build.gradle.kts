@@ -63,7 +63,9 @@ apply(from = rootProject.file("gradle/android-java-tests.gradle.kts"))
 // Signing needs the release key, which only the release workflow has; without it the artifacts
 // still publish to mavenLocal, and Maven Central rejects an unsigned upload on its own.
 mavenPublishing {
-    configure(AndroidSingleVariantLibrary(JavadocJar.Javadoc(), SourcesJar.Sources(), "release"))
+    configure(AndroidSingleVariantLibrary(JavadocJar.None(), SourcesJar.Sources(), "release"))
     publishToMavenCentral()
     if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
 }
+
+apply(from = rootProject.file("gradle/android-javadoc.gradle.kts"))

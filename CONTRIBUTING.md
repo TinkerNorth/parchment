@@ -47,10 +47,10 @@ different license: the project is Apache-2.0 end-to-end.
 
 - google-java-format in AOSP mode (4-space indent, 100 columns). Spotless is
   authoritative: `./gradlew spotlessApply` to fix, `spotlessCheck` to verify.
-- `javac` runs with `-Xlint:all -Werror`. Fix the warning rather than
-  suppressing it; when a suppression is the honest answer (an unchecked
-  cast the type system cannot express), scope it to the smallest element
-  and say why in a comment.
+- `javac` runs with `-Xlint:all -Werror`, and `javadoc` runs with
+  `-Xdoclint:all -Werror`. Fix the warning rather than suppressing it; when a
+  suppression is the honest answer (an unchecked cast the type system cannot
+  express), scope it to the smallest element and say why in a comment.
 - Android Lint runs with `warningsAsErrors` and no baseline. A lint issue
   that is genuinely inapplicable is silenced in the module's `lint.xml` with
   a comment explaining what makes it inapplicable.
@@ -231,9 +231,10 @@ runtime dependencies.
 Build + style:
 
 - `android-ci.yml` checks formatting, lint, JVM tests, runtime locks, the library,
-  RecyclerView bridge, benchmark and sample builds, and the API 35 instrumentation
-  suite. On a PR it also stages the Maven publication and rehearses release hardening
-  using a temporary signing key.
+  RecyclerView bridge, benchmark and sample builds, strict Javadoc archives, and
+  the API 35 instrumentation suite. On a PR it also stages the Maven publication,
+  verifies offline consumer resolution, and rehearses release hardening using a
+  temporary signing key.
 - `website.yml` runs on pull requests touching `website/**`, `docs/**`,
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
@@ -277,6 +278,18 @@ uses the same Gradle property. Keep the `README.md` and `recyclerview/README.md`
 installation examples on the latest published Maven coordinate while the next
 version is in preparation. Run `python3 scripts/check_version_consistency.py`
 before opening the PR.
+
+Run `scripts/stage-release.sh` to rehearse both publications locally. It checks
+the source JARs against the Java files, verifies Gradle metadata, checks that
+every compiled public top-level and nested type has a Javadoc page, tests
+navigation, member links, search results, generic-erased and published 2.4.0
+legacy bookmarks in each Javadoc JAR, and verifies offline clean-consumer
+resolution through both Gradle module metadata and POM-only `ArtifactResolutionQuery`.
+Release inventory verification (`scripts/check_release_inventory.py`) checks the
+`.aar`, `.pom`, `-sources.jar`, and `-javadoc.jar` files and their checksums for
+both artifacts. Open `index.html` from an extracted `build/release-inputs/*-javadoc.jar`
+to browse offline. The RecyclerView reference includes core types so links
+between the two artifacts work without a network connection.
 
 Publishing is a separate maintainer action. A bare version tag on the
 approved commit starts the [release workflow](.github/workflows/release.yml).

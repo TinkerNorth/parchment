@@ -21,22 +21,49 @@ import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
+/**
+ * Linear scrolling collection supporting snapping, paging, circular scrolling, and tail-following.
+ *
+ * @param <ADAPTER> adapter type bound to this view
+ */
 public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPTER, View>
         implements OnLongClickListener, OnClickListener, OnSelectedListener, AdapterViewHandler {
 
+    /**
+     * Creates a list view.
+     *
+     * @param context view context
+     */
     public ListView(final Context context) {
         super(context);
     }
 
+    /**
+     * Creates a list view from XML attributes.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     */
     public ListView(final Context context, final AttributeSet attributeSet) {
         super(context, attributeSet);
     }
 
+    /**
+     * Creates a list view with a default style attribute.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     * @param defStyle default style attribute resource ID
+     */
     public ListView(final Context context, final AttributeSet attributeSet, final int defStyle) {
         super(context, attributeSet, defStyle);
     }
 
-    /** Follows an appended tail when the previous end was within the given pixel distance. */
+    /**
+     * Follows an appended tail when the previous end was within the given pixel distance.
+     *
+     * @param distancePx nonnegative pixel threshold from the previous end
+     */
     public void setFollowTailThreshold(final int distancePx) {
         if (distancePx < 0)
             throw new IllegalArgumentException("The follow distance must be nonnegative.");
@@ -51,22 +78,36 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
     /**
      * Installs a cell reading line. Circular collections use it when {@code
      * parchment_alignCircularItems} is enabled. Pass null to restore the configured snap rule.
+     *
+     * @param alignment reading-line alignment, or {@code null} to restore the default snap rule
      */
     public final void setSnapAlignment(final SnapAlignment alignment) {
         setCellSnapAlignment(alignment);
     }
 
-    /** Uses the host's layout direction for horizontal content and reading lines. */
+    /**
+     * Uses the host's layout direction for horizontal content and reading lines.
+     *
+     * @param enabled {@code true} to mirror horizontal progression in RTL layouts
+     */
     public final void setUseLogicalDirection(final boolean enabled) {
         setLogicalCellDirection(enabled);
     }
 
-    /** Reverses the physical scroll axis while keeping adapter positions and identities. */
+    /**
+     * Reverses the physical scroll axis while keeping adapter positions and identities.
+     *
+     * @param reverse {@code true} to lay out items in reverse physical order
+     */
     public final void setReverseLayout(final boolean reverse) {
         setCellOrderReversed(reverse);
     }
 
-    /** Starts a fresh viewport at the final adapter cell when enabled. */
+    /**
+     * Starts a fresh viewport at the final adapter cell when enabled.
+     *
+     * @param enabled {@code true} to anchor content at the end of the viewport
+     */
     public final void setStackFromEnd(final boolean enabled) {
         setCellStackFromEnd(enabled);
     }
@@ -74,12 +115,23 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
     /**
      * Animates to an existing stable item ID using the supplied reading line for this request. Pass
      * null to use the configured snap rule. Returns true when the request is accepted.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment reading-line alignment for this scroll, or {@code null}
+     * @return {@code true} if the scroll request was accepted
      */
     public final boolean smoothScrollToItemId(final long itemId, final SnapAlignment alignment) {
         return seekStableItem(itemId, alignment);
     }
 
-    /** Reports one outcome for the accepted stable-ID seek. */
+    /**
+     * Reports one outcome for the accepted stable-ID seek.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment reading-line alignment for this scroll, or {@code null}
+     * @param completion optional callback invoked with the terminal scroll outcome
+     * @return {@code true} if the scroll request was accepted
+     */
     public final boolean smoothScrollToItemId(
             final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
         return seekStableItem(itemId, alignment, completion);

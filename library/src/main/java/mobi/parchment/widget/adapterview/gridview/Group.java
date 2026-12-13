@@ -7,6 +7,7 @@ import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
 
+/** One laid-out row or column cell of views inside {@link GridView}. */
 public class Group {
 
     private static final int NO_PIXEL = 0;
@@ -15,10 +16,21 @@ public class Group {
 
     private final List<View> mViews = new ArrayList<View>();
 
+    /**
+     * Returns a shallow copy of the child views in this group.
+     *
+     * @return list of child views
+     */
     public List<View> getViews() {
         return new ArrayList<View>(mViews);
     }
 
+    /**
+     * Returns the child view at the given group-local index.
+     *
+     * @param index zero-based index within this group
+     * @return child view at {@code index}
+     */
     public View getView(final int index) {
         return mViews.get(index);
     }
@@ -27,6 +39,12 @@ public class Group {
 
     private final int mFirstPosition;
 
+    /**
+     * Creates an empty grid group.
+     *
+     * @param isVerticalScroll {@code true} for a vertical grid row, {@code false} for a horizontal
+     *     grid column
+     */
     public Group(final boolean isVerticalScroll) {
         this(isVerticalScroll, 0);
     }
@@ -40,6 +58,11 @@ public class Group {
         return mFirstPosition;
     }
 
+    /**
+     * Returns the minimum top edge across all views in this group.
+     *
+     * @return top coordinate in pixels, or {@code 0} when empty
+     */
     public int getTop() {
         if (mViews.isEmpty()) return NO_PIXEL;
 
@@ -51,6 +74,11 @@ public class Group {
         return lowestPixel;
     }
 
+    /**
+     * Returns the minimum left edge across all views in this group.
+     *
+     * @return left coordinate in pixels, or {@code 0} when empty
+     */
     public int getLeft() {
         if (mViews.isEmpty()) return NO_PIXEL;
 
@@ -62,6 +90,11 @@ public class Group {
         return lowestPixel;
     }
 
+    /**
+     * Returns the maximum bottom edge across all views in this group.
+     *
+     * @return bottom coordinate in pixels, or {@code 0} when empty
+     */
     public int getBottom() {
         if (mViews.isEmpty()) return NO_PIXEL;
 
@@ -73,6 +106,11 @@ public class Group {
         return highestPixel;
     }
 
+    /**
+     * Returns the maximum right edge across all views in this group.
+     *
+     * @return right coordinate in pixels, or {@code 0} when empty
+     */
     public int getRight() {
         if (mViews.isEmpty()) return NO_PIXEL;
 
@@ -84,6 +122,11 @@ public class Group {
         return highestPixel;
     }
 
+    /**
+     * Returns the combined measured height of this group.
+     *
+     * @return measured height in pixels
+     */
     public int getMeasuredHeight() {
         int groupHeight = 0;
         for (final View view : mViews) {
@@ -100,6 +143,11 @@ public class Group {
         return groupHeight;
     }
 
+    /**
+     * Returns the combined measured width of this group.
+     *
+     * @return measured width in pixels
+     */
     public int getMeasuredWidth() {
         int groupWidth = 0;
         for (final View view : mViews) {
@@ -116,6 +164,11 @@ public class Group {
         return groupWidth;
     }
 
+    /**
+     * Returns the widest view representing this group along the horizontal axis.
+     *
+     * @return widest child view, or {@code null} when empty
+     */
     public View getHorizontalScrollRepresentative() {
         return getWidestView();
     }
@@ -136,6 +189,11 @@ public class Group {
         return fattestView;
     }
 
+    /**
+     * Returns the tallest view representing this group along the vertical axis.
+     *
+     * @return tallest child view, or {@code null} when empty
+     */
     public View getVerticalScrollRepresentative() {
         return getTallestView();
     }
@@ -156,6 +214,11 @@ public class Group {
         return tallestView;
     }
 
+    /**
+     * Returns the last child view in this group.
+     *
+     * @return last view, or {@code null} when empty
+     */
     public View getLastView() {
         if (mViews.isEmpty()) {
             return null;
@@ -164,6 +227,11 @@ public class Group {
         return mViews.get(lastIndex);
     }
 
+    /**
+     * Returns the first child view in this group.
+     *
+     * @return first view, or {@code null} when empty
+     */
     public View getFirstView() {
         if (mViews.isEmpty()) {
             return null;
@@ -171,18 +239,35 @@ public class Group {
         return mViews.get(FIRST_VIEW_INDEX);
     }
 
+    /** Removes all child views from this group. */
     public void clear() {
         mViews.clear();
     }
 
+    /**
+     * Returns the number of child views in this group.
+     *
+     * @return child view count
+     */
     public int getNumberOfItems() {
         return mViews.size();
     }
 
+    /**
+     * Appends a child view to this group.
+     *
+     * @param view child view to add
+     */
     public void addView(final View view) {
         mViews.add(view);
     }
 
+    /**
+     * Returns the total measured breadth across views and inter-item spacing.
+     *
+     * @param cellSpacing spacing between adjacent views in pixels
+     * @return total breadth in pixels
+     */
     public int getBreadth(final int cellSpacing) {
         int breadth = 0;
 
@@ -201,6 +286,11 @@ public class Group {
         return breadth + cellSpacingBreadth;
     }
 
+    /**
+     * Returns whether this group contains no views.
+     *
+     * @return {@code true} when empty
+     */
     public boolean isEmpty() {
         return mViews.isEmpty();
     }

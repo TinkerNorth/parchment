@@ -73,6 +73,7 @@ All notable changes to Parchment, newest first. The format follows
 - A late image resize in a finite scrolling list keeps the reader’s row at its previous viewport edge, including after a prepend. [Feed anchoring](docs/ADAPTER_UPDATES.md#when-a-feed-image-changes-size)
 
 - A changed row now animates its new content when the same list snapshot also inserts, removes or moves items.
+- Packaged Javadoc archives for `parchment` and `parchment-recyclerview` now enforce strict `-Xdoclint:all -Werror` coverage across public APIs, preserve generic-erased legacy bookmarks on `AsyncListAdapter` and `ItemContentAdapter`, and verify offline resolution for both Gradle metadata and POM-only consumers.
 
 ## [2.4.0] - 2026-12-03
 

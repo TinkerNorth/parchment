@@ -12,12 +12,12 @@ class PublicationRetryTest(unittest.TestCase):
         self.bundle = Path(self.temporary.name)
         self.central = {}
         for artifact in ("parchment", "parchment-recyclerview"):
-            for suffix in (".aar", ".pom"):
+            for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
                 name = f"{artifact}-3.0.0{suffix}"
                 (self.bundle / name).write_bytes(name.encode())
 
     def publish(self, artifact):
-        for suffix in (".aar", ".pom"):
+        for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
             name = f"{artifact}-3.0.0{suffix}"
             self.central[name] = (self.bundle / name).read_bytes()
 
@@ -55,6 +55,20 @@ class PublicationRetryTest(unittest.TestCase):
         del self.central["parchment-recyclerview-3.0.0.pom"]
         with self.assertRaisesRegex(ValueError, ".pom"):
             self.tasks()
+
+    def test_retry_checks_both_companion_archives_before_skipping_a_module(self):
+        for artifact in ("parchment", "parchment-recyclerview"):
+            for kind in ("sources", "javadoc"):
+                with self.subTest(artifact=artifact, kind=kind):
+                    self.publish(artifact)
+                    name = f"{artifact}-3.0.0-{kind}.jar"
+                    self.central[name] = b"stale"
+                    with self.assertRaisesRegex(ValueError, name):
+                        self.tasks()
+                    del self.central[name]
+                    with self.assertRaisesRegex(ValueError, name):
+                        self.tasks()
+                    self.publish(artifact)
 
     def test_temporary_central_error_is_not_a_missing_artifact(self):
         def unavailable(url, destination):

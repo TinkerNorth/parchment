@@ -21,7 +21,7 @@ def pending_tasks(bundle, version, fetch):
         destination = Path(temporary) / "download"
         for project, artifact in (("library", "parchment"), ("recyclerview", "parchment-recyclerview")):
             base = f"https://repo.maven.apache.org/maven2/mobi/parchment/{artifact}/{version}"
-            for suffix in (".aar", ".pom"):
+            for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
                 name = f"{artifact}-{version}{suffix}"
                 status = fetch(f"{base}/{name}", destination)
                 if suffix == ".aar" and status == 404:

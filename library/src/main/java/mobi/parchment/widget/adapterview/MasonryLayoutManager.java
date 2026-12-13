@@ -11,6 +11,15 @@ public final class MasonryLayoutManager extends SpatialLayoutManager<MasonryInde
         implements MasonryItemAspectRatios {
     private int mLaneCount;
 
+    /**
+     * Creates a masonry column layout manager.
+     *
+     * @param host collection host view
+     * @param listener selection listener
+     * @param recycler view binding and recycling coordinator
+     * @param lanes positive number of columns
+     * @param spacing inter-item spacing in pixels
+     */
     public MasonryLayoutManager(
             final AbstractAdapterView<?, View> host,
             final OnSelectedListener listener,
@@ -26,10 +35,20 @@ public final class MasonryLayoutManager extends SpatialLayoutManager<MasonryInde
         return count;
     }
 
+    /**
+     * Returns the configured number of columns.
+     *
+     * @return positive column count
+     */
     public int getLaneCount() {
         return mLaneCount;
     }
 
+    /**
+     * Sets a positive column count and requests reflow.
+     *
+     * @param lanes positive number of columns
+     */
     public void setFixedLaneCount(final int lanes) {
         if (mLaneCount == lanes) return;
         mLaneCount = checkedLanes(lanes);

@@ -13,14 +13,34 @@ import java.util.Objects;
 
 /** A main-thread observation of upcoming media. Closing cancels outstanding speculative work. */
 public final class MediaForecastSubscription implements AutoCloseable {
+    /** Host bridge supplying scroll events and candidate upcoming media items. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public interface Source {
+        /**
+         * Begins forwarding host scroll updates to {@code subscription}.
+         *
+         * @param subscription owning forecast subscription
+         */
         void start(MediaForecastSubscription subscription);
 
+        /** Stops forwarding host scroll updates. */
         void stop();
 
+        /**
+         * Returns the host's current adapter instance.
+         *
+         * @return current adapter, or {@code null}
+         */
         Object adapter();
 
+        /**
+         * Populates {@code sink} with upcoming media targets for the given scroll direction.
+         *
+         * @param physicalDirection signed physical scroll direction ({@code -1}, {@code 0}, or
+         *     {@code 1})
+         * @param sink target collector receiving offered media targets
+         * @return {@code true} if the collected targets are valid and committed
+         */
         boolean collect(int physicalDirection, MediaForecastSubscription sink);
     }
 
@@ -37,6 +57,14 @@ public final class MediaForecastSubscription implements AutoCloseable {
     private boolean mQueued;
     private long mRevision;
 
+    /**
+     * Starts observing upcoming media forecasts on {@code host}.
+     *
+     * @param host collection view being observed
+     * @param source host-specific forecast source
+     * @param listener callback notified when speculative media targets change
+     * @return closeable forecast subscription
+     */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public static MediaForecastSubscription observe(
             final View host, final Source source, final OnUpcomingMediaListener listener) {
@@ -88,6 +116,11 @@ public final class MediaForecastSubscription implements AutoCloseable {
         mListener = null;
     }
 
+    /**
+     * Schedules a forecast refresh after a scroll or layout change.
+     *
+     * @param physicalDirection signed physical scroll delta, or {@code 0} when unchanged
+     */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public void changed(final int physicalDirection) {
         mRevision++;
@@ -97,6 +130,14 @@ public final class MediaForecastSubscription implements AutoCloseable {
         mMain.post(mWatch);
     }
 
+    /**
+     * Records a candidate upcoming media target during a {@link Source#collect} pass.
+     *
+     * @param position adapter item position
+     * @param id stable item ID
+     * @param width target pixel width, or {@link MediaTarget#UNKNOWN_SIZE}
+     * @param height target pixel height, or {@link MediaTarget#UNKNOWN_SIZE}
+     */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public void offer(final int position, final long id, final int width, final int height) {
         if (mNext.size() == 2) return;

@@ -11,7 +11,10 @@ case "${1:-}" in
     ./gradlew --console=plain spotlessCheck :library:lintDebug :sample:lintDebug \
       :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug \
       :benchmark:lintRelease :benchmark:testDebugUnitTest :benchmark:assembleRelease \
-      :recyclerview:lintDebug :recyclerview:testDebugUnitTest :recyclerview:assembleRelease
+      :recyclerview:lintDebug :recyclerview:testDebugUnitTest :recyclerview:assembleRelease \
+      :library:releaseJavadocJar :recyclerview:releaseJavadocJar
+    python3 scripts/check_maven_archives.py --built library
+    python3 scripts/check_maven_archives.py --built recyclerview
     ;;
   instrumented)
     ./gradlew --console=plain :library:connectedDebugAndroidTest

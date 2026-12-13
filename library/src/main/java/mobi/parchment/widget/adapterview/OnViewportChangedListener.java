@@ -11,6 +11,9 @@ public interface OnViewportChangedListener {
      * The host is the native collection or RecyclerView that produced this snapshot. A listener
      * observing multiple collections can use it to route each update. If a pattern manager moves
      * between RecyclerViews, the next callback identifies its new host.
+     *
+     * @param host collection view that produced the snapshot
+     * @param state committed viewport geometry and motion snapshot
      */
     void onViewportChanged(View host, ViewportState state);
 }

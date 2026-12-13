@@ -13,6 +13,10 @@ public interface GridSpanSizeLookup {
      * the grid to throw {@link IllegalArgumentException}. Read adapter data without binding a view.
      * Notify changes at every position whose span changes. A range notification keeps cached spans
      * before the earliest affected position.
+     *
+     * @param position adapter item position
+     * @param laneCount total number of available lanes
+     * @return number of lanes occupied by {@code position} in {@code [1, laneCount]}
      */
     int getSpanSize(int position, int laneCount);
 }

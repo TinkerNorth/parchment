@@ -9,7 +9,15 @@ import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.Move;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 
+/**
+ * Keeps cells within the padded viewport without forcing alignment to a single edge.
+ *
+ * @param <Cell> layout cell type managed by the host
+ */
 public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
+
+    /** Creates an on-screen snap strategy. */
+    public OnScreenSnapPosition() {}
 
     @Override
     public int getDrawLimitMoveForwardOverDrawAdjust(

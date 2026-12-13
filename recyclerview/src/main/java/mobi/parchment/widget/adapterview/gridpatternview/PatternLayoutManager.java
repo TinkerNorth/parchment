@@ -105,30 +105,67 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mAdapter = host.getAdapter();
         }
 
+        /**
+         * Returns the number of committed pattern groups.
+         *
+         * @return total group count
+         */
         public int count() {
             return mIndex.groupCount();
         }
 
+        /**
+         * Returns the padded viewport extent along the scroll axis.
+         *
+         * @return viewport size in pixels
+         */
         public int viewport() {
             return mViewport;
         }
 
+        /**
+         * Returns the inter-tile spacing along the scroll axis.
+         *
+         * @return spacing in pixels
+         */
         public int spacing() {
             return mManager.mSpacing;
         }
 
+        /**
+         * Returns the index of the group containing the current scroll offset.
+         *
+         * @return anchor group index
+         */
         public int anchor() {
             return mPixels.groupForPixel(mManager.mOffset);
         }
 
+        /**
+         * Returns the anchor group's start position relative to the viewport leading edge.
+         *
+         * @return signed offset in pixels
+         */
         public long anchorStart() {
             return mPixels.start(anchor()) - mManager.mOffset;
         }
 
+        /**
+         * Returns the cumulative start coordinate of the given group.
+         *
+         * @param group group index
+         * @return group start coordinate in pixels
+         */
         public long start(final int group) {
             return mPixels.start(group);
         }
 
+        /**
+         * Returns the stable adapter ID of the first item in the given group.
+         *
+         * @param group group index
+         * @return stable item ID
+         */
         public long key(final int group) {
             if (!mAdapter.hasStableIds())
                 throw new IllegalStateException(
@@ -139,6 +176,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     /**
      * Returns geometry only for the current host after RecyclerView commits its adapter updates.
+     *
+     * @param host attached RecyclerView hosting this layout manager
+     * @return committed scene geometry snapshot, or {@code null} when layout is not committed
      */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public CommittedScenes committedScenes(final RecyclerView host) {
@@ -157,7 +197,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return mCommittedScenes;
     }
 
-    /** Copies the supplied groups and repeats them in order until the adapter ends. */
+    /**
+     * Copies the supplied groups and repeats them in order until the adapter ends.
+     *
+     * @param orientation {@link RecyclerView#HORIZONTAL} or {@link RecyclerView#VERTICAL}
+     * @param spacing nonnegative pixel spacing between tiles
+     * @param ratio positive finite height-to-width ratio of one pattern unit
+     * @param groups non-empty list of pattern group definitions
+     */
     public PatternLayoutManager(
             final int orientation,
             final int spacing,
@@ -193,6 +240,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
      * increasing nonnegative positions, or no positions to restore one continuous pattern.
      * Positions beyond the current data become active as the adapter grows. Publish the new starts
      * with the adapter's data before notifying RecyclerView of an edit.
+     *
+     * @param starts increasing nonnegative adapter positions where a chapter restarts
      */
     public void setPatternChapterStarts(final int... starts) {
         final int[] snapshot = PatternChapterIndex.copyStarts(starts);
@@ -208,6 +257,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
      * Selects a layout for each immediate ConcatAdapter child, or for the single adapter of a
      * regular RecyclerView. A null descriptor uses the constructor's groups. Call again to refresh
      * the lookup, or pass null to restore the configured chapter starts.
+     *
+     * @param lookup section layout provider, or {@code null} to restore chapter starts
      */
     public void setSectionLayoutLookup(
             final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup) {
@@ -227,6 +278,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     /**
      * Follows Android layout direction for horizontal patterns; changing direction keeps the
      * logical anchor.
+     *
+     * @param enabled {@code true} to mirror horizontal progression in RTL layouts
      */
     public void setUseLogicalDirection(final boolean enabled) {
         if (mVertical || mUseLogicalDirection == enabled) return;
@@ -238,6 +291,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     /**
      * Aligns the actual keyboard-focused descendant on the padded scroll axis. Null clears the
      * line.
+     *
+     * @param alignment reading-line alignment for focused descendants, or {@code null} to disable
      */
     public void setFocusAlignment(final SnapAlignment alignment) {
         cancelFocusAlignment();
@@ -294,14 +349,22 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
     }
 
-    /** Places increasing adapter positions toward the physical top or left. */
+    /**
+     * Places increasing adapter positions toward the physical top or left.
+     *
+     * @param reverse {@code true} to lay out items in reverse physical order
+     */
     public void setReverseLayout(final boolean reverse) {
         if (mRequestedReverse == reverse) return;
         mRequestedReverse = reverse;
         resetOrder();
     }
 
-    /** Starts at the last group and aligns short content to the end of the layout. */
+    /**
+     * Starts at the last group and aligns short content to the end of the layout.
+     *
+     * @param enabled {@code true} to anchor content at the end of the viewport
+     */
     public void setStackFromEnd(final boolean enabled) {
         if (mStackFromEnd == enabled) return;
         mStackFromEnd = enabled;
@@ -975,7 +1038,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         requestPosition(position, null);
     }
 
-    /** Places a tile at a signed pixel distance from the padded leading edge on the next layout. */
+    /**
+     * Places a tile at a signed pixel distance from the padded leading edge on the next layout.
+     *
+     * @param position target adapter position
+     * @param edgeFromPadding signed offset in pixels from the padded leading edge
+     */
     public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
         mChapterAccessibility.clear();
         requestPosition(position, edgeFromPadding);
@@ -996,6 +1064,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     /**
      * Exact pixel offset of the finite pattern, or UNKNOWN_SCROLL_OFFSET before a committed layout.
+     *
+     * @return signed scroll offset in pixels, or {@link
+     *     mobi.parchment.widget.adapterview.AbstractAdapterView#UNKNOWN_SCROLL_OFFSET}
      */
     public long getScrollOffsetPixels() {
         final RecyclerView host = mHost.get();
@@ -1064,12 +1135,22 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return mViewportState;
     }
 
+    /**
+     * Registers a listener notified when the committed viewport snapshot changes.
+     *
+     * @param listener viewport observer to add
+     */
     public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (listener == null) return;
         if (mViewportObservers == null) mViewportObservers = new ViewportObservers(this);
         mViewportObservers.add(mHost.get(), listener);
     }
 
+    /**
+     * Unregisters a previously added viewport observer.
+     *
+     * @param listener viewport observer to remove
+     */
     public void removeOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (mViewportObservers != null) mViewportObservers.remove(listener);
     }
@@ -1112,6 +1193,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     /**
      * Animates to a tile and reports the terminal outcome of that accepted request on the main
      * looper.
+     *
+     * @param position target adapter position
+     * @param completion optional callback invoked with the terminal scroll outcome
+     * @return {@code true} if the scroll request was accepted
      */
     public boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
         final RecyclerView host = mHost.get();

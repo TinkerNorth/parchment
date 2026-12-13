@@ -62,6 +62,7 @@ public final class CheckedItemsState extends View.BaseSavedState {
         return parcel.readParcelable(loader);
     }
 
+    /** Parcel creator for restoring saved checked-item state. */
     public static final Parcelable.ClassLoaderCreator<CheckedItemsState> CREATOR =
             new StateCreator();
 

@@ -16,12 +16,21 @@ import mobi.parchment.widget.adapterview.MediaTarget;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
+/** Layout manager for linear vertical or horizontal {@link ListView} collections. */
 public class ListLayoutManager extends LayoutManager<View> {
 
     private static final int ONE_VIEW = 1;
     private long mItemStep;
     private ItemExtentIndex mExtents;
 
+    /**
+     * Creates a linear list layout manager.
+     *
+     * @param viewGroup host collection view
+     * @param onSelectedListener callback notified when the selected position changes
+     * @param adapterViewManager view binding and recycling coordinator
+     * @param attributes layout configuration attributes
+     */
     public ListLayoutManager(
             final ViewGroup viewGroup,
             final OnSelectedListener onSelectedListener,

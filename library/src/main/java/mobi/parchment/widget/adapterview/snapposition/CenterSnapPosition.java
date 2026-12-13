@@ -9,7 +9,15 @@ import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.Move;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 
+/**
+ * Snaps cells to the center of the padded viewport.
+ *
+ * @param <Cell> layout cell type managed by the host
+ */
 public class CenterSnapPosition<Cell> implements SnapPositionInterface<Cell> {
+
+    /** Creates a center-aligning snap strategy. */
+    public CenterSnapPosition() {}
 
     @Override
     public int getDrawLimitMoveForwardOverDrawAdjust(

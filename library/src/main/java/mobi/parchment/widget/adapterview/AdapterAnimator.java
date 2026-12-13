@@ -12,15 +12,24 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.Adapter;
 
+/** State machine driving touch drags, flings, snapping, and programmatic position seeks. */
 public class AdapterAnimator implements OnGestureListener, AnimationStoppedListener {
 
+    /** Internal motion phase of an {@link AdapterAnimator}. */
     public static enum State {
+        /** User is actively dragging the collection. */
         scrolling(true),
+        /** Programmatic distance animation is running. */
         animatingTo(false),
+        /** Programmatic jump landing animation is running. */
         jumpingTo(false),
+        /** Post-release fling deceleration is running. */
         flinging(true),
+        /** Resting snap correction is running. */
         snapingTo(true),
+        /** Multi-frame programmatic seek toward an off-screen position is running. */
         seekingTo(false),
+        /** Collection is stationary. */
         notMoving(true);
 
         private final boolean mIsAGesture;
@@ -29,6 +38,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             mIsAGesture = isAGesture;
         }
 
+        /**
+         * Returns whether this state represents user-driven gesture motion.
+         *
+         * @return {@code true} for gesture states, {@code false} for programmatic seeks
+         */
         public boolean isAGesture() {
             return mIsAGesture;
         }
@@ -60,6 +74,17 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     private boolean mComputedOffsetReady;
 
+    /**
+     * Creates a scroll animator controller for a Parchment collection.
+     *
+     * @param view host collection view
+     * @param frameScheduler animation frame scheduler
+     * @param isViewPager {@code true} for pager fling mode
+     * @param isVerticalScroll {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param layoutManagerBridge bridge to layout queries and snap distances
+     * @param viewConfiguration system view configuration supplying touch slop
+     * @param scrollListenerDispatcher scroll event dispatcher
+     */
     public AdapterAnimator(
             final ViewGroup view,
             final AnimationFrameScheduler frameScheduler,
@@ -176,6 +201,13 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         setState(State.notMoving);
     }
 
+    /**
+     * Handles a single tap on a specific child view, snapping to it when snap mode is active.
+     *
+     * @param motionEvent tap up motion event
+     * @param view tapped child view
+     * @return {@code true} if the tap was consumed
+     */
     public boolean onSingleTapUp(final MotionEvent motionEvent, final View view) {
         cancelItemSeek();
         if (mLayoutManagerBridge == null) return onSingleTapUp(motionEvent);
@@ -199,6 +231,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return false;
     }
 
+    /** Completes a touch drag when the pointer lifts, transitioning to rest or snap. */
     public void onUp() {
         mTouchSlopExceeded = false;
         if (getState() == State.scrolling) {
@@ -215,6 +248,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
                 : mLayoutManagerBridge.clampToAdapter(mItemTarget);
     }
 
+    /**
+     * Returns the current internal animator motion state.
+     *
+     * @return current animator state
+     */
     public State getState() {
         return mState;
     }
@@ -263,6 +301,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return Animation.NO_SEEK_TARGET;
     }
 
+    /** Requests a frame callback if any scroll listener has not yet seen the current state. */
     public void requestFrameForUndispatchedScrollState() {
         if (mIsInsideAFrame) return;
 
@@ -271,6 +310,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mFrameScheduler.requestAnimationFrame();
     }
 
+    /** Advances the active scroller and records the per-frame displacement for layout. */
     public void computeScrollOffset() {
         mIsInsideAFrame = true;
         mComputedOffsetReady = false;
@@ -313,6 +353,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return step;
     }
 
+    /** Finalizes frame motion state after layout completes, advancing or settling active seeks. */
     public void onFrameLaidOut() {
         if (mPositionChanged) {
             mPositionChanged = false;
@@ -389,6 +430,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         setState(State.notMoving);
     }
 
+    /**
+     * Returns the {@link Animation} object carrying the displacement for the current layout frame.
+     *
+     * @return current animation frame descriptor
+     */
     public Animation getAnimation() {
         switch (mState) {
             case scrolling:
@@ -409,6 +455,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
     }
 
+    /**
+     * Begins an animated scroll toward {@code position}.
+     *
+     * @param position target adapter position
+     */
     public void smoothScrollToPosition(final int position) {
         smoothScrollToPosition(position, null);
     }
@@ -611,7 +662,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mFrameScheduler.requestAnimationFrame();
     }
 
-    // Is this used at all?
+    /**
+     * Starts an animated snap translation across {@code animate} pixels.
+     *
+     * @param animate signed translation in pixels
+     */
     public void setAnimateToDistance(final int animate) {
         setState(State.animatingTo);
         mScrollAnimator.snapTo(animate);
@@ -650,6 +705,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return mAnimation;
     }
 
+    /**
+     * Returns the host collection view group.
+     *
+     * @return host view group
+     */
     protected ViewGroup getViewGroup() {
         return mViewGroup;
     }
@@ -664,6 +724,13 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return mState == State.scrolling;
     }
 
+    /**
+     * Returns the unsigned horizontal distance between two motion events.
+     *
+     * @param e1 first motion event, or {@code null}
+     * @param e2 second motion event, or {@code null}
+     * @return horizontal distance in pixels, or {@code 0} if either event is {@code null}
+     */
     public static float getXTouchSlop(final MotionEvent e1, final MotionEvent e2) {
         if (e1 == null || e2 == null) {
             return 0;
@@ -671,6 +738,13 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return Math.abs(e1.getX() - e2.getX());
     }
 
+    /**
+     * Returns the unsigned vertical distance between two motion events.
+     *
+     * @param e1 first motion event, or {@code null}
+     * @param e2 second motion event, or {@code null}
+     * @return vertical distance in pixels, or {@code 0} if either event is {@code null}
+     */
     public static float getYTouchSlop(final MotionEvent e1, final MotionEvent e2) {
         if (e1 == null || e2 == null) {
             return 0;
