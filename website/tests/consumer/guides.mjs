@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+import { pages } from "../../src/lib/content.mjs";
+import {
+    artifactGroup,
+    bridgeArtifactId,
+    coreArtifactId,
+    localVersion,
+    nextRef,
+    repo,
+    stable,
+} from "../../src/lib/paths.mjs";
+
+const VALID_KINDS = new Set(["example", "fragment", "command", "declaration"]);
+const ANDROID_NS = 'xmlns:android="http://schemas.android.com/apk/res/android"';
+
+const example = (id, language) => ({ id, language, kind: "example" });
+const fragment = (id, language = "java") => ({ id, language, kind: "fragment" });
+const command = (id) => ({ id, language: "sh", kind: "command" });
+const declaration = (id) => ({ id, language: "kotlin", kind: "declaration" });
+const xml = (id) => example(id, "xml");
+
+const common = {
+    "paired-parallax": [xml("pair"), fragment("presentation"), fragment("scene_map")],
+    xml: [xml("horizontal")],
+    sizing: [fragment("sizing", "xml")],
+    dividers: [xml("divider")],
+    java: [fragment("list"), fragment("tiles")],
+    "scroll-listener": [fragment("listener")],
+    "serving-sample-artwork-over-usb": [command("server"), command("usb")],
+};
+
+const sections = [fragment("sections"), fragment("isolated")];
+const snap = fragment("snap", "xml");
+const paging = fragment("paging", "xml");
+
+const cases = {
+    stable: {
+        ...common,
+        start: [
+            declaration("repositories"),
+            declaration("core"),
+            xml("coast"),
+            example("kotlin_activity", "kotlin"),
+            example("java_activity", "java"),
+        ],
+        grid: [
+            xml("place"),
+            xml("coast_grid"),
+            fragment("fixed_kotlin", "kotlin"),
+            fragment("fixed_java"),
+            xml("coast_pattern"),
+            fragment("pattern_kotlin", "kotlin"),
+            fragment("pattern_java"),
+        ],
+        bridge: [
+            declaration("bridge"),
+            xml("gallery"),
+            example("kotlin_setup", "kotlin"),
+            example("java_setup", "java"),
+        ],
+        adapters: [
+            fragment("tasks", "kotlin"),
+            fragment("editable", "kotlin"),
+            fragment("snapshot", "kotlin"),
+        ],
+        "scrolling-programmatically": [fragment("smooth")],
+        snapping: [snap],
+        paging: [paging],
+        "update-data": sections,
+    },
+    next: {
+        ...common,
+        start: [
+            command("checkout"),
+            command("stage"),
+            declaration("repositories"),
+            declaration("core"),
+        ],
+        adaptive: [xml("adaptive")],
+        grid: [
+            xml("place"),
+            xml("coast_grid"),
+            example("next_grid_kotlin", "kotlin"),
+            example("next_grid_java", "java"),
+            xml("coast_pattern"),
+            example("next_pattern_kotlin", "kotlin"),
+            example("next_pattern_java", "java"),
+        ],
+        "androidx-foreground": [fragment("recycler_pair")],
+        "restarting-a-mosaic-at-chapter-boundaries": [fragment("chapters")],
+        "masonry-photo-grids": [xml("masonry"), fragment("ratio")],
+        "justified-photo-rows": [xml("justified")],
+        "masked-photo-carousels": [xml("carousel")],
+        "different-layouts-in-one-collection": [fragment("layouts")],
+        "pin-a-section-heading": [fragment("pin")],
+        "give-a-chapter-a-header-footer-and-background": [fragment("decoration")],
+        "remember-an-independently-scrolling-shelf": [
+            fragment("bind_shelf"),
+            fragment("restore_shelf"),
+        ],
+        "scrolling-programmatically": [fragment("reveal")],
+        "pixel-movement-and-exact-offsets": [fragment("smooth")],
+        "scrub-to-a-named-chapter": [fragment("scrub")],
+        "seeking-an-item-by-id": [fragment("seek")],
+        snapping: [fragment("alignment"), fragment("circular", "xml"), snap],
+        "paging-through-adapter-cells": [paging],
+        "loading-an-empty-result-and-retry": [fragment("drag")],
+        "update-data": [fragment("tail"), ...sections],
+        "xml-attributes": [xml("threshold"), fragment("spans")],
+        bridge: [fragment("manager"), fragment("placeholder")],
+        compose: [fragment("composable", "kotlin"), command("compose_test")],
+        testing: [declaration("espresso"), fragment("native_action"), fragment("pattern_action")],
+    },
+};
+
+export const meta = {
+    repo,
+    artifacts: {
+        group: artifactGroup,
+        core: coreArtifactId,
+        bridge: bridgeArtifactId,
+    },
+    stable: { ref: stable, version: stable },
+    next: { ref: nextRef, version: localVersion },
+};
+
+function checkKindInvariants(id, path, index, kind, block) {
+    if (!VALID_KINDS.has(kind)) {
+        throw Error("Unknown kind " + kind + " for " + id + " at /" + path);
+    }
+    if (kind === "command" && block.language !== "sh") {
+        throw Error("Command block " + id + " at /" + path + " must use sh");
+    }
+    if (kind === "declaration" && block.language !== "kotlin") {
+        throw Error("Declaration block " + id + " at /" + path + " must use kotlin");
+    }
+    if (block.language === "xml") {
+        const hasAndroidNs = block.source.includes(ANDROID_NS);
+        if (kind === "example" && !hasAndroidNs) {
+            throw Error(
+                "XML example " +
+                    id +
+                    " at /" +
+                    path +
+                    " block " +
+                    (index + 1) +
+                    " must declare xmlns:android",
+            );
+        }
+        if (kind === "fragment" && hasAndroidNs) {
+            throw Error(
+                "XML fragment " +
+                    id +
+                    " at /" +
+                    path +
+                    " block " +
+                    (index + 1) +
+                    " is standalone and must be kind example",
+            );
+        }
+    }
+}
+
+export function classify(guidePages) {
+    const inventory = { stable: {}, next: {} };
+    for (const [track, routes] of Object.entries(cases)) {
+        const pending = new Set(Object.keys(routes));
+        for (const page of guidePages.filter((page) => page.next === (track === "next"))) {
+            const fixtures = routes[page.id] ?? [];
+            if (page.snippets.length !== fixtures.length) {
+                throw Error(
+                    "Update example coverage for /" +
+                        page.path +
+                        " (expected " +
+                        fixtures.length +
+                        ", found " +
+                        page.snippets.length +
+                        ")",
+                );
+            }
+            pending.delete(page.id);
+            fixtures.forEach(({ id, language, kind }, index) => {
+                const block = page.snippets[index];
+                if (
+                    block.language !== language ||
+                    !block.source ||
+                    Object.hasOwn(inventory[track], id)
+                ) {
+                    throw Error("Check " + id + " at /" + page.path + " block " + (index + 1));
+                }
+                checkKindInvariants(id, page.path, index, kind, block);
+                inventory[track][id] = { path: page.path, kind, ...block };
+            });
+        }
+        if (pending.size) {
+            throw Error("Missing guides in " + track + " · " + [...pending].join(", "));
+        }
+    }
+    return inventory;
+}
+
+export const guides = pages.filter((page) => page.kind === "guides" && page.id);
+if (import.meta.main) {
+    process.stdout.write(JSON.stringify({ meta, ...classify(guides) }));
+}

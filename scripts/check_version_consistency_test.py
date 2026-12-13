@@ -340,7 +340,7 @@ class DocumentationVersionTest(unittest.TestCase):
     def test_check_website_verifies_git_tag_when_present_in_checkout(self):
         env = {
             **os.environ,
-            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_AUTHOR_NAME": "Test",
             "GIT_AUTHOR_EMAIL": "test@example.com",
             "GIT_COMMITTER_NAME": "Test",

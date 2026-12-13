@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import android.app.Activity;
+import android.view.View;
+import android.widget.Adapter;
+import androidx.paging.PagingDataAdapter;
+import androidx.recyclerview.widget.DiffUtil;
+import mobi.parchment.widget.adapterview.ParallaxOptions;
+import mobi.parchment.widget.adapterview.ParallaxSceneMap;
+import mobi.parchment.widget.adapterview.RecyclerParallaxView;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+{{manager_imports}}
+
+public final class BridgeFragments extends Activity {
+    public static void configure(
+            final RecyclerView recyclerView, final RecyclerView.Adapter<?> adapter) {
+        {{manager_body}}
+    }
+
+    public RecyclerParallaxView pair(
+            final RecyclerView foreground,
+            final PatternLayoutManager patternLayoutManager,
+            final RecyclerView.Adapter<?> notes,
+            final GridPatternView<Adapter> background,
+            final Adapter prints,
+            final long[] noteIds,
+            final long[] matchingPrintIds) {
+        final RecyclerParallaxView root = new RecyclerParallaxView(this);
+        root.setId(R.id.recycler_gallery);
+        setContentView(root);
+        {{recycler_pair}}
+        return stage;
+    }
+
+    static final class Print {}
+
+    abstract static class PrintHolder extends RecyclerView.ViewHolder {
+        PrintHolder(final View item) {
+            super(item);
+        }
+
+        abstract void showPlaceholder();
+
+        abstract void showPrint(Print print);
+    }
+
+    abstract static class Prints extends PagingDataAdapter<Print, PrintHolder> {
+        Prints(final DiffUtil.ItemCallback<Print> diff) {
+            super(diff);
+        }
+
+        {{placeholder}}
+    }
+}

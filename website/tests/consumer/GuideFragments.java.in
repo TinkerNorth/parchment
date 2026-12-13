@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import android.app.Activity;
+import android.view.View;
+import android.widget.Adapter;
+import android.widget.BaseAdapter;
+import java.util.ArrayList;
+import java.util.List;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
+import mobi.parchment.widget.adapterview.OnScrollListener;
+import mobi.parchment.widget.adapterview.ParallaxOptions;
+import mobi.parchment.widget.adapterview.ParallaxSceneMap;
+import mobi.parchment.widget.adapterview.ParallaxView;
+import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.SectionAdapter;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+public final class GuideFragments extends Activity {
+    public ParallaxView pairPresentation() {
+        setContentView(R.layout.pair);
+        {{presentation}}
+        return gallery;
+    }
+
+    public ParallaxView pairSceneMap() {
+        setContentView(R.layout.pair);
+        final ParallaxView gallery = findViewById(R.id.gallery);
+        {{scene_map}}
+        return gallery;
+    }
+
+    {{listener_type}}
+
+    public ListView<BaseAdapter> scroll(final BaseAdapter adapter, final View header) {
+        setContentView(R.layout.horizontal);
+        {{list}}
+        {{listener_bind}}
+        return listView;
+    }
+
+    public void smooth(final ListView<BaseAdapter> listView) {
+        {{smooth}}
+    }
+
+    public GridPatternView<BaseAdapter> tiles(final BaseAdapter adapter) {
+        final GridPatternView<BaseAdapter> host = new GridPatternView<>(this);
+        host.setId(R.id.parchment_view);
+        setContentView(host);
+        {{tiles}}
+        return view;
+    }
+
+    public void feed(
+            final ListView<Adapter> listView, final Adapter header, final Adapter body) {
+        {{sections}}
+    }
+
+    public SectionAdapter isolated(
+            final Adapter header, final Adapter body, final int types) {
+        {{isolated}}
+        return feed;
+    }
+}

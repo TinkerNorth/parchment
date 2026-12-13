@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tutorial } from "../../scripts/tutorial.mjs";
@@ -32,7 +35,7 @@ function main() {
     const source = join(directory, "source");
     const archive = join(directory, "source.tar");
     const repository = join(directory, "dev-maven");
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" };
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: devNull };
     const run = (cwd, command, ...args) =>
         execFileSync(command, args, { cwd, env, stdio: "inherit" });
 

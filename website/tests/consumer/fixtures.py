@@ -1,0 +1,525 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+"""Wrap guide fragments in the smallest Android context needed to compile and run them."""
+
+import functools
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+from textwrap import indent
+import xml.etree.ElementTree as ET
+
+HERE = Path(__file__).resolve().parent
+SITE = HERE.parents[1]
+ROOT = SITE.parent
+TUTORIALS = SITE / "scripts/tutorial.mjs"
+VALID_KINDS = frozenset({"example", "fragment", "command", "declaration"})
+ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
+DEV_MAVEN_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
+
+
+def git_env():
+    env = os.environ.copy()
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    return env
+
+
+def put(file, content):
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(content.rstrip() + "\n", encoding="utf-8")
+
+
+def git_show(ref, path):
+    return subprocess.check_output(
+        ["git", "show", f"{ref}:{path}"],
+        cwd=ROOT,
+        env=git_env(),
+        encoding="utf-8",
+    )
+
+
+def git_object_type(spec):
+    result = subprocess.run(
+        ["git", "cat-file", "-t", spec],
+        cwd=ROOT,
+        env=git_env(),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def require_git_object(spec, expected_type, context):
+    actual = git_object_type(spec)
+    if actual != expected_type:
+        raise ValueError(
+            f"{context}: expected git {expected_type} at {spec!r}, found {actual!r}"
+        )
+
+
+class Cases:
+    def __init__(self, blocks):
+        for key, entry in blocks.items():
+            kind = entry.get("kind")
+            if kind not in VALID_KINDS:
+                raise ValueError(f"Unknown block kind {kind!r} for {key!r}")
+            if not entry.get("language"):
+                raise ValueError(f"Missing language for {key!r}")
+            if not entry.get("source"):
+                raise ValueError(f"Empty source for {key!r}")
+        self.blocks = blocks
+        self.used = set()
+
+    def take(self, key, kind, language=None):
+        if key not in self.blocks:
+            raise KeyError(f"Unknown guide block {key!r}")
+        entry = self.blocks[key]
+        if entry["kind"] != kind:
+            raise ValueError(
+                f"Guide block {key!r} has kind {entry['kind']!r}, expected {kind!r}"
+            )
+        if language is not None and entry["language"] != language:
+            raise ValueError(
+                f"Guide block {key!r} has language {entry['language']!r}, expected {language!r}"
+            )
+        self.used.add(key)
+        return entry["source"]
+
+    def example(self, key, language=None):
+        return self.take(key, "example", language)
+
+    def fragment(self, key, language=None):
+        return self.take(key, "fragment", language)
+
+    def command(self, key, language="sh"):
+        return self.take(key, "command", language)
+
+    def declaration(self, key, language="kotlin"):
+        return self.take(key, "declaration", language)
+
+    def keys_of_kind(self, kind):
+        return sorted(key for key, entry in self.blocks.items() if entry["kind"] == kind)
+
+    def check(self):
+        unused = sorted(self.blocks.keys() - self.used)
+        if unused:
+            raise ValueError(f"Missing consumer fixtures for {unused}")
+        counts = {
+            kind: sum(1 for entry in self.blocks.values() if entry["kind"] == kind)
+            for kind in sorted(VALID_KINDS)
+        }
+        summary = ", ".join(f"{kind}={count}" for kind, count in counts.items() if count)
+        print(
+            f"Verified fixtures for all {len(self.blocks)} guide blocks ({summary})",
+            flush=True,
+        )
+
+
+def load_manifest():
+    return json.loads((SITE / "versions.json").read_text(encoding="utf-8"))
+
+
+def tutorial(track, page):
+    output = subprocess.check_output(
+        ["node", str(TUTORIALS), track, page],
+        cwd=ROOT,
+        env=git_env(),
+        encoding="utf-8",
+    )
+    if not output.strip():
+        raise ValueError(f"Empty tutorial output for {track}/{page}")
+    return output
+
+
+@functools.lru_cache(maxsize=1)
+def _guide_cases_json():
+    return subprocess.check_output(
+        ["node", str(HERE / "guides.mjs")],
+        cwd=SITE,
+        env=git_env(),
+        encoding="utf-8",
+    )
+
+
+def guide_cases():
+    payload = json.loads(_guide_cases_json())
+    return Cases(payload["stable"]), Cases(payload["next"]), payload["meta"]
+
+
+def preview_bridge_coordinate(preview_version, artifacts=None):
+    if artifacts is None:
+        artifacts = load_manifest()["artifacts"]
+    bridge_coord = f"{artifacts['group']}:{artifacts['bridge']}"
+    guide = tutorial("next", "start")
+    matches = sorted(
+        set(re.findall(rf"{re.escape(bridge_coord)}:([0-9A-Za-z._-]+)", guide))
+    )
+    if matches != [preview_version]:
+        raise ValueError(
+            f"Expected {bridge_coord}:{preview_version} in "
+            f"website/src/content/next/start.md, found {matches}"
+        )
+    return f"{bridge_coord}:{preview_version}"
+
+
+def _verify_gradle_command(key, tokens, ref):
+    project_dir = None
+    modules = []
+    properties = []
+    tasks = []
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "-p":
+            if index + 1 >= len(tokens):
+                raise ValueError(f"{key}: missing directory after -p")
+            project_dir = tokens[index + 1]
+            index += 2
+            continue
+        if token.startswith("-P"):
+            prop_name = token[2:].split("=", 1)[0]
+            properties.append(prop_name)
+        elif token.startswith(":"):
+            parts = token.split(":")
+            if len(parts) >= 3 and parts[1]:
+                modules.append(parts[1])
+                tasks.append(parts[-1])
+        elif not token.startswith("-"):
+            tasks.append(token)
+        index += 1
+
+    if project_dir is not None:
+        require_git_object(f"{ref}:{project_dir}", "tree", f"{key} (-p)")
+        require_git_object(f"{ref}:{project_dir}/build.gradle.kts", "blob", f"{key} (-p)")
+        require_git_object(f"{ref}:{project_dir}/settings.gradle.kts", "blob", f"{key} (-p)")
+        if "connectedDebugAndroidTest" in tasks:
+            require_git_object(f"{ref}:{project_dir}/src/androidTest", "tree", f"{key} (androidTest)")
+
+    for module in modules:
+        require_git_object(f"{ref}:{module}/build.gradle.kts", "blob", f"{key} (module :{module})")
+
+    for prop_name in properties:
+        if prop_name == "VERSION_NAME":
+            gradle_props = git_show(ref, "gradle.properties")
+            if not re.search(r"^VERSION_NAME=", gradle_props, re.M):
+                raise ValueError(f"{key}: VERSION_NAME missing from {ref}:gradle.properties")
+        else:
+            candidates = [f"{module}/build.gradle.kts" for module in modules] or ["build.gradle.kts"]
+            if not any(f'gradleProperty("{prop_name}")' in git_show(ref, path) for path in candidates):
+                raise ValueError(
+                    f"{key}: Gradle property {prop_name!r} not declared in {candidates} at {ref}"
+                )
+
+
+def _verify_adb_start(key, tokens, ref):
+    if "-n" not in tokens:
+        return
+    flag_index = tokens.index("-n")
+    if flag_index + 1 >= len(tokens):
+        raise ValueError(f"{key}: missing component after -n")
+    component = tokens[flag_index + 1]
+    if "/" not in component:
+        raise ValueError(f"{key}: invalid component {component!r}")
+    app_id, activity_name = component.split("/", 1)
+    if activity_name.startswith("."):
+        activity_class = app_id + activity_name
+    else:
+        activity_class = activity_name
+
+    sample_build = git_show(ref, "sample/build.gradle.kts")
+    if f'applicationId = "{app_id}"' not in sample_build:
+        raise ValueError(f"{key}: applicationId {app_id!r} not found in {ref}:sample/build.gradle.kts")
+
+    manifest_xml = git_show(ref, "sample/src/main/AndroidManifest.xml")
+    root = ET.fromstring(manifest_xml)
+    attr = f"{{{ANDROID_NS_URI}}}name"
+    declared = set()
+    for element in root.findall(".//activity"):
+        raw = element.attrib.get(attr, "")
+        declared.add(app_id + raw if raw.startswith(".") else raw)
+    if activity_class not in declared:
+        raise ValueError(
+            f"{key}: activity {activity_class!r} not declared in {ref}:sample/src/main/AndroidManifest.xml"
+        )
+
+    rel_base = "sample/src/main/java/" + activity_class.replace(".", "/")
+    if (
+        git_object_type(f"{ref}:{rel_base}.java") != "blob"
+        and git_object_type(f"{ref}:{rel_base}.kt") != "blob"
+    ):
+        raise ValueError(f"{key}: activity source {rel_base}.java/.kt missing at {ref}")
+
+
+def validate_shell_command(key, script, ref, expected_commands=None):
+    syntax = subprocess.run(["sh", "-n"], text=True, input=script, capture_output=True, check=False)
+    if syntax.returncode != 0:
+        raise ValueError(f"{key}: shell syntax check failed: {syntax.stderr.strip()}")
+    lines = [line for line in script.replace("\\\n", " ").splitlines() if line.strip()]
+    parsed = [shlex.split(line) for line in lines]
+    if expected_commands is not None:
+        if parsed != [shlex.split(command) for command in expected_commands]:
+            raise ValueError(f"Review the shell commands for {key}")
+
+    for tokens in parsed:
+        if not tokens:
+            continue
+        if "--directory" in tokens:
+            dir_index = tokens.index("--directory")
+            if dir_index + 1 >= len(tokens):
+                raise ValueError(f"{key}: missing directory after --directory")
+            directory = tokens[dir_index + 1]
+            require_git_object(f"{ref}:{directory}", "tree", f"{key} (--directory)")
+        if tokens[0] == "./gradlew":
+            _verify_gradle_command(key, tokens, ref)
+        elif tokens[:2] == ["adb", "install"]:
+            apk_path = tokens[-1]
+            module = apk_path.split("/", 1)[0]
+            require_git_object(f"{ref}:{module}/build.gradle.kts", "blob", f"{key} (adb install)")
+        elif tokens[:4] == ["adb", "shell", "am", "start"]:
+            _verify_adb_start(key, tokens, ref)
+        elif tokens[:3] == ["git", "fetch", "origin"] and len(tokens) >= 4:
+            commit = tokens[3]
+            if commit != ref:
+                raise ValueError(f"{key}: git fetch ref {commit!r} does not match {ref!r}")
+            require_git_object(commit, "commit", f"{key} (git fetch)")
+        elif tokens[:3] == ["git", "checkout", "--detach"] and len(tokens) >= 4:
+            commit = tokens[3]
+            if commit != ref:
+                raise ValueError(f"{key}: git checkout ref {commit!r} does not match {ref!r}")
+            require_git_object(commit, "commit", f"{key} (git checkout)")
+
+
+def shell_commands(blocks, preview, meta):
+    track = "next" if preview else "stable"
+    ref = meta[track]["ref"]
+    expected = {
+        "server": [
+            "python3 -m http.server 8734 --bind 127.0.0.1 --directory sample/src/main/res/drawable-nodpi",
+        ],
+        "usb": [
+            "export ANDROID_SERIAL=YOUR_DEVICE_SERIAL",
+            "adb reverse tcp:8734 tcp:8734",
+            "./gradlew -PparchmentUsbArtwork=true :sample:assembleDebug",
+            "adb install -r sample/build/outputs/apk/debug/sample-debug.apk",
+            "adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity",
+        ],
+    }
+    if preview:
+        version = meta["next"]["version"]
+        repo = meta["repo"]
+        expected.update(
+            {
+                "checkout": [
+                    f"git clone {repo}.git",
+                    "cd parchment",
+                    "git fetch origin " + ref,
+                    "git checkout --detach " + ref,
+                    "./gradlew :sample:installDebug",
+                ],
+                "stage": [
+                    f"./gradlew -PVERSION_NAME={version} -Dmaven.repo.local=$PWD/build/dev-maven "
+                    ":library:publishToMavenLocal :recyclerview:publishToMavenLocal",
+                ],
+                "compose_test": ["./gradlew -p examples/compose connectedDebugAndroidTest"],
+            }
+        )
+    declared_commands = blocks.keys_of_kind("command")
+    if sorted(expected.keys()) != declared_commands:
+        raise ValueError(
+            f"Shell command mismatch: expected {sorted(expected.keys())}, classified {declared_commands}"
+        )
+    for key, commands in expected.items():
+        script = blocks.command(key)
+        validate_shell_command(key, script, ref, commands)
+
+
+def fill_template(name, blocks, boundaries):
+    fragments = {}
+    for key, (first, second, split_at) in boundaries.items():
+        source = blocks.fragment(key, "java")
+        boundary = source.index(split_at)
+        fragments[first] = source[:boundary].rstrip()
+        fragments[second] = source[boundary:]
+
+    def expand(match):
+        spaces, key = match.groups()
+        body = fragments[key] if key in fragments else blocks.fragment(key, "java")
+        return indent(body, spaces)
+
+    template = (HERE / (name + ".java.in")).read_text(encoding="utf-8")
+    rendered = re.sub(r"^( *)\{\{(\w+)}}$", expand, template, flags=re.MULTILINE)
+    leftover = re.findall(r"\{\{\w+}}", rendered)
+    if leftover:
+        raise ValueError(f"Unfilled template placeholders in {name}.java.in: {leftover}")
+    return rendered
+
+
+def layouts(main, blocks, preview):
+    standalone = ["pair", "horizontal", "divider"]
+    if preview:
+        standalone.extend(["adaptive", "threshold", "masonry", "justified", "carousel"])
+    for key in standalone:
+        put(main / f"res/layout/{key}.xml", blocks.example(key, "xml"))
+    contextual = ["sizing", "snap", "paging"] + (["circular"] if preview else [])
+    for key in contextual:
+        children = blocks.fragment(key, "xml")
+        if key == "circular":
+            children = f"""<mobi.parchment.widget.adapterview.listview.ListView
+                android:layout_width="match_parent" android:layout_height="match_parent"
+                {children} />"""
+        put(
+            main / f"res/layout/{key}.xml",
+            f"""<FrameLayout
+            xmlns:android="http://schemas.android.com/apk/res/android"
+            xmlns:parchment="http://schemas.android.com/apk/res-auto"
+            android:layout_width="match_parent" android:layout_height="match_parent">
+            {children}
+        </FrameLayout>""",
+        )
+    put(
+        main / "res/values/context.xml",
+        """<resources>
+        <item type="id" name="parchment_view"/>
+        <item type="id" name="grip"/>
+        <dimen name="gallery_title_height">48dp</dimen>
+        <dimen name="follow_distance">16dp</dimen>
+    </resources>""",
+    )
+
+
+def android_tests(bridge, blocks, preview_ref):
+    test = bridge / "src/androidTest/java"
+    for filename in ("ParchmentActions.java", "PatternActions.java"):
+        path = "mobi/parchment/testing/" + filename
+        put(test / path, git_show(preview_ref, "library/src/androidTest/java/" + path))
+    imports, body = blocks.fragment("native_action", "java").split("\n\n// Inside the test,", 1)
+    pattern_body = blocks.fragment("pattern_action", "java")
+    put(
+        test / "com/example/coast/Actions.java",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import mobi.parchment.testing.PatternActions;
+{imports}
+
+final class Actions {{
+    void testAfterLaunch() {{
+        // Inside the test,{body}
+        {pattern_body}
+    }}
+}}""",
+    )
+
+
+def compose(root, blocks, preview_ref):
+    module = root / "compose"
+    source = "examples/compose/"
+    share = "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
+    put(root / "gradle/compose.versions.toml", git_show(preview_ref, source + "gradle/libs.versions.toml"))
+    layout = "src/main/res/layout/compose_shelf.xml"
+    for path in (share, layout):
+        put(module / path, git_show(preview_ref, source + path))
+    put(module / "src/main/AndroidManifest.xml", "<manifest/>")
+    put(
+        module / "src/main/java/mobi/parchment/compose/PrintShelf.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose
+
+import android.widget.Adapter
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+
+{blocks.fragment("composable", "kotlin")}""",
+    )
+    put(
+        module / "build.gradle.kts",
+        f"""plugins {{
+    alias(libs.plugins.android.library)
+    alias(ui.plugins.compose.compiler)
+}}
+android {{
+    namespace = "mobi.parchment.compose"
+    compileSdk {{ version = release(37) {{ minorApiLevel = 1 }} }}
+    defaultConfig {{ minSdk = 24 }}
+    buildFeatures {{ compose = true }}
+    compileOptions {{
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }}
+}}
+kotlin {{
+    compilerOptions {{
+        allWarningsAsErrors.set(true)
+    }}
+}}
+{blocks.declaration("core")}
+dependencies {{
+    implementation(platform(ui.compose.bom))
+    implementation(ui.compose.ui)
+    implementation(ui.compose.saveable)
+}}""",
+    )
+
+
+def fragments(root, blocks, preview, meta):
+    shell_commands(blocks, preview, meta)
+    main = root / "app/src/main"
+    app = main / "java/com/example/coast"
+    layouts(main, blocks, preview)
+    put(
+        app / "GuideFragments.java",
+        fill_template(
+            "GuideFragments",
+            blocks,
+            {"listener": ("listener_type", "listener_bind", "listView.setOnScrollListener(")},
+        ),
+    )
+    if preview:
+        preview_ref = meta["next"]["ref"]
+        put(
+            app / "PreviewFragments.java",
+            fill_template(
+                "PreviewFragments",
+                blocks,
+                {
+                    "layouts": ("layouts_type", "layouts_bind", "gallery.setSectionLayoutLookup("),
+                    "scrub": ("scrub_type", "scrub_bind", "scrubber.setOnSectionScrubListener("),
+                    "tail": ("tail_follow", "tail_clear", "// When the reader turns off following:"),
+                },
+            ),
+        )
+        bridge = root / "bridge"
+        put(
+            bridge / "src/main/res/values/ids.xml",
+            """<resources>
+            <item type="id" name="recycler_gallery"/>
+            <item type="id" name="prints"/>
+        </resources>""",
+        )
+        put(
+            bridge / "src/main/java/com/example/coast/BridgeFragments.java",
+            fill_template(
+                "BridgeFragments",
+                blocks,
+                {
+                    "manager": (
+                        "manager_imports",
+                        "manager_body",
+                        "GridPatternGroupDefinition group =",
+                    ),
+                },
+            ),
+        )
+        android_tests(bridge, blocks, preview_ref)
+        compose(root, blocks, preview_ref)

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import MarkdownIt from "markdown-it";
+import versions from "../versions.json" with { type: "json" };
+import { classify, guides, meta } from "./consumer/guides.mjs";
+
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+
+function htmlFilesUnder(prefix) {
+    const dir = join(dist, prefix);
+    return readdirSync(dir, { recursive: true })
+        .filter((name) => name.endsWith(".html") && statSync(join(dir, name)).isFile())
+        .map((name) => prefix + "/" + name.split(sep).join("/"))
+        .sort();
+}
+
+test("consumer inputs are the exact blocks on every rendered guide", () => {
+    const inventory = classify(guides);
+    const { escapeHtml } = new MarkdownIt().utils;
+    assert.equal(Object.keys(inventory.stable).length, 35);
+    assert.equal(Object.keys(inventory.next).length, 55);
+
+    const diskGuideHtml = [...htmlFilesUnder("guides"), ...htmlFilesUnder("next/guides")].sort();
+    const expectedGuideHtml = [
+        "guides/index.html",
+        "next/guides/index.html",
+        ...guides.map(({ path }) => path + "index.html"),
+    ].sort();
+    assert.deepEqual(diskGuideHtml, expectedGuideHtml);
+
+    for (const indexFile of ["guides/index.html", "next/guides/index.html"]) {
+        const html = readFileSync(join(dist, indexFile), "utf8");
+        assert.equal((html.match(/<pre\b/g) || []).length, 0, indexFile);
+    }
+
+    for (const { path, next } of guides) {
+        const page = readFileSync(join(dist, path, "index.html"), "utf8");
+        const rendered = [...page.matchAll(/<pre\b[^>]*><code>([\s\S]*?)<\/code><\/pre>/g)].map(
+            (match) => match[1],
+        );
+        const expected = Object.values(inventory[next ? "next" : "stable"])
+            .filter((entry) => entry.path === path)
+            .map((entry) => escapeHtml(entry.source));
+        assert.equal(rendered.length, (page.match(/<pre\b/g) || []).length, path);
+        assert.deepEqual(rendered, expected, path);
+    }
+});
+
+test("new, missing, relabeled, and misclassified snippets fail classification", () => {
+    const start = guides.find((page) => page.path === "guides/start/");
+    const replaceStart = (snippets) =>
+        classify(guides.map((page) => (page === start ? { ...start, snippets } : page)));
+    assert.throws(() => replaceStart([...start.snippets, start.snippets[0]]), /coverage/);
+    assert.throws(() => replaceStart(start.snippets.slice(1)), /coverage/);
+    assert.throws(
+        () => replaceStart([{ language: "sh", source: "true" }, ...start.snippets.slice(1)]),
+        /repositories/,
+    );
+
+    const sizing = guides.find((page) => page.path === "guides/sizing/");
+    assert.throws(
+        () =>
+            classify(
+                guides.map((page) =>
+                    page === sizing
+                        ? {
+                              ...sizing,
+                              snippets: [
+                                  {
+                                      language: "xml",
+                                      source: '<View xmlns:android="http://schemas.android.com/apk/res/android" />',
+                                  },
+                              ],
+                          }
+                        : page,
+                ),
+            ),
+        /must be kind example/,
+    );
+
+    const xmlGuide = guides.find((page) => page.path === "guides/xml/");
+    assert.throws(
+        () =>
+            classify(
+                guides.map((page) =>
+                    page === xmlGuide
+                        ? {
+                              ...xmlGuide,
+                              snippets: [{ language: "xml", source: "<View />" }],
+                          }
+                        : page,
+                ),
+            ),
+        /must declare xmlns:android/,
+    );
+});
+
+test("preview inventory classifies Next grid examples, adaptive XML, commands, and declarations", () => {
+    const { stable, next } = classify(guides);
+    assert.equal(stable.adaptive, undefined);
+    assert.equal(stable.repositories.kind, "declaration");
+    assert.equal(stable.core.kind, "declaration");
+    assert.equal(stable.bridge.kind, "declaration");
+    assert.equal(stable.fixed_kotlin.kind, "fragment");
+    assert.equal(stable.kotlin_activity.kind, "example");
+
+    assert.equal(next.adaptive.kind, "example");
+    assert.match(next.adaptive.source, /parchment_minLaneSize="120dp"/);
+    assert.equal(next.adaptive.source, next.threshold.source);
+    assert.equal(next.next_grid_kotlin.kind, "example");
+    assert.equal(next.next_grid_java.kind, "example");
+    assert.equal(next.next_pattern_kotlin.kind, "example");
+    assert.equal(next.next_pattern_java.kind, "example");
+    assert.equal(meta.stable.version, versions.stable.version);
+    assert.equal(meta.stable.ref, versions.stable.version);
+    assert.equal(meta.next.ref, versions.next.commit);
+    assert.equal(meta.next.version, versions.next.localVersion);
+    assert.deepEqual(meta.artifacts, versions.artifacts);
+
+    assert.equal(next.stage.kind, "command");
+    assert.ok(next.stage.source.includes(`-PVERSION_NAME=${meta.next.version}`));
+    assert.match(
+        next.stage.source,
+        /:library:publishToMavenLocal :recyclerview:publishToMavenLocal/,
+    );
+    assert.equal(next.espresso.kind, "declaration");
+    assert.match(next.espresso.source, /androidTestImplementation/);
+    assert.equal(next.composable.kind, "fragment");
+    assert.equal(next.compose_test.kind, "command");
+});

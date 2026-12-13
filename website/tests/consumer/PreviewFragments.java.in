@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import android.app.Activity;
+import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Adapter;
+import java.util.Arrays;
+import java.util.List;
+import mobi.parchment.widget.adapterview.IncrementalAdapter;
+import mobi.parchment.widget.adapterview.ItemAspectRatios;
+import mobi.parchment.widget.adapterview.OnItemGestureListener;
+import mobi.parchment.widget.adapterview.SectionAdapter;
+import mobi.parchment.widget.adapterview.SectionScrubber;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
+import mobi.parchment.widget.adapterview.SnapAlignment;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridpatternview.SectionDecoration;
+import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
+import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
+import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+public final class PreviewFragments extends Activity {
+    static final class Photo {
+        final int width;
+        final int height;
+
+        Photo(final int width, final int height) {
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    static final class Dimensions implements ItemAspectRatios {
+        final List<Photo> photos;
+
+        Dimensions(final List<Photo> photos) {
+            this.photos = photos;
+        }
+
+        {{ratio}}
+    }
+
+    abstract static class Prints extends IncrementalAdapter {
+        abstract void insertAutumnPrint(int position, Photo print);
+    }
+
+    void chapters(
+            final GridPatternView<Adapter> view, final Prints prints, final Photo newPrint) {
+        {{chapters}}
+    }
+
+    {{layouts_type}}
+
+    void bind(
+            final GridPatternView<Adapter> gallery,
+            final Adapter highlights,
+            final GridPatternGroupDefinition featuredGroup,
+            final SectionAdapter sections) {
+        {{layouts_bind}}
+    }
+
+    SectionLayout pin(final Resources resources) {
+        {{pin}}
+        return chapter;
+    }
+
+    SectionLayout decorate(
+            final int titleHeightPx, final int buttonHeightPx, final SectionDecoration paper) {
+        {{decoration}}
+        return chapter;
+    }
+
+    static final class ShelfRow {
+        final ListView<Adapter> photos;
+
+        ShelfRow(final ListView<Adapter> photos) {
+            this.photos = photos;
+        }
+    }
+
+    interface Album {
+        long getId();
+
+        Adapter getPhotoAdapter();
+    }
+
+    {{bind_shelf}}
+
+    void restore(final Bundle outState, final Bundle savedInstanceState) {
+        {{restore_shelf}}
+    }
+
+    {{scrub_type}}
+
+    void scrub(
+            final SectionScrubber scrubber,
+            final GridPatternView<Adapter> gallery,
+            final int firstWinterPrint) {
+        {{scrub_bind}}
+    }
+
+    void reveal(final ListView<Adapter> listView) {
+        {{reveal}}
+    }
+
+    boolean seek(final GridPatternView<Adapter> gallery, final long savedPrintId) {
+        {{alignment}}
+        {{seek}}
+        return accepted;
+    }
+
+    abstract static class Gesture implements OnItemGestureListener {
+        private final Paint mMarker = new Paint();
+        private final int mThickness = 2;
+
+        {{drag}}
+    }
+
+    void append(
+            final ListView<Adapter> messages,
+            final IncrementalAdapter adapter,
+            final int previousCount,
+            final int newMessageCount) {
+        {{tail_follow}}
+    }
+
+    void stopFollowing(final ListView<Adapter> messages) {
+        {{tail_clear}}
+    }
+
+    {{spans}}
+
+    static GridSpanSizeLookup spans() {
+        return new GallerySpans();
+    }
+}
