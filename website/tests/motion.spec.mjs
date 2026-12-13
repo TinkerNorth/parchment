@@ -96,10 +96,13 @@ test("without scripts the native player and all GIF downloads remain usable", as
 }) => {
     const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
     await page.goto("/");
-    await expect(page.locator("#film")).toHaveJSProperty("controls", true);
+    await expect(page.locator("#film[controls]")).toBeVisible();
     await expect(page.locator(".reel a[download]")).toHaveCount(demos.length);
     await page.goto("/samples/tide-pool-descent/");
-    await expect(page.locator(".sample-film video")).toHaveAttribute("src", "/motion/depth.mp4");
+    await expect(page.locator(".sample-film video[controls]")).toHaveAttribute(
+        "src",
+        "/motion/depth.mp4",
+    );
     await expect(page.locator(".sample-film a")).toHaveAttribute("href", "/gifs/depth.gif");
     await page.close();
 });
