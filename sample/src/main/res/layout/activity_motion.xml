@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    style="@style/CollectionWindow"
+    android:baselineAligned="false">
+
+    <ScrollView
+        android:id="@+id/demo_instructions"
+        style="@style/CollectionInstructions">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <mobi.parchment.AdaptiveChoices
+                android:id="@+id/motion_edges"
+                android:layout_width="match_parent"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:layout_height="wrap_content"
+                android:checkedButton="@+id/motion_effect">
+
+                <RadioButton
+                    android:id="@id/motion_effect"
+                    style="@style/SetupChoice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_effect" />
+
+                <RadioButton
+                    android:id="@+id/motion_stop"
+                    style="@style/SetupChoice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_stop" />
+
+                <RadioButton
+                    android:id="@+id/motion_handoff"
+                    style="@style/SetupChoice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_handoff" />
+            </mobi.parchment.AdaptiveChoices>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                style="@style/CollectionActions">
+
+                <CheckBox
+                    android:id="@+id/motion_short"
+                    style="@style/FrictionChoice"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_short" />
+
+                <Button
+                    android:id="@+id/motion_end"
+                    style="@style/SuiteSecondaryButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_end" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/motion_hint"
+                style="@style/SuiteCaption"
+                android:layout_width="match_parent"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/suite_space_sm"
+                android:layout_marginBottom="@dimen/suite_space_md"
+                android:accessibilityLiveRegion="polite" />
+        </LinearLayout>
+    </ScrollView>
+
+    <mobi.parchment.MotionPage
+        android:id="@+id/motion_page"
+        style="@style/CollectionViewport"
+        android:layout_marginStart="@dimen/suite_space_lg"
+        android:layout_marginEnd="@dimen/suite_space_lg"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <mobi.parchment.widget.adapterview.gridview.GridView
+                android:id="@+id/parchment_view"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:focusable="true"
+                app:parchment_cellSpacing="@dimen/suite_space_sm"
+                app:parchment_minLaneSize="@dimen/playground_min_lane_size"
+                app:parchment_orientation="vertical"
+                app:parchment_snapPosition="onScreen" />
+
+            <LinearLayout
+                android:id="@+id/motion_note"
+                style="@style/SuitePanel"
+                android:layout_marginTop="@dimen/suite_space_md"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/SuiteHeading"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_note"
+                    android:textColor="@color/suite_gold" />
+
+                <TextView
+                    style="@style/SuiteBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/suite_space_sm"
+                    android:layout_marginBottom="@dimen/suite_space_md"
+                    android:text="@string/motion_note_description" />
+
+                <Button
+                    android:id="@+id/motion_top"
+                    style="@style/SuitePrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/motion_top" />
+            </LinearLayout>
+        </LinearLayout>
+    </mobi.parchment.MotionPage>
+</LinearLayout>

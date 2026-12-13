@@ -6,6 +6,33 @@ plugins {
 
 val usbArtwork = providers.gradleProperty("parchmentUsbArtwork").map(String::toBooleanStrict).orElse(false)
 
+val commitRevision = Regex("[0-9a-f]{40}")
+val releaseTagRevision = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
+val sourceRevision = providers.gradleProperty("parchmentSourceRevision").orNull
+    ?: if (rootProject.file(".git").exists()) {
+        runCatching {
+            val head = providers.exec {
+                workingDir = rootDir
+                isIgnoreExitValue = true
+                commandLine("git", "rev-parse", "--verify", "HEAD")
+            }
+            if (head.result.get().exitValue == 0) {
+                head.standardOutput.asText.get().trim()
+            } else {
+                ""
+            }
+        }.getOrDefault("")
+    } else {
+        ""
+    }
+require(
+    sourceRevision.isEmpty() ||
+        commitRevision.matches(sourceRevision) ||
+        releaseTagRevision.matches(sourceRevision)
+) {
+    "Use a 40-character commit ID or X.Y.Z release tag for parchmentSourceRevision, or leave it empty for local-only guides."
+}
+
 android {
     buildFeatures {
         buildConfig = true
@@ -24,6 +51,7 @@ android {
     defaultConfig {
         applicationId = "mobi.parchment.sample"
         buildConfigField("boolean", "USB_ARTWORK", "false")
+        buildConfigField("String", "SOURCE_REVISION", "\"$sourceRevision\"")
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1

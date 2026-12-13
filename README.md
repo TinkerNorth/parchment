@@ -98,11 +98,15 @@ Open **Tidal atlas** in the sample app and use **Choose a walk** to explore five
 
 ## Sample app
 
-Tap a named layout or behavior to try its rules immediately. **Center snap**, for example, always opens with center snapping enabled. The player includes a position jump, live scrolling information, and copyable layout XML.
+Start with **Tidal atlas** for paired scrolling, **Carousel** for expanding previews or **Mosaics** for an editable chapter grid. Search for terms like `scrubber`, `RTL` or `prefetch`, or [browse by feature](docs/USAGE.md#exploring-the-sample-app).
 
-**Custom setup** opens the configuration tools. Preview a single collection or choose **Pair with a background** to combine any two lists, grids, or pattern grids. All artwork ships with the app. Glide loads prints asynchronously and reuses decoded images across cells. The Pattern grid example cycles through a staggered mosaic, two wide bands, and a portrait with two smaller prints. [Try the same images over USB](docs/USAGE.md#serving-sample-artwork-over-usb)
+<p>
+  <img src="docs/images/sample-gallery.png" width="30%" alt="Parchment gallery with three featured coastal examples and the feature index">
+  <img src="docs/images/sample-grid.png" width="30%" alt="Focused grid setup with adaptive sizing, alignment and a preview button">
+  <img src="docs/images/sample-range.png" width="30%" alt="Two prints selected with a range gesture">
+</p>
 
-![Sample catalog, fixed scrolling example, custom setup and paired preview](docs/images/sample-overview.webp)
+Try **Data &amp; recycling → Survey index** to jump across 100,000 readings. **Touch &amp; focus → Print selection** supports touch ranges and keyboard modifiers. Open **Layouts → Configure a grid** to change one setting, then **Show all settings** to combine it with other behaviors. **Custom setup** starts from scratch. All artwork ships with the app. [Serve sample artwork over USB](docs/USAGE.md#serving-sample-artwork-over-usb)
 
 ## Building from source
 

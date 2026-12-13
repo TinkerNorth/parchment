@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="CollectionWindow">
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="CollectionInstructions">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">2</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_marginEnd">@dimen/suite_space_md</item>
+    </style>
+    <style name="CollectionViewport">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">3</item>
+        <item name="android:layout_height">match_parent</item>
+    </style>
+    <style name="CollectionActions">
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="FrictionChoice" parent="SetupChoice">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/suite_panel"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="@dimen/suite_space_sm">
+
+    <mobi.parchment.CoastImage
+        android:id="@+id/dispatches_photo"
+        style="@style/MenuThumbnail"
+        android:contentDescription="@null" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/suite_space_md"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/dispatches_station"
+            style="@style/SuiteHeading"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/suite_gold"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/dispatches_report"
+            style="@style/SuiteBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xs" />
+    </LinearLayout>
+</LinearLayout>

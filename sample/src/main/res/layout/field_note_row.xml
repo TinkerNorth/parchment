@@ -18,6 +18,7 @@
         android:layout_height="wrap_content"
         android:minHeight="48dp"
         android:hint="@string/field_note_hint"
+        android:importantForAutofill="no"
         android:inputType="textCapSentences|textMultiLine"
         android:maxLength="200"
         android:maxLines="3" />

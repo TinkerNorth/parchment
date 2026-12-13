@@ -8,6 +8,8 @@ import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
@@ -26,6 +28,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     private String[] mTitles;
     private Drawable mInsertionLine;
     private int mOpen = NONE;
+    private boolean mAnimate;
     private int mArchived = NONE;
     private int mNext = NONE;
 
@@ -33,12 +36,14 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_archive_prints);
+        getActionBar().setDisplayHomeAsUpEnabled(true);
         mInsertionLine = getDrawable(R.drawable.archive_insertion);
         mTitles = getResources().getStringArray(R.array.atlas_details);
         if (state == null) {
             for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
         } else {
             mOrder.addAll(state.getIntegerArrayList("order"));
+            mAnimate = state.getBoolean("animate");
             mOpen = state.getInt("open", NONE);
             mArchived = state.getInt("archived", NONE);
             mNext = state.getInt("next", NONE);
@@ -46,6 +51,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         final ListView<Prints> list = findViewById(R.id.parchment_view);
         list.setAdapter(mPrints);
         list.setOnItemGestureListener(mPrints);
+        list.setItemAnimationsEnabled(mAnimate);
         findViewById(R.id.archive_undo).setOnClickListener(this);
         showUndo();
     }
@@ -55,8 +61,31 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         super.onSaveInstanceState(state);
         state.putIntegerArrayList("order", new ArrayList<>(mOrder));
         state.putInt("open", mOpen);
+        state.putBoolean("animate", mAnimate);
         state.putInt("archived", mArchived);
         state.putInt("next", mNext);
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(final Menu menu) {
+        getMenuInflater().inflate(R.menu.archive, menu);
+        showAnimationAction(menu.findItem(R.id.archive_animate));
+        return true;
+    }
+
+    private void showAnimationAction(final MenuItem item) {
+        item.setTitle(mAnimate ? R.string.archive_no_animations : R.string.archive_animate);
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(final MenuItem item) {
+        if (item.getItemId() == R.id.archive_animate) {
+            mAnimate = !mAnimate;
+            this.<ListView<?>>findViewById(R.id.parchment_view).setItemAnimationsEnabled(mAnimate);
+            showAnimationAction(item);
+            return true;
+        }
+        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     @Override

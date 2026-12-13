@@ -23,6 +23,15 @@
         </activity>
 
         <activity
+            android:name="mobi.parchment.GuideActivity"
+            android:exported="false" />
+
+        <activity
+            android:name="mobi.parchment.CatalogActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name="mobi.parchment.PlaygroundActivity"
             android:exported="false" />
 
@@ -34,6 +43,31 @@
         <activity
             android:name="mobi.parchment.ParallaxGalleryActivity"
             android:exported="false" />
+
+        <activity
+            android:name="mobi.parchment.PrintSelectionActivity"
+            android:exported="false"
+            android:label="@string/print_selection_title" />
+
+        <activity
+            android:name="mobi.parchment.DispatchesActivity"
+            android:exported="false"
+            android:label="@string/dispatches_title" />
+
+        <activity
+            android:name="mobi.parchment.RecyclingActivity"
+            android:exported="false"
+            android:label="@string/recycling_title" />
+
+        <activity
+            android:name="mobi.parchment.SurveyIndexActivity"
+            android:exported="false"
+            android:label="@string/survey_index_title" />
+
+        <activity
+            android:name="mobi.parchment.MotionActivity"
+            android:exported="false"
+            android:label="@string/motion_title" />
 
         <activity
             android:name="mobi.parchment.ArchivePrintsActivity"
