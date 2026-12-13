@@ -19,16 +19,51 @@ const files = new Set(
 const read = (name) => readFileSync(join(dist, name), "utf8");
 const { unescapeAll } = new MarkdownIt().utils;
 
+function parseSrcset(value) {
+    const urls = [];
+    let i = 0;
+    const len = value.length;
+    while (i < len) {
+        while (i < len && /[\s,]/.test(value[i])) i++;
+        if (i >= len) break;
+        const start = i;
+        while (i < len && !/\s/.test(value[i])) i++;
+        let candidate = value.slice(start, i);
+        const endsWithComma = candidate.endsWith(",");
+        if (endsWithComma) candidate = candidate.replace(/,+$/, "");
+        if (candidate) urls.push(candidate);
+        if (!endsWithComma) {
+            let depth = 0;
+            while (i < len) {
+                const ch = value[i++];
+                if (ch === "(") depth++;
+                else if (ch === ")" && depth > 0) depth--;
+                else if (ch === "," && depth === 0) break;
+            }
+        }
+    }
+    return urls;
+}
+
 function inspect(html) {
     const ids = new Set();
     const duplicateIds = [];
     const links = new Set();
     const references = new Set();
+    const srcsetUrls = new Set();
     const canonicals = [];
     const elements = [];
     const elementsById = new Map();
     const sources = [];
     let noIndex = false;
+    for (const [, css] of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+        for (const [, double, single, bare] of css.matchAll(
+            /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)/gi,
+        )) {
+            const url = unescapeAll(double ?? single ?? bare ?? "").trim();
+            if (url && !/^data:/i.test(url)) references.add(url);
+        }
+    }
     const markup = html.replace(/<!--[\s\S]*?-->|(<(script|style)\b[^>]*>)[\s\S]*?<\/\2>/gi, "$1");
     for (const [tag, name] of markup.matchAll(/<([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
         const attrs = {};
@@ -53,6 +88,15 @@ function inspect(html) {
         for (const key of ["src", "poster", "data-film", "data-poster"]) {
             if (attrs[key] !== undefined) references.add(attrs[key]);
         }
+        if ((name === "img" || name === "source") && attrs.srcset !== undefined) {
+            const candidates = parseSrcset(attrs.srcset);
+            assert.ok(candidates.length > 0, `Empty srcset on <${name}>`);
+            for (const candidate of candidates) {
+                if (/^data:/i.test(candidate)) continue;
+                references.add(candidate);
+                srcsetUrls.add(candidate);
+            }
+        }
     }
     return {
         html,
@@ -60,6 +104,7 @@ function inspect(html) {
         duplicateIds,
         links,
         references,
+        srcsetUrls,
         canonicals,
         elements,
         elementsById,
@@ -168,8 +213,33 @@ test("every built HTML page has unique id attributes", () => {
     }
 });
 
-test("internal links, assets and fragment targets resolve under the configured base", () => {
+test("internal links, assets, srcset candidates, fonts and fragment targets resolve under the configured base", () => {
+    let srcsetCount = 0;
+    const escapedBase = site.pathname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     for (const [path, page] of pages) {
+        srcsetCount += page.srcsetUrls.size;
+        assert.doesNotMatch(page.html, /\.ttf\b/i, `Obsolete .ttf reference on /${path}`);
+        for (const pattern of [
+            `url\\("${escapedBase}assets/inter-regular-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:optional`,
+            `url\\("${escapedBase}assets/inter-semibold-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:optional;font-weight:600 900`,
+            `url\\("${escapedBase}assets/roboto-mono-semibold-[0-9a-f]{12}\\.woff2"\\)\\s*format\\("woff2"\\);font-display:optional`,
+        ]) {
+            assert.match(
+                page.html,
+                new RegExp(pattern),
+                `Missing base-resolved WOFF2 @font-face (${pattern}) on /${path}`,
+            );
+        }
+        for (const fallbackFamily of ["Inter Fallback", "Inter Fallback DejaVu", "Mono Fallback"]) {
+            assert.ok(
+                page.html.includes(`font-family:"${fallbackFamily}"`),
+                `Missing metric-matched fallback @font-face "${fallbackFamily}" on /${path}`,
+            );
+        }
+        const preloads = page.elements.filter(
+            (el) => el.name === "link" && el.attrs.rel === "preload" && el.attrs.as === "font",
+        );
+        assert.equal(preloads.length, 0, `Font preload causes WebKit double-fetch on /${path}`);
         for (const ref of page.references) {
             const context = `/${path} → ${ref}`;
             assert.ok(ref.trim(), `Empty URL on /${path}`);
@@ -193,6 +263,15 @@ test("internal links, assets and fragment targets resolve under the configured b
                 assert.ok(destination.ids.has(id), `Missing fragment: ${context}`);
             }
         }
+    }
+    assert.ok(srcsetCount >= 24, `Expected >=24 srcset asset URLs validated, got ${srcsetCount}`);
+    for (const name of files) {
+        if (!name.endsWith(".css")) continue;
+        assert.doesNotMatch(
+            read(name),
+            /url\(\s*["']?\/assets\//i,
+            `Root-relative /assets/ URL leaked into stylesheet ${name}`,
+        );
     }
 });
 

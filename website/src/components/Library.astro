@@ -62,7 +62,9 @@ const others =
                     <option>{group}</option>
                 ))}
             </select>
-            <span role="status" id="results"></span>
+            <span role="status" id="results">
+                {index.length === 1 ? "1 result" : index.length + " results"}
+            </span>
         </div>
         <div class:list={[{ sampleGrid: kind === "samples" }]}>
             <div class="catalog">

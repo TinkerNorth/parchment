@@ -1,3 +1,4 @@
+import { artwork, prints } from "../lib/artwork.mjs";
 import { announce } from "./announce.js";
 import { stable } from "../lib/paths.mjs";
 import { createSearchIndex, searchGroups } from "../lib/search.mjs";
@@ -103,11 +104,11 @@ for (const button of all(".copy")) {
         }
     };
 }
-const prints = ["light", "arch", "wharf", "spruce", "pool", "stacks"];
-function print(name) {
+function print(name, mode, index) {
     const img = new Image();
     img.className = "p-" + name;
-    img.src = base + "assets/" + name + ".webp";
+    if (mode === "adaptive") img.loading = "lazy";
+    Object.assign(img, artwork(name, mode, index));
     img.alt = "";
     return img;
 }
@@ -121,7 +122,7 @@ if (scene) {
         scene.setAttribute("aria-label", "Coastal illustrations in a " + mode);
         scene.replaceChildren(
             ...Array.from({ length: mode === "grid" ? 6 : 3 }, (_, i) =>
-                print(prints[(i + offset) % prints.length]),
+                print(prints[(i + offset) % prints.length], mode, i),
             ),
         );
         for (const b of all("[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
@@ -141,7 +142,7 @@ const width = $("#width");
 if (width) {
     $(".lab").hidden = false;
     const tiles = $("#tiles");
-    tiles.replaceChildren(...prints.map(print));
+    tiles.replaceChildren(...prints.map((name) => print(name, "adaptive")));
     function resize() {
         const w = Number(width.value);
         const n = Math.max(1, Math.floor((w - 2 * 16 + 12) / (120 + 12)));
