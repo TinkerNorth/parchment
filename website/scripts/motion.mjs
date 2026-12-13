@@ -27,6 +27,31 @@ const filter = [
     "[frames][palette]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
 ].join(";");
 
+function durationSeconds(input) {
+    const progress = execFileSync(
+        "ffmpeg",
+        [
+            "-v",
+            "error",
+            "-xerror",
+            "-i",
+            input,
+            "-map",
+            "0:v:0",
+            "-f",
+            "null",
+            "-",
+            "-progress",
+            "pipe:1",
+        ],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const last = [...progress.matchAll(/^out_time_us=(\d+)\r?$/gm)].at(-1)?.[1];
+    const seconds = Number(last) / 1_000_000;
+    if (!(seconds > 0)) throw new Error("No playable duration for " + input);
+    return seconds;
+}
+
 function encode(input) {
     return execFileSync(
         "ffmpeg",
@@ -58,14 +83,19 @@ for (const video of videos) {
     const target = join(output, name);
     const key = recipe + digest(input);
     const saved = previous[name];
-    if (saved?.key === key && existsSync(target) && digest(target) === saved.digest) {
+    if (
+        saved?.key === key &&
+        saved.duration > 0 &&
+        existsSync(target) &&
+        digest(target) === saved.digest
+    ) {
         current[name] = saved;
         continue;
     }
     console.log(`Generating gifs/${name}`);
     const gif = encode(input);
     writeFileSync(target, gif);
-    current[name] = { key, digest: hash("sha256", gif) };
+    current[name] = { key, digest: hash("sha256", gif), duration: durationSeconds(input) };
 }
 
 for (const name of readdirSync(output)) {

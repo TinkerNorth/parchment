@@ -94,18 +94,54 @@ test("reduced motion opts out of auto playback and keyboard navigation wraps", a
 test("without scripts the native player and all GIF downloads remain usable", async ({
     browser,
     baseURL,
+    browserName,
 }) => {
     const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
-    await page.goto("/");
-    await expect(page.locator("#film[controls]")).toBeVisible();
-    await expect(page.locator(".reel a[download]")).toHaveCount(demos.length);
-    await page.goto("/samples/tide-pool-descent/");
-    await expect(page.locator(".sample-film video[controls]")).toHaveAttribute(
-        "src",
-        "/motion/depth.mp4",
-    );
-    await expect(page.locator(".sample-film a")).toHaveAttribute("href", "/gifs/depth.gif");
-    await page.close();
+    const mediaRequests = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) mediaRequests.push(new URL(request.url()).pathname);
+    });
+    try {
+        await page.goto("/#motion");
+        const film = page.locator("#film[controls]");
+        await expect(film).toBeVisible();
+        await expect(film).not.toHaveAttribute("src", /.+/);
+        await expect(film.locator("source")).toHaveAttribute("media", "not (scripting: enabled)");
+        await expect(film.locator("source")).toHaveAttribute("src", "/motion/depth.mp4");
+        await expect(film.locator("source")).toHaveAttribute("type", "video/mp4");
+        expect(await page.evaluate(() => matchMedia("not (scripting: enabled)").matches)).toBe(
+            true,
+        );
+        expect(await film.evaluate((v) => new URL(v.currentSrc).pathname)).toBe(
+            "/motion/depth.mp4",
+        );
+        expect(mediaRequests).toEqual([]);
+
+        // Chromium enables native shadow media controls without JS; WebKit disables them when JS is off.
+        if (browserName === "chromium") {
+            await film.focus();
+            await page.keyboard.press("Space");
+        } else {
+            await film.evaluate((v) => v.play());
+        }
+        await expect
+            .poll(() => film.evaluate((v) => new URL(v.currentSrc).pathname))
+            .toBe("/motion/depth.mp4");
+        await expect.poll(() => film.evaluate((v) => v.paused)).toBe(false);
+        await expect.poll(() => film.evaluate((v) => v.videoWidth)).toBeGreaterThan(0);
+        await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+        expect(mediaRequests).toContain("/motion/depth.mp4");
+
+        await expect(page.locator(".reel a[download]")).toHaveCount(demos.length);
+        await page.goto("/samples/tide-pool-descent/");
+        await expect(page.locator(".sample-film video[controls]")).toHaveAttribute(
+            "src",
+            "/motion/depth.mp4",
+        );
+        await expect(page.locator(".sample-film a")).toHaveAttribute("href", "/gifs/depth.gif");
+    } finally {
+        await page.close();
+    }
 });
 
 test("mobile swipes change the active effect without shifting the selector", async ({ page }) => {
@@ -115,6 +151,7 @@ test("mobile swipes change the active effect without shifting the selector", asy
     const top = () => reel.evaluate((element) => element.getBoundingClientRect().top);
     await page.evaluate(() => document.fonts.ready);
     const before = await top();
+    await expect(page.locator("#film")).toHaveJSProperty("paused", false);
     const swipe = async (dx, dy) => {
         const box = await page.locator("#film").boundingBox();
         const x = box.x + box.width / 2;
@@ -125,6 +162,7 @@ test("mobile swipes change the active effect without shifting the selector", asy
         await page.mouse.up();
     };
     await swipe(-55, 110);
+    await expect(page.locator("#film")).toHaveJSProperty("paused", false);
     await expect(page.getByRole("tab", { name: "Parallax" })).toHaveAttribute(
         "aria-selected",
         "true",
@@ -442,7 +480,7 @@ test("activating a demo does not scroll when both anchor and player are already 
             const header = document.querySelector("header");
             const nav = document.querySelector(".show-nav");
             const top = header ? Math.ceil(header.getBoundingClientRect().bottom) : 0;
-            window.scrollBy(0, nav.getBoundingClientRect().top - top - 24);
+            window.scrollBy(0, Math.round(nav.getBoundingClientRect().top - top - 24));
         });
         const metrics = await expectPlayerInView(page, `${size} zero-scroll precondition`);
         expect(metrics.reel.top, `${size} precondition: reel clear of header`).toBeGreaterThan(
@@ -769,4 +807,893 @@ test("batched IntersectionObserver entries use the latest visibility state", asy
     await expect(film).toHaveJSProperty("paused", false);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(film).toHaveJSProperty("paused", true);
+});
+
+test("unloaded demos show manifest duration and make zero MP4 requests before Play", async ({
+    page,
+}) => {
+    const requests = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) requests.push(new URL(request.url()).pathname);
+    });
+
+    // Offscreen on /
+    await page.setViewportSize({ width: 1200, height: 620 });
+    await page.goto("/");
+    const film = page.locator("#film");
+    const slider = page.getByRole("slider", { name: "Demo position" });
+    await expect(slider).toBeDisabled();
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:09");
+    await expect(slider).toHaveAttribute("aria-valuetext", "0 seconds of 9.9 seconds");
+    await expect(film).not.toHaveAttribute("src", /.+/);
+    await expect(film.locator("source")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(requests, "offscreen / requests").toEqual([]);
+
+    // Reduced motion on /#motion
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/#motion");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(film).not.toHaveAttribute("src", /.+/);
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:09");
+    await expect(slider).toHaveAttribute("aria-valuetext", "0 seconds of 9.9 seconds");
+    await page.getByRole("tab", { name: "Loop" }).click();
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:07");
+    await expect(slider).toHaveAttribute("aria-valuetext", "0 seconds of 7.6 seconds");
+    await expect(film).not.toHaveAttribute("src", /.+/);
+    await page.waitForTimeout(300);
+    expect(requests, "reduced motion /#motion requests").toEqual([]);
+
+    // Save-Data on /#motion
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.addInitScript(() =>
+        Object.defineProperty(navigator, "connection", { value: { saveData: true } }),
+    );
+    await page.goto("about:blank");
+    await page.goto("/#motion");
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(film).not.toHaveAttribute("src", /.+/);
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:09");
+    await expect(slider).toHaveAttribute("aria-valuetext", "0 seconds of 9.9 seconds");
+    await page.waitForTimeout(300);
+    expect(requests, "Save-Data /#motion requests").toEqual([]);
+});
+
+test("quiet modes enforce one-clip consent, preserve explicit play when relaxing one restriction, and honor manual pause", async ({
+    page,
+}) => {
+    const requests = [];
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) requests.push(new URL(request.url()).pathname);
+    });
+    await page.addInitScript(() =>
+        Object.defineProperty(navigator, "connection", {
+            value: Object.assign(new EventTarget(), { saveData: false }),
+        }),
+    );
+
+    // Part 1: reduced motion one-clip consent and manual pause surviving preference relaxation
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:09");
+    expect(requests).toEqual([]);
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(film).not.toHaveAttribute("src", /.+/);
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:09");
+    await expect(page.getByRole("slider", { name: "Demo position" })).toHaveAttribute(
+        "aria-valuetext",
+        "0 seconds of 9.8 seconds",
+    );
+    expect([...new Set(requests)]).toEqual(["/motion/depth.mp4"]);
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.getByRole("tab", { name: "Snap" }).click();
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(page.locator("#playback")).toHaveAccessibleName("Play demo");
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.waitForTimeout(300);
+    expect([...new Set(requests)]).toEqual(["/motion/depth.mp4", "/motion/carousel.mp4"]);
+
+    // Part 2: mid-clip preference toggles & relaxing one quiet preference while the other stays active
+    await page.goto("about:blank");
+    await page.goto("/#motion");
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Enabling reducedMotion mid-clip pauses immediately
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Enabling saveData mid-clip pauses immediately
+    await page.evaluate(() => {
+        navigator.connection.saveData = true;
+        navigator.connection.dispatchEvent(new Event("change"));
+    });
+    await expect(film).toHaveJSProperty("paused", true);
+
+    // Both reducedMotion and saveData active -> explicit Play starts clip
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Relaxing saveData (true -> false) while reducedMotion is STILL reduce MUST NOT pause explicit play
+    await page.evaluate(() => {
+        navigator.connection.saveData = false;
+        navigator.connection.dispatchEvent(new Event("change"));
+    });
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Turning saveData back ON pauses the active explicit clip
+    await page.evaluate(() => {
+        navigator.connection.saveData = true;
+        navigator.connection.dispatchEvent(new Event("change"));
+    });
+    await expect(film).toHaveJSProperty("paused", true);
+
+    // Explicit Play again, then relax reducedMotion while saveData is STILL true -> MUST NOT pause
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Save-Data one-clip consent: switching to Next demo stays paused with zero fetch
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+    await expect(film).not.toHaveAttribute("src", /.+/);
+
+    // Manual pause survives relaxing saveData (true -> false)
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", false);
+    await page.locator("#playback").click();
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.evaluate(() => {
+        navigator.connection.saveData = false;
+        navigator.connection.dispatchEvent(new Event("change"));
+    });
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+});
+
+test("clicking Play or the video while its poster is still loading starts playback immediately", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const pendingPosters = [];
+    const releasePosters = () => {
+        while (pendingPosters.length) pendingPosters.pop()();
+    };
+    await page.route("**/motion/*.webp", async (route) => {
+        if (route.request().url().endsWith("-thumb.webp")) {
+            await route.continue();
+            return;
+        }
+        await new Promise((resolve) => pendingPosters.push(resolve));
+        await route.continue().catch(() => {});
+    });
+    try {
+        await page.goto("/#motion", { waitUntil: "domcontentloaded" });
+        const film = page.locator("#film");
+        await expect(film).toHaveJSProperty("paused", true);
+        await expect.poll(() => pendingPosters.length).toBeGreaterThan(0);
+
+        // Click Play while initial poster is still held in flight
+        await page.locator("#playback").click();
+        await expect(film).toHaveJSProperty("paused", false);
+        await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+        expect(pendingPosters.length).toBeGreaterThan(0);
+
+        // Switch to Carousel and click #film directly while carousel poster is also held in flight
+        const postersBefore = pendingPosters.length;
+        await page.getByRole("tab", { name: "Carousel" }).click();
+        await expect(film).toHaveJSProperty("paused", true);
+        await expect.poll(() => pendingPosters.length).toBeGreaterThan(postersBefore);
+        await film.click();
+        await expect(film).toHaveJSProperty("paused", false);
+        await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+    } finally {
+        releasePosters();
+        await page.unroute("**/motion/*.webp");
+    }
+});
+
+test("sticky header, overlays and background tab suspend playback without overriding manual pause", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Search dialog open / close
+    await page.keyboard.press("Control+k");
+    await expect(page.locator("#finder")).toBeVisible();
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#finder")).toBeHidden();
+    await expect(film).toHaveJSProperty("paused", false);
+
+    const clickSticky = async (selector) => {
+        const box = await page.locator(selector).boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
+
+    // Mobile menu open / close
+    const menu = page.locator("#menu");
+    await clickSticky("#menu");
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#main-nav")).toHaveClass(/\bshow\b/);
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Version switcher open / close
+    await clickSticky(".version summary");
+    await expect(page.locator(".version")).toHaveAttribute("open", "");
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".version")).not.toHaveAttribute("open", "");
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Background tab (document.hidden + visibilitychange)
+    await page.evaluate(() => {
+        window.__hidden = true;
+        Object.defineProperty(document, "hidden", {
+            configurable: true,
+            get: () => window.__hidden,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(film).toHaveJSProperty("paused", true);
+    await page.evaluate(() => {
+        window.__hidden = false;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Sticky header obscuring >50% pauses, revealing >50% resumes
+    await film.evaluate((el) => {
+        const headerBottom = Math.ceil(
+            document.querySelector("header").getBoundingClientRect().bottom,
+        );
+        const rect = el.getBoundingClientRect();
+        // Leave 40% of film unobscured below sticky header
+        window.scrollBy(0, rect.bottom - (headerBottom + rect.height * 0.4));
+    });
+    await expect(film).toHaveJSProperty("paused", true);
+    await film.evaluate((el) => {
+        const headerBottom = Math.ceil(
+            document.querySelector("header").getBoundingClientRect().bottom,
+        );
+        const rect = el.getBoundingClientRect();
+        // Reveal 65% of film below sticky header
+        window.scrollBy(0, rect.bottom - (headerBottom + rect.height * 0.65));
+    });
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Manual pause must survive closing every overlay, tab foreground, and scroll back
+    await page.getByRole("button", { name: "Pause demo" }).click();
+    await expect(film).toHaveJSProperty("paused", true);
+
+    await page.keyboard.press("Control+k");
+    await page.keyboard.press("Escape");
+    await clickSticky("#menu");
+    await page.keyboard.press("Escape");
+    await clickSticky(".version summary");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+        window.__hidden = true;
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.__hidden = false;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await film.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom));
+    await film.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(250);
+    await expect(film).toHaveJSProperty("paused", true);
+});
+
+test("sticky header unobscured area boundary works accurately at fractional DPR", async ({
+    browser,
+    baseURL,
+}) => {
+    const context = await browser.newContext({
+        baseURL,
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 1.25,
+    });
+    const page = await context.newPage();
+    try {
+        await page.goto("/#motion");
+        const film = page.locator("#film");
+        await expect(film).toHaveJSProperty("paused", false);
+
+        // Add fractional height to header border/padding to exercise ceil(bottom) consistency
+        await page.evaluate(() => {
+            document.querySelector("header").style.paddingBottom = "0.4px";
+        });
+        await film.evaluate((el) => {
+            const headerBottom = Math.ceil(
+                document.querySelector("header").getBoundingClientRect().bottom,
+            );
+            const rect = el.getBoundingClientRect();
+            window.scrollBy(0, rect.bottom - (headerBottom + rect.height * 0.45));
+        });
+        await expect(film).toHaveJSProperty("paused", true);
+
+        await film.evaluate((el) => {
+            const headerBottom = Math.ceil(
+                document.querySelector("header").getBoundingClientRect().bottom,
+            );
+            const rect = el.getBoundingClientRect();
+            window.scrollBy(0, rect.bottom - (headerBottom + rect.height * 0.56));
+        });
+        await expect(film).toHaveJSProperty("paused", false);
+
+        // Horizontal unobscured area < 50% also pauses, restoring >= 50% resumes
+        await film.evaluate((el) => {
+            el.style.transform = `translateX(${Math.ceil(window.innerWidth * 0.65)}px)`;
+            window.dispatchEvent(new Event("resize"));
+        });
+        await expect(film).toHaveJSProperty("paused", true);
+        await film.evaluate((el) => {
+            el.style.transform = "";
+            window.dispatchEvent(new Event("resize"));
+        });
+        await expect(film).toHaveJSProperty("paused", false);
+    } finally {
+        await context.close();
+    }
+});
+
+test("only the final selection requests video when browsing rapidly", async ({ page }) => {
+    const requests = new Set();
+    page.on("request", (request) => {
+        if (request.url().endsWith(".mp4")) requests.add(new URL(request.url()).pathname);
+    });
+    await page.clock.install({ time: 1_700_000_000_000 });
+    await page.clock.pauseAt(1_700_000_000_000);
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    await page.evaluate(() => document.fonts.ready);
+    await page.clock.runFor(250);
+    await expect(film).toHaveJSProperty("paused", false);
+    const next = page.locator('[data-step="1"]');
+    for (let i = 0; i < 5; i++) {
+        await next.click();
+        if (i < 4) await page.clock.runFor(100);
+    }
+    await page.clock.runFor(120);
+    expect([...requests]).toEqual(["/motion/depth.mp4"]);
+    await page.clock.runFor(100);
+    await expect(film).toHaveAttribute("src", "/motion/mosaic.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    expect([...requests]).toEqual(["/motion/depth.mp4", "/motion/mosaic.mp4"]);
+});
+
+test("keyboard scrubbing updates valuetext and runtime synchronously and pointer seeking remains precise", async ({
+    page,
+}) => {
+    await page.goto("/#motion");
+    await page.getByRole("tab", { name: "Loop" }).click();
+    const seek = page.getByRole("slider", { name: "Demo position" });
+    const film = page.locator("#film");
+    await expect(film).toHaveAttribute("src", "/motion/loop.mp4");
+    await expect(seek).toBeEnabled();
+    await page.getByRole("button", { name: "Pause demo" }).click();
+
+    await seek.press("Home");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0 seconds of 7.6 seconds");
+    await expect(page.locator(".runtime")).toHaveText("0:00 / 0:07");
+
+    // Verify synchronous update directly inside keydown without waiting for async timeupdate
+    const syncState = await seek.evaluate((input) => {
+        input.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+        );
+        return {
+            valuetext: input.getAttribute("aria-valuetext"),
+            runtime: document.querySelector(".runtime").textContent,
+            value: Number(input.value),
+        };
+    });
+    expect(syncState.valuetext).toBe("1 second of 7.6 seconds");
+    expect(syncState.runtime).toBe("0:01 / 0:07");
+    expect(syncState.value).toBeGreaterThan(100);
+
+    // Real keyboard navigation: PageUp, PageDown, End, ArrowLeft, Home
+    await seek.press("PageUp");
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeCloseTo(3, 1);
+    await expect(seek).toHaveAttribute("aria-valuetext", "3 seconds of 7.6 seconds");
+    await expect(page.locator(".runtime")).toHaveText("0:03 / 0:07");
+
+    await seek.press("PageDown");
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeCloseTo(1, 1);
+    await expect(seek).toHaveAttribute("aria-valuetext", "1 second of 7.6 seconds");
+
+    await seek.press("End");
+    await expect.poll(() => film.evaluate((v) => v.duration - v.currentTime)).toBeLessThan(0.05);
+    await expect(seek).toHaveAttribute("aria-valuetext", "7.6 seconds of 7.6 seconds");
+
+    await seek.press("ArrowLeft");
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeCloseTo(6.6, 1);
+    await expect(seek).toHaveAttribute("aria-valuetext", "6.6 seconds of 7.6 seconds");
+
+    await seek.press("Home");
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBe(0);
+    await expect(seek).toHaveAttribute("aria-valuetext", "0 seconds of 7.6 seconds");
+
+    // Pointer seeking remains precise (1/1000 slider precision)
+    await seek.fill("333");
+    await expect
+        .poll(() => film.evaluate((v) => Math.abs(v.currentTime / v.duration - 0.333)))
+        .toBeLessThan(0.015);
+    await expect(seek).toHaveAttribute("aria-valuetext", "2.5 seconds of 7.6 seconds");
+});
+
+test("blocked codec and offline errors show dynamic fallback, keep GIF working, guard video clicks, and manage retry focus", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    let mode = "abort";
+    let requests = 0;
+    await page.route("**/motion/depth.mp4", async (route) => {
+        requests += 1;
+        if (mode === "abort") {
+            await route.abort();
+            return;
+        }
+        if (mode === "invalid") {
+            await route.fulfill({
+                status: 200,
+                contentType: "video/mp4",
+                body: "invalid media bytes",
+            });
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    const play = page.locator("#playback");
+    const fallback = page.locator(".media-fallback");
+    const status = fallback.locator('[role="status"]');
+    const retry = page.getByRole("button", { name: "Retry demo" });
+
+    // Status text must NOT be statically pre-populated while hidden
+    expect(await status.evaluate((el) => el.textContent.trim())).toBe("");
+
+    // Attempt 1 (offline / aborted): focus on #playback -> transfers to Retry button
+    await play.focus();
+    await page.keyboard.press("Enter");
+    await expect(fallback).toBeVisible();
+    await expect(page.locator(".playbar")).toBeHidden();
+    await expect(status).toHaveText("Video unavailable. Try again or download the GIF.");
+    await expect(retry).toBeFocused();
+
+    // Clicking <video> while fallback is visible must NOT corrupt state or trigger another fetch
+    const requestsAfterError = requests;
+    await film.click();
+    await page.waitForTimeout(200);
+    await expect(fallback).toBeVisible();
+    await expect(page.locator(".playbar")).toBeHidden();
+    expect(requests).toBe(requestsAfterError);
+
+    // GIF download remains functional while MP4 fails
+    const download = page.waitForEvent("download");
+    await page.getByRole("tabpanel").getByText("Download GIF").click();
+    expect((await download).suggestedFilename()).toBe("parchment-depth.gif");
+
+    // Attempt 2 (blocked/invalid codec on Retry): repeated failure returns focus to Retry and re-populates status
+    mode = "invalid";
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await expect(fallback).toBeVisible();
+    await expect(status).toHaveText("Video unavailable. Try again or download the GIF.");
+    await expect(retry).toBeFocused();
+
+    // Attempt 3 (recovery on Retry): focus moves to #playback, status clears, playback recovers
+    mode = "ok";
+    await retry.click();
+    await expect(play).toBeFocused();
+    await expect(fallback).toBeHidden();
+    expect(await status.evaluate((el) => el.textContent.trim())).toBe("");
+    await expect(page.locator(".playbar")).toBeVisible();
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+    await expect(film).toHaveJSProperty("paused", false);
+
+    // Clicking <video> after recovery toggles pause cleanly (proving earlier guarded click didn't corrupt state)
+    await film.click();
+    await expect(film).toHaveJSProperty("paused", true);
+});
+
+test("a blocked autoplay request leaves a working Play control without showing error fallback", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () {
+            HTMLMediaElement.prototype.play = play;
+            document.documentElement.dataset.blocked = "true";
+            return Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));
+        };
+    });
+    await page.goto("/#motion");
+    await expect(page.locator("html")).toHaveAttribute("data-blocked", "true");
+    await expect(page.locator(".media-fallback")).toBeHidden();
+    await page.getByRole("button", { name: "Play demo" }).click();
+    await expect
+        .poll(() => page.locator("#film").evaluate((v) => v.currentTime))
+        .toBeGreaterThan(0);
+    await expect(page.locator(".media-fallback")).toBeHidden();
+});
+
+test("clip changes announce once in demo-change, clear after a short timer, and stay silent on re-activation", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.install({ time: 1_700_000_000_000 });
+    await page.clock.pauseAt(1_700_000_000_000);
+    await page.goto("/#motion");
+    const stories = page.locator(".stories");
+    const live = page.locator(".demo-change");
+
+    await expect(stories).not.toHaveAttribute("aria-live", /.+/);
+    await expect(live).toHaveAttribute("aria-live", "polite");
+    await expect(live).toHaveAttribute("aria-atomic", "true");
+    await expect(live).toHaveText("");
+
+    await page.evaluate(() => {
+        window.__demoMutations = [];
+        const target = document.querySelector(".demo-change");
+        new MutationObserver(() => {
+            window.__demoMutations.push(target.textContent);
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+    });
+
+    // Re-activating the already-selected tab emits zero mutations
+    const parallax = page.getByRole("tab", { name: "Parallax" });
+    await parallax.click();
+    await parallax.press("Enter");
+    expect(await page.evaluate(() => window.__demoMutations)).toEqual([]);
+
+    // Explicit switch announces once, then clears after 1500ms timer
+    await page.getByRole("tab", { name: "Carousel" }).click();
+    await expect(live).toHaveText("A peek at the next print");
+    expect(
+        await page.evaluate(() => window.__demoMutations.filter((text) => text.length > 0)),
+    ).toEqual(["A peek at the next print"]);
+    await page.clock.runFor(1600);
+    await expect(live).toHaveText("");
+
+    // Re-activating Carousel emits zero mutations
+    await page.evaluate(() => {
+        window.__demoMutations = [];
+    });
+    await page.getByRole("tab", { name: "Carousel" }).click();
+    expect(await page.evaluate(() => window.__demoMutations)).toEqual([]);
+
+    // Rapid clip switching cancels an earlier 1500ms clear timer
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(live).toHaveText("Feel the end of the grid");
+    await page.clock.runFor(1000);
+    await expect(live).toHaveText("Feel the end of the grid");
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(live).toHaveText("A strip with no last stop");
+    await page.clock.runFor(700);
+    await expect(live).toHaveText("A strip with no last stop");
+    await page.clock.runFor(900);
+    await expect(live).toHaveText("");
+    expect(
+        await page.evaluate(() => window.__demoMutations.filter((text) => text.length > 0)),
+    ).toEqual(["Feel the end of the grid", "A strip with no last stop"]);
+});
+
+test("stale play rejection after clip switch does not trigger fallback", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+        const nativePlay = HTMLMediaElement.prototype.play;
+        window.__deferNextPlay = true;
+        HTMLMediaElement.prototype.play = function () {
+            if (window.__deferNextPlay) {
+                window.__deferNextPlay = false;
+                nativePlay.call(this).catch(() => {});
+                return new Promise((_resolve, reject) => {
+                    window.__rejectDeferredPlay = reject;
+                });
+            }
+            return nativePlay.call(this);
+        };
+    });
+
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    const play = page.locator("#playback");
+    const fallback = page.locator(".media-fallback");
+
+    await play.click();
+    await expect
+        .poll(() => page.evaluate(() => typeof window.__rejectDeferredPlay))
+        .toBe("function");
+
+    await page.getByRole("tab", { name: "Carousel" }).click();
+    await play.click();
+    await expect(film).toHaveAttribute("src", "/motion/carousel.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+
+    await page.evaluate(() => {
+        window.__rejectDeferredPlay(new DOMException("blocked", "NotSupportedError"));
+    });
+    await page.waitForTimeout(100);
+    await expect(fallback).toBeHidden();
+    await expect(page.locator(".playbar")).toBeVisible();
+    await expect(film).toHaveJSProperty("paused", false);
+    const timeAfterSettle = await film.evaluate((v) => v.currentTime);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(timeAfterSettle);
+});
+
+test("stale play rejection after retry does not trigger fallback and update skips redundant play calls", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+        const nativePlay = HTMLMediaElement.prototype.play;
+        window.__playCalls = 0;
+        window.__deferNextPlay = true;
+        HTMLMediaElement.prototype.play = function () {
+            window.__playCalls += 1;
+            if (window.__deferNextPlay) {
+                window.__deferNextPlay = false;
+                nativePlay.call(this).catch(() => {});
+                return new Promise((_resolve, reject) => {
+                    window.__rejectDeferredPlay = reject;
+                });
+            }
+            return nativePlay.call(this);
+        };
+    });
+
+    let failDepth = true;
+    await page.route("**/motion/depth.mp4", async (route) => {
+        if (failDepth) {
+            await route.abort();
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    const play = page.locator("#playback");
+    const fallback = page.locator(".media-fallback");
+
+    await play.click();
+    await expect(fallback).toBeVisible();
+    await expect
+        .poll(() => page.evaluate(() => typeof window.__rejectDeferredPlay))
+        .toBe("function");
+
+    failDepth = false;
+    await page.getByRole("button", { name: "Retry demo" }).click();
+    await expect(fallback).toBeHidden();
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+
+    await page.evaluate(() => {
+        window.__rejectDeferredPlay(new DOMException("blocked", "NotSupportedError"));
+    });
+    await page.waitForTimeout(100);
+    await expect(fallback).toBeHidden();
+    await expect(fallback.locator('[role="status"]')).toHaveText("");
+    await expect(page.locator(".playbar")).toBeVisible();
+    await expect(film).toHaveJSProperty("paused", false);
+    const timeAfterRetrySettle = await film.evaluate((v) => v.currentTime);
+    await expect
+        .poll(() => film.evaluate((v) => v.currentTime))
+        .toBeGreaterThan(timeAfterRetrySettle);
+
+    // Triggering update() while explicitly playing must not redundantly call play()
+    const playCallsBeforeUpdate = await page.evaluate(() => window.__playCalls);
+    await page.evaluate(() => {
+        window.dispatchEvent(new Event("resize"));
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await page.evaluate(() => window.__playCalls)).toBe(playCallsBeforeUpdate);
+});
+
+test("missing duration clears timeline metadata", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/#motion");
+    const seek = page.getByRole("slider", { name: "Demo position" });
+    const runtime = page.locator(".runtime");
+
+    await expect(runtime).toHaveText("0:00 / 0:09");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0 seconds of 9.9 seconds");
+    await page.evaluate(() => {
+        document.querySelector("#story-carousel").dataset.duration = "";
+    });
+    await page.getByRole("tab", { name: "Carousel" }).click();
+    await expect(seek).toBeDisabled();
+    await expect(seek).toHaveValue("0");
+    await expect(runtime).toHaveText("");
+    await expect(seek).not.toHaveAttribute("aria-valuetext", /.+/);
+});
+
+test("retry resets timeline synchronously before media reloads", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    const play = page.locator("#playback");
+    const seek = page.getByRole("slider", { name: "Demo position" });
+    const runtime = page.locator(".runtime");
+    const fallback = page.locator(".media-fallback");
+
+    await play.click();
+    await expect(seek).toBeEnabled();
+    await play.click();
+    await expect(film).toHaveJSProperty("paused", true);
+    await seek.fill("400");
+    await expect(seek).toHaveValue("400");
+    await expect(runtime).toHaveText("0:03 / 0:09");
+
+    let releaseRetry;
+    await page.route("**/motion/depth.mp4", async (route) => {
+        await new Promise((resolve) => {
+            releaseRetry = resolve;
+        });
+        await route.continue().catch(() => {});
+    });
+    try {
+        await page.evaluate(() => {
+            const video = document.querySelector("#film");
+            Object.defineProperty(video, "error", {
+                configurable: true,
+                value: { code: 2 },
+            });
+            video.dispatchEvent(new Event("error"));
+        });
+        await expect(fallback).toBeVisible();
+        const afterRetrySync = await page.evaluate(() => {
+            const video = document.querySelector("#film");
+            delete video.error;
+            document.querySelector(".media-fallback button").click();
+            const input = document.querySelector(".playbar input");
+            return {
+                disabled: input.disabled,
+                value: input.value,
+                runtime: document.querySelector(".runtime").textContent,
+                valuetext: input.getAttribute("aria-valuetext"),
+            };
+        });
+        expect(afterRetrySync).toEqual({
+            disabled: true,
+            value: "0",
+            runtime: "0:00 / 0:09",
+            valuetext: "0 seconds of 9.9 seconds",
+        });
+    } finally {
+        releaseRetry?.();
+        await page.unroute("**/motion/depth.mp4");
+    }
+});
+
+test("switching clips while fallback is focused restores focus to Play", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/motion/depth.mp4", (route) => route.abort());
+    await page.goto("/#motion");
+    const play = page.locator("#playback");
+    const fallback = page.locator(".media-fallback");
+    const retry = page.getByRole("button", { name: "Retry demo" });
+
+    await play.focus();
+    await page.keyboard.press("Enter");
+    await expect(fallback).toBeVisible();
+    await expect(retry).toBeFocused();
+    await page.evaluate(() => {
+        document.querySelector('[data-step="1"]').click();
+    });
+    await expect(fallback).toBeHidden();
+    await expect(play).toBeFocused();
+});
+
+test("switching clips or retrying within 50ms cancels fallback status announcement", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.install({ time: 1_700_000_000_000 });
+    await page.clock.pauseAt(1_700_000_000_000);
+    let failDepth = true;
+    await page.route("**/motion/depth.mp4", async (route) => {
+        if (failDepth) {
+            await route.abort();
+            return;
+        }
+        await route.continue();
+    });
+
+    await page.goto("/#motion");
+    const film = page.locator("#film");
+    const play = page.locator("#playback");
+    const fallback = page.locator(".media-fallback");
+    const status = fallback.locator('[role="status"]');
+
+    await page.evaluate(() => {
+        window.__statusMutations = [];
+        const target = document.querySelector('.media-fallback [role="status"]');
+        new MutationObserver(() => {
+            if (target.textContent.trim().length > 0)
+                window.__statusMutations.push(target.textContent);
+        }).observe(target, { childList: true, characterData: true, subtree: true });
+    });
+
+    // Branch 1: switching clips within <50ms cancels fallbackAnnounce
+    await play.click();
+    await expect(fallback).toBeVisible();
+    await expect(status).toHaveText("");
+    await page.clock.runFor(20);
+    await expect(status).toHaveText("");
+    await page.getByRole("button", { name: "Next demo" }).click();
+    await expect(fallback).toBeHidden();
+    await page.clock.runFor(200);
+    await expect(fallback).toBeHidden();
+    await expect(status).toHaveText("");
+    expect(await page.evaluate(() => window.__statusMutations)).toEqual([]);
+
+    // Branch 2: retrying within <50ms cancels fallbackAnnounce
+    await page.getByRole("tab", { name: "Parallax" }).click();
+    await play.click();
+    await expect(fallback).toBeVisible();
+    await expect(status).toHaveText("");
+    await page.clock.runFor(20);
+    await expect(status).toHaveText("");
+    failDepth = false;
+    await page.getByRole("button", { name: "Retry demo" }).click();
+    await expect(fallback).toBeHidden();
+    await page.clock.runFor(200);
+    await expect(fallback).toBeHidden();
+    await expect(status).toHaveText("");
+    expect(await page.evaluate(() => window.__statusMutations)).toEqual([]);
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+});
+
+test("showcase passes axe accessibility with error fallback visible in light and dark schemes", async ({
+    page,
+}) => {
+    await page.route("**/motion/depth.mp4", (route) => route.abort());
+    for (const [width, height] of [
+        [1280, 720],
+        [390, 844],
+    ]) {
+        for (const colorScheme of ["light", "dark"]) {
+            await page.emulateMedia({ colorScheme });
+            await page.setViewportSize({ width, height });
+            await page.goto("about:blank");
+            await page.goto("/#motion");
+            await expect(page.locator(".media-fallback")).toBeVisible();
+            await expect(page.locator('.media-fallback [role="status"]')).toContainText(
+                "Video unavailable",
+            );
+            const results = await new AxeBuilder({ page })
+                .include("#motion")
+                .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+                .analyze();
+            expect(
+                results.violations.map((v) => [v.id, v.nodes.map((x) => x.target)]),
+                `${width}x${height} ${colorScheme} fallback`,
+            ).toEqual([]);
+        }
+    }
 });

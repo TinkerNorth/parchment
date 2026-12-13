@@ -140,6 +140,14 @@
     font: 12px var(--mono);
     white-space: nowrap;
 }
+.demo-change {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 .stories {
     display: grid;
     padding-bottom: 38px;
@@ -153,7 +161,22 @@
     visibility: hidden;
 }
 .media-fallback {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
     margin-top: 14px;
+}
+.media-fallback p {
+    flex: 1 1 200px;
+}
+.media-fallback button {
+    width: auto;
+    flex-shrink: 0;
+    height: auto;
+    min-height: 38px;
+    border-radius: 8px;
+    padding: 8px 14px;
 }
 .stories .eyebrow {
     color: #a9e6ce;

@@ -23,6 +23,8 @@ function inspect(html) {
     const links = new Set();
     const references = new Set();
     const canonicals = [];
+    const elementsById = new Map();
+    const sources = [];
     let noIndex = false;
     const markup = html.replace(/<!--[\s\S]*?-->|(<(script|style)\b[^>]*>)[\s\S]*?<\/\2>/gi, "$1");
     for (const [tag, name] of markup.matchAll(/<([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
@@ -32,7 +34,11 @@ function inspect(html) {
         )) {
             attrs[key] = unescapeAll(double ?? single ?? bare);
         }
-        if (attrs.id) ids.add(attrs.id);
+        if (attrs.id) {
+            ids.add(attrs.id);
+            elementsById.set(attrs.id, { name, attrs });
+        }
+        if (name === "source") sources.push(attrs);
         if (name === "a" && attrs.href) links.add(attrs.href);
         if (name === "meta" && attrs.name === "robots" && /\bnoindex\b/i.test(attrs.content))
             noIndex = true;
@@ -42,7 +48,7 @@ function inspect(html) {
             if (attrs[key] !== undefined) references.add(attrs[key]);
         }
     }
-    return { html, ids, links, references, canonicals, noIndex };
+    return { html, ids, links, references, canonicals, elementsById, sources, noIndex };
 }
 
 const pages = new Map();
@@ -208,6 +214,37 @@ test("every Android demo has a downloadable animated loop and one media source",
             const page = pages.get(prefix + "samples/" + sample + "/");
             assert.ok(page.html.includes("motion/" + id + ".mp4"), sample);
             assert.ok(page.html.includes("gifs/" + id + ".gif"), sample);
+        }
+    }
+});
+
+test("every showcase demo exposes a positive manifest duration and defers video loading via media source", () => {
+    for (const route of ["", "next/"]) {
+        const page = pages.get(route);
+        assert.ok(page, `Missing showcase page /${route}`);
+        const film = page.elementsById.get("film");
+        assert.ok(film && film.name === "video", `Missing #film video on /${route}`);
+        assert.equal(
+            film.attrs.src,
+            undefined,
+            `#film must not carry a raw src attribute on /${route}`,
+        );
+        const expectedSrc = new URL("motion/" + demos[0].id + ".mp4", site).pathname;
+        const noScriptSource = page.sources.find(
+            (source) =>
+                source.media === "not (scripting: enabled)" &&
+                source.type === "video/mp4" &&
+                source.src === expectedSrc,
+        );
+        assert.ok(noScriptSource, `Missing no-script <source> fallback on /${route}`);
+        for (const { id } of demos) {
+            const panel = page.elementsById.get("story-" + id);
+            assert.ok(panel, `Missing panel story-${id} on /${route}`);
+            const duration = Number(panel.attrs["data-duration"]);
+            assert.ok(
+                Number.isFinite(duration) && duration > 0,
+                `Expected positive data-duration for story-${id} on /${route}, got ${panel.attrs["data-duration"]}`,
+            );
         }
     }
 });
