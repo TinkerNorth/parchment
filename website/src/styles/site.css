@@ -886,6 +886,12 @@ pre code {
     top: calc(var(--bar) + 40px);
     text-align: center;
 }
+.device-links {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
 .device {
     display: block;
     max-width: 300px;

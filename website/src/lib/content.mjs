@@ -284,6 +284,10 @@ function pagesFor(key) {
     });
     const pages = [
         page("", "", "Scrolling layouts for Android"),
+        page("demos", "", "Interactive motion lab", {
+            group: "Motion lab",
+            terms: "interactive comparisons snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction",
+        }),
         page("guides", "", "Guides"),
         page("samples", "", "Sample gallery"),
         page("api", "", "API reference"),
@@ -427,6 +431,7 @@ export const pages = [
 ];
 export const titleFor = (kind) =>
     ({
+        demos: "Motion lab",
         guides: "Guides",
         api: "API reference",
         samples: "Samples",
@@ -436,6 +441,7 @@ export const titleFor = (kind) =>
 export const summaryFor = (p) =>
     p.description ||
     {
+        demos: "Compare Parchment snap vs paging, paired parallax, scrubbing, 416 dp reflow, masonry vs justified, undo, nested shelves, and chapters.",
         guides: "Set up Parchment in your Android app with Gradle, XML, Kotlin and Java examples.",
         api: "Browse Android collection views, adapters, layouts and the optional RecyclerView bridge.",
         samples:
