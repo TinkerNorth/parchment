@@ -1,6 +1,7 @@
 ---
 import { to, stable } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
+import Showcase from "./Showcase.astro";
 const { page } = Astro.props;
 const { next, prefix } = page;
 const guide = (path) => to(prefix + "guides/" + path + "/");
@@ -65,8 +66,9 @@ const choices = [
                 for <em>Android.</em>
             </h1>
             <p>
-                Build snapping lists, {next ? "adaptive grids" : "photo grids"} and repeating
-                mosaics with the Android adapters you already use.
+                Build parallax galleries, snapping lists and{" "}
+                {next ? "adaptive grids" : "photo mosaics"} with the Android adapters you already
+                use.
             </p>
             <div class="actions">
                 <a class="button primary" href={guide("start")}>
@@ -76,6 +78,9 @@ const choices = [
                     {next ? "AndroidX bridge" : "Use RecyclerView"}
                 </a>
             </div>
+            <a class="inline watch-link" href="#motion">
+                <Icon name="play" /> Watch the scrolling demos
+            </a>
         </div>
         <div class="art">
             <div
@@ -119,6 +124,7 @@ const choices = [
         </div>
     </section>
 </div>
+<Showcase next={next} />
 <div class="shelf">
     <div class="wrap paths">
         <section>

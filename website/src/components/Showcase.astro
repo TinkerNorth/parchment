@@ -1,0 +1,131 @@
+---
+import { statSync } from "node:fs";
+import { demos, motionGuide } from "../lib/motion.mjs";
+import { stable, to } from "../lib/paths.mjs";
+import Icon from "./Icon.astro";
+import "../styles/showcase.css";
+
+const { next } = Astro.props;
+const first = demos[0];
+const movie = (id) => to("motion/" + id + ".mp4");
+const poster = (id) => to("motion/" + id + ".webp");
+const number = (n) => String(n).padStart(2, "0");
+---
+
+<section class="showcase" id="motion" aria-labelledby="motion-title">
+    <div class="wrap">
+        <div class="show-title">
+            <h2 id="motion-title">
+                Parchment <em>in motion</em>
+            </h2>
+            <div class="show-nav" hidden>
+                <span aria-hidden="true">
+                    <span id="position">01</span> / {number(demos.length)}
+                </span>
+                <button type="button" aria-label="Previous demo" data-step="-1">
+                    <Icon name="left" />
+                </button>
+                <button type="button" aria-label="Next demo" data-step="1">
+                    <Icon name="arrow" />
+                </button>
+            </div>
+        </div>
+        <div class="show-feature">
+            <div class="player">
+                <video
+                    id="film"
+                    width="810"
+                    height="540"
+                    muted
+                    playsinline
+                    loop
+                    preload="none"
+                    controls
+                    poster={poster(first.id)}
+                    src={movie(first.id)}
+                    aria-label={first.title}
+                    aria-describedby={"story-" + first.id}
+                ></video>
+                <p class="media-fallback" role="status" hidden>
+                    Video unavailable. Download the GIF to see this demo.
+                </p>
+                <div class="playbar" hidden>
+                    <button type="button" id="playback" aria-label="Play demo">
+                        <Icon name="play" />
+                        <Icon name="pause" />
+                    </button>
+                    <input
+                        aria-label="Demo position"
+                        type="range"
+                        min="0"
+                        max="1000"
+                        value="0"
+                        disabled
+                    />
+                    <span class="runtime" aria-hidden="true"></span>
+                </div>
+            </div>
+            <div class="stories" aria-live="polite" aria-atomic="true">
+                {demos.map((demo, i) => {
+                    const prefix = demo.preview || next ? "next/" : "";
+                    const version = demo.preview
+                        ? "Next · Source preview"
+                        : "Available in " + stable;
+                    const gif = "gifs/" + demo.id + ".gif";
+                    const mb = (statSync("public/" + gif).size / 1000000).toFixed(1);
+                    return (
+                        <div
+                            id={"story-" + demo.id}
+                            data-film={movie(demo.id)}
+                            data-poster={poster(demo.id)}
+                            aria-hidden={i !== 0 ? "true" : "false"}
+                        >
+                            <div class="eyebrow">
+                                {demo.label} <span>{version}</span>
+                            </div>
+                            <h3>{demo.title}</h3>
+                            <p>{demo.description}</p>
+                            <div class="film-links">
+                                <a href={to(prefix + "guides/" + motionGuide(demo, next) + "/")}>
+                                    Read the guide <Icon name="arrow" />
+                                </a>
+                                <a href={to(prefix + "samples/" + demo.sample + "/")}>
+                                    Android sample <Icon name="phone" />
+                                </a>
+                            </div>
+                            <a
+                                class="download"
+                                href={to(gif)}
+                                download={"parchment-" + demo.id + ".gif"}
+                            >
+                                <Icon name="download" /> Download GIF <span>{mb} MB</span>
+                            </a>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+        <div class="reel" aria-label="Scrolling demos" role="group">
+            {demos.map(({ id, label }) => (
+                <a
+                    href={to("gifs/" + id + ".gif")}
+                    id={"demo-" + id}
+                    download={"parchment-" + id + ".gif"}
+                >
+                    <img
+                        alt=""
+                        src={to("motion/" + id + "-thumb.webp")}
+                        loading="lazy"
+                        width="180"
+                        height="120"
+                    />
+                    {label}
+                </a>
+            ))}
+        </div>
+        <noscript>Choose a thumbnail to download its animated GIF.</noscript>
+    </div>
+</section>
+<script>
+    import "../scripts/showcase.js";
+</script>

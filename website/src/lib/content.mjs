@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import MarkdownIt from "markdown-it";
+import { demos, motionGuide } from "./motion.mjs";
 import { repo, stable, nextRef, slug, to } from "./paths.mjs";
 
 const read = (name) => readFileSync("src/" + name, "utf8");
@@ -174,13 +175,11 @@ const guideFor = {
     "Archive prints": "update-data",
     "Compose shelves": "compose",
     "Espresso actions": "testing",
-    "Pinned gallery titles": "pin-a-section-heading",
     "Coastal shelves": "remember-an-independently-scrolling-shelf",
     "Gallery sections": "different-layouts-in-one-collection",
     "Order & direction": "horizontal-reading-direction",
     "Fragment pages and tabs": "fragment-pages-and-tabs",
     "Pixel controls": "pixel-movement-and-exact-offsets",
-    "Motion and edges": "finite-edges-and-fling-friction",
     "Adaptive grid": "adaptive",
     "Paging and placeholders": "bridge",
     "Build and install": "start",
@@ -282,10 +281,14 @@ function pagesFor(key) {
     const allGuides = guides(next, ref);
     for (const g of allGuides) pages.push(page("guides", g.id, g.title, g));
     for (const sample of examples[key]) {
-        const guide =
-            guideFor[sample.title] || allGuides.find((x) => x.related?.[1] === sample.title)?.id;
+        const id = slug(sample.title);
+        const demo = demos.find((d) => d.sample === id);
+        const guide = demo
+            ? motionGuide(demo, next)
+            : guideFor[sample.title] || allGuides.find((x) => x.related?.[1] === sample.title)?.id;
         pages.push(
-            page("samples", slug(sample.title), sample.title, {
+            page("samples", id, sample.title, {
+                demo,
                 group: sample.topic,
                 description: sample.detail,
                 terms: sample.terms,

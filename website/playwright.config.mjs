@@ -5,7 +5,7 @@ export default defineConfig({
     testMatch: "**/*.spec.mjs",
     use: { baseURL: "http://127.0.0.1:" + port },
     webServer: {
-        command: "python3 -m http.server --bind 127.0.0.1 --directory dist " + port,
+        command: "vite preview --host 127.0.0.1 --strictPort --port " + port,
         port,
         timeout: 30000,
     },

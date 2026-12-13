@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { demos } from "../src/lib/motion.mjs";
 import MarkdownIt from "markdown-it";
 import { nextRef, stable } from "../src/lib/paths.mjs";
 
@@ -37,7 +38,9 @@ function inspect(html) {
             noIndex = true;
         if (name === "link" && attrs.rel === "canonical") canonicals.push(attrs.href);
         if (attrs.href !== undefined) references.add(attrs.href);
-        if (attrs.src !== undefined) references.add(attrs.src);
+        for (const key of ["src", "poster", "data-film", "data-poster"]) {
+            if (attrs[key] !== undefined) references.add(attrs[key]);
+        }
     }
     return { html, ids, links, references, canonicals, noIndex };
 }
@@ -184,5 +187,27 @@ test("donation links match the repository funding accounts", () => {
             links.filter((url) => url.startsWith(prefix)),
             [prefix + handle],
         );
+    }
+});
+
+test("every Android demo has a downloadable animated loop and one media source", () => {
+    const paths = (extension) =>
+        [...files]
+            .filter((path) => path.endsWith(extension) && /^(motion|gifs)\//.test(path))
+            .sort();
+    assert.deepEqual(paths(".mp4"), demos.map((d) => "motion/" + d.id + ".mp4").sort());
+    assert.deepEqual(paths(".gif"), demos.map((d) => "gifs/" + d.id + ".gif").sort());
+    for (const { id, sample, preview } of demos) {
+        const gif = readFileSync(join(dist, "gifs", id + ".gif"));
+        assert.equal(gif.toString("ascii", 0, 6), "GIF89a", id);
+        assert.equal(gif.readUInt16LE(6), 390, id);
+        assert.equal(gif.readUInt16LE(8), 260, id);
+        assert.ok(gif.includes(Buffer.from("NETSCAPE2.0\x03\x01\x00\x00")), id);
+        assert.ok(gif.toString("latin1").split("\x21\xf9\x04").length > 30, id);
+        for (const prefix of preview ? ["next/"] : ["", "next/"]) {
+            const page = pages.get(prefix + "samples/" + sample + "/");
+            assert.ok(page.html.includes("motion/" + id + ".mp4"), sample);
+            assert.ok(page.html.includes("gifs/" + id + ".gif"), sample);
+        }
     }
 });

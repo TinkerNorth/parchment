@@ -52,6 +52,14 @@ jobs:
       - name: Fetch the release and source preview
         run: npm run sources
 
+      - name: Provide FFmpeg for downloadable GIFs
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          ffmpeg -version
+
       - name: Verify site and versioned catalogs
         run: |
           npm ci --ignore-scripts
