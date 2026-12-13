@@ -1,5 +1,6 @@
 ---
 import Icon from "./Icon.astro";
+import { memberAnchor } from "../lib/members.mjs";
 import "../styles/showcase.css";
 import Resize from "./Resize.astro";
 import { pages, titleFor, descriptionFor } from "../lib/content.mjs";
@@ -206,9 +207,11 @@ const others =
                             </p>
                             <div class="members">
                                 {p.members.map((member, i) => (
-                                    <section id={"member-" + i}>
-                                        <div>
-                                            <code>{member}</code>
+                                    <section id={memberAnchor(member)} tabindex="-1">
+                                        <div id={"member-" + i}>
+                                            <a href={"#" + memberAnchor(member)}>
+                                                <code>{member}</code>
+                                            </a>
                                             {p.added.includes(member) && <span>Next</span>}
                                         </div>
                                         {p.methodDescriptions[member] && (

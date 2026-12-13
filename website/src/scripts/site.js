@@ -1,5 +1,6 @@
 import { announce } from "./announce.js";
 import { stable } from "../lib/paths.mjs";
+import { createSearchIndex, searchGroups } from "../lib/search.mjs";
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const page = document.documentElement;
@@ -189,76 +190,130 @@ if (filter) {
 const dialog = $("#finder"),
     input = $("#search"),
     hits = $("#hits"),
+    status = $("#search-status"),
     find = $("#find");
+const androidNotice = "Parchment runs on Android. This demo shows Android’s native edge response.";
 let results;
+let pendingIndex;
+let openGeneration = 0;
 function node(tag, text) {
     const el = document.createElement(tag);
     if (text) el.textContent = text;
     return el;
 }
+function trackLabel(track) {
+    if (track === "next") return "Next · Source preview";
+    if (track === "shared") return "All versions";
+    return stable + " · Stable";
+}
+function statusCount({ version: track, items }) {
+    const noun = items.length === 1 ? " result" : " results";
+    if (track === "next") return items.length + " preview" + noun;
+    if (track === "shared") return items.length + " shared" + noun;
+    return items.length + " stable" + noun;
+}
+function searchLink(item, label, describeStretch) {
+    const a = node("a");
+    a.href = base + item.path;
+    if (describeStretch && item.path.endsWith("#demo-stretch")) {
+        a.setAttribute("aria-describedby", "search-note");
+    }
+    const body = node("div");
+    body.append(
+        node("strong", item.title),
+        node("small", item.group ? item.group + " · " + label : label),
+    );
+    a.append(node("span", item.kind === "API reference" ? "API" : item.kind), body);
+    return a;
+}
+function searchSection(group, only, describeStretch) {
+    const { version: track, items } = group;
+    const label = trackLabel(track);
+    const title = node("h2", (only ? "Only available in " : "") + label);
+    title.id = "results-" + track;
+    const section = node("section");
+    section.setAttribute("aria-labelledby", title.id);
+    section.append(title);
+    const limit = 6;
+    for (const item of items.slice(0, limit))
+        section.append(searchLink(item, label, describeStretch));
+    if (items.length > limit) {
+        const more = node("button", "Show " + (items.length - limit) + " more in " + label);
+        more.type = "button";
+        more.onclick = () => {
+            const links = items
+                .slice(limit)
+                .map((item) => searchLink(item, label, describeStretch));
+            more.replaceWith(...links);
+            links[0].focus();
+        };
+        section.append(more);
+    }
+    return section;
+}
 function search() {
     if (!results) return;
-    const term = input.value
-        .trim()
-        .toLowerCase()
-        .replace(/[\s-]+/g, " ");
-    const score = (r) =>
-        r.aliases?.includes(term)
-            ? 6
-            : r.title.toLowerCase() === term
-              ? 5
-              : match(r.title, term)
-                ? 4
-                : r.kind === "API reference" && match(r.terms, term)
-                  ? 3
-                  : 2;
-    const candidates = results
-        .filter((r) =>
-            term
-                ? r.aliases?.includes(term) ||
-                  match(r.title + " " + (r.group || "") + " " + r.terms, term)
-                : r.path.match(/guides\/(start|grid|bridge|adaptive|adapters)\/$/),
-        )
-        .sort((a, b) => score(b) - score(a));
-    let matches = candidates.filter((r) => r.version === version);
-    const other = matches.length === 0;
-    if (other) matches = candidates;
-    const label = matches[0]?.version === "next" ? "Next · Source preview" : stable + " · Stable";
-    hits.replaceChildren(
-        node(
-            "small",
-            !matches.length
-                ? "No matches. Try another keyword."
-                : (other ? "Only available in " : "Results in ") + label,
-        ),
-    );
-    for (const item of matches.slice(0, 18)) {
-        const a = node("a");
-        a.href = base + item.path;
-        const body = node("div");
-        body.append(node("strong", item.title), node("small", item.group || label));
-        a.append(node("span", item.kind === "API reference" ? "API" : item.kind), body);
-        hits.append(a);
+    const groups = searchGroups(results, input.value, version);
+    const showAndroidNotice =
+        /(?:^|[^a-z0-9])(ios|iphone)(?:$|[^a-z0-9])/i.test(input.value) &&
+        groups.some((group) => group.items.some((item) => item.path.endsWith("#demo-stretch")));
+    if (!groups.length) {
+        status.textContent = "No matches. Try another keyword.";
+    } else if (showAndroidNotice) {
+        const note = node("small", androidNotice);
+        note.id = "search-note";
+        note.setAttribute("role", "note");
+        status.replaceChildren(groups.map(statusCount).join(" · ") + ". ", note);
+    } else {
+        status.textContent = groups.map(statusCount).join(" · ");
+    }
+    hits.replaceChildren();
+    for (const group of groups) {
+        const only = groups.length === 1 && group.version !== "shared" && group.version !== version;
+        hits.append(searchSection(group, only, showAndroidNotice));
     }
     hits.scrollTop = 0;
 }
+async function loadIndex() {
+    if (results) return results;
+    if (!pendingIndex) {
+        pendingIndex = fetch(base + "search.json")
+            .then((response) => {
+                if (!response.ok) throw Error();
+                return response.json();
+            })
+            .then((entries) => {
+                results = createSearchIndex(entries);
+                pendingIndex = null;
+                return results;
+            })
+            .catch((error) => {
+                pendingIndex = null;
+                throw error;
+            });
+    }
+    return pendingIndex;
+}
 async function openSearch() {
     if (dialog.open) return;
+    const generation = ++openGeneration;
     if (compact.matches && nav.contains(document.activeElement)) menu.focus();
     menuOpen(false);
     dialog.showModal();
     input.value = "";
     input.focus();
     if (!results) {
-        hits.textContent = "Loading the search index…";
+        status.textContent = "Loading the search index…";
+        hits.replaceChildren();
         try {
-            const response = await fetch(base + "search.json");
-            if (!response.ok) throw Error();
-            results = await response.json();
+            await loadIndex();
         } catch {
-            hits.textContent = "Search is unavailable. Browse the guides or try again.";
+            if (dialog.open && generation === openGeneration && !results) {
+                status.textContent = "Search is unavailable. Browse the guides or try again.";
+            }
             return;
         }
+        if (!dialog.open || generation !== openGeneration) return;
     }
     search();
 }
@@ -266,8 +321,18 @@ $("#find kbd").dataset.shortcut = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 
 find.hidden = false;
 find.onclick = openSearch;
 input.oninput = search;
+hits.onclick = (event) => {
+    if (
+        event.target.closest("a") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !event.altKey
+    )
+        dialog.close();
+};
 dialog.onkeydown = (ev) => {
-    const items = [input, ...all("#hits a")],
+    const items = [input, ...all("#hits a, #hits button")],
         idx = items.indexOf(document.activeElement);
     if (ev.key === "Escape") {
         ev.preventDefault();
@@ -280,7 +345,13 @@ dialog.onkeydown = (ev) => {
     }
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
         ev.preventDefault();
-        items[(idx + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+        const next =
+            idx === -1
+                ? ev.key === "ArrowDown"
+                    ? 0
+                    : items.length - 1
+                : (idx + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items[next].focus();
     }
 };
 document.addEventListener("keydown", (ev) => {

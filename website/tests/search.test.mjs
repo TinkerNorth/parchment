@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { memberAnchor, memberSignature } from "../src/lib/members.mjs";
+import { createSearchIndex, searchGroups, words } from "../src/lib/search.mjs";
+
+const index = createSearchIndex(
+    JSON.parse(readFileSync(new URL("../dist/search.json", import.meta.url), "utf8")),
+);
+const results = (query, version = "stable") => searchGroups(index, query, version);
+const first = (query, version) => results(query, version)[0]?.items[0].path;
+const allPaths = (query, version = "stable") =>
+    results(query, version).flatMap((group) => group.items.map((item) => item.path));
+
+test("camelCase and acronym tokenization preserves short lowercase prefixes without false splits", () => {
+    assert.deepEqual(words("getView"), ["getview", "get", "view"]);
+    assert.deepEqual(words("mX"), ["mx"]);
+    assert.deepEqual(words("toDp"), ["todp", "to", "dp"]);
+    assert.deepEqual(words("iOS"), ["ios"]);
+    assert.deepEqual(words("iPhone"), ["iphone"]);
+    assert.deepEqual(words("ItemAspectRatios"), ["itemaspectratios", "item", "aspect", "ratios"]);
+    assert.deepEqual(words("GridView"), ["gridview", "grid", "view"]);
+    assert.deepEqual(words("HTMLParser"), ["htmlparser", "html", "parser"]);
+    assert.deepEqual(words("onDraw"), ["ondraw", "on", "draw"]);
+    assert.deepEqual(words("smoothScrollToPosition"), [
+        "smoothscrolltoposition",
+        "smooth",
+        "scroll",
+        "to",
+        "position",
+    ]);
+    assert.deepEqual(words("scrollByPixels"), ["scrollbypixels", "scroll", "by", "pixels"]);
+    assert.deepEqual(words("iOSApp"), ["iosapp", "ios", "app"]);
+    assert.deepEqual(words("iOS_style"), ["ios", "style"]);
+    assert.deepEqual(words("aB"), ["ab"]);
+    assert.deepEqual(words("mWidth"), ["mwidth"]);
+    assert.deepEqual(words("is2D"), ["is2d", "is2", "d"]);
+    assert.deepEqual(words("setX"), ["setx", "set", "x"]);
+    assert.deepEqual(words("getX"), ["getx", "get", "x"]);
+    assert.deepEqual(words("UTF8Encoder"), ["utf8encoder", "utf8", "encoder"]);
+    assert.deepEqual(words("v2"), ["v2"]);
+    assert.deepEqual(words(""), []);
+});
+
+test("an exact preview intent outranks incidental published prose and avoids false substring matches", () => {
+    const carouselGroups = results("carousel");
+    assert.deepEqual(
+        carouselGroups.map((group) => group.version),
+        ["next", "stable"],
+    );
+    assert.equal(carouselGroups[0].items[0].path, "next/#demo-carousel");
+    assert.ok(carouselGroups[1].items.some((item) => item.path === "guides/paging/"));
+
+    for (const [query, id] of [
+        ["carrousel", "carousel"],
+        ["masked carousel", "carousel"],
+        ["edge stretch", "stretch"],
+        ["overscroll", "stretch"],
+        ["over-scroll", "stretch"],
+        ["bounce", "stretch"],
+        ["bouncing", "stretch"],
+        ["spring", "stretch"],
+        ["iOS bounce", "stretch"],
+        ["iOS-like scrolling", "stretch"],
+        ["headers", "pinned"],
+        ["sticky", "pinned"],
+        ["pinned headers", "pinned"],
+    ]) {
+        assert.equal(first(query), "next/#demo-" + id, query);
+    }
+
+    for (const query of ["iOS", "ios", "iPhone"]) {
+        for (const version of ["stable", "next"]) {
+            const paths = allPaths(query, version);
+            assert.deepEqual(paths, ["next/#demo-stretch"], `${query} (${version})`);
+            assert.ok(
+                !paths.some((path) => path.includes("ItemAspectRatios")),
+                `${query} must never match ItemAspectRatios`,
+            );
+        }
+    }
+
+    for (const version of ["stable", "next"]) {
+        const osPaths = allPaths("os", version);
+        assert.ok(
+            !osPaths.includes("next/#demo-stretch"),
+            `"os" must not match Edge stretch (${version})`,
+        );
+    }
+});
+
+test("sticky and overscroll surface demos together with their pinned-header and edge-effect docs and APIs", () => {
+    for (const version of ["stable", "next"]) {
+        const stickyPaths = allPaths("sticky", version);
+        assert.equal(stickyPaths[0], "next/#demo-pinned", `sticky demo first (${version})`);
+        assert.ok(
+            stickyPaths.includes("next/guides/pin-a-section-heading/"),
+            `sticky includes pin-a-section-heading guide (${version})`,
+        );
+        assert.ok(
+            stickyPaths.includes("next/api/SectionLayout/"),
+            `sticky includes SectionLayout API (${version})`,
+        );
+        assert.ok(
+            stickyPaths.includes("next/api/SectionLayout/#member-withPinnedHeader-int"),
+            `sticky includes withPinnedHeader member (${version})`,
+        );
+
+        const overscrollPaths = allPaths("overscroll", version);
+        assert.equal(
+            overscrollPaths[0],
+            "next/#demo-stretch",
+            `overscroll demo first (${version})`,
+        );
+        assert.ok(
+            overscrollPaths.includes("next/guides/finite-edges-and-fling-friction/"),
+            `overscroll includes edge guide (${version})`,
+        );
+        assert.ok(
+            overscrollPaths.includes("next/api/CollectionEdgeEffectFactory/"),
+            `overscroll includes CollectionEdgeEffectFactory API (${version})`,
+        );
+        assert.ok(
+            overscrollPaths.includes("next/api/AbstractAdapterView/#member-setOverScrollMode-int"),
+            `overscroll includes setOverScrollMode member (${version})`,
+        );
+    }
+});
+
+test("shared support page ranks cleanly in a neutral shared group on both tracks", () => {
+    for (const version of ["stable", "next"]) {
+        for (const query of ["donate", "sponsor"]) {
+            const groups = results(query, version);
+            assert.deepEqual(
+                groups.map((group) => group.version),
+                ["shared"],
+                `${query} (${version})`,
+            );
+            assert.deepEqual(
+                groups[0].items.map((item) => item.path),
+                ["donate/"],
+                `${query} (${version})`,
+            );
+        }
+
+        const supportGroups = results("support", version);
+        assert.equal(supportGroups[0].version, "shared", `support top group (${version})`);
+        assert.equal(supportGroups[0].items[0].path, "donate/", `support top path (${version})`);
+        assert.equal(
+            supportGroups[1].version,
+            version,
+            `support prefers active track after shared (${version})`,
+        );
+
+        const parchmentGroups = results("parchment", version);
+        assert.deepEqual(
+            parchmentGroups.map((group) => group.version),
+            version === "stable" ? ["stable", "shared", "next"] : ["next", "shared", "stable"],
+            `3-way equal-rank tie places active track before shared before other (${version})`,
+        );
+        assert.equal(
+            new Set(parchmentGroups.map((group) => group.rank)).size,
+            1,
+            `parchment 3-way tie must have equal group rank (${version})`,
+        );
+    }
+});
+
+test("common tasks and shared demos prefer the requested release on a tie", () => {
+    for (const [version, prefix] of [
+        ["stable", ""],
+        ["next", "next/"],
+    ]) {
+        for (const [query, path] of [
+            ["  QUICK-start ", "guides/start/"],
+            ["install", "guides/start/"],
+            ["RecyclerView", "guides/bridge/"],
+            ["paired parallax", "guides/paired-parallax/"],
+            ["observe", "guides/scroll-listener/"],
+            ["parallax", "#demo-depth"],
+            ["paralax", "#demo-depth"],
+            ["layers GIF", "#demo-parallax"],
+            ["mosaic", "#demo-mosaic"],
+            ["snapping", "#demo-snap"],
+            ["paging", "#demo-paging"],
+            ["scenes", "#demo-scenes"],
+            ["infinite", "#demo-loop"],
+            ["submitList", "api/AsyncListAdapter/#member-submitList-List-extends-T"],
+        ]) {
+            assert.equal(first(query, version), prefix + path, `${query} (${version})`);
+        }
+        assert.equal(
+            first("grid", version),
+            version === "stable" ? "guides/grid/" : "next/guides/adaptive/",
+            `grid (${version})`,
+        );
+        assert.equal(
+            first("rows", version),
+            version === "stable" ? "guides/adapters/" : "next/guides/update-data/",
+            `rows (${version})`,
+        );
+        for (const query of ["gif", "GIF", "GIFs"]) {
+            const gifs = results(query, version);
+            assert.equal(gifs[0].version, version, `${query} prefers ${version}`);
+            assert.equal(gifs.length, 2, `${query} returns both release tracks (${version})`);
+            assert.ok(
+                gifs.flatMap((group) => group.items).every((item) => item.kind === "Demo"),
+                `${query} returns only Demo entries (${version})`,
+            );
+        }
+        for (const empty of ["", "   "]) {
+            const suggestions = results(empty, version);
+            assert.equal(suggestions.length, 1);
+            assert.equal(suggestions[0].version, version);
+            assert.ok(
+                suggestions[0].items.every((item) => item.path.startsWith(prefix + "guides/")),
+            );
+        }
+        for (const punctuation of ["..", "---", "()"]) {
+            assert.deepEqual(results(punctuation, version), [], punctuation);
+        }
+    }
+});
+
+test("common stable single-word queries are never hijacked on stable by Next-only bare method names", () => {
+    for (const query of [
+        "grid",
+        "rows",
+        "observe",
+        "list",
+        "snap",
+        "page",
+        "gap",
+        "margin",
+        "divider",
+        "pool",
+        "section",
+    ]) {
+        const groups = results(query, "stable");
+        assert.equal(groups[0]?.version, "stable", `"${query}" must lead with stable on /`);
+    }
+});
+
+test("type names, constructors, qualified overloads and camel-case prefixes resolve separately", () => {
+    assert.equal(first("GridView", "stable"), "api/GridView/");
+    assert.equal(first("GridView", "next"), "next/api/GridView/");
+    assert.equal(
+        first("GridView(Context,AttributeSet)"),
+        "api/GridView/#member-GridView-Context-AttributeSet",
+    );
+    assert.equal(first("section", "stable"), "api/SectionAdapter/");
+    assert.equal(first("Builder", "stable"), "api/ParallaxOptions.Builder/");
+    assert.equal(first("Builder", "next"), "next/api/ParallaxOptions.Builder/");
+    assert.equal(
+        first("SectionScrubber.Section(long, String, int)"),
+        "next/api/SectionScrubber.Section/#member-Section-long-String-int",
+    );
+    assert.equal(first("SectionLayout.grid"), "next/api/SectionLayout/#member-grid-int");
+    assert.equal(first("SectionLayout.rows"), "next/api/SectionLayout/#member-rows");
+    assert.equal(
+        first("RecyclerTileExposure.observe"),
+        "next/api/RecyclerTileExposure/#member-observe-RecyclerView-double-long-OnTileExposureListener",
+    );
+    assert.equal(
+        first("scrollByPixels"),
+        "next/api/AbstractAdapterView/#member-scrollByPixels-int",
+    );
+    for (const query of [
+        "setMinLaneSize",
+        "GridView.setMinLaneSize",
+        "set min lane",
+        "setminlan",
+    ]) {
+        assert.equal(first(query), "next/api/GridView/#member-setMinLaneSize-int", query);
+    }
+    assert.equal(first("withPinnedHeader"), "next/api/SectionLayout/#member-withPinnedHeader-int");
+    assert.equal(
+        first("smoothScrollToPosition(int)"),
+        "api/AbstractAdapterView/#member-smoothScrollToPosition-int",
+    );
+    assert.equal(
+        first("AbstractAdapterView.smoothScrollToPosition(int, ScrollCompletion)"),
+        "next/api/AbstractAdapterView/#member-smoothScrollToPosition-int-ScrollCompletion",
+    );
+    assert.equal(
+        first("UNKNOWN_SCROLL_OFFSET"),
+        "next/api/AbstractAdapterView/#member-UNKNOWN_SCROLL_OFFSET",
+    );
+});
+
+test("member links depend on names and argument types, independent of modifiers and return types", () => {
+    assert.equal(memberSignature("public static final int COUNT"), "COUNT");
+    assert.equal(memberSignature("public List<Grid> getItems()"), "getItems()");
+    assert.equal(
+        memberAnchor("public void jump(int)"),
+        memberAnchor("protected final boolean jump(int)"),
+    );
+    assert.notEqual(memberAnchor("public void jump()"), memberAnchor("public void jump(int)"));
+    assert.equal(memberAnchor("public void jump()"), "member-jump");
+    assert.notEqual(memberAnchor("public void jump(int)"), memberAnchor("public void jump(int[])"));
+    assert.equal(memberAnchor("public void jump(int...)"), memberAnchor("public void jump(int[])"));
+    assert.equal(memberAnchor("public void grid(int[][])"), "member-grid-int-array-array");
+    assert.notEqual(
+        memberAnchor("public void grid(int[])"),
+        memberAnchor("public void grid(int[][])"),
+    );
+    assert.equal(
+        memberAnchor("public void submitList(List<? extends T>)"),
+        "member-submitList-List-extends-T",
+    );
+    assert.equal(
+        memberAnchor(
+            "public SectionAdapter(int, SectionAdapter.StableIdMode, SectionAdapter.ViewTypeMode)",
+        ),
+        "member-SectionAdapter-int-SectionAdapter-StableIdMode-SectionAdapter-ViewTypeMode",
+    );
+});
