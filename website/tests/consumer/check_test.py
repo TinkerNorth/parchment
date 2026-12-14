@@ -235,6 +235,32 @@ class ConsumerGeneratorTest(unittest.TestCase):
             )
             self.assertTrue((preview_tests / "PreviewMotionTest.kt").is_file())
 
+    def test_gradle_command_uses_maven_retry_wrapper_on_posix_and_gradlew_bat_on_windows(self):
+        project_dir = Path("/tmp/parchment-guides-demo")
+        posix_stable = check.gradle_command(project_dir, preview=False, offline=False, os_name="posix")
+        self.assertEqual(
+            ["bash", str(check.ROOT / "scripts/gradle-with-maven-retry.sh")],
+            posix_stable[:2],
+        )
+        self.assertIn("--no-daemon", posix_stable)
+        self.assertIn("-p", posix_stable)
+        self.assertIn(project_dir, posix_stable)
+        self.assertNotIn(":compose:assembleRelease", posix_stable)
+        self.assertNotIn("--offline", posix_stable)
+
+        posix_preview = check.gradle_command(project_dir, preview=True, offline=True, os_name="posix")
+        self.assertEqual(
+            ["bash", str(check.ROOT / "scripts/gradle-with-maven-retry.sh")],
+            posix_preview[:2],
+        )
+        self.assertIn(":bridge:compileDebugAndroidTestJavaWithJavac", posix_preview)
+        self.assertIn(":compose:assembleRelease", posix_preview)
+        self.assertIn("--offline", posix_preview)
+
+        win_stable = check.gradle_command(project_dir, preview=False, offline=False, os_name="nt")
+        self.assertEqual(check.ROOT / "gradlew.bat", win_stable[0])
+        self.assertNotIn("gradle-with-maven-retry.sh", " ".join(str(part) for part in win_stable))
+
 
 if __name__ == "__main__":
     unittest.main()

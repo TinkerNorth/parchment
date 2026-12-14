@@ -632,6 +632,35 @@ def verify_release_outputs(root, preview):
                 raise ValueError(f"Missing compiled Compose class {entry} in {aar}")
 
 
+def gradle_command(root, *, preview=False, offline=False, os_name=None, repo_root=ROOT):
+    platform_name = os.name if os_name is None else os_name
+    if platform_name == "nt":
+        prefix = [repo_root / "gradlew.bat"]
+    else:
+        prefix = ["bash", str(repo_root / "scripts/gradle-with-maven-retry.sh")]
+    command = [
+        *prefix,
+        "--no-daemon",
+        "--max-workers=2",
+        "-p",
+        root,
+        "assembleDebug",
+        "testDebugUnitTest",
+        ":app:assembleRelease",
+        ":bridge:assembleRelease",
+    ]
+    if preview:
+        command.extend(
+            [
+                ":bridge:compileDebugAndroidTestJavaWithJavac",
+                ":compose:assembleRelease",
+            ]
+        )
+    if offline:
+        command.append("--offline")
+    return command
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", type=Path, help="Local Maven repository of published artifacts")
@@ -640,7 +669,6 @@ def main():
     args = parser.parse_args()
     if args.preview and not args.repository:
         parser.error("--preview requires --repository")
-    wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     with tempfile.TemporaryDirectory(prefix="parchment-guides-") as directory:
         root = Path(directory)
         stable, preview, meta = guide_cases()
@@ -657,26 +685,7 @@ def main():
         motion_examples(root, preview=args.preview, blocks=active)
         fragments(root, active, args.preview, meta)
         active.check()
-        command = [
-            wrapper,
-            "--no-daemon",
-            "--max-workers=2",
-            "-p",
-            root,
-            "assembleDebug",
-            "testDebugUnitTest",
-            ":app:assembleRelease",
-            ":bridge:assembleRelease",
-        ]
-        if args.preview:
-            command.extend(
-                [
-                    ":bridge:compileDebugAndroidTestJavaWithJavac",
-                    ":compose:assembleRelease",
-                ]
-            )
-        if args.offline:
-            command.append("--offline")
+        command = gradle_command(root, preview=args.preview, offline=args.offline)
         subprocess.run(command, cwd=root, check=True)
         verify_release_outputs(root, args.preview)
 

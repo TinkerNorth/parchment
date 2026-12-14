@@ -7,8 +7,8 @@ case "${1:-}" in
   build)
     python3 scripts/check_version_consistency.py
     python3 -m unittest discover -s scripts -p '*_test.py'
-    ./gradlew --console=plain --no-configuration-cache resolveRuntimeDependencies
-    ./gradlew --console=plain spotlessCheck :library:lintDebug :sample:lintDebug \
+    scripts/gradle-with-maven-retry.sh --console=plain --no-configuration-cache resolveRuntimeDependencies
+    scripts/gradle-with-maven-retry.sh --console=plain spotlessCheck :library:lintDebug :sample:lintDebug \
       :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug \
       :benchmark:lintRelease :benchmark:testDebugUnitTest :benchmark:assembleRelease \
       :recyclerview:lintDebug :recyclerview:testDebugUnitTest :recyclerview:assembleRelease \
@@ -17,8 +17,20 @@ case "${1:-}" in
     python3 scripts/check_maven_archives.py --built recyclerview
     ;;
   instrumented)
-    ./gradlew --console=plain :library:connectedDebugAndroidTest
-    ./gradlew --console=plain -p examples/compose connectedDebugAndroidTest
+    scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest
+    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose connectedDebugAndroidTest
     ;;
-  *) echo "Usage: $0 build|instrumented" >&2; exit 2 ;;
+  shard)
+    if [[ $# != 2 || ! $2 =~ ^[01]$ ]]; then
+      echo "Usage: $0 shard 0|1" >&2
+      exit 2
+    fi
+    scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest \
+      -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
+      "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$2"
+    if [[ $2 == 0 ]]; then
+      scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose connectedDebugAndroidTest
+    fi
+    ;;
+  *) echo "Usage: $0 build|instrumented|shard [0|1]" >&2; exit 2 ;;
 esac

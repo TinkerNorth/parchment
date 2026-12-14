@@ -197,9 +197,16 @@ test("tutorial CLI works when invoked through a symlink and preview resolves cro
             args: ["/d", "/s", "/c", "gradlew.bat", "--offline"],
         },
     );
+    const retryScript = fileURLToPath(
+        new URL("../../scripts/gradle-with-maven-retry.sh", import.meta.url),
+    );
     assert.deepEqual(gradleInvocation("linux", ["--offline"], {}), {
-        command: "./gradlew",
-        args: ["--offline"],
+        command: "bash",
+        args: [retryScript, "--offline"],
+    });
+    assert.deepEqual(gradleInvocation("darwin", [":library:publishToMavenLocal"], {}), {
+        command: "bash",
+        args: [retryScript, ":library:publishToMavenLocal"],
     });
     assert.equal(pythonCommand("win32", {}), "python");
     assert.equal(pythonCommand("linux", {}), "python3");
