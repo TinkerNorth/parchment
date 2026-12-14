@@ -25,11 +25,11 @@ espresso = "3.7.0"
 
 # Sample image loader (later Glide releases require API 23)
 glide = "5.0.7"
-kotlinBom = "1.8.22"
+kotlinBom = "2.4.21"
 
-# Benchmark
+# RecyclerView bridge and benchmark
 recyclerview = "1.4.0"
-poolingcontainer = "1.0.0"
+poolingcontainer = "1.1.0"
 
 [libraries]
 kotlin-bom = { module = "org.jetbrains.kotlin:kotlin-bom", version.ref = "kotlinBom" }

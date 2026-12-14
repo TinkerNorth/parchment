@@ -8,6 +8,13 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     open-pull-requests-limit: 10
+    ignore:
+      # Glide 5.0.8+ raises minSdkVersion to 23 (5.0.8 was unpublished on Maven Central; 5.0.9+/5.0.10 require API 23); :sample preserves API 21.
+      - dependency-name: "com.github.bumptech.glide:glide"
+        versions: [">= 5.0.8"]
+      # Paging 3.4+ raises minSdkVersion to 23; :recyclerview tests preserve API 21.
+      - dependency-name: "androidx.paging:paging-runtime"
+        versions: [">= 3.4.0"]
     labels:
       - "dependencies"
     groups:
