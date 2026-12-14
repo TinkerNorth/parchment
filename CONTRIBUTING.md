@@ -208,16 +208,19 @@ tools fail the run unless `--allow-missing` is explicit. Install Python 3.11
 or later with PyYAML, gitleaks, and OSV-Scanner. The versions used by CI
 are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml).
 
-The hosted `instrumented-test-results` artifact includes `input-windows/timeline.log`.
-Find the failing test’s `TestRunner` entry and read the surrounding `input_focus`,
-keyguard, and display events to see which window held input focus. Compare the same
-timestamps in `dispatch.log` for the system’s active window, focus-request result,
-and input layers belonging to the test activity. The accompanying
+The hosted `instrumented-test-results-0` and `instrumented-test-results-1` artifacts
+include each API 35 shard’s HTML test report and `input-windows/timeline.log`, while
+`instrumented-test-results` holds the merged and verified JUnit XML produced by
+`scripts/android_reports.py`. Find the failing test’s `TestRunner` entry and read the
+surrounding `input_focus`, keyguard, and display events to see which window held input
+focus. Compare the same timestamps in `dispatch.log` for the system’s active window,
+focus-request result, and input layers belonging to the test activity. The accompanying
 `before.txt` and `after.txt` record the focused app and display power at each end
 of the run. If the disposable emulator’s Pixel Launcher owns a system ANR dialog
 before the suite, CI restarts that launcher and records its input focus in
 `launcher-recovery.txt`. To collect the timeline on a local emulator, run
-`scripts/record-input-windows.sh scripts/android-gates.sh instrumented`.
+`scripts/record-input-windows.sh scripts/android-gates.sh instrumented` (or
+`scripts/record-input-windows.sh scripts/android-gates.sh shard 0` for a single shard).
 
 All four Android modules (`:library`, `:recyclerview`, `:benchmark`, and `:sample`)
 lock their resolved debug and release runtime dependencies. After an intentional
@@ -230,27 +233,47 @@ runtime dependencies.
 
 Build + style:
 
-- `android-ci.yml` checks formatting, lint, JVM tests, runtime locks, the library,
-  RecyclerView bridge, benchmark and sample builds, strict Javadoc archives, and
-  the API 35 instrumentation suite. On a PR it also stages the Maven publication,
-  verifies offline consumer resolution, and rehearses release hardening using a
-  temporary signing key.
+- `android-ci.yml` uses fail-safe pull-request change routing (`scripts/ci_scope.py`)
+  to classify each tested merge commit as `docs-only` or `android`. Only pull requests
+  whose every changed file is strictly in verified docs/website-only paths (never
+  workflows, Gradle files, scripts, or Java/Kotlin/XML library, sample, benchmark,
+  upgrade, recipe, or consumer sources) take the fast path, which verifies root
+  Markdown hygiene and version consistency while keeping the required `build` and
+  `Instrumented tests (emulator)` status checks green without deadlocking branch
+  protection. Pushes to `main`, tags, manual/scheduled runs, and any code, build,
+  workflow, script, or ambiguous PR run the full suite: formatting, lint, JVM tests,
+  runtime locks, the library, RecyclerView bridge, benchmark and sample builds, strict
+  Javadoc archives, Maven publication staging and offline consumer rehearsal on PRs,
+  and two deterministic API 35 emulator shards (`API 35 shard 0` and `API 35 shard 1`,
+  with the Compose consumer suite on shard 0). The `Instrumented tests (emulator)`
+  aggregator verifies the shard JUnit XML reports with `scripts/android_reports.py`
+  so any missing, unexpectedly skipped, duplicated, errored, or failed `@Test` fails
+  the run, while guarding against spurious failures on cancelled runs. Gradle
+  invocations across Android CI, release staging, CodeQL, reference checks, and
+  consumer guide checks retry only pure transient Maven Central HTTP 429 responses
+  through `scripts/gradle-with-maven-retry.sh`.
 - `website.yml` runs on pull requests touching `website/**`, `docs/**`,
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
   `recyclerview/**`, `examples/**`, `sample/src/main/**`,
   `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
   `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
-  `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`, and `LICENSE` (and on
-  pushes to `main` touching site inputs). It fetches pinned release and preview
-  sources, verifies version consistency and working-tree guide drift
-  (`scripts/check_version_consistency.py` and `website/scripts/check-drift.mjs`),
-  audits npm dependencies, checks the API reference and sample catalogs, runs
-  Prettier, builds the static Astro site, executes the manifest, output, and
-  project-doc tests plus Chromium and WebKit Playwright tests, builds and runs
-  both the published and staged preview Android setup guides in fresh consumer
-  apps, and deploys `website/dist` to GitHub Pages on pushes to `main`. Verify
-  edits to repository Markdown locally with `cd website && node scripts/check-drift.mjs && npm run check`.
+  `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`,
+  `.github/pull_request_template.md`, `LICENSE`, and
+  `scripts/gradle-with-maven-retry.sh` (and on pushes to `main` touching site inputs).
+  It fetches pinned release and preview sources, verifies version consistency and
+  working-tree guide drift (`scripts/check_version_consistency.py` and
+  `website/scripts/check-drift.mjs`), audits npm dependencies, checks the API
+  reference and sample catalogs, runs Prettier, builds the static Astro site,
+  executes the manifest, output, and project-doc tests plus Chromium, WebKit, and
+  rehearsed smoke Playwright suites, builds and runs both the published and staged
+  preview Android setup guides in fresh consumer apps, deploys `website/dist` to
+  GitHub Pages on pushes to `main`, and runs a post-deploy live `smoke` job
+  (`website/tests/production.smoke.mjs`) verifying the published revision, keyboard
+  menu and showcase Tab order, `#demo-depth` deep links and `Copy link`, compact
+  phone zero-prefetch sample playback, API reference anchor navigation, and the
+  isolated `/demos/` Motion Lab. Verify edits to repository Markdown locally with
+  `cd website && node scripts/check-drift.mjs && npm run check`.
 - `version-consistency.yml` checks the build version, release notes, and the
   `README.md` and `recyclerview/README.md` published installation examples. It
   also checks that the sample takes its version from the library’s

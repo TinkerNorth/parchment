@@ -1,0 +1,402 @@
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+from android_reports import (
+    _annotation_chains,
+    _class_scopes,
+    discover_tests,
+    expected_tests,
+    merge_reports,
+    strip_comments_and_strings,
+)
+
+
+class DeviceReportTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.setup_source(
+            "library",
+            "One.java",
+            """
+            // @Test public void commentedOutLine() {}
+            /* @Test public void commentedOutBlock() {} */
+            private static final String FAKE = "@Test public void inString() {}";
+            private static final String BLOCK = \"\"\"
+                @Test public void inTextBlock() {}
+            \"\"\";
+            @Test
+            @SdkSuppress(minSdkVersion = 35)
+            public void
+                    firstTest() {}
+            @Test public final void secondTest() {}
+            """,
+        )
+        self.setup_source(
+            "examples/compose",
+            "Shelf.kt",
+            """
+            /* outer /* @Test fun `nested comment`() {} */ still comment */
+            private val fake = "@Test fun `in string`() {}"
+            private val raw = \"\"\"@Test fun `in raw`() {}\"\"\"
+            @Test fun reattach() {}
+            @Test fun `restores checked items`() {}
+            """,
+        )
+        self.first = self.setup_report(0, "library", "One", [("firstTest", False)], wrapper="testsuite")
+        self.second = self.setup_report(1, "library", "One", [("secondTest", False)], wrapper="testsuites")
+        self.compose = self.setup_report(
+            0,
+            "compose",
+            "Shelf",
+            [("reattach", False), ("restores checked items", False)],
+            wrapper="testsuite",
+        )
+
+    def setup_source(self, project, filename, body, *, class_annotations=""):
+        path = self.root / project / "src/androidTest/java" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        semicolon = ";" if path.suffix == ".java" else ""
+        path.write_text(
+            f"package demo{semicolon}\n{class_annotations}\nclass {path.stem} {{\n{body}\n}}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def setup_report(self, shard, project, name, cases, *, wrapper="testsuite", filename="TEST-emulator.xml"):
+        path = self.root / "reports" / f"device-xml-{shard}" / project / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        total = len(cases)
+        skipped = sum(1 for _, is_skipped in cases if is_skipped)
+        counts = f'tests="{total}" failures="0" errors="0" skipped="{skipped}"'
+        case_lines = []
+        for method, is_skipped in cases:
+            if is_skipped:
+                case_lines.append(
+                    f'  <testcase name="{method}" classname="demo.{name}"><skipped /></testcase>'
+                )
+            else:
+                case_lines.append(f'  <testcase name="{method}" classname="demo.{name}" />')
+        suite_xml = f'<testsuite name="demo.{name}" {counts}>\n' + "\n".join(case_lines) + "\n</testsuite>"
+        if wrapper == "testsuites":
+            content = f"<testsuites {counts}>\n{suite_xml}\n</testsuites>\n"
+        else:
+            content = f'<?xml version="1.0" encoding="UTF-8"?>\n{suite_xml}\n'
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def merge(self):
+        return merge_reports(self.root, self.root / "reports")
+
+    def test_accepts_both_testsuite_and_testsuites_roots_and_kotlin_backticks(self):
+        result = self.merge()
+        self.assertEqual("4", result.get("tests"))
+        self.assertEqual("0", result.get("skipped"))
+        self.assertEqual("0", result.get("failures"))
+        self.assertEqual("0", result.get("errors"))
+        self.assertEqual(
+            ["firstTest", "secondTest", "reattach", "restores checked items"],
+            [case.get("name") for case in result.iter("testcase")],
+        )
+
+    def test_testsuites_without_root_summary_attributes_still_validates_inner_suites(self):
+        self.second.write_text(
+            '<testsuites><testsuite name="demo.One" tests="1" failures="0" errors="0" skipped="0">'
+            '<testcase name="secondTest" classname="demo.One" /></testsuite></testsuites>',
+            encoding="utf-8",
+        )
+        result = self.merge()
+        self.assertEqual("4", result.get("tests"))
+
+    def test_comments_and_string_literals_are_stripped_before_discovery(self):
+        stripped_java = strip_comments_and_strings(
+            'String a = "@Test \\"escaped\\""; // @Test\n/* @Test */\nchar c = \'@\';\n@Test public void real() {}',
+            is_kotlin=False,
+        )
+        self.assertEqual(1, stripped_java.count("@Test"))
+        stripped_kt = strip_comments_and_strings(
+            '/* outer /* @Test */ @Test */\nval s = """@Test"""\n@Test fun `real name`() {}',
+            is_kotlin=True,
+        )
+        self.assertEqual(1, stripped_kt.count("@Test"))
+        self.assertIn("`real name`", stripped_kt)
+
+    def test_ignore_annotations_are_tracked_honestly_across_method_and_class_levels(self):
+        self.setup_source(
+            "library",
+            "IgnoredCases.java",
+            """
+            @Ignore("tracked bug (see #42)")
+            @Test
+            public void ignoredBefore() {}
+
+            @Test
+            @org.junit.Ignore
+            public void ignoredAfter() {}
+
+            @Test
+            public void activeNeighbor() {}
+            """,
+        )
+        self.setup_source(
+            "library",
+            "IgnoredSuite.java",
+            "@Test public void classIgnoredMethod() {}",
+            class_annotations='@Ignore("whole suite disabled")',
+        )
+        spec = discover_tests(self.root / "library")
+        self.assertEqual(
+            {
+                "demo.One#firstTest",
+                "demo.One#secondTest",
+                "demo.IgnoredCases#activeNeighbor",
+            },
+            spec.active,
+        )
+        self.assertEqual(
+            {
+                "demo.IgnoredCases#ignoredBefore",
+                "demo.IgnoredCases#ignoredAfter",
+                "demo.IgnoredSuite#classIgnoredMethod",
+            },
+            spec.ignored,
+        )
+
+        self.setup_report(
+            1,
+            "library",
+            "IgnoredCases",
+            [("ignoredBefore", True), ("ignoredAfter", True), ("activeNeighbor", False)],
+            wrapper="testsuite",
+            filename="TEST-ignored-cases.xml",
+        )
+        self.setup_report(
+            1,
+            "library",
+            "IgnoredSuite",
+            [("classIgnoredMethod", True)],
+            wrapper="testsuites",
+            filename="TEST-ignored-suite.xml",
+        )
+        result = self.merge()
+        self.assertEqual("8", result.get("tests"))
+        self.assertEqual("3", result.get("skipped"))
+
+        # Omitting an @Ignore test from XML is fatal.
+        (self.root / "reports/device-xml-1/library/TEST-ignored-suite.xml").unlink()
+        with self.assertRaisesRegex(ValueError, "classIgnoredMethod"):
+            self.merge()
+
+        # Reporting an @Ignore test as passed instead of skipped is fatal.
+        self.setup_report(
+            1,
+            "library",
+            "IgnoredSuite",
+            [("classIgnoredMethod", False)],
+            wrapper="testsuite",
+            filename="TEST-ignored-suite.xml",
+        )
+        with self.assertRaisesRegex(ValueError, "classIgnoredMethod"):
+            self.merge()
+
+    def test_missing_shard_or_missing_consumer_report_is_fatal(self):
+        for file in (self.second, self.compose):
+            with self.subTest(file=file):
+                content = file.read_bytes()
+                file.unlink()
+                with self.assertRaises(ValueError):
+                    self.merge()
+                file.write_bytes(content)
+
+    def test_count_only_comparisons_cannot_mask_duplicates_or_omissions(self):
+        original = self.second.read_text(encoding="utf-8")
+        for method in ("firstTest", "renamed"):
+            with self.subTest(method=method), self.assertRaises(ValueError):
+                self.second.write_text(original.replace("secondTest", method), encoding="utf-8")
+                self.merge()
+
+    def test_inconsistent_skipped_failed_empty_or_malformed_reports_are_fatal(self):
+        original = self.first.read_text(encoding="utf-8")
+        for invalid in (
+            "",
+            "<other/>",
+            "<testsuites/>",
+            '<testsuites tests="0" failures="0" errors="0" skipped="0" />',
+            '<testsuite name="demo.One" tests="0" failures="0" errors="0" skipped="0" />',
+            original.replace('tests="1"', 'tests="0"', 1),
+            original.replace('errors="0"', 'errors="1"'),
+            original.replace('skipped="0"', 'skipped="1"'),
+            original.replace('failures="0"', 'failures="1"'),
+            original.replace('skipped="0"', ""),
+            original.replace(" />", "><skipped /></testcase>"),
+            original.replace('skipped="0"', 'skipped="1"').replace(" />", "><skipped /></testcase>"),
+            *(
+                original.replace(" />", f"><{element}/></testcase>")
+                for element in ("error", "failure")
+            ),
+        ):
+            with self.subTest(report=invalid), self.assertRaises((ValueError, ET.ParseError)):
+                self.first.write_text(invalid, encoding="utf-8")
+                self.merge()
+
+    def test_stray_xml_outside_configured_shards_is_fatal(self):
+        stray = self.root / "reports/device-xml-2/library/TEST-stray.xml"
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_text("<testsuite/>", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Unexpected XML"):
+            self.merge()
+
+    def test_source_changes_and_unsupported_declarations_are_not_silently_ignored(self):
+        self.setup_source("library", "New.java", "@Test public void omitted() {}")
+        with self.assertRaisesRegex(ValueError, "omitted"):
+            self.merge()
+
+        new_java = self.setup_source("library", "New.java", "@Test protected Object unsupported() {}")
+        with self.assertRaisesRegex(ValueError, "New.java"):
+            expected_tests(self.root / "library")
+        new_java.unlink()
+
+        self.setup_source("library", "PrivateKt.kt", "@Test private fun hidden() {}")
+        with self.assertRaisesRegex(ValueError, "PrivateKt.kt"):
+            expected_tests(self.root / "library")
+
+    def test_lexer_handles_kotlin_backtick_apostrophe_raw_string_quotes_and_block_comments(self):
+        kt_source = (
+            'val quoted = """say "hi""""\n'
+            "@Test fun `doesn't crash`() {}\n"
+            'val after = "@Test fun `fake`() {}"\n'
+        )
+        kt_file = self.setup_source("library", "LexerKt.kt", kt_source)
+        self.addCleanup(kt_file.unlink)
+        java_file = self.setup_source(
+            "library",
+            "CommentToken.java",
+            "@Test/*note*/public void adjacentBlockComment() {}",
+        )
+        self.addCleanup(java_file.unlink)
+        discovered = expected_tests(self.root / "library")
+        self.assertIn("demo.LexerKt#doesn't crash", discovered)
+        self.assertNotIn("demo.LexerKt#fake", discovered)
+        self.assertIn("demo.CommentToken#adjacentBlockComment", discovered)
+
+    def test_fail_closed_on_unsupported_runners_abstract_nested_and_sdk_suppress(self):
+        cases = [
+            (
+                "ParamTest.java",
+                "@Test public void one() {}",
+                "@RunWith(Parameterized.class)",
+                "Parameterized",
+            ),
+            (
+                "EnclosedTest.java",
+                "@Test public void one() {}",
+                "@RunWith(Enclosed.class)",
+                "Enclosed",
+            ),
+            (
+                "AbstractBase.java",
+                "abstract class AbstractBase { @Test public void baseCase() {} }",
+                None,
+                "abstract",
+            ),
+            (
+                "OuterWithNested.java",
+                "public static class Nested { @Test public void innerCase() {} }",
+                "",
+                "OuterWithNested",
+            ),
+            (
+                "TopLevelKt.kt",
+                "package demo\n@Test fun orphan() {}\n",
+                None,
+                "TopLevelKt",
+            ),
+            (
+                "FutureSdk.java",
+                "@SdkSuppress(minSdkVersion = 36) @Test public void futureOnly() {}",
+                "",
+                "SdkSuppress",
+            ),
+            (
+                "OldSdk.java",
+                "@SdkSuppress(maxSdkVersion = 34) @Test public void oldOnly() {}",
+                "",
+                "SdkSuppress",
+            ),
+            (
+                "ClassFutureSdk.java",
+                "@Test public void blockedByClassSdk() {}",
+                "@SdkSuppress(minSdkVersion = 36)",
+                "SdkSuppress",
+            ),
+        ]
+        for filename, body, class_annotations, pattern in cases:
+            with self.subTest(filename=filename):
+                if class_annotations is None:
+                    path = self.root / "library/src/androidTest/java" / filename
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    prefix = "package demo;\n" if filename.endswith(".java") else ""
+                    path.write_text(prefix + body, encoding="utf-8")
+                else:
+                    path = self.setup_source(
+                        "library", filename, body, class_annotations=class_annotations
+                    )
+                try:
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        discover_tests(self.root / "library")
+                finally:
+                    path.unlink()
+
+    def test_bodyless_kotlin_data_classes_never_steal_following_class_bodies(self):
+        before_path = self.root / "library/src/androidTest/java/BeforeTestClass.kt"
+        before_path.parent.mkdir(parents=True, exist_ok=True)
+        before_path.write_text(
+            "package demo\n"
+            "private data class Fixture(val id: Int)\n"
+            "class BeforeTestClass {\n"
+            "    @Test fun discoversTestAfterBodylessDataClass() {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        self.addCleanup(before_path.unlink)
+        discovered = expected_tests(self.root / "library")
+        self.assertIn("demo.BeforeTestClass#discoversTestAfterBodylessDataClass", discovered)
+
+        nested_source = (
+            "package demo\n"
+            "class ShelfLikeTest {\n"
+            "    @Test fun works() {}\n"
+            "    private data class Reading(val id: Int)\n"
+            "    private class Frame(val id: Int) {\n"
+            "        fun draw() {}\n"
+            "    }\n"
+            "    private data class Tail(val id: Int)\n"
+            "}\n"
+            "class FollowingClass {}\n"
+        )
+        stripped = strip_comments_and_strings(nested_source, is_kotlin=True)
+        chains = _annotation_chains(stripped, is_kotlin=True)
+        scopes = _class_scopes(stripped, chains, is_kotlin=True)
+        by_name = {scope.name: scope for scope in scopes}
+        self.assertEqual(["ShelfLikeTest", "Frame", "FollowingClass"], [s.name for s in scopes])
+        self.assertNotIn("Reading", by_name)
+        self.assertNotIn("Tail", by_name)
+        frame_body = stripped[by_name["Frame"].body_start : by_name["Frame"].body_end + 1]
+        self.assertIn("fun draw()", frame_body)
+        self.assertNotIn("FollowingClass", frame_body)
+
+    def test_current_repository_declarations_are_discoverable(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        library_spec = discover_tests(repo_root / "library")
+        compose_spec = discover_tests(repo_root / "examples/compose")
+        self.assertGreaterEqual(len(library_spec.active), 607)
+        self.assertGreaterEqual(len(compose_spec.active), 2)
+        self.assertEqual(set(), library_spec.ignored)
+        self.assertEqual(set(), compose_spec.ignored)
+
+
+if __name__ == "__main__":
+    unittest.main()

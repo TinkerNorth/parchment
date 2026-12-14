@@ -14,7 +14,47 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Classify the tested merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      run_android: ${{ steps.scope.outputs.run_android }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Classify pull request scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] \
+            && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            && git diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci_scope.py; then
+            python3 -I scripts/ci_scope.py classify >> "$GITHUB_OUTPUT"
+          else
+            printf 'scope=android\nrun_android=true\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Explain the routing decision
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+        run: |
+          if [[ "$SCOPE" == docs-only ]]; then
+            echo 'Verified docs/website-only pull request. Skipping heavy Android build, release rehearsal, and emulator shards; Documentation site, Version consistency, Security, and CodeQL workflows still run.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Full Android validation including host build, strict Javadoc/archive checks, release rehearsal (PRs), and both API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build:
+    needs: changes
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -24,7 +64,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify docs-only fast path and root Markdown hygiene
+        if: github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.scope == 'docs-only'
+        env:
+          CLASSIFICATION: ${{ needs.changes.result }}
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+        run: |
+          python3 -I scripts/ci_scope.py check-build
+          python3 -I scripts/check_version_consistency.py
+          echo 'Docs-only PR verified; skipped heavy Android build and release rehearsal.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up JDK 17
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: "17"
@@ -32,17 +84,19 @@ jobs:
 
       # Also validates gradle-wrapper.jar against the published checksums.
       - name: Setup Gradle
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Build, test, lint, format
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: scripts/android-gates.sh build
 
       - name: Stage the Maven files for the release rehearsal
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only')
         run: scripts/stage-release.sh
 
       - name: Upload the release rehearsal inputs
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parchment-staged
@@ -51,21 +105,25 @@ jobs:
           retention-days: 7
 
       - name: Upload library AAR
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parchment-aar
           path: library/build/outputs/aar/*.aar
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload sample APK
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sample-debug-apk
           path: sample/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload lint results
-        if: always()
+        if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lint-results
@@ -76,7 +134,7 @@ jobs:
           retention-days: 7
 
       - name: Upload test results
-        if: always()
+        if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
@@ -86,8 +144,14 @@ jobs:
             recyclerview/build/reports/tests/
           retention-days: 7
 
-  instrumented:
-    name: Instrumented tests (emulator)
+  devices:
+    name: API 35 shard ${{ matrix.shard }}
+    needs: changes
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -112,10 +176,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build library and consumer test APKs
-        run: |
-          ./gradlew :library:assembleDebug :library:assembleDebugAndroidTest
-          scripts/gradle-with-maven-retry.sh --info -p examples/compose lintDebug assembleDebugAndroidTest
+      - name: Build library test APKs
+        run: scripts/gradle-with-maven-retry.sh :library:assembleDebug :library:assembleDebugAndroidTest
+
+      - name: Check Compose and build its test APK
+        if: matrix.shard == 0
+        run: scripts/gradle-with-maven-retry.sh --info -p examples/compose lintDebug assembleDebugAndroidTest
 
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -131,28 +197,96 @@ jobs:
             adb shell wm dismiss-keyguard
             adb shell svc power stayon true
             scripts/recover-emulator-launcher.sh
-            scripts/record-input-windows.sh scripts/android-gates.sh instrumented
+            scripts/record-input-windows.sh scripts/android-gates.sh shard ${{ matrix.shard }}
 
-      - name: Upload instrumented test results
-        if: always()
+      - name: Gather raw JUnit XML
+        if: ${{ always() && !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          shopt -s nullglob
+          mkdir -p "$RUNNER_TEMP/reports/library"
+          library_xml=(library/build/outputs/androidTest-results/connected/debug/TEST-*.xml)
+          if (( ${#library_xml[@]} > 0 )); then
+            cp "${library_xml[@]}" "$RUNNER_TEMP/reports/library/"
+          fi
+          if [[ "$SHARD" == 0 ]]; then
+            mkdir -p "$RUNNER_TEMP/reports/compose"
+            compose_xml=(examples/compose/build/outputs/androidTest-results/connected/debug/TEST-*.xml)
+            if (( ${#compose_xml[@]} > 0 )); then
+              cp "${compose_xml[@]}" "$RUNNER_TEMP/reports/compose/"
+            fi
+          fi
+
+      - name: Upload shard reports
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: instrumented-test-results
+          name: device-xml-${{ matrix.shard }}
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload instrumented test results
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instrumented-test-results-${{ matrix.shard }}
           path: library/build/reports/androidTests/
           retention-days: 7
 
       - name: Upload Compose consumer test results
-        if: always()
+        if: ${{ always() && !cancelled() && matrix.shard == 0 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compose-consumer-test-results
           path: examples/compose/build/reports/androidTests/
           retention-days: 7
 
+  instrumented:
+    name: Instrumented tests (emulator)
+    if: ${{ always() && !cancelled() }}
+    needs: [changes, devices]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require every applicable check
+        env:
+          CLASSIFICATION: ${{ needs.changes.result }}
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+          DEVICES: ${{ needs.devices.result }}
+        run: python3 -I scripts/ci_scope.py check
+
+      - name: Download shard JUnit XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: device-xml-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Require every API 35 test exactly once
+        if: needs.changes.outputs.scope != 'docs-only'
+        run: python3 -I scripts/android_reports.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/combined.xml" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verified combined instrumented test XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instrumented-test-results
+          path: ${{ runner.temp }}/combined.xml
+          if-no-files-found: error
+          retention-days: 7
+
   rehearsal:
     name: Release hardening (dry run)
-    if: github.event_name == 'pull_request'
-    needs: build
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    needs: [changes, build]
     permissions:
       contents: read
     uses: ./.github/workflows/_release_harden.yml
@@ -173,4 +307,4 @@ jobs:
         with:
           name: release-bundle
           path: release
-      - run: python3 scripts/check_release_inventory.py release
+      - run: python3 -I scripts/check_release_inventory.py release

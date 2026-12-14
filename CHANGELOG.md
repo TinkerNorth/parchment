@@ -68,6 +68,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Hardened CI workflows with fail-safe pull-request change routing (`scripts/ci_scope.py`) that preserves required `build` and `Instrumented tests (emulator)` checks on verified docs/website-only PRs without deadlocking branch protection, deterministic two-shard API 35 instrumentation with strict JUnit XML report verification (`scripts/android_reports.py`), cancellation-safe aggregation, mixed-failure-safe bounded Maven Central HTTP 429 retries (`scripts/gradle-with-maven-retry.sh`) across Android gates and consumer guide checks, and a post-deploy live documentation smoke suite (`website/tests/production.smoke.mjs`).
+
 - Native collections defer snapped `setSelection()` teardown into `onLayout()`, coalesce child add/remove invalidations to at most one host `invalidate()` per frame, reuse overlapping views via `detachViewFromParent()`/`attachViewToParent()`, skip unused `start`/`onScreen` jump redraw probes and unchanged child re-measures, retain jump-cache donors during offscreen `scrollToPositionWithOffset()`, and skip interior-move prefetch scheduling when no adjacent tile or cell is approaching the viewport.
 
 - Removed the unused 5-argument `SectionDecorations.commit` overload, replaced the sample app’s blanket `Autofill` lint suppression with explicit `android:importantForAutofill="no"` on non-autofillable inputs, removed a stale `UselessParent` layout ignore, narrowed the sample app’s unchecked plane-inflation cast suppression, documented preserved deprecated `GestureDetector` constructor suppressions, and marked historical parallax design plans as superseded by the usage and architecture guides.

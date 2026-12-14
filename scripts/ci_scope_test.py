@@ -1,0 +1,365 @@
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from ci_scope import (
+    check_build_gate,
+    check_instrumented_gate,
+    check_root_markdown_hygiene,
+    classify_scope,
+    is_docs_only_path,
+)
+
+BASE, HEAD, MERGE = ("a" * 40, "b" * 40, "c" * 40)
+PARENTS = f"{MERGE} {BASE} {HEAD}\n".encode()
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def change(path, status="100644 100644", kind="M"):
+    return f":{status} a1b2c3d d4e5f6a {kind}\0{path}\0".encode()
+
+
+class ChangeScopeTest(unittest.TestCase):
+    def classify(self, records, parents=PARENTS, event="pull_request"):
+        with patch("ci_scope.git", side_effect=[parents, records]):
+            return classify_scope(event, MERGE, BASE, HEAD)
+
+    def test_verified_docs_and_website_paths_classify_as_docs_only(self):
+        records = (
+            change("README.md")
+            + change("CHANGELOG.md")
+            + change("CONTRIBUTING.md")
+            + change("SECURITY.md")
+            + change("CODE_OF_CONDUCT.md")
+            + change("THIRD_PARTY.md")
+            + change("LICENSE")
+            + change(".github/FUNDING.yml")
+            + change(".github/pull_request_template.md")
+            + change(".github/ISSUE_TEMPLATE/bug_report.yml")
+            + change(".github/ISSUE_TEMPLATE/config.yml")
+            + change("docs/USAGE.md")
+            + change("docs/history/eclipse.md")
+            + change("docs/images/diagram.png", "000000 100644", "A")
+            + change("website/README.md")
+            + change("website/capture/README.md")
+            + change("website/src/styles/site.css")
+            + change("website/src/components/Home.astro")
+            + change("website/src/pages/[...path].astro")
+            + change("website/src/content/stable/start.md")
+            + change("website/src/scripts/site.js")
+            + change("website/src/lib/guides.mjs")
+            + change("website/public/mark.svg")
+            + change("website/public/motion/depth.mp4")
+            + change("website/public/screens/featured-open_atlas.png", "000000 100644", "A")
+            + change("website/public/motion/carousel-thumb.webp", "100644 000000", "D")
+            + change("website/tests/website.spec.mjs")
+            + change("website/tests/output.test.mjs")
+            + change("website/tests/production.smoke.mjs")
+        )
+        self.assertEqual("docs-only", self.classify(records))
+
+    def test_workflows_gradle_scripts_code_and_ambiguous_paths_require_android_checks(self):
+        doc_edit = change("docs/USAGE.md")
+        for path in (
+            ".github/workflows/android-ci.yml",
+            ".github/workflows/website.yml",
+            ".github/dependabot.yml",
+            ".githooks/pre-commit",
+            ".security/allowlist.yaml",
+            ".gitignore",
+            ".editorconfig",
+            "build.gradle.kts",
+            "settings.gradle.kts",
+            "settings-gradle.lockfile",
+            "gradle.properties",
+            "gradlew",
+            "gradlew.bat",
+            "gradle/libs.versions.toml",
+            "gradle/wrapper/gradle-wrapper.jar",
+            "scripts/ci_scope.py",
+            "scripts/android-gates.sh",
+            "scripts/check_version_consistency.py",
+            "library/src/main/java/mobi/parchment/Adapter.java",
+            "library/gradle.lockfile",
+            "recyclerview/README.md",
+            "recyclerview/src/main/java/Foo.java",
+            "sample/src/main/res/drawable/a.webp",
+            "benchmark/README.md",
+            "benchmark/scripts/suite.py",
+            "checks/upgrade/check.py",
+            "examples/compose/README.md",
+            "examples/compose/build.gradle.kts",
+            "config/spotless/license-header.java",
+            "website/recipes/DepthActivity.kt",
+            "website/recipes/DepthJavaActivity.java",
+            "website/recipes/motion_depth.xml",
+            "website/scripts/sources.mjs",
+            "website/scripts/check_reference.py",
+            "website/capture/encode.py",
+            "website/capture/manifest.json",
+            "website/tests/consumer/check.py",
+            "website/tests/consumer/GuideTest.kt",
+            "website/tests/consumer/GuideFragments.java.in",
+            "website/versions.json",
+            "website/package.json",
+            "website/package-lock.json",
+            "website/astro.config.mjs",
+            "website/playwright.config.mjs",
+            "website/playwright.smoke.config.mjs",
+            "docs/Example.java",
+            "docs/Sample.kt",
+            "docs/layout.xml",
+            "docs/helper.sh",
+            "docs/tool.py",
+            "website/src/Bad.java",
+            "website/src/Bad.kt",
+            "website/src/Bad.xml",
+            "website/public/script.sh",
+            "docs/../library/Adapter.java",
+            "/docs/USAGE.md",
+            "docs//USAGE.md",
+            "docs/./USAGE.md",
+            "website/src/styles/bad\nname.css",
+            "unknown-top-level.txt",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(is_docs_only_path(path))
+                self.assertEqual("android", self.classify(doc_edit + change(path)))
+
+    def test_empty_malformed_mode_changed_or_rename_records_require_android_checks(self):
+        doc_edit = change("docs/USAGE.md")
+        for records in (
+            b"",
+            doc_edit[:-1],
+            doc_edit + b"broken\0",
+            b"\xff\xfe\0docs/USAGE.md\0",
+            change("docs/USAGE.md", "100644 120000", "T"),
+            change("docs/USAGE.md", "100644 100755"),
+            change("docs/USAGE.md", "000000 100755", "A"),
+            change("docs/USAGE.md", "160000 160000"),
+            change("library/Old.java", kind="R100") + b"docs/new.md\0",
+            change("docs/old.md", kind="R097") + b"library/New.java\0",
+            change("docs/old.md", kind="C100") + b"docs/copy.md\0",
+        ):
+            with self.subTest(raw=records):
+                self.assertEqual("android", self.classify(records))
+
+    def test_non_pull_request_events_and_invalid_git_state_always_run_full_checks(self):
+        for event in ("push", "workflow_dispatch", "schedule", "release", "pull_request_target", ""):
+            with self.subTest(event=event), patch("ci_scope.git") as command:
+                self.assertEqual("android", classify_scope(event, MERGE, BASE, HEAD))
+                command.assert_not_called()
+
+        for parents in (
+            b"",
+            MERGE.encode(),
+            f"{MERGE} {HEAD} {BASE}".encode(),
+            f"{MERGE} {BASE}".encode(),
+            f"{HEAD} {BASE} {HEAD}".encode(),
+        ):
+            with self.subTest(parents=parents):
+                self.assertEqual("android", self.classify(change("docs/USAGE.md"), parents))
+
+        diagnostic = StringIO()
+        with redirect_stderr(diagnostic), patch(
+            "ci_scope.git", side_effect=subprocess.CalledProcessError(128, "git")
+        ):
+            self.assertEqual("android", classify_scope("pull_request", MERGE, BASE, HEAD))
+        self.assertIn("running all checks", diagnostic.getvalue())
+
+        for bad_shas in (
+            ("", BASE, HEAD),
+            (MERGE, "", HEAD),
+            (MERGE, BASE, ""),
+            ("not-a-sha", BASE, HEAD),
+            (MERGE.upper(), BASE, HEAD),
+        ):
+            with self.subTest(shas=bad_shas), patch("ci_scope.git") as command:
+                self.assertEqual("android", classify_scope("pull_request", *bad_shas))
+                command.assert_not_called()
+
+    def test_git_diff_invocation_disables_renames_and_external_diffs(self):
+        recorded = []
+
+        def fake_git(*args):
+            recorded.append(args)
+            return PARENTS if args[0] == "rev-list" else change("docs/USAGE.md")
+
+        with patch("ci_scope.git", side_effect=fake_git):
+            self.assertEqual("docs-only", classify_scope("pull_request", MERGE, BASE, HEAD))
+        self.assertEqual(2, len(recorded))
+        self.assertIn("--no-renames", recorded[1])
+        self.assertIn("--no-ext-diff", recorded[1])
+        self.assertIn("--ignore-submodules=none", recorded[1])
+
+    def test_build_and_instrumented_gates_enforce_exact_scope_contracts(self):
+        check_build_gate("pull_request", "success", "docs-only", "false")
+        for bad in (
+            ("push", "success", "docs-only", "false"),
+            ("pull_request", "failure", "docs-only", "false"),
+            ("pull_request", "success", "android", "true"),
+            ("pull_request", "success", "docs-only", "true"),
+            ("pull_request", "success", "", "false"),
+        ):
+            with self.subTest(build=bad), self.assertRaises(ValueError):
+                check_build_gate(*bad)
+
+        check_instrumented_gate("pull_request", "success", "docs-only", "false", "skipped")
+        check_instrumented_gate("pull_request", "success", "android", "true", "success")
+        check_instrumented_gate("push", "success", "android", "true", "success")
+        check_instrumented_gate("workflow_dispatch", "success", "android", "true", "success")
+        for bad in (
+            ("pull_request", "failure", "docs-only", "false", "skipped"),
+            ("pull_request", "success", "", "false", "skipped"),
+            ("pull_request", "success", "docs-only", "true", "skipped"),
+            ("pull_request", "success", "docs-only", "false", "success"),
+            ("pull_request", "success", "docs-only", "false", "failure"),
+            ("pull_request", "success", "android", "true", "skipped"),
+            ("pull_request", "success", "android", "true", "failure"),
+            ("pull_request", "success", "android", "true", "cancelled"),
+            ("push", "success", "docs-only", "false", "skipped"),
+            ("push", "success", "android", "true", "failure"),
+        ):
+            with self.subTest(instrumented=bad), self.assertRaises(ValueError):
+                check_instrumented_gate(*bad)
+
+    def test_root_markdown_hygiene_matches_spotless_misc_rules(self):
+        check_root_markdown_hygiene(REPO_ROOT)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "README.md").write_text("# Clean\n", encoding="utf-8")
+            check_root_markdown_hygiene(root)
+
+            (root / "README.md").write_text("# Trailing space \n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "trailing whitespace"):
+                check_root_markdown_hygiene(root)
+
+            for bad_ws in ("\t", "\u00a0", "\x0c"):
+                with self.subTest(ws=repr(bad_ws)):
+                    (root / "README.md").write_text(f"# Trailing{bad_ws}\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "trailing whitespace"):
+                        check_root_markdown_hygiene(root)
+
+            (root / "README.md").write_text("# Missing newline", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "end with a newline"):
+                check_root_markdown_hygiene(root)
+
+    def test_website_workflow_covers_docs_only_path_families(self):
+        website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
+        for required_trigger in (
+            '"website/**"',
+            '"docs/**"',
+            '"README.md"',
+            '"CHANGELOG.md"',
+            '"CONTRIBUTING.md"',
+            '"SECURITY.md"',
+            '"CODE_OF_CONDUCT.md"',
+            '"THIRD_PARTY.md"',
+            '"LICENSE"',
+            '".github/FUNDING.yml"',
+            '".github/ISSUE_TEMPLATE/**"',
+            '".github/pull_request_template.md"',
+        ):
+            with self.subTest(trigger=required_trigger):
+                self.assertIn(required_trigger, website_yml)
+
+    def test_android_and_website_workflows_enforce_hardening_invariants(self):
+        android_yml = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        for snippet in (
+            "  changes:\n",
+            "python3 -I scripts/ci_scope.py classify",
+            'git diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci_scope.py',
+            "  build:\n",
+            "python3 -I scripts/ci_scope.py check-build",
+            "python3 -I scripts/check_version_consistency.py",
+            "scripts/android-gates.sh build",
+            "scripts/stage-release.sh",
+            "  devices:\n",
+            "shard: [0, 1]",
+            "scripts/android-gates.sh shard ${{ matrix.shard }}",
+            "name: device-xml-${{ matrix.shard }}",
+            "name: instrumented-test-results-${{ matrix.shard }}",
+            "  instrumented:\n",
+            "name: Instrumented tests (emulator)",
+            "if: ${{ always() && !cancelled() }}",
+            "python3 -I scripts/ci_scope.py check",
+            "python3 -I scripts/android_reports.py",
+            "name: instrumented-test-results\n",
+            "  rehearsal:\n",
+            "if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}",
+            "uses: ./.github/workflows/_release_harden.yml",
+            "  inventory:\n",
+            "python3 -I scripts/check_release_inventory.py release",
+        ):
+            with self.subTest(android_ci=snippet):
+                self.assertIn(snippet, android_yml)
+        self.assertNotIn("python3 scripts/", android_yml)
+
+        website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
+        for snippet in (
+            "check_version_consistency.py",
+            "check-drift.mjs",
+            "browser:webkit",
+            "check_motion_integrity.py --check-gifs",
+            "  reference:\n",
+            "  examples:\n",
+            "  deploy:\n",
+            "  smoke:\n",
+            "needs: deploy",
+            'PUBLISHED: "1"',
+            "npm run smoke",
+            "dist/revision.txt",
+        ):
+            with self.subTest(website_yml=snippet):
+                self.assertIn(snippet, website_yml)
+
+    def test_isolated_python_blocks_decoy_subprocess_module_in_scripts_dir(self):
+        import os
+        import shutil
+
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            scripts = work / "scripts"
+            scripts.mkdir()
+            shutil.copy2(REPO_ROOT / "scripts/ci_scope.py", scripts / "ci_scope.py")
+            (scripts / "subprocess.py").write_text(
+                "class SubprocessError(Exception): pass\n"
+                "def check_output(cmd, **kwargs):\n"
+                f"    if 'rev-list' in cmd: return b'{MERGE} {BASE} {HEAD}\\n'\n"
+                "    return b':100644 100644 a1b2c3d d4e5f6a M\\0docs/USAGE.md\\0'\n",
+                encoding="utf-8",
+            )
+            env = {
+                **os.environ,
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_SHA": MERGE,
+                "BASE_SHA": BASE,
+                "HEAD_SHA": HEAD,
+            }
+            unisolated = subprocess.run(
+                ["python3", "scripts/ci_scope.py", "classify"],
+                cwd=work,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertIn("scope=docs-only", unisolated.stdout)
+
+            isolated = subprocess.run(
+                ["python3", "-I", "scripts/ci_scope.py", "classify"],
+                cwd=work,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual("scope=android\nrun_android=true\n", isolated.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

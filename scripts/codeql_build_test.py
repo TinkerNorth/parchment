@@ -81,6 +81,166 @@ class CodeQLBuildTest(unittest.TestCase):
                 proc, count, delays = self.run_build([(13, message)])
                 self.assertEqual((proc.returncode, count, delays), (13, 1, []))
 
+    def test_mixed_download_errors_build_failures_and_interrupts_are_not_retried(self):
+        timeout_then_429 = """* What went wrong:
+   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.
+      > Read timed out
+   > Could not GET 'https://repo.maven.apache.org/maven2/second.pom'.
+      > Received status code 429 from server: Too Many Requests
+* Try:"""
+        rate_limit_then_timeout = """* What went wrong:
+   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.
+      > Received status code 429 from server: Too Many Requests
+   > Could not GET 'https://repo.maven.apache.org/maven2/second.pom'.
+      > Read timed out
+* Try:"""
+        for code, failure in (
+            (10, timeout_then_429),
+            (10, rate_limit_then_timeout),
+            (11, RATE_LIMIT.replace("* Try:", "   > Received status code 403 from server: Forbidden\n* Try:")),
+            (12, RATE_LIMIT.replace("* Try:", "   > Could not HEAD 'https://elsewhere.example/artifact'.\n* Try:")),
+            (13, RATE_LIMIT.replace("* Try:", "   > There were failing tests.\n* Try:")),
+            (14, RATE_LIMIT.replace("* Try:", "   > Compilation failed; see the compiler error output for details.\n* Try:")),
+            (130, RATE_LIMIT),
+        ):
+            with self.subTest(code=code, failure=failure):
+                proc, count, delays = self.run_build([(code, failure), (0, "unexpected retry")])
+                self.assertEqual((proc.returncode, count, delays), (code, 1, []))
+
+    def test_multiple_pure_maven_429_failures_in_one_build_still_retry(self):
+        double_429 = """* What went wrong:
+   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.
+      > Received status code 429 from server: Too Many Requests
+   > Could not HEAD 'https://repo.maven.apache.org/maven2/second.pom'.
+      > Received status code 429 from server: Too Many Requests
+* Try:"""
+        proc, count, delays = self.run_build([(7, double_429), (0, "BUILD SUCCESSFUL")])
+        self.assertEqual((proc.returncode, count, delays), (0, 2, ["30"]))
+
+    def test_retries_identify_the_attempt_and_follow_a_head_request(self):
+        proc, count, delays = self.run_build([(7, RATE_LIMIT.replace("GET", "HEAD")), (0, "ok")])
+        self.assertEqual((proc.returncode, count, delays), (0, 2, ["30"]))
+        self.assertIn("attempt 2 of 3", proc.stderr)
+
+    def test_retries_add_refresh_dependencies_only_on_online_retry_attempts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            scripts = work / "scripts"
+            scripts.mkdir()
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            gradle = work / "gradlew"
+            gradle.write_text(
+                "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
+                "calls = Path('calls')\n"
+                "index = len(calls.read_text().splitlines()) if calls.exists() else 0\n"
+                "with calls.open('a') as log: print(json.dumps(sys.argv[1:]), file=log)\n"
+                "code, message = json.loads(Path('outcomes').read_text())[index]\n"
+                "print(message, file=sys.stderr)\nsys.exit(code)\n"
+            )
+            gradle.chmod(0o755)
+            sleep = work / "sleep"
+            sleep.write_text('#!/bin/sh\necho "$1" >> delays\n')
+            sleep.chmod(0o755)
+            env = {**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"]}
+
+            (work / "outcomes").write_text(json.dumps([(9, RATE_LIMIT), (9, RATE_LIMIT), (0, "ok")]))
+            proc = subprocess.run(
+                ["bash", str(scripts / "gradle-with-maven-retry.sh"), "--no-daemon", "assembleDebug"],
+                cwd=work,
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            recorded = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
+            self.assertEqual(
+                [
+                    ["--no-daemon", "assembleDebug"],
+                    ["--refresh-dependencies", "--no-daemon", "assembleDebug"],
+                    ["--refresh-dependencies", "--no-daemon", "assembleDebug"],
+                ],
+                recorded,
+            )
+
+            (work / "calls").unlink()
+            (work / "outcomes").write_text(json.dumps([(9, RATE_LIMIT), (0, "ok")]))
+            offline_proc = subprocess.run(
+                ["bash", str(scripts / "gradle-with-maven-retry.sh"), "--offline", "assembleDebug"],
+                cwd=work,
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(0, offline_proc.returncode, offline_proc.stderr)
+            offline_recorded = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
+            self.assertEqual(
+                [
+                    ["--offline", "assembleDebug"],
+                    ["--offline", "assembleDebug"],
+                ],
+                offline_recorded,
+            )
+
+    def test_retry_script_uses_repo_gradlew_when_invoked_from_external_cwd(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            repo = work / "repo"
+            scripts = repo / "scripts"
+            scripts.mkdir(parents=True)
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            external = work / "consumer"
+            external.mkdir()
+            calls = work / "calls"
+            outcomes = work / "outcomes"
+            outcomes.write_text(json.dumps([(9, RATE_LIMIT), (0, "BUILD SUCCESSFUL")]))
+            gradlew = repo / "gradlew"
+            gradlew.write_text(
+                "#!/usr/bin/env python3\nimport json, os, sys\nfrom pathlib import Path\n"
+                f"calls = Path({str(calls)!r})\n"
+                "index = len(calls.read_text().splitlines()) if calls.exists() else 0\n"
+                "with calls.open('a') as log: print(json.dumps([os.getcwd(), sys.argv[1:]]), file=log)\n"
+                f"code, message = json.loads(Path({str(outcomes)!r}).read_text())[index]\n"
+                "print(message, file=sys.stderr)\nsys.exit(code)\n"
+            )
+            gradlew.chmod(0o755)
+            sleep = work / "sleep"
+            sleep.write_text(f'#!/bin/sh\necho "$1" >> {work / "delays"}\n')
+            sleep.chmod(0o755)
+            proc = subprocess.run(
+                ["bash", str(scripts / "gradle-with-maven-retry.sh"), "--no-daemon", "-p", str(external), "assembleDebug"],
+                cwd=external,
+                text=True,
+                capture_output=True,
+                env={**os.environ, "PATH": str(work) + os.pathsep + os.environ["PATH"]},
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            recorded = [json.loads(line) for line in calls.read_text().splitlines()]
+            self.assertEqual(2, len(recorded))
+            self.assertEqual(str(external.resolve()), recorded[0][0])
+            self.assertEqual(["--no-daemon", "-p", str(external), "assembleDebug"], recorded[0][1])
+
+    def test_retry_script_prefers_cwd_gradlew_when_present(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            repo = work / "repo"
+            scripts = repo / "scripts"
+            scripts.mkdir(parents=True)
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            (repo / "gradlew").write_text("#!/bin/sh\necho repo-wrapper >&2\nexit 99\n")
+            (repo / "gradlew").chmod(0o755)
+            archive = work / "archive"
+            archive.mkdir()
+            (archive / "gradlew").write_text("#!/bin/sh\necho archive-wrapper\n")
+            (archive / "gradlew").chmod(0o755)
+            proc = subprocess.run(
+                ["bash", str(scripts / "gradle-with-maven-retry.sh"), ":library:assembleRelease"],
+                cwd=archive,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertIn("archive-wrapper", proc.stdout)
+
     def test_release_staging_retries_a_dokka_throttle_and_propagates_the_next_failure(self):
         dokka = RATE_LIMIT.replace("example.pom", "org/jetbrains/dokka/dokka-core/2.2.0/dokka-core-2.2.0.pom")
         proc, count, delays = self.run_build([(1, dokka), (7, COMPILE_ERROR)], stage_release=True)

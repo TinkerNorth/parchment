@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 import { tutorial } from "../../scripts/tutorial.mjs";
 import { localVersion, nextRef, sampleCheckout } from "../../src/lib/paths.mjs";
 
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const GRADLE_RETRY = join(REPO_ROOT, "scripts", "gradle-with-maven-retry.sh");
+
 export function gradleInvocation(platform, args, env = process.env) {
     if (platform === "win32") {
         return {
@@ -16,7 +19,7 @@ export function gradleInvocation(platform, args, env = process.env) {
             args: ["/d", "/s", "/c", "gradlew.bat", ...args],
         };
     }
-    return { command: "./gradlew", args };
+    return { command: "bash", args: [GRADLE_RETRY, ...args] };
 }
 
 export function pythonCommand(platform, env = process.env) {

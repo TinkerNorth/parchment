@@ -21,4 +21,4 @@ jobs:
       - name: Test the version checks
         run: python3 -m unittest discover -s scripts -p 'check_version_consistency_test.py'
       - name: Check the release and published versions
-        run: python3 scripts/check_version_consistency.py
+        run: python3 -I scripts/check_version_consistency.py

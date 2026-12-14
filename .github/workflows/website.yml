@@ -25,6 +25,7 @@ on:
       - ".github/workflows/website.yml"
       - ".github/FUNDING.yml"
       - ".github/ISSUE_TEMPLATE/**"
+      - ".github/pull_request_template.md"
       - "LICENSE"
       - "scripts/gradle-with-maven-retry.sh"
   push:
@@ -73,7 +74,7 @@ jobs:
       - name: Verify version consistency and working-tree guide drift
         run: |
           python3 -B -m unittest discover -s ../scripts -p 'check_version_consistency_test.py'
-          python3 -B ../scripts/check_version_consistency.py
+          python3 -I -B ../scripts/check_version_consistency.py
           node scripts/check-drift.mjs
 
       - name: Provide FFmpeg for compact videos and downloadable GIFs
@@ -99,6 +100,7 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps --only-shell chromium webkit
           npm run browser
           npm run browser:webkit
+          npm run smoke
 
       - name: Attach the static site for review
         if: github.event_name == 'pull_request'
@@ -108,6 +110,10 @@ jobs:
           path: website/dist
           if-no-files-found: error
           retention-days: 7
+
+      - name: Record deployed revision for post-deploy smoke checks
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: printf '%s' "$GITHUB_SHA" > dist/revision.txt
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -181,3 +187,29 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke:
+    name: Check published documentation
+    needs: deploy
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: website/.nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Verify live published revision, keyboard flows, media, API anchors and motion lab
+        working-directory: website
+        env:
+          PUBLISHED: "1"
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+          npm run smoke
