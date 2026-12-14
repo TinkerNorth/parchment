@@ -46,9 +46,16 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
             cancel();
             return;
         }
-        if (Integer.signum(displacement) != Integer.signum(mDisplacement)) cancel();
+        if (Integer.signum(displacement) != Integer.signum(mDisplacement)) {
+            cancel();
+        }
         mDisplacement = displacement;
-        if (mScheduled) return;
+        if (mScheduled) {
+            return;
+        }
+        if (!mLayout.shouldSchedulePrefetch(displacement)) {
+            return;
+        }
         mScheduled = true;
         postFrame(Choreographer.getInstance());
     }
@@ -84,6 +91,10 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
         mScheduled = false;
         if (!mView.isAttachedToWindow() || mView.isLayoutRequested()) return;
         mLayout.prefetchAdjacent(mDisplacement, mDeadline);
+    }
+
+    final boolean isScheduled() {
+        return mScheduled;
     }
 
     void cancel() {

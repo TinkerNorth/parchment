@@ -513,13 +513,18 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final GridPatternGroup group = newGroup(position);
         final int limit = presentItemCount(position, group.getGridPatternGroupDefinition());
         group.virtualize(position, limit);
-        group.mAnchorId = stableIdAt(position);
+        final boolean hasStableId = hasStableIdAt(position);
+        group.mHasAnchorId = hasStableId;
+        group.mAnchorId = hasStableId ? stableIdValueAt(position) : 0L;
         return group;
     }
 
     @Override
     protected Long getAnchorId(final GridPatternGroup group) {
-        return group.firstPosition() < 0 ? super.getAnchorId(group) : group.mAnchorId;
+        if (group.firstPosition() < 0) {
+            return super.getAnchorId(group);
+        }
+        return group.mHasAnchorId ? group.mAnchorId : null;
     }
 
     @Override
@@ -700,6 +705,37 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             if (getPosition(mPinned.get(index)) == position) return mPinned.remove(index);
         }
         return null;
+    }
+
+    @Override
+    protected boolean approachingViewportTile(final int displacement) {
+        if (!usesViewportTiles() || mCells.isEmpty() || getCellSpacing() < 0) {
+            return true;
+        }
+        final int viewportEnd = getScrollDirectionManager().getViewGroupLaidOutSize(mViewGroup);
+        final long magnitude = Math.abs((long) displacement);
+        if (magnitude > viewportEnd) {
+            return false;
+        }
+        final boolean forward = displacement < 0;
+        final int edgeCellIndex = forward ? mCells.size() - 1 : 0;
+        final GridPatternGroup group = mCells.get(edgeCellIndex);
+        final int start = getCellStart(group);
+        final long nextStart = (long) start + displacement;
+        final boolean staysWithinGroupInterval =
+                group.retainsStartInDirection(group.geometry(), viewportEnd, nextStart, forward);
+        if (!staysWithinGroupInterval) {
+            return true;
+        }
+        final long boundary =
+                forward
+                        ? (long) getCellEnd(group) + getCellSpacing()
+                        : (long) start - getCellSpacing();
+        final long nextEdge = forward ? (long) viewportEnd - displacement : -(long) displacement;
+        if (forward) {
+            return nextEdge > boundary;
+        }
+        return nextEdge < boundary;
     }
 
     @Override

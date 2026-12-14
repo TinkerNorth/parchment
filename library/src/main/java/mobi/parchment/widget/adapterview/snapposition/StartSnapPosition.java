@@ -84,6 +84,11 @@ public class StartSnapPosition<Cell> implements SnapPositionInterface<Cell> {
     }
 
     @Override
+    public boolean needsIncomingViewForRedrawOffset() {
+        return false;
+    }
+
+    @Override
     public int getRedrawOffset(
             final ScrollDirectionManager scrollDirectionManager,
             final View incomingView,

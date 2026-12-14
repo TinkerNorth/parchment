@@ -210,7 +210,10 @@ A list with variable sizes can also use an existing application index. Implement
 return the sum of the preceding row sizes. The host adds its own spacing. The
 method should query an existing summary and return −1 when unavailable. Change
 the extent generation if that summary changes. The viewport checks the sizes
-of measured rows and falls back to measured scrolling on a discrepancy.
+of measured rows and falls back to measured scrolling on a missing, out-of-bounds,
+or disagreeing prefix. On finite lists, the host retains up to 2,048 contiguous
+measured row steps so subsequent disjoint jumps within that measured span skip
+rebinding until the generation, viewport environment, or adapter changes.
 
 A `GridPatternView` derives its pixel index from the admitted definitions and
 the current breadth. Its groups keep their full logical bounds while individual

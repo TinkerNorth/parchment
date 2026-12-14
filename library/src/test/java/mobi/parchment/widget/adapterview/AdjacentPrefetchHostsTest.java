@@ -9,12 +9,15 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Looper;
+import android.util.AttributeSet;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Adapter;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
+import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -25,7 +28,13 @@ import org.robolectric.RobolectricTestRunner;
 public final class AdjacentPrefetchHostsTest {
     private static final int WIDTH = 100;
     private static final int CELL = 64;
+    private static final int VIEWPORT = 128;
+    private static final int PROBE_ITEM_COUNT = 20;
+    private static final int SINGLE_ITEM_COUNT = 1;
+    private static final int EMPTY_ITEM_COUNT = 0;
+    private static final int INTERIOR_STEP = 6;
     private static final int COST = 10;
+    private static final long FRAME_BUDGET_NANOS = 1_000_000L;
     private final Clock mClock = new Clock();
     private FrameLayout mRoot;
     private Feed mFirst;
@@ -110,6 +119,240 @@ public final class AdjacentPrefetchHostsTest {
         assertThat(mFirst.mRows.mBinds).isOne();
         assertThat(mSecond.mRows.mBinds).isZero();
         assertThat(mIdle.mRows.mBinds).isZero();
+    }
+
+    @Test
+    public void pendingInitialLayout_schedulesAndPrefetchesAdjacentRowAfterTraversal() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(PROBE_ITEM_COUNT, VIEWPORT, CELL));
+        mRoot.addView(view, VIEWPORT, VIEWPORT);
+        assertThat(view.isAttachedToWindow()).isTrue();
+        assertThat(view.isLayoutRequested()).isTrue();
+        assertThat(view.getChildCount()).isZero();
+
+        view.mPrefetch.schedule(-VIEWPORT);
+        assertThat(view.mPrefetch.isScheduled()).isTrue();
+
+        shadowOf(Looper.getMainLooper()).idle();
+
+        final int attachedRows = view.getChildCount();
+        assertThat(view.isLayoutRequested()).isFalse();
+        assertThat(attachedRows).isGreaterThan(0);
+        assertThat(view.mRecycler.mPrefetchCalls).isOne();
+        assertThat(view.mRecycler.mLastPosition).isEqualTo(attachedRows);
+        assertThat(view.mRecycler.mLastDeadline).isPositive();
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+    }
+
+    @Test
+    public void detachedHostWithPendingLayout_doesNotScheduleFrame() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(PROBE_ITEM_COUNT, VIEWPORT, CELL));
+        assertThat(view.isAttachedToWindow()).isFalse();
+        assertThat(view.isLayoutRequested()).isTrue();
+        assertThat(view.getChildCount()).isZero();
+
+        assertThat(view.mLayout.shouldSchedulePrefetch(-VIEWPORT)).isFalse();
+        view.mPrefetch.schedule(-VIEWPORT);
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+        assertThat(view.mRecycler.mPrefetchCalls).isZero();
+    }
+
+    @Test
+    public void pendingLayoutWithEmptyOrNullAdapter_doesNotScheduleFrame() {
+        final ProbeListView emptyView = new ProbeListView(mRoot.getContext());
+        emptyView.setAdapter(new FixedRows(EMPTY_ITEM_COUNT, VIEWPORT, CELL));
+        mRoot.addView(emptyView, VIEWPORT, VIEWPORT);
+        assertThat(emptyView.isAttachedToWindow()).isTrue();
+        assertThat(emptyView.isLayoutRequested()).isTrue();
+
+        emptyView.mPrefetch.schedule(-VIEWPORT);
+        assertThat(emptyView.mPrefetch.isScheduled()).isFalse();
+
+        final ProbeListView nullAdapterView = new ProbeListView(mRoot.getContext());
+        mRoot.addView(nullAdapterView, VIEWPORT, VIEWPORT);
+        assertThat(nullAdapterView.isAttachedToWindow()).isTrue();
+        assertThat(nullAdapterView.isLayoutRequested()).isTrue();
+
+        nullAdapterView.mPrefetch.schedule(-VIEWPORT);
+        assertThat(nullAdapterView.mPrefetch.isScheduled()).isFalse();
+
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(emptyView.mRecycler.mPrefetchCalls).isZero();
+        assertThat(nullAdapterView.mRecycler.mPrefetchCalls).isZero();
+    }
+
+    @Test
+    public void emptyCellsWithoutPendingLayout_doesNotScheduleFrame() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(PROBE_ITEM_COUNT, VIEWPORT, CELL));
+        mRoot.addView(view, VIEWPORT, VIEWPORT);
+        shadowOf(Looper.getMainLooper()).idle();
+        view.mLayout.destroy();
+        assertThat(view.isAttachedToWindow()).isTrue();
+        assertThat(view.isLayoutRequested()).isFalse();
+        assertThat(view.getChildCount()).isZero();
+        assertThat(view.mLayout.getAdapterCount()).isEqualTo(PROBE_ITEM_COUNT);
+
+        view.mPrefetch.schedule(-VIEWPORT);
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(view.mRecycler.mPrefetchCalls).isZero();
+    }
+
+    @Test
+    public void pendingLayoutWithSingleItemAdapter_safelyNoOpsAfterTraversal() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(SINGLE_ITEM_COUNT, VIEWPORT, CELL));
+        mRoot.addView(view, VIEWPORT, VIEWPORT);
+        assertThat(view.isAttachedToWindow()).isTrue();
+        assertThat(view.isLayoutRequested()).isTrue();
+
+        view.mPrefetch.schedule(-VIEWPORT);
+        assertThat(view.mPrefetch.isScheduled()).isTrue();
+
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(view.getChildCount()).isOne();
+        assertThat(view.mRecycler.mPrefetchCalls).isZero();
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+    }
+
+    @Test
+    public void pendingLayoutStillUnfinishedAtPostTraversal_noOpsAndClearsScheduled() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(PROBE_ITEM_COUNT, VIEWPORT, CELL));
+        mRoot.addView(view, VIEWPORT, VIEWPORT);
+        assertThat(view.isAttachedToWindow()).isTrue();
+        assertThat(view.isLayoutRequested()).isTrue();
+
+        view.mPrefetch.schedule(-VIEWPORT);
+        assertThat(view.mPrefetch.isScheduled()).isTrue();
+
+        view.setVisibility(View.GONE);
+        view.mPrefetch.removeFrame(Choreographer.getInstance());
+        final long frameStart = mClock.mNow;
+        view.mPrefetch.afterVsync(frameStart, frameStart + FRAME_BUDGET_NANOS);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        assertThat(view.isLayoutRequested()).isTrue();
+        assertThat(view.getChildCount()).isZero();
+        assertThat(view.mRecycler.mPrefetchCalls).isZero();
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+    }
+
+    @Test
+    public void steadyStateInteriorMovement_skipsScheduleUntilApproachingAdjacentCell() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(PROBE_ITEM_COUNT, VIEWPORT, VIEWPORT));
+        mRoot.addView(view, VIEWPORT, VIEWPORT);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(view.isLayoutRequested()).isFalse();
+        assertThat(view.getChildCount()).isEqualTo(2);
+
+        view.mPrefetch.schedule(-INTERIOR_STEP);
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+
+        view.mPrefetch.schedule(-VIEWPORT);
+        assertThat(view.mPrefetch.isScheduled()).isTrue();
+
+        shadowOf(Looper.getMainLooper()).idle();
+
+        assertThat(view.mRecycler.mPrefetchCalls).isOne();
+        assertThat(view.mRecycler.mLastPosition).isEqualTo(2);
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+    }
+
+    private static final class ProbeListView extends ListView<Adapter> {
+        private RecordingRecycler mRecycler;
+        private LayoutManager<View> mLayout;
+        private AdjacentPrefetch mPrefetch;
+
+        private ProbeListView(final Context context) {
+            super(context);
+        }
+
+        @Override
+        protected AdapterViewInitializer<View> getAdapterViewInitializer(
+                final Context context, final AttributeSet attributes) {
+            mRecycler = new RecordingRecycler();
+            final LayoutManagerAttributes layoutAttributes =
+                    new LayoutManagerAttributes(
+                            false,
+                            false,
+                            false,
+                            0,
+                            SnapPosition.onScreen,
+                            false,
+                            0,
+                            false,
+                            false,
+                            true);
+            mLayout = new ListLayoutManager(this, this, mRecycler, layoutAttributes);
+            mPrefetch = AdjacentPrefetch.create(this, mLayout);
+            return createAdapterViewInitializer(context, false, mRecycler, mLayout, true, null, 0);
+        }
+    }
+
+    private static final class RecordingRecycler extends AdapterViewManager {
+        private int mPrefetchCalls;
+        private int mLastPosition = LayoutManager.INVALID_POSITION;
+        private long mLastDeadline;
+
+        @Override
+        long nanoTime() {
+            return 0L;
+        }
+
+        @Override
+        boolean prefetch(
+                final ViewGroup parent,
+                final int position,
+                final int width,
+                final int height,
+                final long deadline) {
+            mPrefetchCalls++;
+            mLastPosition = position;
+            mLastDeadline = deadline;
+            return true;
+        }
+    }
+
+    private static final class FixedRows extends BaseAdapter {
+        private final int mCount;
+        private final int mWidth;
+        private final int mHeight;
+
+        private FixedRows(final int count, final int width, final int height) {
+            mCount = count;
+            mWidth = width;
+            mHeight = height;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            if (convert != null) {
+                return convert;
+            }
+            final View row = new View(parent.getContext());
+            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
+            return row;
+        }
     }
 
     private static final class Feed {

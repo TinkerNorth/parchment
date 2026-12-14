@@ -218,8 +218,9 @@ public class GridLayoutManager extends LayoutManager<Group> {
         }
         final int verticalMeasureSpec = getChildHeightMeasureSpec();
         final int horizontalMeasureSpec = getChildWidthMeasureSpec();
-        final List<View> views = group.getViews();
-        for (final View view : views) {
+        final int count = group.getNumberOfItems();
+        for (int index = 0; index < count; index++) {
+            final View view = group.getView(index);
             mAdapterViewManager.measureView(view, horizontalMeasureSpec, verticalMeasureSpec);
         }
     }

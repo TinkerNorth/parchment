@@ -96,6 +96,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mGestureObserved;
     private boolean mGestureConsumed;
     private boolean mHandledOwnTouch;
+    private boolean mChildrenChanged;
+    private final ArrayList<View> mDetachedViews = new ArrayList<>();
 
     private final DataSetObserver mDataSetObserver = new AdapterDataSetObserver(this);
 
@@ -142,6 +144,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mGenericScroll = new GenericScrollInput(this, layout.isVerticalScroll());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CollectionScrollCapture.install(this);
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
+        mAdapterViewInitializer.getAdapterViewManager().setDetachedHost(this);
         final TypedArray input =
                 context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);
         try {
@@ -934,7 +937,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
         final boolean accepted = animator.smoothScrollToPosition(position, completion);
         if (accepted) {
-            mAdapterViewInitializer.getLayoutManager().cancelReveal();
+            final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+            layoutManager.cancelReveal();
+            layoutManager.clearPendingJump();
             mNestedDrag.stopFling();
             viewportChanged();
             mScrollListenerDispatcher.dispatchItems(this);
@@ -1093,7 +1098,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelPrefetch();
         layoutManager.setSelected(position, this);
         requestLayout();
-        invalidate();
     }
 
     @Override
@@ -1128,6 +1132,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         adapterViewManager.unregisterDataSetObserver(mDataSetObserver);
         layoutManager.destroy();
+        finishDetachedViews();
         removeCallbacks(mAnimationFrameRunnable);
         mAnimationFrameRequested = false;
     }
@@ -1151,8 +1156,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPassive) return;
         mAnimationFrameRequested = false;
         if (isLayoutRequested()) return;
-        layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
-        invalidate();
+        final int applied = layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
+        final boolean childrenChanged = consumeChildrenChanged();
+        if (applied != 0 || childrenChanged) {
+            invalidate();
+        }
     }
 
     /**
@@ -1495,6 +1503,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int bottom) {
         if (!mPassive) {
             layoutFrame(left, top, right, bottom, false);
+            consumeChildrenChanged();
+            invalidate();
             if (mFocusKeyline != null) mFocusKeyline.afterLayout(this);
         }
     }
@@ -1750,7 +1760,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         commitScrollItems(ScrollState.idle);
         mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(this);
-        invalidate();
+        final boolean childrenChanged = consumeChildrenChanged();
+        if (frame != 0 || applied != 0 || childrenChanged) {
+            invalidate();
+        }
         return applied;
     }
 
@@ -1762,7 +1775,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final int applied =
                 layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !needsMeasure);
-        invalidate();
+        final boolean childrenChanged = consumeChildrenChanged();
+        if (needsMeasure || applied != 0 || childrenChanged) {
+            invalidate();
+        }
         return -applied;
     }
 
@@ -1875,6 +1891,61 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         performItemClick(view, position, id);
     }
 
+    private boolean consumeChildrenChanged() {
+        final boolean changed = mChildrenChanged;
+        mChildrenChanged = false;
+        return changed;
+    }
+
+    final void detachViewForLayout(final View view) {
+        if (mItemGestures != null) {
+            mItemGestures.removed(view);
+        }
+        if (mCheckedItems != null) {
+            view.setActivated(false);
+        }
+        if (mPassive && view.getAnimation() != null) {
+            view.clearAnimation();
+        }
+        if (view.getParent() != this) {
+            return;
+        }
+        final boolean mustRemoveNow =
+                view.hasTransientState() || view.getAnimation() != null || mItemTransitions != null;
+        if (mustRemoveNow) {
+            removeViewInAdapterView(view);
+            return;
+        }
+        detachViewFromParent(view);
+        mDetachedViews.add(view);
+        mChildrenChanged = true;
+    }
+
+    final void finishDetachedViews() {
+        while (!mDetachedViews.isEmpty()) {
+            final int lastIndex = mDetachedViews.size() - 1;
+            final View detached = mDetachedViews.remove(lastIndex);
+            removeDetachedView(detached, false);
+        }
+    }
+
+    final void finishDetachedView(final View view) {
+        if (takeDetachedView(view)) {
+            removeDetachedView(view, false);
+        }
+    }
+
+    private boolean takeDetachedView(final View child) {
+        final int count = mDetachedViews.size();
+        for (int index = count - 1; index >= 0; index--) {
+            if (mDetachedViews.get(index) == child) {
+                mDetachedViews.remove(index);
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean addViewInAdapterView(
             final View child, final int index, final LayoutParams layoutParams) {
@@ -1883,9 +1954,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int childCount = getChildCount();
         final int drawPosition = Math.min(index, childCount);
         if (mCheckedItems != null) mCheckedItems.bind(child);
-        final boolean success = addViewInLayout(child, drawPosition, layoutParams, true);
-        invalidate();
-        return success;
+        mChildrenChanged = true;
+        if (takeDetachedView(child)) {
+            attachViewToParent(child, drawPosition, layoutParams);
+            return true;
+        }
+        return addViewInLayout(child, drawPosition, layoutParams, true);
     }
 
     @Override
@@ -1899,7 +1973,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (inOverlay || view.getAnimation() != null) {
             mAdapterViewInitializer.getAdapterViewManager().discard(view);
         }
-        invalidate();
+        mChildrenChanged = true;
     }
 
     @Override

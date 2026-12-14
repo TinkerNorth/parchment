@@ -20,8 +20,10 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 public class ListLayoutManager extends LayoutManager<View> {
 
     private static final int ONE_VIEW = 1;
+    private final boolean mCircular;
     private long mItemStep;
     private ItemExtentIndex mExtents;
+    private MeasuredRows mReplay;
 
     /**
      * Creates a linear list layout manager.
@@ -37,6 +39,11 @@ public class ListLayoutManager extends LayoutManager<View> {
             final AdapterViewManager adapterViewManager,
             final LayoutManagerAttributes attributes) {
         super(viewGroup, onSelectedListener, adapterViewManager, attributes);
+        mCircular = attributes.isCircularScroll();
+    }
+
+    boolean isCircularScroll() {
+        return mCircular;
     }
 
     @Override
@@ -76,12 +83,22 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected boolean preparePixelIndex() {
-        if (getClass() != ListLayoutManager.class
-                || getCellSpacing() < 0
-                || !(mViewGroup instanceof AdapterView)) return false;
+        mReplay = null;
+        mItemStep = 0L;
+        final boolean isStandardList = getClass() == ListLayoutManager.class;
+        final boolean hasNonNegativeSpacing = getCellSpacing() >= 0;
+        final boolean isAdapterView = mViewGroup instanceof AdapterView;
+        if (!isStandardList || !hasNonNegativeSpacing || !isAdapterView) {
+            return false;
+        }
         final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
-        if (adapter instanceof FixedItemExtentProvider && prepareFixedIndex(adapter)) return true;
-        if (!(adapter instanceof ItemExtentProvider)) return false;
+        if (adapter instanceof FixedItemExtentProvider && prepareFixedIndex(adapter)) {
+            return true;
+        }
+        if (!(adapter instanceof ItemExtentProvider)) {
+            invalidatePixelIndex();
+            return false;
+        }
         return prepareVariableIndex((ItemExtentProvider) adapter);
     }
 
@@ -89,16 +106,26 @@ public class ListLayoutManager extends LayoutManager<View> {
         final int extent =
                 ((FixedItemExtentProvider) adapter)
                         .getFixedItemExtent(mViewGroup, isVerticalScroll());
-        if (extent <= 0) return false;
+        if (extent <= 0) {
+            return false;
+        }
         for (int index = 0; index < mCells.size(); index++) {
-            if (getCellSize(mCells.get(index)) != extent) return false;
+            final int measuredExtent = getCellSize(mCells.get(index));
+            if (measuredExtent != extent) {
+                return false;
+            }
         }
         mItemStep = (long) extent + getCellSpacing();
-        return mItemStep > 0;
+        final boolean validStep = mItemStep > 0L;
+        if (validStep && mExtents != null) {
+            mExtents.retire();
+            mExtents = null;
+        }
+        return validStep;
     }
 
     private boolean prepareVariableIndex(final ItemExtentProvider provider) {
-        mItemStep = 0;
+        mItemStep = 0L;
         final int count = getCellCount();
         for (int index = 0; index < mCells.size(); index++) {
             if (mCells.get(index).isLayoutRequested()) {
@@ -108,43 +135,126 @@ public class ListLayoutManager extends LayoutManager<View> {
         }
         final ItemExtentIndex previous = mExtents;
         if (previous == null || !previous.matches(provider, count, this)) {
-            if (previous != mExtents) return false;
+            if (previous != mExtents) {
+                return false;
+            }
             invalidatePixelIndex();
             final ItemExtentIndex fresh = new ItemExtentIndex(provider, count, this, mViewGroup);
             mExtents = fresh;
             fresh.build();
         }
         final ItemExtentIndex current = mExtents;
-        if (current == null || !current.isKnown()) return false;
+        if (current == null || !current.isKnown()) {
+            return false;
+        }
         for (int index = 0; index < mCells.size() && current.isKnown(); index++) {
             final View row = mCells.get(index);
-            current.observe(getPosition(row), getCellSize(row));
+            final int position = getPosition(row);
+            final int extent = getCellSize(row);
+            current.observe(position, extent);
         }
         return current.isKnown();
     }
 
     @Override
+    protected boolean prepareFiniteSeek(final boolean prepend) {
+        if (preparePixelIndex()) {
+            return true;
+        }
+        final boolean cannotSeek =
+                mCircular || mExtents == null || mCells.isEmpty() || getCellSpacing() < 0;
+        if (cannotSeek) {
+            return false;
+        }
+        final MeasuredRows measured = mExtents.measured();
+        if (measured == null) {
+            return false;
+        }
+        final int spacing = getCellSpacing();
+        observeDrawnCells(measured, spacing);
+        if (mCells.isEmpty()) {
+            return false;
+        }
+        final int first = getPosition(mCells.get(0));
+        final int lastIndex = mCells.size() - 1;
+        final int last = getPosition(mCells.get(lastIndex));
+        if (!measured.prepare(first, last, prepend)) {
+            return false;
+        }
+        mReplay = measured;
+        return true;
+    }
+
+    @Override
+    protected void abortFiniteSeek() {
+        mReplay = null;
+        final boolean canRecordDrawn =
+                !mCircular && mExtents != null && !mCells.isEmpty() && getCellSpacing() >= 0;
+        if (!canRecordDrawn) {
+            return;
+        }
+        final MeasuredRows measured = mExtents.measured();
+        if (measured != null) {
+            observeDrawnCells(measured, getCellSpacing());
+        }
+    }
+
+    @Override
+    protected void finishFiniteSeek() {
+        mReplay = null;
+    }
+
+    private void observeDrawnCells(final MeasuredRows measured, final int spacing) {
+        for (int index = 0; index < mCells.size(); index++) {
+            final View row = mCells.get(index);
+            final int position = getPosition(row);
+            final int extent = getCellSize(row);
+            measured.observe(position, extent, spacing);
+        }
+    }
+
+    @Override
     protected boolean measuredIndexIsValid() {
-        return mItemStep != 0 || (mExtents != null && mExtents.isKnown());
+        if (mReplay != null) {
+            return mReplay.isValid();
+        }
+        final boolean hasFixedStep = mItemStep != 0L;
+        final boolean hasKnownExtents = mExtents != null && mExtents.isKnown();
+        return hasFixedStep || hasKnownExtents;
     }
 
     @Override
     protected void invalidatePixelIndex() {
-        if (mExtents != null) mExtents.retire();
+        mReplay = null;
+        mItemStep = 0L;
+        if (mExtents != null) {
+            mExtents.retire();
+        }
         mExtents = null;
     }
 
     @Override
     protected long getIndexedCellStart(final int cell) {
-        if (mItemStep != 0) return cell * mItemStep;
-        return mExtents == null ? -1 : mExtents.start(cell);
+        if (mReplay != null) {
+            return mReplay.start(cell);
+        }
+        if (mItemStep != 0L) {
+            return cell * mItemStep;
+        }
+        return mExtents == null ? -1L : mExtents.start(cell);
     }
 
     @Override
     protected int findIndexedCell(final long minimumNextStart, final int count) {
-        if (mItemStep == 0) return super.findIndexedCell(minimumNextStart, count);
-        final long index = Math.floorDiv(minimumNextStart - 1, mItemStep);
-        return (int) Math.max(0, Math.min(count - 1L, index));
+        if (mReplay != null) {
+            return mReplay.find(minimumNextStart);
+        }
+        if (mItemStep == 0L) {
+            return super.findIndexedCell(minimumNextStart, count);
+        }
+        final long index = Math.floorDiv(minimumNextStart - 1L, mItemStep);
+        final long maxCell = count - 1L;
+        return (int) Math.max(0L, Math.min(maxCell, index));
     }
 
     @Override
