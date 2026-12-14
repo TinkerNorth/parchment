@@ -13,7 +13,7 @@ android {
         minSdk = 31
         targetSdk = libs.versions.targetSdk.get().toInt()
     }
-    sourceSets.getByName("main").java.srcDir(
+    sourceSets.getByName("main").java.directories.add(
         if (baseline) "src/baseline/java" else "src/candidate/java"
     )
     buildTypes.getByName("release") {

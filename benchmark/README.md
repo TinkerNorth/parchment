@@ -162,7 +162,7 @@ Every JSONL record includes `environment` (`host-jvm`, `emulator`, or `physical-
 
 On `host-jvm` (Robolectric), Android-only hardware metrics (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `refreshRateHz`, `animationScale`, `thermalStatus`, `pssKb`) are explicitly `null` and never fabricated; `benchmark/scripts/suite.py validate` rejects any host-JVM record containing non-null hardware frame, animation scale, or PSS values, and rejects Android records missing `FrameMetrics` or violating `motionMode` / `animationScale` policy. Smoothness conclusions require real 60 Hz and 120 Hz Android hardware captures.
 
-The current `host-jvm` comparative results (candidate `2.5.0` vs released `2.4.0` vs `RecyclerView` 1.4.0, with emulator and physical 60 Hz / 120 Hz hardware slots explicitly marked pending) are stored in [results/release-suite/README.md](results/release-suite/README.md).
+The current comparative results — **host-JVM** (`540` trials) alongside **physical Pixel 8 (Android 17 / API 37) 60 Hz** (`400` trials) and **120 Hz** (`540` trials, including variable-text, RTL, and 1.5x/2.0x font axes) real-motion captures comparing candidate, released `2.4.0`, and matched `RecyclerView` 1.4.0 controls (with emulator slots explicitly marked pending) — are stored in [results/release-suite/README.md](results/release-suite/README.md).
 
 ### Reproducing the host-JVM comparative suite (Robolectric)
 
@@ -229,33 +229,52 @@ python3 benchmark/scripts/suite.py run-android \
   --output benchmark/results/release-suite/emulator-real-motion.jsonl
 ```
 
-Run on **physical 60 Hz and 120 Hz Android devices** (with display refresh rate locked, unlocked screen, and thermal state recorded via `PowerManager.getCurrentThermalStatus()`):
+Run on **physical 60 Hz and 120 Hz Android devices** (preflight verifies the screen is awake and unlocked, `--refresh-rate` locks and restores `peak_refresh_rate` / `min_refresh_rate` while checking every trial's observed display rate, and thermal state is recorded via `PowerManager.getCurrentThermalStatus()`). Running `--candidate-apk` and `--baseline-apk` in two paired passes installs and ART speed-compiles each APK once while pairing each build with a contemporaneous `recycler-control` (matching the `host-jvm` capture design):
 
 ```sh
-# Physical 60 Hz device (for example, constrained 60 Hz phone or Pixel locked to 60 Hz)
+# Physical 60 Hz paired passes (candidate vs recycler-control, then 2.4.0 baseline vs recycler-control)
 python3 benchmark/scripts/suite.py run-android \
   --serial "$SERIAL_60HZ" \
   --candidate-apk /tmp/parchment-benchmark-candidate.apk \
+  --motion-mode real-motion \
+  --refresh-rate 60 \
+  --iterations 5 \
+  --output benchmark/results/release-suite/physical-60hz-candidate-and-recycler.jsonl
+
+python3 benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_60HZ" \
   --baseline-apk /tmp/parchment-benchmark-baseline-2.4.0.apk \
   --motion-mode real-motion \
+  --refresh-rate 60 \
   --iterations 5 \
-  --output benchmark/results/release-suite/physical-60hz.jsonl
+  --output benchmark/results/release-suite/physical-60hz-baseline-2.4.0.jsonl
 
-# Physical 120 Hz device (for example, Pixel 8 at 120 Hz)
+# Physical 120 Hz paired passes (for example, Pixel 8 locked to 120 Hz)
 python3 benchmark/scripts/suite.py run-android \
   --serial "$SERIAL_120HZ" \
   --candidate-apk /tmp/parchment-benchmark-candidate.apk \
+  --motion-mode real-motion \
+  --refresh-rate 120 \
+  --iterations 5 \
+  --output benchmark/results/release-suite/physical-120hz-candidate-and-recycler.jsonl
+
+python3 benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_120HZ" \
   --baseline-apk /tmp/parchment-benchmark-baseline-2.4.0.apk \
   --motion-mode real-motion \
+  --refresh-rate 120 \
   --iterations 5 \
-  --output benchmark/results/release-suite/physical-120hz.jsonl
+  --output benchmark/results/release-suite/physical-120hz-baseline-2.4.0.jsonl
 
-# Validate and render combined report (keeping environments strictly separated)
+# Validate and render combined report (keeping all 5 hardware slots strictly separated)
 python3 benchmark/scripts/suite.py analyze \
   benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
   benchmark/results/release-suite/host-jvm-baseline-2.4.0.jsonl \
-  benchmark/results/release-suite/physical-60hz.jsonl \
-  benchmark/results/release-suite/physical-120hz.jsonl \
-  --markdown-out benchmark/results/release-suite/README.md --strict
+  benchmark/results/release-suite/physical-60hz-candidate-and-recycler.jsonl \
+  benchmark/results/release-suite/physical-60hz-baseline-2.4.0.jsonl \
+  benchmark/results/release-suite/physical-120hz-candidate-and-recycler.jsonl \
+  benchmark/results/release-suite/physical-120hz-baseline-2.4.0.jsonl \
+  --markdown-out benchmark/results/release-suite/README.md \
+  --json-out benchmark/results/release-suite/summary.json --strict
 ```
 
