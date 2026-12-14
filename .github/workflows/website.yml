@@ -26,6 +26,7 @@ on:
       - ".github/FUNDING.yml"
       - ".github/ISSUE_TEMPLATE/**"
       - "LICENSE"
+      - "scripts/gradle-with-maven-retry.sh"
   push:
     branches: [main]
     paths:
@@ -35,6 +36,7 @@ on:
       - ".github/FUNDING.yml"
       - "LICENSE"
       - "gradle/**"
+      - "scripts/gradle-with-maven-retry.sh"
   workflow_dispatch:
 
 permissions:
@@ -86,7 +88,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm audit --audit-level=moderate
-          python3 -B scripts/reference_test.py
+          python3 -B -m unittest discover -s scripts -p '*_test.py' -v
           python3 -B scripts/samples.py --check
           python3 -B -m unittest discover -s tests/consumer -p '*_test.py'
           npm run check
@@ -110,6 +112,27 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: website/dist
+
+  reference:
+    name: Verify published and preview APIs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: website/.nvmrc
+      - name: Reproduce the API and XML reference from both artifact pairs
+        run: |
+          node website/scripts/sources.mjs
+          python3 -B website/scripts/check_reference.py
 
   examples:
     name: Run the Android setup guides
@@ -143,7 +166,7 @@ jobs:
 
   deploy:
     name: Publish documentation
-    needs: [website, examples]
+    needs: [website, examples, reference]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

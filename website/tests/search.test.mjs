@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { memberAnchor, memberSignature } from "../src/lib/members.mjs";
+import { legacyMemberId, memberAnchor, memberSignature } from "../src/lib/members.mjs";
 import { createSearchIndex, searchGroups, words } from "../src/lib/search.mjs";
 
 const index = createSearchIndex(
@@ -284,11 +284,70 @@ test("type names, constructors, qualified overloads and camel-case prefixes reso
     );
     assert.equal(
         first("UNKNOWN_SCROLL_OFFSET"),
-        "next/api/AbstractAdapterView/#member-UNKNOWN_SCROLL_OFFSET",
+        "next/api/AbstractAdapterView/#field-UNKNOWN_SCROLL_OFFSET",
     );
 });
 
-test("member links depend on names and argument types, independent of modifiers and return types", () => {
+test("XML attributes and newly reachable contracts are indexed with strict version separation", () => {
+    const minLaneGroups = results("parchment_minLaneSize", "stable");
+    assert.deepEqual(
+        minLaneGroups.map((group) => group.version),
+        ["next"],
+    );
+    assert.equal(minLaneGroups[0].items[0].kind, "XML");
+    assert.equal(minLaneGroups[0].items[0].path, "next/api/GridView/#attr-parchment_minLaneSize");
+
+    assert.equal(first("minLaneSize", "stable"), "next/api/GridView/#attr-parchment_minLaneSize");
+    assert.equal(
+        first("app:parchment_snapPosition", "stable"),
+        "api/ListView/#attr-parchment_snapPosition",
+    );
+    assert.equal(
+        first("app:parchment_snapPosition", "next"),
+        "next/api/ListView/#attr-parchment_snapPosition",
+    );
+    assert.equal(
+        first("multiBrowse", "stable"),
+        "next/api/MaskedCarouselView/#attr-parchment_carouselPreset",
+    );
+    assert.equal(
+        first("multiBrowse", "next"),
+        "next/api/MaskedCarouselView/#attr-parchment_carouselPreset",
+    );
+
+    for (const nextOnlyAttr of [
+        "parchment_minLaneSize",
+        "parchment_targetRowHeight",
+        "parchment_carouselPreset",
+        "parchment_preferredCardWidth",
+        "parchment_useLogicalDirection",
+        "parchment_reverseLayout",
+        "parchment_stackFromEnd",
+        "parchment_alignCircularItems",
+    ]) {
+        const matched = results(nextOnlyAttr, "stable");
+        assert.ok(
+            !matched.some((group) => group.version === "stable"),
+            `Next-only XML attribute ${nextOnlyAttr} must not appear in stable results`,
+        );
+        assert.equal(matched[0].items[0].kind, "XML", nextOnlyAttr);
+        assert.equal(matched[0].items[0].title, nextOnlyAttr, nextOnlyAttr);
+    }
+
+    assert.equal(first("MasonryItemAspectRatios", "stable"), "next/api/MasonryItemAspectRatios/");
+    assert.equal(first("MasonryItemAspectRatios", "next"), "next/api/MasonryItemAspectRatios/");
+    assert.ok(
+        !results("MasonryItemAspectRatios", "stable").some((group) => group.version === "stable"),
+        "MasonryItemAspectRatios is Next-only",
+    );
+
+    assert.equal(first("NestedFlingConnection", "stable"), "api/NestedFlingConnection/");
+    assert.equal(first("NestedFlingConnection", "next"), "next/api/NestedFlingConnection/");
+    assert.equal(first("ParallaxOptions.Curve", "stable"), "api/ParallaxOptions.Curve/");
+    assert.equal(first("ParallaxOptions.Curve", "next"), "next/api/ParallaxOptions.Curve/");
+});
+
+test("member links depend on names and argument types and never collide between fields and zero-arg methods", () => {
     assert.equal(memberSignature("public static final int COUNT"), "COUNT");
     assert.equal(memberSignature("public List<Grid> getItems()"), "getItems()");
     assert.equal(
@@ -297,6 +356,17 @@ test("member links depend on names and argument types, independent of modifiers 
     );
     assert.notEqual(memberAnchor("public void jump()"), memberAnchor("public void jump(int)"));
     assert.equal(memberAnchor("public void jump()"), "member-jump");
+    assert.equal(memberAnchor("public static final int jump"), "field-jump");
+    assert.notEqual(
+        memberAnchor("public static final int jump"),
+        memberAnchor("public void jump()"),
+    );
+    assert.equal(
+        legacyMemberId(["field-jump", "member-jump"], "public static final int jump"),
+        "member-0",
+    );
+    assert.equal(legacyMemberId(["field-jump", "member-jump"], "public void jump()"), "member-1");
+    assert.equal(legacyMemberId(["field-jump"], "public void missing()"), undefined);
     assert.notEqual(memberAnchor("public void jump(int)"), memberAnchor("public void jump(int[])"));
     assert.equal(memberAnchor("public void jump(int...)"), memberAnchor("public void jump(int[])"));
     assert.equal(memberAnchor("public void grid(int[][])"), "member-grid-int-array-array");

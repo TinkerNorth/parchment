@@ -6,6 +6,8 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { demos } from "../src/lib/motion.mjs";
+import { guideForType } from "../src/lib/api.mjs";
+import { memberAnchor } from "../src/lib/members.mjs";
 import MarkdownIt from "markdown-it";
 import {
     availabilityLabel,
@@ -194,32 +196,210 @@ test("search covers each non-home content page in its own version", () => {
     }
 });
 
-test("all demos and API declarations have search links and older member numbers still work", () => {
+test("all demos, API declarations, XML attributes, shared attributes and inherited APIs resolve cleanly", () => {
     const entries = JSON.parse(read("search.json"));
     const api = JSON.parse(readFileSync(new URL("../src/data/api.json", import.meta.url), "utf8"));
+    const aliases = JSON.parse(
+        readFileSync(new URL("../src/data/member-aliases.json", import.meta.url), "utf8"),
+    );
     for (const [version, prefix] of [
         ["stable", ""],
         ["next", "next/"],
     ]) {
         const links = entries.filter((entry) => entry.version === version);
+        const typeMap = new Map(api[version].map((entry) => [entry.name, entry]));
         assert.deepEqual(
             links.filter((entry) => entry.kind === "Demo").map((entry) => entry.path),
             demos
                 .filter((demo) => prefix || !demo.preview)
                 .map((demo) => prefix + "#demo-" + demo.id),
         );
-        for (const { name, members } of api[version]) {
+        for (const [name, targets] of Object.entries(aliases[version])) {
             const path = prefix + "api/" + name + "/";
-            const declarations = links.filter((entry) => entry.path.startsWith(path + "#"));
+            const declarations = pages
+                .get(path)
+                .html.matchAll(
+                    /<div\b[^>]*\bid="(member-\d+)"[^>]*>\s*<a\b[^>]*\bhref="#([^"]+)"/g,
+                );
+            const legacy = new Map([...declarations].map(([, number, anchor]) => [number, anchor]));
+            for (const [i, id] of targets.entries()) {
+                assert.equal(legacy.get("member-" + i), id, path + "#" + id);
+            }
+        }
+        for (const { name, members, attributes, sharedAttributes, memberTypes, supertypes } of api[
+            version
+        ]) {
+            const path = prefix + "api/" + name + "/";
+            const page = pages.get(path);
+            const expectedGuide = guideForType(name, version === "next");
+            const expectedGuideUrl = site.pathname + prefix + "guides/" + expectedGuide;
+            assert.ok(page.links.has(expectedGuideUrl), `${path} must link to ${expectedGuideUrl}`);
+            const [guideTopic, guideFragment] = expectedGuide.replace(/\/(?=#|$)/, "").split("#");
+            const guidePage = pages.get(prefix + "guides/" + guideTopic + "/");
+            assert.ok(guidePage, `Missing guide page for ${path} → ${expectedGuide}`);
+            if (guideFragment) {
+                assert.ok(
+                    guidePage.ids.has(guideFragment),
+                    `Missing guide fragment #${guideFragment} on /${prefix}guides/${guideTopic}/ for ${path}`,
+                );
+            }
+            for (const type of Object.values(memberTypes || {}).flat()) {
+                assert.ok(
+                    page.links.has(site.pathname + prefix + "api/" + type + "/"),
+                    path + " → " + type,
+                );
+            }
+            for (const parent of supertypes || []) {
+                assert.ok(
+                    page.links.has(site.pathname + prefix + "api/" + parent + "/"),
+                    `${path} must link inherited supertype ${parent}`,
+                );
+                if (members.length === 0) {
+                    for (const inherited of typeMap.get(parent).members) {
+                        assert.ok(
+                            page.links.has(
+                                site.pathname +
+                                    prefix +
+                                    "api/" +
+                                    parent +
+                                    "/#" +
+                                    memberAnchor(inherited),
+                            ),
+                            `${path} must surface inherited member ${parent}.${inherited}`,
+                        );
+                    }
+                }
+            }
+            for (const attr of Object.keys(attributes || {})) {
+                assert.ok(page.ids.has("attr-" + attr), `${path} missing #attr-${attr}`);
+                assert.ok(
+                    links.some(
+                        (entry) =>
+                            entry.path === path + "#attr-" + attr &&
+                            entry.title === attr &&
+                            entry.kind === "XML",
+                    ),
+                    `${version} missing XML search entry for ${attr}`,
+                );
+            }
+            for (const [attr, owner] of Object.entries(sharedAttributes || {})) {
+                const targetHref = site.pathname + prefix + "api/" + owner + "/#attr-" + attr;
+                assert.ok(
+                    page.links.has(targetHref),
+                    `${path} missing shared XML attribute link ${targetHref}`,
+                );
+                assert.ok(
+                    !page.ids.has("attr-" + attr),
+                    `${path} must not duplicate canonical id #attr-${attr} owned by ${owner}`,
+                );
+            }
+            const declarations = links.filter(
+                (entry) => entry.kind === "Member" && entry.path.startsWith(path + "#"),
+            );
             assert.equal(declarations.length, members.length, path);
             for (const [i, entry] of declarations.entries()) {
                 assert.ok(members[i].endsWith(entry.title), entry.path);
                 assert.equal(entry.group, name);
-                assert.ok(pages.get(path).ids.has("member-" + i), path);
-                assert.ok(pages.get(path).links.has(entry.path.slice(path.length)), entry.path);
+                assert.ok(page.links.has(entry.path.slice(path.length)), entry.path);
             }
         }
     }
+});
+
+test("API guide links, shared XML attributes, and dynamic inherited APIs point to verified destinations", () => {
+    for (const [type, guide] of [
+        ["api/GridView/", "guides/grid/"],
+        ["next/api/GridView/", "next/guides/adaptive/"],
+        ["api/NestedFlingConnection/", "guides/bridge/#share-a-fling-with-a-scrolling-parent"],
+        [
+            "next/api/NestedFlingConnection/",
+            "next/guides/bridge/#using-an-androidx-parent-with-a-parchment-child",
+        ],
+        ["next/api/ParallaxOptions.Curve/", "next/guides/paired-parallax/"],
+        ["api/SectionAdapter.ViewTypeMode/", "guides/update-data/#combining-adapters"],
+        ["next/api/ScrollCompletion.Outcome/", "next/guides/completion-for-an-animated-request/"],
+        ["next/api/OnTileExposureListener/", "next/guides/tile-visibility-and-dwell/"],
+        ["next/api/RecyclerUpcomingMedia/", "next/guides/upcoming-media/"],
+        ["next/api/MaskedCarouselView.Preset/", "next/guides/masked-photo-carousels/"],
+        ["next/api/ItemAspectRatios/", "next/guides/justified-photo-rows/"],
+        ["next/api/MasonryItemAspectRatios/", "next/guides/masonry-photo-grids/"],
+        ["api/OnItemGestureListener/", "guides/the-inherited-adapterview-surface/#row-gestures"],
+        [
+            "next/api/OnItemGestureListener/",
+            "next/guides/loading-an-empty-result-and-retry/#row-gestures",
+        ],
+        ["next/api/GridSpanSizeLookup/", "next/guides/xml-attributes/#per-item-spans"],
+        [
+            "next/api/SharedRowPool/",
+            "next/guides/update-data/#share-compatible-rows-between-shelves",
+        ],
+        [
+            "next/api/SharedRowPoolProvider/",
+            "next/guides/update-data/#share-compatible-rows-between-shelves",
+        ],
+    ]) {
+        assert.ok(pages.get(type).links.has(site.pathname + guide), `${type} → ${guide}`);
+    }
+
+    const masonry = pages.get("next/api/MasonryGridView/");
+    assert.ok(masonry.html.includes("Shared XML attributes"));
+    assert.ok(masonry.links.has(site.pathname + "next/api/ListView/#attr-parchment_cellSpacing"));
+    assert.ok(
+        masonry.links.has(site.pathname + "next/api/GridView/#attr-parchment_numberOfViewsPerCell"),
+    );
+
+    const nextListCellSpacing = pages
+        .get("next/api/ListView/")
+        .html.match(/<section id="attr-parchment_cellSpacing"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(nextListCellSpacing, "Missing #attr-parchment_cellSpacing on /next/api/ListView/");
+    for (const consumer of [
+        "GridPatternView",
+        "GridView",
+        "JustifiedGridView",
+        "MaskedCarouselView",
+        "MasonryGridView",
+    ]) {
+        assert.ok(
+            nextListCellSpacing.includes(`href="${site.pathname}next/api/${consumer}/"`),
+            `/next/api/ListView/#attr-parchment_cellSpacing must link consumer ${consumer}`,
+        );
+    }
+
+    const stableListCellSpacing = pages
+        .get("api/ListView/")
+        .html.match(/<section id="attr-parchment_cellSpacing"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(stableListCellSpacing, "Missing #attr-parchment_cellSpacing on /api/ListView/");
+    for (const consumer of ["GridPatternView", "GridView"]) {
+        assert.ok(
+            stableListCellSpacing.includes(`href="${site.pathname}api/${consumer}/"`),
+            `/api/ListView/#attr-parchment_cellSpacing must link consumer ${consumer}`,
+        );
+    }
+
+    const asyncAdapter = pages.get("next/api/AsyncListAdapter/");
+    assert.ok(asyncAdapter.html.includes("Inherited API"));
+    assert.ok(asyncAdapter.links.has(site.pathname + "next/api/IncrementalAdapter/"));
+    assert.ok(asyncAdapter.links.has(site.pathname + "next/api/StableIdLookup/"));
+
+    const sectionAdapter = pages.get("next/api/SectionAdapter/");
+    assert.ok(sectionAdapter.html.includes("Inherited API"));
+    for (const parent of [
+        "IncrementalAdapter",
+        "StableIdLookup",
+        "FixedItemExtentProvider",
+        "ItemExtentProvider",
+    ]) {
+        assert.ok(sectionAdapter.links.has(site.pathname + "next/api/" + parent + "/"), parent);
+    }
+
+    const masonryRatios = pages.get("next/api/MasonryItemAspectRatios/");
+    assert.ok(masonryRatios.html.includes("Inherited API"));
+    assert.ok(masonryRatios.links.has(site.pathname + "next/api/ItemAspectRatios/"));
+    assert.ok(
+        masonryRatios.links.has(
+            site.pathname + "next/api/ItemAspectRatios/#member-getItemAspectRatio-int",
+        ),
+    );
 });
 
 test("every built HTML page has unique id attributes", () => {

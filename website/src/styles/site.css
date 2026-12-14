@@ -1705,6 +1705,11 @@ html:not(.night) #theme svg:first-child,
 .article .members div {
     padding: 14px 0 9px;
 }
+.members .member-types {
+    display: flex;
+    gap: 6px 16px;
+    flex-wrap: wrap;
+}
 .article .members code {
     color: var(--key);
 }

@@ -3,6 +3,7 @@
 See reference.md for artifact names, the public API selection policy and refresh steps.
 """
 import argparse
+from functools import lru_cache
 import io
 import json
 import re
@@ -10,24 +11,29 @@ import subprocess
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
+from xml.etree import ElementTree
 
-from reference_catalog import BRIDGE, CATALOG
+from reference_catalog import BRIDGE, CATALOG, INHERITED_STYLEABLES, XML_CONTRACTS
 
 
 WEBSITE = Path(__file__).resolve().parents[1]
+SITE = WEBSITE
 VERSIONS = json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))
 STABLE = VERSIONS["stable"]["version"]
+STABLE_COMMIT = VERSIONS["stable"]["commit"]
 NEXT = VERSIONS["next"]["commit"]
 OUTPUT = WEBSITE / "src" / "data" / "api.json"
 BLOB = "https://github.com/TinkerNorth/parchment/blob"
+ARTIFACT_GROUP = VERSIONS["artifacts"]["group"]
 MODULES = (
     ("library", VERSIONS["artifacts"]["core"]),
     ("recyclerview", VERSIONS["artifacts"]["bridge"]),
 )
-CLASS = re.compile(r"^public .*?\b(?:class|interface) ([^<\s]+)", re.MULTILINE)
+CLASS = re.compile(r"^public .*?\b(?:class|interface) ([^<\s]+)([^\n]*)", re.MULTILINE)
 MEMBER = re.compile(
     r"^  ((?:public|protected) [^\n]+;)\n    descriptor: [^\n]+\n    flags: ([^\n]+)", re.MULTILINE
 )
+PARCHMENT_TYPE = re.compile(r"\bmobi\.parchment\.(?:[\w$]+\.)*[\w$]+")
 
 
 def title(declaration):
@@ -36,21 +42,52 @@ def title(declaration):
     return short.replace("$", ".").rstrip(";")
 
 
-def declarations(output):
-    """Read javap declarations and their JVM flags together, preserving overloads."""
+def strip_generics(text):
+    """Remove balanced generic angle-bracket clauses so only raw supertype names remain."""
+    out = []
+    depth = 0
+    for ch in text:
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            out.append(ch)
+    return "".join(out)
+
+
+def extract_supertypes(name, clause):
+    """Return ordered unique direct Parchment supertypes from a javap class/interface header."""
+    raw = strip_generics(clause)
+    seen = []
+    for target in PARCHMENT_TYPE.findall(raw):
+        if target != name and target not in seen:
+            seen.append(target)
+    return seen
+
+
+def declarations(output, references=None, supertypes=None):
+    """Read javap declarations, supertypes, and JVM flags together, preserving overloads."""
     classes = {}
     for block in re.split(r"^Classfile ", output, flags=re.MULTILINE)[1:]:
         match = CLASS.search(block)
         if not match:
             raise ValueError("Expected a public class or interface in " + block.splitlines()[0])
         name = match[1]
+        direct_supertypes = extract_supertypes(name, match[2])
+        if supertypes is not None:
+            supertypes[name] = direct_supertypes
         constructor = name.split(".")[-1].split("$")[-1]
         methods = []
         for declaration, flags in MEMBER.findall(block):
             if "ACC_SYNTHETIC" in flags or "ACC_BRIDGE" in flags:
                 continue
-            methods.append(title(declaration.replace(name + "(", constructor + "(")))
-        if not methods:
+            signature = title(declaration.replace(name + "(", constructor + "("))
+            methods.append(signature)
+            if references is not None:
+                types = set(PARCHMENT_TYPE.findall(declaration))
+                references[name, signature] = types - {name}
+        if not methods and not direct_supertypes:
             raise ValueError(f"No public or protected declarations found for {name}. Verify the JDK version.")
         classes[name] = methods
     if not classes:
@@ -62,7 +99,7 @@ def short_name(qualified):
     return qualified.rsplit(".", 1)[1].replace("$", ".")
 
 
-def inspect_aar(aar, module):
+def inspect_aar(aar, module, references, supertypes):
     with ZipFile(aar) as archive:
         classes = archive.read("classes.jar")
     with ZipFile(io.BytesIO(classes)) as binaries:
@@ -83,7 +120,7 @@ def inspect_aar(aar, module):
             ["javap", "-J-Duser.language=en", "-classpath", str(jar), "-protected", "-verbose", *wanted],
             check=True, capture_output=True, text=True, encoding="utf-8",
         )
-    entries = declarations(result.stdout)
+    entries = declarations(result.stdout, references, supertypes)
     if set(wanted) != entries.keys():
         raise ValueError(f"Unexpected javap output for {aar}")
     return entries
@@ -123,7 +160,7 @@ def card(name, fields, source, revision, used):
         contract = spec.contracts[key]
         if contract:
             docs[signature] = contract
-    if not members:
+    if not members and spec.contracts:
         raise ValueError(f"No selected members for {label} at {revision}")
     return {
         "name": label,
@@ -136,30 +173,156 @@ def card(name, fields, source, revision, used):
     }
 
 
+@lru_cache(maxsize=None)
+def pinned_file(revision, path):
+    commit = STABLE_COMMIT if revision == STABLE else revision
+    return subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=SITE)
+
+
+def verify_pinned(text, revision, path):
+    if text != pinned_file(revision, path):
+        raise ValueError(f"Source differs from {revision}: {path}")
+    return text
+
+
+def infer_xml_format(attr):
+    if "format" in attr.attrib:
+        return attr.attrib["format"]
+    tags = {child.tag for child in attr}
+    if tags == {"flag"}:
+        return "flags"
+    if tags == {"enum"}:
+        return "enum"
+    raise ValueError(f"Cannot infer XML attribute format for {attr.attrib['name']}: {sorted(tags)}")
+
+
+def xml_attributes(raw):
+    declarations = {}
+    styleables = {}
+    for group in ElementTree.fromstring(raw).findall("declare-styleable"):
+        for attr in group.findall("attr"):
+            name = attr.attrib["name"]
+            if not name.startswith("parchment_"):
+                continue
+            owner = group.attrib["name"]
+            styleables.setdefault(name, []).append(owner)
+            if "format" not in attr.attrib and not len(attr):
+                continue
+            if name in declarations:
+                raise ValueError(f"Duplicate attribute definition: {name}")
+            declarations[name] = {
+                "owner": owner,
+                "format": infer_xml_format(attr),
+                "values": {option.attrib["name"]: option.attrib["value"] for option in attr},
+            }
+    if declarations.keys() != styleables.keys():
+        raise ValueError("Missing XML attribute declaration")
+    for name, owners in styleables.items():
+        declarations[name]["styleables"] = sorted(owners)
+    return declarations
+
+
+def verify_xml(aar, revision):
+    with ZipFile(aar) as archive:
+        packaged = xml_attributes(archive.read("res/values/values.xml"))
+        symbols = set(re.findall(r"^int attr (parchment_\w+) ", archive.read("R.txt").decode(), re.M))
+    source = xml_attributes(pinned_file(revision, "library/src/main/res/values/attrs.xml"))
+    if packaged != source or symbols != source.keys():
+        raise ValueError(f"Packaged XML attributes differ from {revision}")
+    if revision == NEXT and symbols != {"parchment_" + name for name in XML_CONTRACTS}:
+        raise ValueError(f"Update XML contracts for {revision}")
+    return packaged
+
+
+def connect_types(entries, qualified, references, supertypes=None):
+    known = set(qualified.values())
+    for label, entry in entries.items():
+        related = {}
+        for member in entry["members"]:
+            targets = references[qualified[label], member]
+            missing = targets - known
+            if missing:
+                raise ValueError(f"Undocumented types in {label}.{member}: {sorted(missing)}")
+            if targets:
+                related[member] = sorted(map(short_name, targets))
+        if related:
+            entry["memberTypes"] = related
+        if supertypes is not None:
+            parents = [
+                short_name(parent)
+                for parent in supertypes.get(qualified[label], ())
+                if parent in known
+            ]
+            if parents:
+                entry["supertypes"] = parents
+            elif not entry["members"]:
+                raise ValueError(f"No selected members or cataloged supertypes for {label}")
+
+
+def attach_xml_attributes(entries, attributes):
+    for name, attr in sorted(attributes.items()):
+        contract = XML_CONTRACTS[name.removeprefix("parchment_")]
+        owner_name = attr["owner"]
+        owner = entries[owner_name]
+        owner.setdefault("attributes", {})[name] = {**attr, "description": contract}
+        for consumer in attr["styleables"]:
+            if consumer == owner_name:
+                continue
+            if consumer not in entries:
+                raise ValueError(f"Undocumented styleable consumer {consumer} for {name}")
+            entries[consumer].setdefault("sharedAttributes", {})[name] = owner_name
+    for consumer, parents in INHERITED_STYLEABLES.items():
+        if consumer not in entries:
+            continue
+        shared = {}
+        for parent in parents:
+            if parent not in entries:
+                continue
+            for name in entries[parent].get("attributes", {}):
+                if name not in entries[consumer].get("attributes", {}):
+                    shared[name] = parent
+        if shared:
+            combined = {**entries[consumer].get("sharedAttributes", {}), **shared}
+            entries[consumer]["sharedAttributes"] = dict(sorted(combined.items()))
+
+
 def catalog(args, revision):
     entries = {}
+    qualified = {}
+    references = {}
+    supertypes = {}
     used = set()
+    attributes = {}
     for module, artifact in MODULES:
         if revision == STABLE:
             root = args.stable / f"{artifact}-{revision}"
             aar = Path(f"{root}.aar")
             with ZipFile(f"{root}-sources.jar") as sources:
-                records = inspect_aar(aar, module)
-                links = {name: verified_source(name, module, revision, sources.read) for name in records}
+                records = inspect_aar(aar, module, references, supertypes)
+
+                def read_java(path):
+                    return verify_pinned(sources.read(path), revision, module + "/src/main/java/" + path)
+
+                links = {name: verified_source(name, module, revision, read_java) for name in records}
         else:
             aar = args.next_core if module == "library" else args.next_bridge
-            java = args.next_source / module / "src" / "main" / "java"
-            records = inspect_aar(aar, module)
+            records = inspect_aar(aar, module, references, supertypes)
 
             def read_java(path):
-                return (java / path).read_bytes()
+                filename = module + "/src/main/java/" + path
+                return verify_pinned((args.next_source / filename).read_bytes(), revision, filename)
 
             links = {name: verified_source(name, module, revision, read_java) for name in records}
+        if module == "library":
+            attributes = verify_xml(aar, revision)
         for name, fields in records.items():
             label = short_name(name)
             if label in entries:
                 raise ValueError(f"Duplicate reference title {label}")
+            qualified[label] = name
             entries[label] = card(name, fields, links[name], revision, used)
+    connect_types(entries, qualified, references, supertypes)
+    attach_xml_attributes(entries, attributes)
     expected = {label for label, spec in CATALOG.items() if revision == NEXT or spec.stable}
     if expected != entries.keys():
         mismatch = sorted(expected ^ entries.keys())

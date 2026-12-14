@@ -227,7 +227,7 @@ test("overload links stay readable on a phone and target the selected declaratio
     await expect(page.locator(".members :target code")).toHaveText(
         "public boolean smoothScrollToPosition(int, ScrollCompletion)",
     );
-    const permalink = page.locator(".members :target a");
+    const permalink = page.locator(".members :target > div > a");
     expect(await permalink.getAttribute("href")).toEqual(new URL(page.url()).hash);
 });
 
@@ -257,6 +257,43 @@ test("old numbered fragments resolve to a link that names the declaration", asyn
     await expect(page.locator(".members :target code")).toHaveText(
         "public ListView(Context, AttributeSet)",
     );
+});
+
+test("XML attribute search highlights the canonical target and finds reachable contracts", async ({
+    page,
+}) => {
+    await page.goto("/");
+    await page.locator("#find").click();
+    const input = page.locator("#search");
+
+    await input.fill("app:parchment_snapPosition");
+    const snapHit = page.locator("#hits a").first();
+    await expect(snapHit).toHaveAttribute("href", "/api/ListView/#attr-parchment_snapPosition");
+    await expect(snapHit).toContainText("XML");
+    await snapHit.click();
+    await expect(page.locator("#finder")).not.toBeVisible();
+    await expect(page).toHaveURL(/\/api\/ListView\/#attr-parchment_snapPosition$/);
+    const target = page.locator(".members :target");
+    await expect(target).toContainText("onScreen");
+    await expect(target.locator("> div > a")).toBeInViewport();
+    const targetBg = await target.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const untargetedBg = await page
+        .locator("#attr-parchment_orientation")
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(targetBg).not.toBe(untargetedBg);
+
+    for (const [query, expectedHref] of [
+        ["NestedFlingConnection", "/api/NestedFlingConnection/"],
+        ["ParallaxOptions.Curve", "/api/ParallaxOptions.Curve/"],
+        ["MasonryItemAspectRatios", "/next/api/MasonryItemAspectRatios/"],
+    ]) {
+        await page.locator("#find").click();
+        await input.fill(query);
+        const hit = page.locator("#hits a").first();
+        await expect(hit).toHaveAttribute("href", expectedHref);
+        await hit.click();
+        await expect(page).toHaveURL(new RegExp(expectedHref.replace(/\./g, "\\.") + "$"));
+    }
 });
 
 test("a wrapped version heading stays clear of keyboard focus on narrow screens", async ({

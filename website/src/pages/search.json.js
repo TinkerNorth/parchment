@@ -122,6 +122,25 @@ function entries(page) {
                 terms: page.methodDescriptions[member],
             };
         }),
+        ...Object.entries(page.attributes || {}).map(([name, attribute]) => ({
+            version,
+            path: path + "#attr-" + name,
+            kind: "XML",
+            title: name,
+            aliases: [
+                "app:" + name,
+                name.slice("parchment_".length),
+                ...Object.keys(attribute.values).filter((value) => /[a-z][A-Z]/.test(value)),
+            ],
+            group: title,
+            terms: [
+                "XML",
+                attribute.format,
+                attribute.description,
+                ...(page.attributeConsumers?.[name] || attribute.styleables),
+                ...Object.keys(attribute.values),
+            ].join(" "),
+        })),
     ];
 }
 

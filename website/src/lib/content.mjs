@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import MarkdownIt from "markdown-it";
+import { guideForType } from "./api.mjs";
 import {
     extractAdaptiveSection,
     extractChangelogSection,
@@ -19,6 +20,7 @@ import { renderTutorial } from "./tutorials.mjs";
 
 const read = (name) => readFileSync("src/" + name, "utf8");
 const types = JSON.parse(read("data/api.json"));
+const memberAliases = JSON.parse(read("data/member-aliases.json"));
 const examples = JSON.parse(read("data/samples.json"));
 const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" });
 const md = new MarkdownIt({ html: false });
@@ -238,7 +240,10 @@ function guides(next, ref) {
         if (next && key === "paging")
             body +=
                 " \n\n[Page through cells](/next/guides/paging-through-adapter-cells/) or [use fragment pages](/next/guides/fragment-pages-and-tabs/).";
-        if (next && key === "loading-an-empty-result-and-retry")
+        if (
+            (next && key === "loading-an-empty-result-and-retry") ||
+            (!next && key === "the-inherited-adapterview-surface")
+        )
             body = body.replace(/\n\*\*Row gestures\.\*\*\s+/, "\n## Row gestures\n\n");
         if (next && key === "xml-attributes")
             body = body.replace(/\n\*\*Per-item spans\.\*\*\s+/, "\n## Per-item spans\n\n");
@@ -318,13 +323,76 @@ function pagesFor(key) {
             }),
         );
     }
+    const typeMap = new Map(types[key].map((entry) => [entry.name, entry]));
+    const attrConsumers = new Map();
     for (const type of types[key]) {
+        for (const [name, attr] of Object.entries(type.attributes || {})) {
+            const set = attrConsumers.get(name) || new Set();
+            for (const styleable of attr.styleables || []) set.add(styleable);
+            attrConsumers.set(name, set);
+        }
+        for (const name of Object.keys(type.sharedAttributes || {})) {
+            const set = attrConsumers.get(name) || new Set();
+            set.add(type.name);
+            attrConsumers.set(name, set);
+        }
+    }
+    for (const type of types[key]) {
+        const guide = guideForType(type.name, next);
+        const [guideTopic, guideAnchor] = guide.replace(/\/(?=#|$)/, "").split("#");
+        const targetGuide = allGuides.find((entry) => entry.id === guideTopic);
+        if (!targetGuide)
+            throw new Error(
+                "Unknown guide " + guideTopic + " for " + (next ? "next " : "stable ") + type.name,
+            );
+        if (guideAnchor && !targetGuide.html.includes('id="' + guideAnchor + '"'))
+            throw new Error(
+                "Unknown guide anchor #" + guideAnchor + " in " + guideTopic + " for " + type.name,
+            );
+        const sharedAttributeDetails = Object.entries(type.sharedAttributes || {}).map(
+            ([name, owner]) => {
+                const detail = typeMap.get(owner)?.attributes?.[name];
+                if (!detail)
+                    throw new Error(
+                        "Missing shared attribute " + name + " on " + owner + " for " + type.name,
+                    );
+                return { name, owner, ...detail };
+            },
+        );
+        const supertypeDetails = (type.supertypes || []).map((name) => {
+            const parent = typeMap.get(name);
+            if (!parent) throw new Error("Missing supertype " + name + " for " + type.name);
+            return {
+                name: parent.name,
+                blurb: parent.blurb,
+                members: parent.members,
+                methodDescriptions: parent.methodDescriptions,
+            };
+        });
+        const attributeConsumers = Object.fromEntries(
+            Object.keys(type.attributes || {}).map((name) => [
+                name,
+                [...(attrConsumers.get(name) || [])].sort(),
+            ]),
+        );
         pages.push(
             page("api", type.name, type.name, {
                 ...type,
                 description: type.blurb,
-                terms: type.members.join(" "),
-                guide: allGuides.find((x) => x.related?.[0] === type.name)?.id,
+                terms: [
+                    ...type.members,
+                    ...Object.keys(type.attributes || {}),
+                    ...Object.keys(type.sharedAttributes || {}),
+                    ...(type.supertypes || []),
+                    ...(type.members.length === 0
+                        ? supertypeDetails.flatMap((parent) => parent.members)
+                        : []),
+                ].join(" "),
+                legacyAnchors: memberAliases[key][type.name] || [],
+                guide,
+                sharedAttributeDetails,
+                supertypeDetails,
+                attributeConsumers,
                 added: next
                     ? type.members.filter(
                           (member) =>

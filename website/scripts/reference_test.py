@@ -1,14 +1,72 @@
 """Regression checks for the committed API reference and binary extraction."""
+from datetime import datetime, timezone
+from email.message import Message
+import http.client
+import io
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+from zipfile import ZipFile
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
-from reference import MODULES, NEXT, OUTPUT, STABLE, WEBSITE, card, declarations, title, verified_source
+import check_reference
+from check_reference import (
+    GRADLE_RETRY,
+    assemble_preview,
+    download_with_retry,
+    verify_release,
+)
+from reference import (
+    MODULES,
+    NEXT,
+    OUTPUT,
+    STABLE,
+    WEBSITE,
+    attach_xml_attributes,
+    card,
+    connect_types,
+    declarations,
+    title,
+    verified_source,
+    verify_pinned,
+    verify_xml,
+    xml_attributes,
+)
+from reference_catalog import XML_CONTRACTS
+
+
+class _BytesResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return self.payload
+
+
+def _http_error(code, retry_after=None):
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return HTTPError("https://repo.maven.apache.org/maven2/test", code, f"HTTP {code}", headers, None)
+
+
+def _write_aar(path, values_xml, r_txt):
+    with ZipFile(path, "w") as archive:
+        archive.writestr("res/values/values.xml", values_xml)
+        archive.writestr("R.txt", r_txt)
 
 
 class BinaryTest(unittest.TestCase):
@@ -58,6 +116,430 @@ public class test.View
         with self.assertRaises(ValueError):
             verified_source("test.Section$Missing", "library", STABLE, load)
 
+    def test_unknown_types_in_a_selected_signature_are_rejected(self):
+        member = "public void accept(List<Widget.Mode>)"
+        entries = {"Widget": {"members": [member]}}
+        names = {"Widget": "mobi.parchment.Widget"}
+        refs = {("mobi.parchment.Widget", member): {"mobi.parchment.Widget$Mode"}}
+        with self.assertRaisesRegex(ValueError, "Undocumented types"):
+            connect_types(entries, names, refs)
+        names["Widget.Mode"] = "mobi.parchment.Widget$Mode"
+        connect_types(entries, names, refs)
+        self.assertEqual(entries["Widget"]["memberTypes"][member], ["Widget.Mode"])
+
+    def test_inherited_only_subinterface_and_generic_supertypes(self):
+        javap_output = """Classfile jar:file:/fixtures/test.jar!/mobi/parchment/widget/adapterview/masonrygridview/MasonryItemAspectRatios.class
+public interface mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios extends mobi.parchment.widget.adapterview.ItemAspectRatios
+  flags: (0x0601) ACC_PUBLIC, ACC_INTERFACE, ACC_ABSTRACT
+{
+}
+Classfile jar:file:/fixtures/test.jar!/mobi/parchment/widget/adapterview/AsyncListAdapter.class
+public abstract class mobi.parchment.widget.adapterview.AsyncListAdapter<T extends mobi.parchment.widget.adapterview.TileExposure> extends mobi.parchment.widget.adapterview.IncrementalAdapter implements mobi.parchment.widget.adapterview.StableIdLookup
+  flags: (0x0421) ACC_PUBLIC, ACC_SUPER, ACC_ABSTRACT
+{
+  public int getCount();
+    descriptor: ()I
+    flags: (0x0001) ACC_PUBLIC
+}
+"""
+        supertypes = {}
+        parsed = declarations(javap_output, supertypes=supertypes)
+        masonry = "mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios"
+        adapter = "mobi.parchment.widget.adapterview.AsyncListAdapter"
+        self.assertEqual(parsed[masonry], [])
+        self.assertEqual(supertypes[masonry], ["mobi.parchment.widget.adapterview.ItemAspectRatios"])
+        self.assertEqual(
+            supertypes[adapter],
+            [
+                "mobi.parchment.widget.adapterview.IncrementalAdapter",
+                "mobi.parchment.widget.adapterview.StableIdLookup",
+            ],
+        )
+
+        # Empty class with neither members nor Parchment supertypes still fails closed.
+        empty_class = """Classfile jar:file:/fixtures/test.jar!/mobi/parchment/Empty.class
+public class mobi.parchment.Empty extends java.lang.Object
+  flags: (0x0021) ACC_PUBLIC, ACC_SUPER
+{
+}
+"""
+        with self.assertRaisesRegex(ValueError, "No public or protected declarations"):
+            declarations(empty_class, supertypes={})
+
+        # Inherited-only entry requires at least one cataloged Parchment supertype.
+        entries = {
+            "MasonryItemAspectRatios": {"members": []},
+            "ItemAspectRatios": {"members": ["public abstract float getItemAspectRatio(int)"]},
+        }
+        qualified = {
+            "MasonryItemAspectRatios": masonry,
+            "ItemAspectRatios": "mobi.parchment.widget.adapterview.ItemAspectRatios",
+        }
+        refs = {("mobi.parchment.widget.adapterview.ItemAspectRatios", "public abstract float getItemAspectRatio(int)"): set()}
+        connect_types(entries, qualified, refs, supertypes)
+        self.assertEqual(entries["MasonryItemAspectRatios"]["supertypes"], ["ItemAspectRatios"])
+
+        orphan_entries = {"MasonryItemAspectRatios": {"members": []}}
+        with self.assertRaisesRegex(ValueError, "No selected members or cataloged supertypes"):
+            connect_types(orphan_entries, {"MasonryItemAspectRatios": masonry}, {}, supertypes)
+
+    def test_xml_flags_and_shared_attributes_keep_their_declaring_owner(self):
+        parsed = xml_attributes("""
+            <resources>
+              <declare-styleable name="Other"><attr name="parchment_gravity"/></declare-styleable>
+              <declare-styleable name="Grid">
+                <attr name="android:focusable"/>
+                <attr name="parchment_gravity"><flag name="left" value="0x02"/></attr>
+                <attr name="parchment_mode"><enum name="single" value="0"/></attr>
+              </declare-styleable>
+            </resources>
+        """)
+        self.assertEqual(
+            parsed,
+            {
+                "parchment_gravity": {
+                    "owner": "Grid",
+                    "format": "flags",
+                    "values": {"left": "0x02"},
+                    "styleables": ["Grid", "Other"],
+                },
+                "parchment_mode": {
+                    "owner": "Grid",
+                    "format": "enum",
+                    "values": {"single": "0"},
+                    "styleables": ["Grid"],
+                },
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "Missing XML"):
+            xml_attributes('<resources><declare-styleable name="A"><attr name="parchment_missing"/></declare-styleable></resources>')
+        with self.assertRaisesRegex(ValueError, "Cannot infer XML attribute format"):
+            xml_attributes(
+                '<resources><declare-styleable name="A"><attr name="parchment_mixed">'
+                '<flag name="a" value="1"/><enum name="b" value="2"/></attr></declare-styleable></resources>'
+            )
+        with self.assertRaisesRegex(ValueError, "Duplicate attribute definition"):
+            xml_attributes("""
+                <resources>
+                  <declare-styleable name="A"><attr name="parchment_gap" format="dimension"/></declare-styleable>
+                  <declare-styleable name="B"><attr name="parchment_gap" format="dimension"/></declare-styleable>
+                </resources>
+            """)
+
+    def test_verify_xml_rejects_r_txt_values_xml_attrs_xml_and_contract_mismatches(self):
+        attrs_xml = b"""<resources>
+            <declare-styleable name="ListView">
+                <attr name="parchment_cellSpacing" format="dimension"/>
+            </declare-styleable>
+        </resources>"""
+        r_txt = "int attr parchment_cellSpacing 0x7f010001\n"
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            good = root / "good.aar"
+            _write_aar(good, attrs_xml, r_txt)
+            with patch("reference.pinned_file", return_value=attrs_xml):
+                self.assertEqual(
+                    verify_xml(good, STABLE),
+                    {
+                        "parchment_cellSpacing": {
+                            "owner": "ListView",
+                            "format": "dimension",
+                            "values": {},
+                            "styleables": ["ListView"],
+                        }
+                    },
+                )
+
+            # R.txt missing a symbol declared in attrs.xml -> fail closed.
+            missing_r = root / "missing_r.aar"
+            _write_aar(missing_r, attrs_xml, "")
+            with patch("reference.pinned_file", return_value=attrs_xml):
+                with self.assertRaisesRegex(ValueError, "Packaged XML attributes differ"):
+                    verify_xml(missing_r, STABLE)
+
+            # values.xml differs from source attrs.xml -> fail closed.
+            drifted_values = root / "drifted.aar"
+            _write_aar(
+                drifted_values,
+                b"""<resources>
+                    <declare-styleable name="ListView">
+                        <attr name="parchment_cellSpacing" format="integer"/>
+                    </declare-styleable>
+                </resources>""",
+                r_txt,
+            )
+            with patch("reference.pinned_file", return_value=attrs_xml):
+                with self.assertRaisesRegex(ValueError, "Packaged XML attributes differ"):
+                    verify_xml(drifted_values, STABLE)
+
+            # Next channel with XML_CONTRACTS out of sync -> fail closed.
+            with patch("reference.pinned_file", return_value=attrs_xml):
+                with self.assertRaisesRegex(ValueError, "Update XML contracts"):
+                    verify_xml(good, NEXT)
+
+    def test_attach_xml_attributes_populates_shared_styleables_and_rejects_unknown_consumer(self):
+        entries = {
+            "AbstractAdapterView": {"name": "AbstractAdapterView"},
+            "ListView": {"name": "ListView"},
+            "GridView": {"name": "GridView"},
+            "MasonryGridView": {"name": "MasonryGridView"},
+        }
+        attrs = {
+            "parchment_reverseLayout": {
+                "owner": "AbstractAdapterView",
+                "format": "boolean",
+                "values": {},
+                "styleables": ["AbstractAdapterView"],
+            },
+            "parchment_cellSpacing": {
+                "owner": "ListView",
+                "format": "dimension",
+                "values": {},
+                "styleables": ["ListView", "MasonryGridView"],
+            },
+            "parchment_numberOfViewsPerCell": {
+                "owner": "GridView",
+                "format": "integer",
+                "values": {},
+                "styleables": ["GridView", "MasonryGridView"],
+            },
+        }
+        attach_xml_attributes(entries, attrs)
+        self.assertEqual(
+            entries["MasonryGridView"]["sharedAttributes"],
+            {"parchment_cellSpacing": "ListView", "parchment_numberOfViewsPerCell": "GridView"},
+        )
+        self.assertEqual(
+            entries["ListView"]["sharedAttributes"],
+            {"parchment_reverseLayout": "AbstractAdapterView"},
+        )
+        self.assertEqual(
+            entries["GridView"]["sharedAttributes"],
+            {"parchment_cellSpacing": "ListView", "parchment_reverseLayout": "AbstractAdapterView"},
+        )
+
+        bad_attrs = {
+            "parchment_cellSpacing": {
+                "owner": "ListView",
+                "format": "dimension",
+                "values": {},
+                "styleables": ["ListView", "UnknownView"],
+            }
+        }
+        with self.assertRaisesRegex(ValueError, "Undocumented styleable consumer UnknownView"):
+            attach_xml_attributes({"ListView": {"name": "ListView"}}, bad_attrs)
+
+    def test_a_source_or_release_mismatch_fails_closed(self):
+        with patch("reference.pinned_file", return_value=b"original"):
+            with self.assertRaisesRegex(ValueError, "Source differs"):
+                verify_pinned(b"edited", NEXT, "Widget.java")
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / f"parchment-{STABLE}.aar").write_bytes(b"unexpected payload")
+            with self.assertRaisesRegex(ValueError, "Unverified published artifact"):
+                verify_release(root, download=False)
+
+
+class CheckReferenceTest(unittest.TestCase):
+    def test_offline_requires_stable_directory(self):
+        with self.assertRaises(SystemExit) as ctx:
+            with patch("sys.stderr", new=io.StringIO()):
+                check_reference.main(["--offline"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_verify_release_rejects_missing_artifact(self):
+        with TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "Missing published artifact"):
+                verify_release(Path(folder), download=False)
+
+    def test_download_with_retry_handles_429_5xx_and_fails_fast_on_404(self):
+        sleeps = []
+        outcomes = [_http_error(429, retry_after="7"), _http_error(503), _BytesResponse(b"ok")]
+
+        def fake_open(url, timeout=60):
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        with patch("sys.stderr", new=io.StringIO()):
+            payload = download_with_retry(
+                "https://repo.maven.apache.org/maven2/test",
+                opener=fake_open,
+                sleep=sleeps.append,
+                max_attempts=4,
+                base_delay=3.0,
+            )
+        self.assertEqual(payload, b"ok")
+        self.assertEqual(sleeps, [7.0, 6.0])
+
+        # Clamp excessive Retry-After values.
+        clamped_sleeps = []
+        clamped = [_http_error(429, retry_after="999"), _BytesResponse(b"bounded")]
+        with patch("sys.stderr", new=io.StringIO()):
+            payload = download_with_retry(
+                "https://repo.maven.apache.org/maven2/test",
+                opener=lambda url, timeout=60: (_ for _ in ()).throw(clamped.pop(0))
+                if isinstance(clamped[0], Exception)
+                else clamped.pop(0),
+                sleep=clamped_sleeps.append,
+                max_attempts=2,
+            )
+        self.assertEqual(payload, b"bounded")
+        self.assertEqual(clamped_sleeps, [120.0])
+
+        # Permanent 404 fails immediately without sleeping.
+        not_found_sleeps = []
+        with self.assertRaises(HTTPError) as not_found:
+            download_with_retry(
+                "https://repo.maven.apache.org/maven2/missing",
+                opener=lambda url, timeout=60: (_ for _ in ()).throw(_http_error(404)),
+                sleep=not_found_sleeps.append,
+                max_attempts=4,
+            )
+        not_found.exception.close()
+        self.assertEqual(not_found_sleeps, [])
+
+        # Exhausted transient retries raise after max_attempts - 1 sleeps.
+        exhausted_sleeps = []
+        with self.assertRaises(HTTPError) as exhausted:
+            with patch("sys.stderr", new=io.StringIO()):
+                download_with_retry(
+                    "https://repo.maven.apache.org/maven2/busy",
+                    opener=lambda url, timeout=60: (_ for _ in ()).throw(_http_error(429)),
+                    sleep=exhausted_sleeps.append,
+                    max_attempts=3,
+                    base_delay=2.0,
+                )
+        exhausted.exception.close()
+        self.assertEqual(exhausted_sleeps, [2.0, 4.0])
+
+    def test_download_with_retry_parses_http_date_invalid_headers_and_midstream_errors(self):
+        fixed_now = datetime(2026, 12, 13, 21, 0, 0, tzinfo=timezone.utc)
+
+        # Future HTTP-date Retry-After uses exact delta, and far-future is clamped to 120s.
+        date_sleeps = []
+        date_outcomes = [
+            _http_error(429, retry_after="Sun, 13 Dec 2026 21:00:15 GMT"),
+            _http_error(429, retry_after="Sun, 13 Dec 2026 21:10:00 GMT"),
+            _BytesResponse(b"dated"),
+        ]
+        with patch("sys.stderr", new=io.StringIO()):
+            payload = download_with_retry(
+                "https://repo.maven.apache.org/maven2/test",
+                opener=lambda url, timeout=60: (_ for _ in ()).throw(date_outcomes.pop(0))
+                if isinstance(date_outcomes[0], Exception)
+                else date_outcomes.pop(0),
+                sleep=date_sleeps.append,
+                max_attempts=4,
+                base_delay=4.0,
+                now=fixed_now,
+            )
+        self.assertEqual(payload, b"dated")
+        self.assertEqual(date_sleeps, [15.0, 120.0])
+
+        # Past HTTP-date, negative number, and invalid Retry-After fall back to linear backoff.
+        fallback_sleeps = []
+        fallback_outcomes = [
+            _http_error(429, retry_after="Sun, 13 Dec 2026 20:59:00 GMT"),
+            _http_error(429, retry_after="-5"),
+            _http_error(429, retry_after="not-a-date"),
+            _BytesResponse(b"fallback"),
+        ]
+        with patch("sys.stderr", new=io.StringIO()):
+            payload = download_with_retry(
+                "https://repo.maven.apache.org/maven2/test",
+                opener=lambda url, timeout=60: (_ for _ in ()).throw(fallback_outcomes.pop(0))
+                if isinstance(fallback_outcomes[0], Exception)
+                else fallback_outcomes.pop(0),
+                sleep=fallback_sleeps.append,
+                max_attempts=4,
+                base_delay=3.0,
+                now=fixed_now,
+            )
+        self.assertEqual(payload, b"fallback")
+        self.assertEqual(fallback_sleeps, [3.0, 6.0, 9.0])
+
+        # Transient URLError, TimeoutError, ConnectionError, and mid-stream IncompleteRead all retry.
+        class _BrokenStreamResponse(_BytesResponse):
+            def read(self):
+                raise http.client.IncompleteRead(b"partial")
+
+        stream_sleeps = []
+        stream_outcomes = [
+            URLError("dns glitch"),
+            TimeoutError("timed out"),
+            ConnectionResetError("reset by peer"),
+            _BrokenStreamResponse(b""),
+            _BytesResponse(b"recovered"),
+        ]
+
+        def stream_open(url, timeout=60):
+            outcome = stream_outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        with patch("sys.stderr", new=io.StringIO()):
+            payload = download_with_retry(
+                "https://repo.maven.apache.org/maven2/test",
+                opener=stream_open,
+                sleep=stream_sleeps.append,
+                max_attempts=5,
+                base_delay=1.0,
+            )
+        self.assertEqual(payload, b"recovered")
+        self.assertEqual(stream_sleeps, [1.0, 2.0, 3.0, 4.0])
+
+    def test_assemble_preview_uses_retry_wrapper_with_no_daemon_and_windows_branch(self):
+        calls = []
+
+        def fake_run(cmd, *, cwd, check):
+            calls.append((cmd, cwd, check))
+
+        preview = Path("/tmp/preview")
+        assemble_preview(preview, offline=False, runner=fake_run, os_name="posix")
+        assemble_preview(preview, offline=True, runner=fake_run, os_name="posix")
+        assemble_preview(preview, offline=True, runner=fake_run, os_name="nt")
+
+        self.assertEqual(
+            calls[0],
+            (
+                [
+                    "bash",
+                    str(GRADLE_RETRY),
+                    "--no-daemon",
+                    "--max-workers=2",
+                    ":library:assembleRelease",
+                    ":recyclerview:assembleRelease",
+                ],
+                preview,
+                True,
+            ),
+        )
+        self.assertIn("--offline", calls[1][0])
+        self.assertIn("--no-daemon", calls[1][0])
+        self.assertEqual(
+            calls[2],
+            (
+                [
+                    "cmd.exe",
+                    "/d",
+                    "/s",
+                    "/c",
+                    "gradlew.bat",
+                    "--no-daemon",
+                    "--max-workers=2",
+                    "--offline",
+                    ":library:assembleRelease",
+                    ":recyclerview:assembleRelease",
+                ],
+                preview,
+                True,
+            ),
+        )
+
 
 class PublishedDataTest(unittest.TestCase):
     @classmethod
@@ -67,12 +549,17 @@ class PublishedDataTest(unittest.TestCase):
     def test_curated_members_are_unique_and_every_contract_has_a_target(self):
         for channel, cards in self.api.items():
             names = [entry["name"] for entry in cards]
+            types = {entry["name"]: entry for entry in cards}
             self.assertEqual(len(names), len(set(names)), channel)
             for entry in cards:
                 with self.subTest(channel=channel, name=entry["name"]):
                     methods = entry["members"]
-                    self.assertTrue(methods)
-                    self.assertTrue(entry["methodDescriptions"])
+                    supertypes = entry.get("supertypes", [])
+                    if methods:
+                        self.assertTrue(entry["methodDescriptions"])
+                    else:
+                        self.assertTrue(supertypes)
+                        self.assertTrue(any(types[parent]["members"] for parent in supertypes))
                     self.assertEqual(len(methods), len(set(methods)))
                     self.assertTrue(all(m.startswith(("public ", "protected ")) and "$" not in m for m in methods))
                     for method, description in entry["methodDescriptions"].items():
@@ -98,6 +585,134 @@ class PublishedDataTest(unittest.TestCase):
                 adapter = next(entry for entry in entries if entry["name"] == "AsyncListAdapter")
                 for method in expected:
                     self.assertTrue(adapter["methodDescriptions"][method].strip())
+
+    def test_each_referenced_type_has_a_published_page_in_the_same_track(self):
+        for channel, cards in self.api.items():
+            types = {entry["name"]: entry for entry in cards}
+            self.assertTrue(set(types["NestedFlingConnection"]["members"]) >= {
+                "public abstract boolean start(int)", "public abstract int preScroll(int)",
+                "public abstract int scroll(int, int)", "public abstract void stop()",
+            })
+            used = types["ParallaxOptions.Builder"]["memberTypes"]
+            enums = {key for names in used.values() for key in names if key.startswith("ParallaxOptions.")}
+            self.assertEqual(enums, {"ParallaxOptions." + name for name in (
+                "Presentation", "Alignment", "Edges", "Gravity", "Fallback", "Seam", "Interior", "Curve",
+            )})
+            for item in cards:
+                for member, targets in item.get("memberTypes", {}).items():
+                    self.assertIn(member, item["members"])
+                    self.assertFalse(set(targets) - set(types), (channel, member))
+                    for name in targets:
+                        self.assertIn(name, member)
+                for parent in item.get("supertypes", ()):
+                    self.assertIn(parent, types, (channel, item["name"], parent))
+
+    def test_dynamic_supertypes_cover_adapters_views_and_subinterfaces(self):
+        stable = {entry["name"]: entry for entry in self.api["stable"]}
+        candidate = {entry["name"]: entry for entry in self.api["next"]}
+
+        self.assertEqual(stable["AsyncListAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
+        self.assertEqual(candidate["AsyncListAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
+        self.assertEqual(stable["SectionAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
+        self.assertEqual(
+            candidate["SectionAdapter"]["supertypes"],
+            ["IncrementalAdapter", "StableIdLookup", "FixedItemExtentProvider", "ItemExtentProvider"],
+        )
+        self.assertEqual(stable["PooledRowLayout"]["supertypes"], ["RowLifecycle"])
+        self.assertEqual(candidate["PooledRowLayout"]["supertypes"], ["RowLifecycle"])
+        self.assertEqual(stable["AndroidXNestedFling"]["supertypes"], ["NestedFlingConnection"])
+        self.assertEqual(candidate["AndroidXNestedFling"]["supertypes"], ["NestedFlingConnection"])
+        self.assertNotIn("MasonryItemAspectRatios", stable)
+        self.assertEqual(candidate["MasonryItemAspectRatios"]["members"], [])
+        self.assertEqual(candidate["MasonryItemAspectRatios"]["supertypes"], ["ItemAspectRatios"])
+        for view in ("ListView", "GridView", "GridPatternView"):
+            self.assertEqual(stable[view]["supertypes"], ["AbstractAdapterView"])
+            self.assertEqual(candidate[view]["supertypes"], ["AbstractAdapterView"])
+        for view in ("MasonryGridView", "JustifiedGridView", "MaskedCarouselView"):
+            self.assertEqual(candidate[view]["supertypes"], ["AbstractAdapterView"])
+
+    def test_attributes_and_shared_attributes_match_the_channel(self):
+        for channel, cards in self.api.items():
+            types = {entry["name"]: entry for entry in cards}
+            attributes = {}
+            for card_entry in cards:
+                for name, attribute in card_entry.get("attributes", {}).items():
+                    self.assertEqual(attribute["owner"], card_entry["name"])
+                    self.assertNotIn(name, attributes)
+                    self.assertTrue(set(attribute["styleables"]) <= set(types))
+                    self.assertTrue(attribute["description"])
+                    attributes[name] = attribute
+            for card_entry in cards:
+                for name, owner in card_entry.get("sharedAttributes", {}).items():
+                    self.assertIn(name, attributes)
+                    self.assertEqual(attributes[name]["owner"], owner)
+                    self.assertNotEqual(owner, card_entry["name"])
+                    self.assertNotIn(name, card_entry.get("attributes", {}))
+            self.assertEqual(len(attributes), 15 if channel == "stable" else 23)
+            self.assertEqual("parchment_minLaneSize" in attributes, channel == "next")
+            if channel == "next":
+                self.assertEqual(set(attributes), {"parchment_" + key for key in XML_CONTRACTS})
+                self.assertEqual(
+                    types["MasonryGridView"]["sharedAttributes"],
+                    {
+                        "parchment_cellSpacing": "ListView",
+                        "parchment_numberOfViewsPerCell": "GridView",
+                    },
+                )
+                self.assertEqual(
+                    types["JustifiedGridView"]["sharedAttributes"],
+                    {"parchment_cellSpacing": "ListView"},
+                )
+                self.assertEqual(
+                    types["MaskedCarouselView"]["sharedAttributes"],
+                    {"parchment_cellSpacing": "ListView"},
+                )
+                self.assertEqual(len(types["ListView"]["sharedAttributes"]), 4)
+                self.assertEqual(len(types["GridView"]["sharedAttributes"]), 16)
+                self.assertEqual(len(types["GridPatternView"]["sharedAttributes"]), 16)
+            else:
+                self.assertNotIn("sharedAttributes", types["ListView"])
+                self.assertEqual(len(types["GridView"]["sharedAttributes"]), 12)
+                self.assertEqual(len(types["GridPatternView"]["sharedAttributes"]), 12)
+
+    def test_edge_case_exception_default_and_threading_contracts(self):
+        candidate = {entry["name"]: entry for entry in self.api["next"]}
+
+        follow = candidate["ListView"]["methodDescriptions"]["public void setFollowTailThreshold(int)"]
+        self.assertIn("IllegalArgumentException", follow)
+        self.assertIn("pixels", follow)
+
+        min_lane = candidate["GridView"]["methodDescriptions"]["public void setMinLaneSize(int)"]
+        self.assertIn("IllegalArgumentException", min_lane)
+        self.assertIn("<= 0", min_lane)
+
+        fixed_lane = candidate["GridView"]["methodDescriptions"]["public void setFixedLaneCount(int)"]
+        self.assertIn("IllegalArgumentException", fixed_lane)
+        self.assertIn("<= 0", fixed_lane)
+
+        friction = candidate["AbstractAdapterView"]["methodDescriptions"]["public void setFlingFriction(float)"]
+        self.assertIn("ViewConfiguration.getScrollFriction()", friction)
+        self.assertIn("IllegalArgumentException", friction)
+
+        scrolled = candidate["OnScrollListener"]["methodDescriptions"][
+            "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)"
+        ]
+        self.assertIn("UI thread", scrolled)
+        self.assertIn("ScrollState.idle", scrolled)
+
+        state_changed = candidate["OnScrollListener"]["methodDescriptions"][
+            "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)"
+        ]
+        self.assertIn("UI thread", state_changed)
+        self.assertIn("displacement", state_changed)
+
+        pool = candidate["SharedRowPool"]["methodDescriptions"]["public SharedRowPool(int)"]
+        self.assertIn("IllegalArgumentException", pool)
+
+        span = candidate["GridSpanSizeLookup"]["methodDescriptions"][
+            "public abstract int getSpanSize(int, int)"
+        ]
+        self.assertIn("IllegalArgumentException", span)
 
     def test_candidate_features_are_not_offered_to_stable_consumers(self):
         def index(channel):

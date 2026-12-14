@@ -1,0 +1,618 @@
+{
+    "stable": {
+        "ListView": [
+            "member-ListView-Context",
+            "member-ListView-Context-AttributeSet",
+            "member-ListView-Context-AttributeSet-int"
+        ],
+        "GridView": [
+            "member-GridView-Context",
+            "member-GridView-Context-AttributeSet",
+            "member-GridView-Context-AttributeSet-int"
+        ],
+        "GridPatternView": [
+            "member-GridPatternView-Context",
+            "member-GridPatternView-Context-AttributeSet",
+            "member-GridPatternView-Context-AttributeSet-int",
+            "member-addGridPatternGroupDefinition-List-GridPatternItemDefinition",
+            "member-clear"
+        ],
+        "AbstractAdapterView": [
+            "member-getCount",
+            "member-getFirstVisiblePosition",
+            "member-getLastVisiblePosition",
+            "member-getSelectedItemPosition",
+            "member-getAdapter",
+            "member-getSelectedView",
+            "member-getSelectedItemId",
+            "member-smoothScrollToPosition-int",
+            "member-setSelection-int",
+            "member-setItemViewCacheSize-int",
+            "member-setItemPrefetchEnabled-boolean",
+            "member-setItemPrefetchCount-int",
+            "member-setNestedFlingConnection-NestedFlingConnection",
+            "member-setNestedScrollingEnabled-boolean",
+            "member-setAdapter-ADAPTER",
+            "member-setOnItemGestureListener-OnItemGestureListener",
+            "member-setItemAnimationsEnabled-boolean",
+            "member-setOnScrollListener-OnScrollListener",
+            "member-setOnItemSelectedListener-AdapterView-OnItemSelectedListener",
+            "member-getPositionForView-View",
+            "member-setOnItemLongClickListener-AdapterView-OnItemLongClickListener"
+        ],
+        "GridPatternItemDefinition": [
+            "member-GridPatternItemDefinition-int-int-int-int",
+            "member-getTop",
+            "member-getLeft",
+            "member-getHeight",
+            "member-getWidth"
+        ],
+        "GridPatternGroupDefinition": [
+            "member-GridPatternGroupDefinition-boolean-List-GridPatternItemDefinition",
+            "member-getNumberOfItems",
+            "member-getGridPatternItemDefinitions",
+            "member-getWidth",
+            "member-getHeight"
+        ],
+        "SectionAdapter": [
+            "member-SectionAdapter-int-boolean",
+            "member-SectionAdapter-int-SectionAdapter-StableIdMode-SectionAdapter-ViewTypeMode",
+            "member-insertSection-int-Adapter",
+            "member-insertSection-int-Adapter-int",
+            "member-removeSection-int",
+            "member-getCount",
+            "member-getItem-int",
+            "member-getItemId-int",
+            "member-hasStableIds",
+            "member-positionForStableId-long",
+            "member-getViewTypeCount",
+            "member-getItemViewType-int"
+        ],
+        "SectionAdapter.StableIdMode": [
+            "field-NONE",
+            "field-SHARED",
+            "field-ISOLATED"
+        ],
+        "SectionAdapter.ViewTypeMode": [
+            "field-ISOLATED",
+            "field-SHARED"
+        ],
+        "ParallaxView": [
+            "member-ParallaxView-Context",
+            "member-ParallaxView-Context-AttributeSet",
+            "member-ParallaxView-Context-AttributeSet-int",
+            "member-setOptions-ParallaxOptions",
+            "member-getOptions",
+            "member-setMotionEnabled-boolean"
+        ],
+        "ParallaxOptions": [
+            "field-DEFAULT"
+        ],
+        "ParallaxOptions.Builder": [
+            "member-Builder",
+            "member-presentation-ParallaxOptions-Presentation",
+            "member-alignment-ParallaxOptions-Alignment",
+            "member-edges-ParallaxOptions-Edges",
+            "member-underfill-ParallaxOptions-Gravity",
+            "member-fallback-ParallaxOptions-Fallback",
+            "member-seam-ParallaxOptions-Seam",
+            "member-interior-ParallaxOptions-Interior",
+            "member-curve-ParallaxOptions-Curve",
+            "member-handoff-double",
+            "member-sceneMap-ParallaxSceneMap",
+            "member-build"
+        ],
+        "ParallaxSceneMap": [
+            "member-ParallaxSceneMap-long-array-long-array",
+            "member-byPosition-int-array"
+        ],
+        "IncrementalAdapter": [
+            "member-notifyItemRangeChanged-int-int-Object",
+            "member-notifyItemRangeInserted-int-int",
+            "member-notifyItemRangeRemoved-int-int",
+            "member-notifyItemRangeMoved-int-int-int",
+            "member-getView-int-View-ViewGroup-Object"
+        ],
+        "AsyncListAdapter": [
+            "member-AsyncListAdapter-Executor",
+            "member-getStableId-T",
+            "member-areContentsTheSame-T-T",
+            "member-getChangePayload-T-T",
+            "member-submitList-List-extends-T",
+            "member-hasStableIds",
+            "member-getCount",
+            "member-getItem-int",
+            "member-getItemId-int",
+            "member-positionForStableId-long"
+        ],
+        "StableIdLookup": [
+            "member-positionForStableId-long"
+        ],
+        "ItemContentAdapter": [
+            "member-getItemPreparationExecutor",
+            "member-getItemPreparationKey-int-int-int",
+            "member-prepareItemContent-K-CancellationSignal",
+            "member-bindPreparedItem-int-View-ViewGroup-V"
+        ],
+        "RowLifecycle": [
+            "member-onRowUnbound",
+            "member-onRowReleased"
+        ],
+        "FixedItemExtentProvider": [
+            "member-getFixedItemExtent-ViewGroup-boolean"
+        ],
+        "ItemExtentProvider": [
+            "member-getItemExtent-int-ViewGroup-boolean",
+            "member-getItemExtentGeneration"
+        ],
+        "OnItemGestureListener": [
+            "member-canDrag-int",
+            "member-canSwipe-int-int",
+            "member-onMove-int-int",
+            "member-onSwipe-int-int"
+        ],
+        "OnScrollListener": [
+            "member-onScrolled-AbstractAdapterView-int",
+            "member-onScrollStateChanged-AbstractAdapterView-ScrollState"
+        ],
+        "ScrollState": [
+            "field-idle",
+            "field-dragging",
+            "field-settling"
+        ],
+        "PatternLayoutManager": [
+            "member-PatternLayoutManager-int-int-float-List-GridPatternGroupDefinition",
+            "member-scrollToPosition-int",
+            "member-smoothScrollToPosition-RecyclerView-RecyclerView-State-int"
+        ],
+        "PatternSnapHelper": [
+            "member-PatternSnapHelper",
+            "member-calculateDistanceToFinalSnap-RecyclerView-LayoutManager-View",
+            "member-findSnapView-RecyclerView-LayoutManager",
+            "member-findTargetSnapPosition-RecyclerView-LayoutManager-int-int"
+        ],
+        "AndroidXNestedFling": [
+            "member-install-AbstractAdapterView"
+        ],
+        "PooledRowLayout": [
+            "member-PooledRowLayout-Context",
+            "member-PooledRowLayout-Context-AttributeSet",
+            "member-onRowReleased"
+        ]
+    },
+    "next": {
+        "ListView": [
+            "member-ListView-Context",
+            "member-ListView-Context-AttributeSet",
+            "member-ListView-Context-AttributeSet-int",
+            "member-setFollowTailThreshold-int",
+            "member-clearFollowTailThreshold",
+            "member-setSnapAlignment-SnapAlignment",
+            "member-setUseLogicalDirection-boolean",
+            "member-setReverseLayout-boolean",
+            "member-setStackFromEnd-boolean",
+            "member-smoothScrollToItemId-long-SnapAlignment",
+            "member-smoothScrollToItemId-long-SnapAlignment-ScrollCompletion"
+        ],
+        "GridView": [
+            "member-GridView-Context",
+            "member-GridView-Context-AttributeSet",
+            "member-GridView-Context-AttributeSet-int",
+            "member-setSnapAlignment-SnapAlignment",
+            "member-setUseLogicalDirection-boolean",
+            "member-setReverseLayout-boolean",
+            "member-setStackFromEnd-boolean",
+            "member-smoothScrollToItemId-long-SnapAlignment",
+            "member-smoothScrollToItemId-long-SnapAlignment-ScrollCompletion",
+            "member-setMinLaneSize-int",
+            "member-setFixedLaneCount-int",
+            "member-setSpanSizeLookup-GridSpanSizeLookup",
+            "member-getResolvedLaneCount"
+        ],
+        "GridPatternView": [
+            "member-GridPatternView-Context",
+            "member-GridPatternView-Context-AttributeSet",
+            "member-GridPatternView-Context-AttributeSet-int",
+            "member-setSnapAlignment-SnapAlignment",
+            "member-setUseLogicalDirection-boolean",
+            "member-setReverseLayout-boolean",
+            "member-setStackFromEnd-boolean",
+            "member-smoothScrollToItemId-long-SnapAlignment",
+            "member-smoothScrollToItemId-long-SnapAlignment-ScrollCompletion",
+            "member-addGridPatternGroupDefinition-List-GridPatternItemDefinition",
+            "member-setPatternChapterStarts-int-array",
+            "member-setSectionLayoutLookup-SectionLayoutLookup-super-Adapter",
+            "member-clear"
+        ],
+        "AbstractAdapterView": [
+            "field-UNKNOWN_SCROLL_OFFSET",
+            "member-setFocusAlignment-SnapAlignment",
+            "member-getCount",
+            "member-getFirstVisiblePosition",
+            "member-getLastVisiblePosition",
+            "member-getSelectedItemPosition",
+            "member-getAdapter",
+            "member-getSelectedView",
+            "member-observeTileExposure-double-long-OnTileExposureListener",
+            "member-getSelectedItemId",
+            "member-observeUpcomingMedia-OnUpcomingMediaListener",
+            "member-getViewportState",
+            "member-addOnViewportChangedListener-OnViewportChangedListener",
+            "member-removeOnViewportChangedListener-OnViewportChangedListener",
+            "member-getScrollItemState",
+            "member-scrollToPosition-int",
+            "member-scrollToPositionWithOffset-int-int",
+            "member-getScrollOffsetPixels",
+            "member-scrollByPixels-int",
+            "member-stopScroll",
+            "member-smoothScrollToPosition-int",
+            "member-smoothScrollToPosition-int-ScrollCompletion",
+            "member-setMultiSelectEnabled-boolean",
+            "member-getCheckedItemIds",
+            "member-isItemChecked-int",
+            "member-setItemChecked-int-boolean",
+            "member-clearChoices",
+            "member-setOnCheckedItemsChangedListener-AbstractAdapterView-OnCheckedItemsChangedListener",
+            "member-isMultiSelectEnabled",
+            "member-setSelection-int",
+            "member-setEdgeEffectFactory-CollectionEdgeEffectFactory",
+            "member-setFlingFriction-float",
+            "member-setOverScrollMode-int",
+            "member-setItemViewCacheSize-int",
+            "member-setItemPrefetchEnabled-boolean",
+            "member-setItemPrefetchCount-int",
+            "member-setNestedFlingConnection-NestedFlingConnection",
+            "member-setNestedScrollingEnabled-boolean",
+            "member-setAdapter-ADAPTER",
+            "member-setOnItemGestureListener-OnItemGestureListener",
+            "member-setItemAnimationsEnabled-boolean",
+            "member-setOnScrollListener-OnScrollListener",
+            "member-addOnScrollListener-OnScrollListener",
+            "member-removeOnScrollListener-OnScrollListener",
+            "member-setOnItemSelectedListener-AdapterView-OnItemSelectedListener",
+            "member-getPositionForView-View",
+            "member-setOnItemLongClickListener-AdapterView-OnItemLongClickListener"
+        ],
+        "GridPatternItemDefinition": [
+            "member-GridPatternItemDefinition-int-int-int-int",
+            "member-getTop",
+            "member-getLeft",
+            "member-getHeight",
+            "member-getWidth"
+        ],
+        "GridPatternGroupDefinition": [
+            "member-GridPatternGroupDefinition-boolean-List-GridPatternItemDefinition",
+            "member-getNumberOfItems",
+            "member-getGridPatternItemDefinitions",
+            "member-getWidth",
+            "member-getHeight"
+        ],
+        "GridSpanSizeLookup": [
+            "member-getSpanSize-int-int"
+        ],
+        "MasonryGridView": [
+            "member-MasonryGridView-Context",
+            "member-MasonryGridView-Context-AttributeSet",
+            "member-MasonryGridView-Context-AttributeSet-int",
+            "member-getLaneCount",
+            "member-setFixedLaneCount-int"
+        ],
+        "JustifiedGridView": [
+            "member-JustifiedGridView-Context",
+            "member-JustifiedGridView-Context-AttributeSet",
+            "member-JustifiedGridView-Context-AttributeSet-int",
+            "member-getTargetRowHeight",
+            "member-setTargetRowHeight-int"
+        ],
+        "ItemAspectRatios": [
+            "member-getItemAspectRatio-int"
+        ],
+        "MaskedCarouselView": [
+            "member-MaskedCarouselView-Context",
+            "member-MaskedCarouselView-Context-AttributeSet",
+            "member-MaskedCarouselView-Context-AttributeSet-int",
+            "member-getPreset",
+            "member-setPreset-MaskedCarouselView-Preset",
+            "member-getPreferredCardWidth",
+            "member-setPreferredCardWidth-int"
+        ],
+        "MaskedCarouselView.Preset": [
+            "field-HERO",
+            "field-MULTI_BROWSE"
+        ],
+        "SectionAdapter": [
+            "field-NO_SECTION_KEY",
+            "member-SectionAdapter-int-boolean",
+            "member-SectionAdapter-int-SectionAdapter-StableIdMode-SectionAdapter-ViewTypeMode",
+            "member-getSectionCount",
+            "member-getSectionAdapter-int",
+            "member-getSectionKey-Adapter",
+            "member-insertSection-int-Adapter",
+            "member-insertSection-int-Adapter-int",
+            "member-removeSection-int",
+            "member-getCount",
+            "member-getItem-int",
+            "member-getItemId-int",
+            "member-hasStableIds",
+            "member-positionForStableId-long",
+            "member-getViewTypeCount",
+            "member-getItemViewType-int"
+        ],
+        "SectionAdapter.StableIdMode": [
+            "field-NONE",
+            "field-SHARED",
+            "field-ISOLATED"
+        ],
+        "SectionAdapter.ViewTypeMode": [
+            "field-ISOLATED",
+            "field-SHARED"
+        ],
+        "SectionLayout": [
+            "member-rows",
+            "member-grid-int",
+            "member-mosaic-GridPatternGroupDefinition-array",
+            "member-withPinnedHeader-int",
+            "member-withHeader-int",
+            "member-withFooter-int",
+            "member-withDecoration-SectionDecoration"
+        ],
+        "SectionLayoutLookup": [
+            "member-layoutFor-A"
+        ],
+        "SectionDecoration": [
+            "member-drawBackground-Canvas-SectionDrawBounds",
+            "member-drawOverlay-Canvas-SectionDrawBounds"
+        ],
+        "SectionDrawBounds": [
+            "member-getFirstPosition",
+            "member-getItemCount",
+            "member-isVertical",
+            "member-getSectionStart",
+            "member-getSectionEnd",
+            "member-getViewportStart",
+            "member-getLeft",
+            "member-getTop",
+            "member-getRight",
+            "member-getBottom"
+        ],
+        "SectionScrubber": [
+            "member-SectionScrubber-Context",
+            "member-SectionScrubber-Context-AttributeSet",
+            "member-SectionScrubber-Context-AttributeSet-int",
+            "member-setSections-List-SectionScrubber-Section",
+            "member-getCurrentSection",
+            "member-setOnSectionScrubListener-SectionScrubber-OnSectionScrubListener",
+            "member-showPosition-int",
+            "member-scrubToKey-long"
+        ],
+        "SectionScrubber.Section": [
+            "member-Section-long-String-int",
+            "member-getKey",
+            "member-getLabel",
+            "member-getFirstPosition"
+        ],
+        "SectionScrubber.OnSectionScrubListener": [
+            "member-onScrubTo-SectionScrubber-Section"
+        ],
+        "ShelfStateStore": [
+            "member-ShelfStateStore",
+            "member-bind-long-AbstractAdapterView-A-A",
+            "member-saveState",
+            "member-restoreState-Bundle",
+            "member-forget-long"
+        ],
+        "ParallaxView": [
+            "member-ParallaxView-Context",
+            "member-ParallaxView-Context-AttributeSet",
+            "member-ParallaxView-Context-AttributeSet-int",
+            "member-setOptions-ParallaxOptions",
+            "member-getOptions",
+            "member-setMotionEnabled-boolean"
+        ],
+        "ParallaxOptions": [
+            "field-DEFAULT"
+        ],
+        "ParallaxOptions.Builder": [
+            "member-Builder",
+            "member-presentation-ParallaxOptions-Presentation",
+            "member-alignment-ParallaxOptions-Alignment",
+            "member-edges-ParallaxOptions-Edges",
+            "member-underfill-ParallaxOptions-Gravity",
+            "member-fallback-ParallaxOptions-Fallback",
+            "member-seam-ParallaxOptions-Seam",
+            "member-interior-ParallaxOptions-Interior",
+            "member-curve-ParallaxOptions-Curve",
+            "member-handoff-double",
+            "member-sceneMap-ParallaxSceneMap",
+            "member-build"
+        ],
+        "ParallaxSceneMap": [
+            "member-ParallaxSceneMap-long-array-long-array",
+            "member-byPosition-int-array"
+        ],
+        "IncrementalAdapter": [
+            "member-notifyItemRangeChanged-int-int-Object",
+            "member-notifyItemRangeInserted-int-int",
+            "member-notifyItemRangeRemoved-int-int",
+            "member-notifyItemRangeMoved-int-int-int",
+            "member-getView-int-View-ViewGroup-Object"
+        ],
+        "AsyncListAdapter": [
+            "member-AsyncListAdapter-Executor",
+            "member-getStableId-T",
+            "member-areContentsTheSame-T-T",
+            "member-getChangePayload-T-T",
+            "member-submitList-List-extends-T",
+            "member-hasStableIds",
+            "member-getCount",
+            "member-getItem-int",
+            "member-getItemId-int",
+            "member-positionForStableId-long"
+        ],
+        "StableIdLookup": [
+            "member-positionForStableId-long"
+        ],
+        "ItemContentAdapter": [
+            "member-getItemPreparationExecutor",
+            "member-getItemPreparationKey-int-int-int",
+            "member-prepareItemContent-K-CancellationSignal",
+            "member-bindPreparedItem-int-View-ViewGroup-V"
+        ],
+        "RowLifecycle": [
+            "member-onRowUnbound",
+            "member-onRowReleased"
+        ],
+        "SharedRowPool": [
+            "member-SharedRowPool-int",
+            "member-clear",
+            "member-close"
+        ],
+        "SharedRowPoolProvider": [
+            "member-getSharedRowPool-int"
+        ],
+        "FixedItemExtentProvider": [
+            "member-getFixedItemExtent-ViewGroup-boolean"
+        ],
+        "ItemExtentProvider": [
+            "member-getItemExtent-int-ViewGroup-boolean",
+            "member-getItemExtentPrefix-int-ViewGroup-boolean",
+            "member-getItemExtentGeneration",
+            "member-getItemExtentGeneration-ViewGroup-boolean"
+        ],
+        "SnapAlignment": [
+            "member-SnapAlignment-double-double",
+            "member-SnapAlignment-double-double-int"
+        ],
+        "OnItemGestureListener": [
+            "member-canDrag-int",
+            "member-getDragHandle-View-int",
+            "member-onDrawDropTarget-Canvas-View-int-int",
+            "member-canSwipe-int-int",
+            "member-getSwipeActionLabel-int-int",
+            "member-onMove-int-int",
+            "member-onSwipe-int-int"
+        ],
+        "AbstractAdapterView.OnCheckedItemsChangedListener": [
+            "member-onCheckedItemsChanged-AbstractAdapterView"
+        ],
+        "CollectionEdgeEffectFactory": [
+            "member-createEdgeEffect-AbstractAdapterView-int"
+        ],
+        "OnScrollListener": [
+            "member-onScrollItemsChanged-AbstractAdapterView-ScrollItemState",
+            "member-onScrolled-AbstractAdapterView-int",
+            "member-onScrollStateChanged-AbstractAdapterView-ScrollState"
+        ],
+        "ScrollState": [
+            "field-idle",
+            "field-dragging",
+            "field-settling"
+        ],
+        "ScrollItemState": [
+            "field-EMPTY",
+            "member-getCurrentPosition",
+            "member-getTargetPosition",
+            "member-getSettledPosition",
+            "member-getScrollState"
+        ],
+        "ScrollCompletion": [
+            "member-onFinished-ScrollCompletion-Outcome"
+        ],
+        "ScrollCompletion.Outcome": [
+            "field-COMPLETED",
+            "field-INTERRUPTED",
+            "field-REPLACED",
+            "field-TARGET_REMOVED"
+        ],
+        "OnViewportChangedListener": [
+            "member-onViewportChanged-View-ViewportState"
+        ],
+        "ViewportState": [
+            "field-EMPTY",
+            "member-getFirstVisiblePosition",
+            "member-getLastVisiblePosition",
+            "member-getFirstVisibleEdgePixels",
+            "member-getItemCount",
+            "member-getWidthPixels",
+            "member-getHeightPixels",
+            "member-getScrollOffsetPixels",
+            "member-isVertical",
+            "member-getScrollState"
+        ],
+        "OnTileExposureListener": [
+            "member-onTileEntered-TileExposure",
+            "member-onTileExited-TileExposure"
+        ],
+        "TileExposure": [
+            "member-getPosition",
+            "member-getStableId",
+            "member-getVisibleBounds",
+            "member-getVisibleFraction"
+        ],
+        "TileExposureSubscription": [
+            "member-close"
+        ],
+        "OnUpcomingMediaListener": [
+            "member-onMediaRequested-MediaTarget",
+            "member-onMediaCancelled-MediaTarget"
+        ],
+        "MediaTarget": [
+            "field-UNKNOWN_SIZE",
+            "member-getItemId",
+            "member-getPosition",
+            "member-getWidthPixels",
+            "member-getHeightPixels"
+        ],
+        "MediaForecastSubscription": [
+            "member-close"
+        ],
+        "PatternLayoutManager": [
+            "member-PatternLayoutManager-int-int-float-List-GridPatternGroupDefinition",
+            "member-setPatternChapterStarts-int-array",
+            "member-setSectionLayoutLookup-SectionLayoutLookup-super-RecyclerView-Adapter",
+            "member-setUseLogicalDirection-boolean",
+            "member-setFocusAlignment-SnapAlignment",
+            "member-setReverseLayout-boolean",
+            "member-setStackFromEnd-boolean",
+            "member-scrollToPosition-int",
+            "member-scrollToPositionWithOffset-int-int",
+            "member-getScrollOffsetPixels",
+            "member-getViewportState",
+            "member-addOnViewportChangedListener-OnViewportChangedListener",
+            "member-removeOnViewportChangedListener-OnViewportChangedListener",
+            "member-smoothScrollToPosition-int-ScrollCompletion",
+            "member-smoothScrollToPosition-RecyclerView-RecyclerView-State-int"
+        ],
+        "PatternSnapHelper": [
+            "member-PatternSnapHelper",
+            "member-attachToRecyclerView-RecyclerView",
+            "member-getScrollItemState",
+            "member-calculateDistanceToFinalSnap-RecyclerView-LayoutManager-View",
+            "member-findSnapView-RecyclerView-LayoutManager",
+            "member-findTargetSnapPosition-RecyclerView-LayoutManager-int-int"
+        ],
+        "RecyclerParallaxView": [
+            "member-RecyclerParallaxView-Context",
+            "member-RecyclerParallaxView-Context-AttributeSet",
+            "member-RecyclerParallaxView-Context-AttributeSet-int",
+            "member-setPlanes-AbstractAdapterView-RecyclerView",
+            "member-setOptions-ParallaxOptions",
+            "member-getOptions",
+            "member-setMotionEnabled-boolean"
+        ],
+        "RecyclerTileExposure": [
+            "member-observe-RecyclerView-double-long-OnTileExposureListener"
+        ],
+        "RecyclerUpcomingMedia": [
+            "member-observe-RecyclerView-OnUpcomingMediaListener"
+        ],
+        "AndroidXNestedFling": [
+            "member-install-AbstractAdapterView"
+        ],
+        "PooledRowLayout": [
+            "member-PooledRowLayout-Context",
+            "member-PooledRowLayout-Context-AttributeSet",
+            "member-onRowReleased"
+        ]
+    }
+}
