@@ -11,7 +11,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 /** Projects the manager's committed section ranges into RecyclerView's two paint passes. */
 final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
-    private final SectionDecorations mSections = new SectionDecorations();
+    private SectionDecorations mSections;
     private RecyclerView mHost;
     private View mHeading;
 
@@ -47,7 +47,7 @@ final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
 
     void clear() {
         mHeading = null;
-        mSections.clear();
+        if (mSections != null) mSections.clear();
     }
 
     void commit(
@@ -57,7 +57,12 @@ final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
             final View heading,
             final boolean reversed) {
         if (mHost == null) return;
+        if (pixels == null) {
+            clear();
+            return;
+        }
         mHeading = heading;
+        if (mSections == null) mSections = new SectionDecorations();
         mSections.commit(
                 mHost,
                 pixels,
@@ -82,6 +87,10 @@ final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
     }
 
     private void draw(final Canvas canvas, final RecyclerView parent, final boolean overlay) {
-        if (mHost == parent) mSections.draw(canvas, mHeading, overlay);
+        if (mHost == parent && mSections != null) mSections.draw(canvas, mHeading, overlay);
+    }
+
+    SectionDecorations sections() {
+        return mSections;
     }
 }

@@ -43,6 +43,8 @@ def prepare_device(serial, sdk):
             [adb, "-s", serial, *step],
             check=False,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -60,11 +62,102 @@ def prepare_device(serial, sdk):
             )
 
 
+_THREADTIME_PREFIX = (
+    r"(?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+\d+\s+"
+)
+CRASH_LOG_FATAL_RE = re.compile(rf"^(?:{_THREADTIME_PREFIX}F\s+|F/)")
+CRASH_LOG_TAG_RE = re.compile(
+    rf"^(?:{_THREADTIME_PREFIX}(?:"
+    r"[VDIWEF]\s+(?:DEBUG|debuggerd(?:64)?|AndroidRuntime|TestRunner|"
+    r"UpgradeInstrumentation|tombstoned|crash_dump(?:32|64)?|System\.err)\b|"
+    r"[WEF]\s+(?:libc|art|dex2oat|ActivityManager)\b"
+    r")|"
+    r"[VDIWEF]/(?:DEBUG|debuggerd(?:64)?|AndroidRuntime|TestRunner|"
+    r"UpgradeInstrumentation|tombstoned|crash_dump(?:32|64)?|System\.err)\b|"
+    r"[WEF]/(?:libc|art|dex2oat|ActivityManager)\b)"
+)
+CRASH_LOG_MARKERS = (
+    "*** *** ***",
+    "Fatal signal",
+    "FATAL EXCEPTION",
+    "Abort message",
+    "backtrace:",
+    "SIGSEGV",
+    "SIGABRT",
+    "SIGBUS",
+    "SIGFPE",
+    "SIGILL",
+    "Native crash",
+    "art/runtime",
+    "FORTIFY",
+    "JNI DETECTED ERROR",
+    "Runtime aborting",
+    "Check failed",
+    "ANR in",
+    "test.parchment.runner",
+)
+
+
+def _clear_logcat(adb, serial):
+    try:
+        subprocess.run(
+            [adb, "-s", serial, "logcat", "-c"],
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _is_crash_log_line(line):
+    return (
+        bool(CRASH_LOG_FATAL_RE.search(line))
+        or bool(CRASH_LOG_TAG_RE.search(line))
+        or any(marker in line for marker in CRASH_LOG_MARKERS)
+    )
+
+
+def _extract_crash_logcat(raw_output, max_lines=120, fallback_lines=60):
+    lines = [line for line in raw_output.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    matched = [line for line in lines if _is_crash_log_line(line)]
+    selected = matched[-max_lines:] if matched else lines[-fallback_lines:]
+    return "\n".join(selected)
+
+
+def _capture_crash_logcat(adb, serial, max_lines=120, fallback_lines=60):
+    try:
+        result = subprocess.run(
+            [adb, "-s", serial, "logcat", "-d", "-v", "threadtime"],
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"<logcat unavailable: {exc}>"
+    if result.returncode != 0:
+        detail = (result.stdout or "").strip()
+        suffix = f": {detail}" if detail else ""
+        return f"<logcat exited {result.returncode}{suffix}>"
+    return _extract_crash_logcat(result.stdout or "", max_lines=max_lines, fallback_lines=fallback_lines)
+
+
 def verify(serial, apk, surface, expected_api=None):
     adb = _adb_path()
 
     def run(*args):
         result = subprocess.run([adb, "-s", serial, *args], check=True, text=True,
+                                encoding="utf-8", errors="replace",
                                 timeout=120, stdout=subprocess.PIPE)
         return result.stdout.strip()
 
@@ -82,9 +175,21 @@ def verify(serial, apk, surface, expected_api=None):
         raise RuntimeError(f"Install failed on {serial}: {result}")
     try:
         name = package + "/test.parchment.runner.UpgradeInstrumentation"
-        output = run("shell", "am", "instrument", "-w", name)
+        _clear_logcat(adb, serial)
+        try:
+            output = run("shell", "am", "instrument", "-w", name)
+        except subprocess.SubprocessError as exc:
+            logcat = _capture_crash_logcat(adb, serial)
+            message = f"Probe failed on {serial}, API {api}: {exc}"
+            if logcat:
+                message = f"{message}\n--- device logcat ---\n{logcat}"
+            raise RuntimeError(message) from exc
         if not passed(output):
-            raise RuntimeError(f"Probe failed on {serial}, API {api}: {output}")
+            logcat = _capture_crash_logcat(adb, serial)
+            message = f"Probe failed on {serial}, API {api}: {output}"
+            if logcat:
+                message = f"{message}\n--- device logcat ---\n{logcat}"
+            raise RuntimeError(message)
     finally:
         run("uninstall", package)
     print(f"Android {api} passed {apk.name}", flush=True)

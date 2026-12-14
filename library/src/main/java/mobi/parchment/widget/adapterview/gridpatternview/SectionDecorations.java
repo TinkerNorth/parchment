@@ -16,7 +16,7 @@ final class SectionDecorations {
     private final ArrayList<SectionDecoration> mCallbacks = new ArrayList<>();
     private final Rect mNextViewport = new Rect();
     private final Rect mViewport = new Rect();
-    private final Path mPinClip = new Path();
+    private Path mPinClip;
     private PatternChapterIndex.Pixels mPixels;
     private long mLeading, mCycle;
     private boolean mVertical, mReversed, mDrawing, mInterrupted;
@@ -150,6 +150,7 @@ final class SectionDecorations {
     }
 
     private void excludeHeading(final Canvas canvas, final View heading) {
+        if (mPinClip == null) mPinClip = new Path();
         mPinClip.reset();
         mPinClip.addRect(0, 0, heading.getWidth(), heading.getHeight(), Path.Direction.CW);
         mPinClip.transform(heading.getMatrix());
@@ -162,5 +163,9 @@ final class SectionDecorations {
                 Path.Direction.CW);
         mPinClip.setFillType(Path.FillType.EVEN_ODD);
         canvas.clipPath(mPinClip);
+    }
+
+    Path pinClip() {
+        return mPinClip;
     }
 }

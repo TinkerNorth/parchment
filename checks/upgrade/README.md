@@ -87,9 +87,10 @@ Robolectric runs the debug client and recreation tracker suites on API 24, 35 an
 The device runner uses framework instrumentation (`Application.ActivityLifecycleCallbacks`
 for recreation tracking so API 21/23 `callActivityOnDestroy` monitor notifications do not
 capture the dying activity, and `UiAutomation` for accessibility focus) so API 21 does not
-depend on the minimum SDK of a test framework. Each device runs six debug and six
-R8-minified, resource-shrunk APKs. All APKs are disposable test applications signed with a
-debug key.
+depend on the minimum SDK of a test framework. Before each probe, `device.py` clears
+device logcat and captures crash/tombstone logcat lines automatically if instrumentation
+fails. Each device runs six debug and six R8-minified, resource-shrunk APKs. All APKs
+are disposable test applications signed with a debug key.
 
 ## Consumer R8 / ProGuard rules
 

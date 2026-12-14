@@ -319,11 +319,248 @@ class DeviceTest(unittest.TestCase):
 
     @patch("device.shutil.which", return_value="adb")
     @patch("device.subprocess.run")
-    def test_uninstalls_after_failed_probe(self, run, which):
-        replies = ["", "21", "Success", "INSTRUMENTATION_CODE: 0", "Success"]
+    def test_verify_clears_logcat_before_instrument_and_skips_dump_on_pass(self, run, which):
+        replies = [
+            "",
+            "21",
+            "Success",
+            "",
+            "INSTRUMENTATION_RESULT: upgrade=passed\nINSTRUMENTATION_CODE: -1",
+            "Success",
+        ]
         run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
-        with self.assertRaisesRegex(RuntimeError, "Probe failed"):
+        with patch("sys.stdout", io.StringIO()):
+            api = device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertEqual(api, 21)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(
+            commands,
+            [
+                ["adb", "-s", "emulator-5554", "shell", "pm", "list", "packages", "test.parchment.runner.core"],
+                ["adb", "-s", "emulator-5554", "shell", "getprop", "ro.build.version.sdk"],
+                ["adb", "-s", "emulator-5554", "install", "--no-streaming", Path("core.apk")],
+                ["adb", "-s", "emulator-5554", "logcat", "-c"],
+                [
+                    "adb",
+                    "-s",
+                    "emulator-5554",
+                    "shell",
+                    "am",
+                    "instrument",
+                    "-w",
+                    "test.parchment.runner.core/test.parchment.runner.UpgradeInstrumentation",
+                ],
+                ["adb", "-s", "emulator-5554", "uninstall", "test.parchment.runner.core"],
+            ],
+        )
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_uninstalls_after_failed_probe_and_captures_crash_logcat(self, run, which):
+        crash_log = "\n".join(
+            [
+                "12-14 03:50:58.100  1000  1001 D NoiseTag: unrelated chatter",
+                "12-14 03:50:58.200  1234  1256 F libc    : Fatal signal 11 (SIGSEGV), code 1, fault addr 0x0",
+                "12-14 03:50:58.210   500   500 F DEBUG   : *** *** *** *** *** *** *** ***",
+                "12-14 03:50:58.220   500   500 F DEBUG   : backtrace:",
+                "12-14 03:50:58.230   500   500 F DEBUG   :     #00 pc 00001234 /system/lib/libandroid_runtime.so",
+                "12-14 03:50:58.240   700   701 W ActivityManager: Error in test.parchment.runner.core",
+            ]
+        )
+        replies = [
+            "",
+            "21",
+            "Success",
+            "",
+            "INSTRUMENTATION_RESULT: shortMsg=Native crash\nINSTRUMENTATION_CODE: 0",
+            crash_log,
+            "Success",
+        ]
+        run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
+        with self.assertRaises(RuntimeError) as ctx:
             device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        message = str(ctx.exception)
+        self.assertIn("Probe failed on emulator-5554, API 21", message)
+        self.assertIn("--- device logcat ---", message)
+        self.assertIn("Fatal signal 11 (SIGSEGV)", message)
+        self.assertIn("libandroid_runtime.so", message)
+        self.assertNotIn("unrelated chatter", message)
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_failed_probe_falls_back_to_tail_and_handles_logcat_errors(self, run, which):
+        generic_log = "\n".join(f"12-14 03:50:58.{i:03d}  100  100 I AppTag : line-{i}" for i in range(80))
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "23"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            subprocess.TimeoutExpired(["adb", "logcat", "-c"], 15),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 0, generic_log),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 23)
+        message = str(ctx.exception)
+        self.assertIn("--- device logcat ---", message)
+        self.assertIn("line-79", message)
+        self.assertNotIn("line-0\n", message)
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "23"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 1, "clear unsupported"),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            subprocess.TimeoutExpired(["adb", "logcat", "-d"], 15),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 23)
+        self.assertIn("<logcat unavailable:", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "23"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 1, "logd unreachable"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 23)
+        self.assertIn("<logcat exited 1: logd unreachable>", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    def test_extract_crash_logcat_caps_matching_lines(self):
+        lines = [f"12-14 03:50:58.000   500   500 F DEBUG   : frame #{i}" for i in range(200)]
+        extracted = device._extract_crash_logcat("\n".join(lines), max_lines=120)
+        out_lines = extracted.splitlines()
+        self.assertEqual(len(out_lines), 120)
+        self.assertIn("frame #80", out_lines[0])
+        self.assertIn("frame #199", out_lines[-1])
+        self.assertEqual(device._extract_crash_logcat("   \n\n"), "")
+
+    def test_extract_crash_logcat_matches_all_signals_fatal_tags_and_markers(self):
+        samples = [
+            "12-14 03:50:58.100  1234  1256 E AndroidRuntime: FATAL EXCEPTION: main",
+            "12-14 03:50:58.101  1234  1256 F libc    : Fatal signal 6 (SIGABRT)",
+            "12-14 03:50:58.102  1234  1256 F libc    : Fatal signal 7 (SIGBUS)",
+            "12-14 03:50:58.103  1234  1256 F libc    : Fatal signal 8 (SIGFPE)",
+            "12-14 03:50:58.104  1234  1256 F libc    : Fatal signal 4 (SIGILL)",
+            "12-14 03:50:58.105  1234  1256 I App     : art/runtime/runtime.cc:500 abort",
+            "12-14 03:50:58.106  1234  1256 I App     : FORTIFY: pthread_mutex_lock called on destroyed mutex",
+            "12-14 03:50:58.107  1234  1256 I App     : JNI DETECTED ERROR IN APPLICATION",
+            "12-14 03:50:58.108  1234  1256 I App     : Runtime aborting...",
+            "12-14 03:50:58.109  1234  1256 I App     : java.lang.IllegalStateException: Check failed.",
+            "12-14 03:50:58.110  1234  1256 I App     : ANR in test.app",
+            "12-14 03:50:58.111   180   180 I DEBUG   : *** *** *** *** *** *** *** ***",
+            "12-14 03:50:58.112  4321  4321 F t.runner.bridge: runtime.cc:669] Check failed: x != nullptr",
+            "F/t.runner.bridge( 4321): abrupt fatal line",
+            "12-14 03:50:58.113  1234  1256 I ActivityManager: Process test.parchment.runner.bridge (pid 4321) has died",
+            "12-14 03:50:58.114  1234  1256 W art     : Verification failed for class Foo",
+            "12-14 03:50:58.115  1234  1256 E dex2oat : Compilation error",
+            "12-14 03:50:58.116   500   500 I debuggerd64: dumping tombstone",
+            "12-14 03:50:58.117   500   500 I crash_dump32: obtaining output fd",
+        ]
+        noise = [
+            "12-14 03:50:58.001  1234  1240 I art     : Background sticky concurrent mark sweep GC freed 12KB",
+            "12-14 03:50:58.002   700   701 I ActivityManager: Start proc 4321:com.example.other",
+            "12-14 03:50:58.003   700   701 I ActivityManager: Displayed com.example.other/.Main: +120ms",
+            "12-14 03:50:58.004  1234  1240 I libc    : routine info message",
+            "12-14 03:50:58.005  1234  1240 I dex2oat : dex2oat took 42ms",
+            "12-14 03:50:58.006  1234  1240 I AppTag  : score F is not a fatal priority",
+        ]
+        extracted = device._extract_crash_logcat("\n".join(noise + samples)).splitlines()
+        self.assertEqual(extracted, samples)
+
+    def test_routine_art_and_activity_manager_info_do_not_suppress_tail_fallback(self):
+        lines = [
+            "12-14 03:50:58.000  1234  1240 I art     : Background sticky concurrent mark sweep GC",
+            "12-14 03:50:58.001   700   701 I ActivityManager: Start proc 1234:com.android.systemui",
+        ] + [f"12-14 03:50:58.{i:03d}  100  100 I AppTag  : tail-{i}" for i in range(80)]
+        extracted = device._extract_crash_logcat("\n".join(lines), fallback_lines=60).splitlines()
+        self.assertEqual(len(extracted), 60)
+        self.assertIn("tail-20", extracted[0])
+        self.assertIn("tail-79", extracted[-1])
+        self.assertFalse(any("Background sticky" in line for line in extracted))
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_instrument_subprocess_errors_preserve_cause_and_handle_empty_or_failing_logcat(
+        self, run, which
+    ):
+        instrument_error = subprocess.CalledProcessError(1, ["adb", "shell", "am", "instrument"])
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            instrument_error,
+            subprocess.TimeoutExpired(["adb", "logcat", "-d"], 15),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertIs(ctx.exception.__cause__, instrument_error)
+        self.assertIn("<logcat unavailable:", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 1, ""),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertIn("--- device logcat ---\n<logcat exited 1>", str(ctx.exception))
+        self.assertNotIn("<logcat exited 1:", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 0, "   \n"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertNotIn("--- device logcat ---", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_instrument_timeout_captures_logcat_and_uninstalls(self, run, which):
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            subprocess.TimeoutExpired(["adb", "shell", "am", "instrument"], 120),
+            device.subprocess.CompletedProcess(
+                [], 0, "12-14 03:50:58.000  1234  1256 F libc    : Fatal signal 11 (SIGSEGV)"
+            ),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        message = str(ctx.exception)
+        self.assertIn("Probe failed on emulator-5554, API 21", message)
+        self.assertIn("Fatal signal 11 (SIGSEGV)", message)
         self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
 
     @patch("device.prepare_device")
