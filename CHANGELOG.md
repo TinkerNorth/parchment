@@ -5,7 +5,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
-## [Unreleased]
+## [3.0.0] - In preparation
 
 ### Added
 
