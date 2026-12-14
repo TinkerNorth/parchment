@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +54,29 @@ ANIMATION_SETTINGS = (
     "transition_animation_scale",
     "animator_duration_scale",
 )
+
+VALID_REFRESH_RATES = (60, 120)
+REFRESH_120HZ_THRESHOLD_HZ = 90.0
+REFRESH_RATE_SETTINGS = (
+    "peak_refresh_rate",
+    "min_refresh_rate",
+)
+
+HARDWARE_SLOTS = (
+    "host-jvm",
+    "emulator-ci-deterministic",
+    "emulator-real-motion",
+    "physical-hardware-60hz",
+    "physical-hardware-120hz",
+)
+
+SLOT_LABELS = {
+    "host-jvm": "host-jvm (Robolectric)",
+    "emulator-ci-deterministic": "emulator (CI deterministic, animationScale=0.0)",
+    "emulator-real-motion": "emulator (real-motion, animationScale=1.0)",
+    "physical-hardware-60hz": "physical-hardware (60 Hz)",
+    "physical-hardware-120hz": "physical-hardware (120 Hz)",
+}
 
 HOST_JVM_NULL_ONLY_FIELDS = (
     "p50Ms",
@@ -106,12 +130,6 @@ ANDROID_TIMING_FIELDS = (
     "pssKb",
 )
 
-ENVIRONMENT_LABELS = {
-    "host-jvm": "host-jvm (Robolectric)",
-    "emulator": "emulator (Android AVD)",
-    "physical-hardware": "physical-hardware (Android device)",
-}
-
 
 def compute_dispersion(values):
     """Compute sample count, median, quartiles (linear interpolation), IQR, min, and max."""
@@ -157,6 +175,65 @@ def classify_android_environment(*, is_qemu, model):
     if is_qemu or any(token in lowered for token in emulator_tokens):
         return "emulator"
     return "physical-hardware"
+
+
+def refresh_rate_band(refresh_rate_hz):
+    return 120 if float(refresh_rate_hz) >= REFRESH_120HZ_THRESHOLD_HZ else 60
+
+
+def refresh_rate_matches_target(observed_hz, target_hz):
+    if target_hz not in VALID_REFRESH_RATES:
+        raise ValueError(f"Unsupported refresh rate target: {target_hz!r}")
+    if not _is_number(observed_hz) or float(observed_hz) <= 0.0:
+        return False
+    return refresh_rate_band(observed_hz) == target_hz
+
+
+def classify_hardware_slot(record):
+    env = record.get("environment")
+    if env == "host-jvm":
+        return "host-jvm"
+    if env == "emulator":
+        return (
+            "emulator-real-motion"
+            if record.get("motionMode") == "real-motion"
+            else "emulator-ci-deterministic"
+        )
+    if env == "physical-hardware":
+        refresh = record.get("refreshRateHz")
+        hz = float(refresh) if _is_number(refresh) else 0.0
+        return (
+            "physical-hardware-120hz"
+            if hz >= REFRESH_120HZ_THRESHOLD_HZ
+            else "physical-hardware-60hz"
+        )
+    raise ValueError(f"Unsupported environment: {env!r}")
+
+
+def resolve_android_tracks(*, candidate_apk=None, baseline_apk=None):
+    if candidate_apk and baseline_apk:
+        tracks = ["candidate", "baseline-2.4.0", "recycler-control"]
+        apk_map = {
+            "candidate": candidate_apk,
+            "baseline-2.4.0": baseline_apk,
+            "recycler-control": candidate_apk,
+        }
+        return tracks, apk_map
+    if candidate_apk:
+        tracks = ["candidate", "recycler-control"]
+        apk_map = {
+            "candidate": candidate_apk,
+            "recycler-control": candidate_apk,
+        }
+        return tracks, apk_map
+    if baseline_apk:
+        tracks = ["baseline-2.4.0", "recycler-control"]
+        apk_map = {
+            "baseline-2.4.0": baseline_apk,
+            "recycler-control": baseline_apk,
+        }
+        return tracks, apk_map
+    raise ValueError("At least one of --candidate-apk or --baseline-apk is required")
 
 
 def parse_adb_devices(raw_output):
@@ -297,13 +374,18 @@ def _baseline_limitation_reason(record, parity_field):
     return None
 
 
-def validate_records(records):
+def validate_records(records, *, expected_refresh_rate_hz=None):
     """Validate benchmark JSONL records, hardware honesty, parity flags, and order balance."""
+    if expected_refresh_rate_hz is not None and expected_refresh_rate_hz not in VALID_REFRESH_RATES:
+        raise ValueError(f"Unsupported expected_refresh_rate_hz: {expected_refresh_rate_hz!r}")
+
     errors = []
     warnings = []
     order_groups = defaultdict(lambda: defaultdict(set))
     track_counts = defaultdict(lambda: defaultdict(int))
     iteration_orders = defaultdict(list)
+    source_requested_rates = defaultdict(set)
+    source_refresh_bands = defaultdict(set)
 
     for index, record in enumerate(records):
         prefix = f"record[{index}]"
@@ -311,6 +393,9 @@ def validate_records(records):
         if env not in ENVIRONMENTS:
             errors.append(f"{prefix}: invalid environment {env!r}")
             continue
+
+        source = record.get("_source", "<memory>")
+        slot_key = classify_hardware_slot(record)
 
         workload = record.get("workload")
         if workload not in WORKLOADS:
@@ -351,6 +436,8 @@ def validate_records(records):
         if not record.get("deviceModel"):
             errors.append(f"{prefix}: missing deviceModel")
 
+        requested_refresh = record.get("requestedRefreshRateHz")
+
         if env == "host-jvm":
             for field in HOST_JVM_NULL_ONLY_FIELDS:
                 if record.get(field) is not None:
@@ -358,6 +445,16 @@ def validate_records(records):
                         f"{prefix}: host-jvm must report null for Android hardware metric "
                         f"'{field}', got {record.get(field)!r}"
                     )
+            if requested_refresh is not None:
+                errors.append(
+                    f"{prefix}: host-jvm must not set requestedRefreshRateHz, "
+                    f"got {requested_refresh!r}"
+                )
+            if expected_refresh_rate_hz is not None:
+                errors.append(
+                    f"{prefix}: host-jvm record has no display refreshRateHz to match "
+                    f"requested {expected_refresh_rate_hz} Hz band"
+                )
         else:
             if motion_mode not in ANDROID_MOTION_MODES:
                 errors.append(
@@ -365,11 +462,33 @@ def validate_records(records):
                     f"{ANDROID_MOTION_MODES}, got {motion_mode!r}"
                 )
             refresh = record.get("refreshRateHz")
-            if not _is_number(refresh) or float(refresh) <= 0.0:
+            refresh_valid = _is_number(refresh) and float(refresh) > 0.0
+            if not refresh_valid:
                 errors.append(
                     f"{prefix}: Android environment '{env}' requires positive refreshRateHz, "
                     f"got {refresh!r}"
                 )
+            else:
+                source_refresh_bands[source].add(refresh_rate_band(refresh))
+            if requested_refresh is not None:
+                if not _is_int(requested_refresh) or requested_refresh not in VALID_REFRESH_RATES:
+                    errors.append(
+                        f"{prefix}: requestedRefreshRateHz must be in {VALID_REFRESH_RATES}, "
+                        f"got {requested_refresh!r}"
+                    )
+                else:
+                    source_requested_rates[source].add(requested_refresh)
+                    if refresh_valid and not refresh_rate_matches_target(refresh, requested_refresh):
+                        errors.append(
+                            f"{prefix}: observed refreshRateHz {refresh!r} does not match "
+                            f"requested {requested_refresh} Hz band"
+                        )
+            if expected_refresh_rate_hz is not None and refresh_valid:
+                if not refresh_rate_matches_target(refresh, expected_refresh_rate_hz):
+                    errors.append(
+                        f"{prefix}: observed refreshRateHz {refresh!r} does not match "
+                        f"requested {expected_refresh_rate_hz} Hz band"
+                    )
             if _is_int(sdk_int) and sdk_int >= 29 and not record.get("thermalStatus"):
                 errors.append(
                     f"{prefix}: Android API {sdk_int} requires thermalStatus, got "
@@ -431,10 +550,9 @@ def validate_records(records):
 
         iteration = record.get("iteration")
         if _is_int(iteration) and _is_int(order_index):
-            source = record.get("_source", "<memory>")
             group_key = (
                 source,
-                env,
+                slot_key,
                 motion_mode,
                 workload,
                 content_profile,
@@ -446,6 +564,18 @@ def validate_records(records):
             order_groups[group_key]["__iterations__"].add(iteration)
             track_counts[group_key][track] += 1
             iteration_orders[(group_key, iteration)].append(order_index)
+
+    for source, requested_rates in sorted(source_requested_rates.items()):
+        if len(requested_rates) > 1:
+            errors.append(
+                f"Mixed requestedRefreshRateHz {sorted(requested_rates)} within single run '{source}'"
+            )
+        observed_bands = source_refresh_bands.get(source, set())
+        if len(observed_bands) > 1:
+            errors.append(
+                f"Mixed refresh rate bands {sorted(observed_bands)} within single run '{source}' "
+                f"with requestedRefreshRateHz {sorted(requested_rates)}"
+            )
 
     for (group_key, iteration), indices in sorted(iteration_orders.items()):
         if len(indices) != len(set(indices)):
@@ -482,7 +612,7 @@ def validate_records(records):
 
 
 def _resolve_display_tracks(records):
-    """Keep recycler-control separate per paired capture source when multiple files are analyzed."""
+    """Keep recycler-control separate per paired capture source within a hardware slot."""
     sources_with_recycler = {
         r.get("_source", "<memory>")
         for r in records
@@ -508,38 +638,40 @@ def _resolve_display_tracks(records):
 
 
 def analyze_records(records):
-    """Aggregate records by environment, runKind, scenario key, and display track."""
+    """Aggregate records by hardware slot, runKind, scenario key, and display track."""
     validation = validate_records(records)
-    recycler_labels = _resolve_display_tracks(records)
-    grouped = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
-    env_meta = {}
-    slot_accumulators = {
-        "host-jvm": {"samples": 0, "models": set(), "sdks": set(), "rates": set(), "thermals": set(), "scales": set()},
-        "emulator-ci-deterministic": {"samples": 0, "models": set(), "sdks": set(), "rates": set(), "thermals": set(), "scales": set()},
-        "emulator-real-motion": {"samples": 0, "models": set(), "sdks": set(), "rates": set(), "thermals": set(), "scales": set()},
-        "physical-hardware-60hz": {"samples": 0, "models": set(), "sdks": set(), "rates": set(), "thermals": set(), "scales": set()},
-        "physical-hardware-120hz": {"samples": 0, "models": set(), "sdks": set(), "rates": set(), "thermals": set(), "scales": set()},
+    records_by_slot = defaultdict(list)
+    for record in records:
+        if record.get("environment") not in ENVIRONMENTS:
+            continue
+        records_by_slot[classify_hardware_slot(record)].append(record)
+
+    recycler_labels_by_slot = {
+        slot_key: _resolve_display_tracks(slot_records)
+        for slot_key, slot_records in records_by_slot.items()
     }
 
-    for record in records:
-        env = record["environment"]
-        run_kind = record["runKind"]
-        scenario_key = (
-            record["workload"],
-            record["contentProfile"],
-            record["layoutDirection"],
-            float(record["fontScale"]),
-        )
-        track = record["artifactTrack"]
-        if track == "recycler-control":
-            source = record.get("_source", "<memory>")
-            display_track = recycler_labels.get(source, track)
-        else:
-            display_track = track
-        grouped[env][run_kind][scenario_key][display_track].append(record)
+    grouped = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
+    slot_meta = {}
+    slot_accumulators = {
+        slot_key: {
+            "samples": 0,
+            "models": set(),
+            "sdks": set(),
+            "rates": set(),
+            "thermals": set(),
+            "scales": set(),
+        }
+        for slot_key in HARDWARE_SLOTS
+    }
 
-        meta = env_meta.setdefault(
-            env,
+    for slot_key in HARDWARE_SLOTS:
+        slot_records = records_by_slot.get(slot_key, [])
+        if not slot_records:
+            continue
+        recycler_labels = recycler_labels_by_slot[slot_key]
+        meta = slot_meta.setdefault(
+            slot_key,
             {
                 "deviceModels": set(),
                 "sdkInts": set(),
@@ -550,42 +682,46 @@ def analyze_records(records):
                 "samples": 0,
             },
         )
-        meta["deviceModels"].add(record.get("deviceModel"))
-        meta["sdkInts"].add(record.get("sdkInt"))
-        if record.get("refreshRateHz") is not None:
-            meta["refreshRatesHz"].add(round(float(record["refreshRateHz"]), 2))
-        if record.get("animationScale") is not None:
-            meta["animationScales"].add(round(float(record["animationScale"]), 2))
-        if record.get("thermalStatus") is not None:
-            meta["thermalStatuses"].add(record["thermalStatus"])
-        if record.get("motionMode") is not None:
-            meta["motionModes"].add(record["motionMode"])
-        meta["samples"] += 1
-
-        if env == "host-jvm":
-            slot_key = "host-jvm"
-        elif env == "emulator":
-            slot_key = (
-                "emulator-real-motion"
-                if record.get("motionMode") == "real-motion"
-                else "emulator-ci-deterministic"
-            )
-        else:
-            hz = float(record.get("refreshRateHz") or 0.0)
-            slot_key = "physical-hardware-120hz" if hz >= 90.0 else "physical-hardware-60hz"
-
         acc = slot_accumulators[slot_key]
-        acc["samples"] += 1
-        if record.get("deviceModel"):
-            acc["models"].add(record["deviceModel"])
-        if record.get("sdkInt") is not None:
-            acc["sdks"].add(int(record["sdkInt"]))
-        if record.get("refreshRateHz") is not None:
-            acc["rates"].add(round(float(record["refreshRateHz"]), 1))
-        if record.get("thermalStatus"):
-            acc["thermals"].add(record["thermalStatus"])
-        if record.get("animationScale") is not None:
-            acc["scales"].add(round(float(record["animationScale"]), 2))
+        for record in slot_records:
+            run_kind = record["runKind"]
+            scenario_key = (
+                record["workload"],
+                record["contentProfile"],
+                record["layoutDirection"],
+                float(record["fontScale"]),
+            )
+            track = record["artifactTrack"]
+            if track == "recycler-control":
+                source = record.get("_source", "<memory>")
+                display_track = recycler_labels.get(source, track)
+            else:
+                display_track = track
+            grouped[slot_key][run_kind][scenario_key][display_track].append(record)
+
+            meta["deviceModels"].add(record.get("deviceModel"))
+            meta["sdkInts"].add(record.get("sdkInt"))
+            if record.get("refreshRateHz") is not None:
+                meta["refreshRatesHz"].add(round(float(record["refreshRateHz"]), 2))
+            if record.get("animationScale") is not None:
+                meta["animationScales"].add(round(float(record["animationScale"]), 2))
+            if record.get("thermalStatus") is not None:
+                meta["thermalStatuses"].add(record["thermalStatus"])
+            if record.get("motionMode") is not None:
+                meta["motionModes"].add(record["motionMode"])
+            meta["samples"] += 1
+
+            acc["samples"] += 1
+            if record.get("deviceModel"):
+                acc["models"].add(record["deviceModel"])
+            if record.get("sdkInt") is not None:
+                acc["sdks"].add(int(record["sdkInt"]))
+            if record.get("refreshRateHz") is not None:
+                acc["rates"].add(round(float(record["refreshRateHz"]), 1))
+            if record.get("thermalStatus"):
+                acc["thermals"].add(record["thermalStatus"])
+            if record.get("animationScale") is not None:
+                acc["scales"].add(round(float(record["animationScale"]), 2))
 
     pending_messages = {
         "host-jvm": "No host-jvm records present",
@@ -599,7 +735,8 @@ def analyze_records(records):
         "physical-hardware-120hz": "No physical 120 Hz Android device attached / captured",
     }
     hardware_slots = {}
-    for slot_key, acc in slot_accumulators.items():
+    for slot_key in HARDWARE_SLOTS:
+        acc = slot_accumulators[slot_key]
         if acc["samples"] == 0:
             hardware_slots[slot_key] = {
                 "status": "PENDING",
@@ -629,9 +766,12 @@ def analyze_records(records):
             }
 
     environments_summary = {}
-    for env, by_run_kind in grouped.items():
-        environments_summary[env] = {}
-        timing_fields = HOST_TIMING_FIELDS if env == "host-jvm" else ANDROID_TIMING_FIELDS
+    for slot_key in HARDWARE_SLOTS:
+        if slot_key not in grouped:
+            continue
+        by_run_kind = grouped[slot_key]
+        environments_summary[slot_key] = {}
+        timing_fields = HOST_TIMING_FIELDS if slot_key == "host-jvm" else ANDROID_TIMING_FIELDS
         metric_fields = WORK_METRIC_FIELDS + timing_fields
         for run_kind, by_scenario in by_run_kind.items():
             scenarios_out = {}
@@ -657,11 +797,14 @@ def analyze_records(records):
                     track_metrics["capabilities"] = caps
                     tracks_out[track] = track_metrics
                 scenarios_out[scenario_key] = tracks_out
-            environments_summary[env][run_kind] = scenarios_out
+            environments_summary[slot_key][run_kind] = scenarios_out
 
     serialized_env_meta = {}
-    for env, meta in env_meta.items():
-        serialized_env_meta[env] = {
+    for slot_key in HARDWARE_SLOTS:
+        if slot_key not in slot_meta:
+            continue
+        meta = slot_meta[slot_key]
+        serialized_env_meta[slot_key] = {
             "deviceModels": sorted(m for m in meta["deviceModels"] if m is not None),
             "sdkInts": sorted(s for s in meta["sdkInts"] if s is not None),
             "refreshRatesHz": sorted(meta["refreshRatesHz"]),
@@ -725,16 +868,11 @@ def render_markdown(summary):
         "| Environment Slot | Status | Samples | Details |",
         "| --- | --- | ---: | --- |",
     ]
-    slot_labels = (
-        ("host-jvm", "host-jvm (Robolectric)"),
-        ("emulator-ci-deterministic", "emulator (CI deterministic, animationScale=0.0)"),
-        ("emulator-real-motion", "emulator (real-motion, animationScale=1.0)"),
-        ("physical-hardware-60hz", "physical-hardware (60 Hz)"),
-        ("physical-hardware-120hz", "physical-hardware (120 Hz)"),
-    )
-    for slot_key, label in slot_labels:
+    for slot_key in HARDWARE_SLOTS:
         slot = summary["hardwareSlots"][slot_key]
-        lines.append(f"| {label} | **{slot['status']}** | {slot['samples']} | {slot['details']} |")
+        lines.append(
+            f"| {SLOT_LABELS[slot_key]} | **{slot['status']}** | {slot['samples']} | {slot['details']} |"
+        )
 
     validation = summary["validation"]
     lines.extend(
@@ -756,16 +894,17 @@ def render_markdown(summary):
         for err in validation["errors"]:
             lines.append(f"  - {err}")
 
-    for env in ENVIRONMENTS:
-        if env not in summary["environments"]:
+    for slot_key in HARDWARE_SLOTS:
+        if slot_key not in summary["environments"]:
             continue
-        meta = summary["environmentMetadata"][env]
-        env_label = ENVIRONMENT_LABELS[env]
-        fallback = "N/A (host-jvm)" if env == "host-jvm" else "unknown"
+        meta = summary["environmentMetadata"][slot_key]
+        slot_label = SLOT_LABELS[slot_key]
+        is_host = slot_key == "host-jvm"
+        fallback = "N/A (host-jvm)" if is_host else "unknown"
         lines.extend(
             [
                 "",
-                f"## Environment: {env_label}",
+                f"## Environment: {slot_label}",
                 "",
                 f"- Device models: `{', '.join(meta['deviceModels']) or 'unknown'}`",
                 f"- Android SDK: `{', '.join(str(s) for s in meta['sdkInts'])}`",
@@ -776,15 +915,15 @@ def render_markdown(summary):
                 f"- Thermal status: "
                 f"`{', '.join(meta['thermalStatuses']) or fallback}`",
                 f"- Android FrameMetrics / Process PSS: "
-                f"{'N/A (host-jvm) — deterministic work counts and JVM wall timings only' if env == 'host-jvm' else 'Captured via FrameMetrics and Debug.getPss()'}",
+                f"{'N/A (host-jvm) — deterministic work counts and JVM wall timings only' if is_host else 'Captured via FrameMetrics and Debug.getPss()'}",
             ]
         )
 
         for run_kind in RUN_KINDS:
-            if run_kind not in summary["environments"][env]:
+            if run_kind not in summary["environments"][slot_key]:
                 continue
             run_title = "Cold Runs" if run_kind == "cold" else "Warm Runs"
-            scenarios = summary["environments"][env][run_kind]
+            scenarios = summary["environments"][slot_key][run_kind]
             baseline_scenarios = {
                 k: v for k, v in scenarios.items() if (k[1], k[2], k[3]) == ("fixed", "ltr", 1.0)
             }
@@ -793,7 +932,7 @@ def render_markdown(summary):
             }
 
             lines.extend(["", f"### {run_title} — Core Workload Matrix (fixed / LTR / 1.0x font)", ""])
-            _append_scenario_table(lines, env, baseline_scenarios)
+            _append_scenario_table(lines, slot_key, baseline_scenarios)
 
             if axis_scenarios:
                 lines.extend(
@@ -804,7 +943,7 @@ def render_markdown(summary):
                         "",
                     ]
                 )
-                _append_scenario_table(lines, env, axis_scenarios, include_axes=True)
+                _append_scenario_table(lines, slot_key, axis_scenarios, include_axes=True)
 
     lines.append("")
     return "\n".join(lines)
@@ -911,10 +1050,10 @@ def serialize_summary_json(summary):
         "environmentMetadata": summary["environmentMetadata"],
         "environments": {},
     }
-    for env, by_run_kind in summary["environments"].items():
-        serializable["environments"][env] = {}
+    for slot_key, by_run_kind in summary["environments"].items():
+        serializable["environments"][slot_key] = {}
         for run_kind, scenarios in by_run_kind.items():
-            serializable["environments"][env][run_kind] = {
+            serializable["environments"][slot_key][run_kind] = {
                 f"{w}|{c}|{d}|{f:.1f}": tracks for (w, c, d, f), tracks in scenarios.items()
             }
     return serializable
@@ -945,7 +1084,7 @@ def configured_animation_scale(device, motion_mode):
     previous = {}
     try:
         for setting in ANIMATION_SETTINGS:
-            current = device.run("shell", "settings", "get", "global", setting)
+            current = (device.run("shell", "settings", "get", "global", setting) or "").strip()
             previous[setting] = None if current in ("", "null") else current
             device.run("shell", "settings", "put", "global", setting, desired)
         yield desired
@@ -955,6 +1094,85 @@ def configured_animation_scale(device, motion_mode):
                 device.run("shell", "settings", "delete", "global", setting)
             else:
                 device.run("shell", "settings", "put", "global", setting, prior)
+
+
+@contextmanager
+def configured_refresh_rate(device, refresh_rate_hz):
+    if refresh_rate_hz is None:
+        yield None
+        return
+    if refresh_rate_hz not in VALID_REFRESH_RATES:
+        raise ValueError(f"Unsupported refresh rate: {refresh_rate_hz!r}")
+    desired = f"{refresh_rate_hz}.0"
+    previous = {}
+    try:
+        for setting in REFRESH_RATE_SETTINGS:
+            current = (device.run("shell", "settings", "get", "system", setting) or "").strip()
+            previous[setting] = None if current in ("", "null") else current
+            device.run("shell", "settings", "put", "system", setting, desired)
+        yield desired
+    finally:
+        for setting, prior in previous.items():
+            if prior is None:
+                device.run("shell", "settings", "delete", "system", setting)
+            else:
+                device.run("shell", "settings", "put", "system", setting, prior)
+
+
+def _trust_device_locked(trust_dump):
+    lock_lines = [line for line in trust_dump.splitlines() if "deviceLocked=" in line]
+    current_lines = [line for line in lock_lines if "(current)" in line]
+    candidates = current_lines or lock_lines
+    return any(re.search(r"\bdeviceLocked=1\b", line) for line in candidates)
+
+
+def _keyguard_is_showing(window_policy_dump):
+    in_keyguard_block = False
+    block_indent = -1
+    for raw_line in window_policy_dump.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        if stripped.startswith("KeyguardServiceDelegate"):
+            in_keyguard_block = True
+            block_indent = indent
+            if "showing=true" in stripped:
+                return True
+            continue
+        if in_keyguard_block:
+            if indent <= block_indent:
+                in_keyguard_block = False
+            elif stripped == "showing=true" or stripped.startswith("showing=true "):
+                return True
+    return False
+
+
+def ensure_screen_ready(device):
+    """Fail fast if the target Android device is asleep/dozing or locked."""
+    power_dump = device.run("shell", "dumpsys", "power")
+    wake_match = re.search(r"\bmWakefulness=(\w+)", power_dump)
+    wakefulness = wake_match.group(1) if wake_match else "unknown"
+    if wakefulness != "Awake":
+        raise RuntimeError(
+            f"Android device screen is not awake (mWakefulness={wakefulness}). "
+            "Wake and unlock the device before running benchmarks."
+        )
+
+    trust_dump = device.run("shell", "dumpsys", "trust")
+    if _trust_device_locked(trust_dump):
+        raise RuntimeError(
+            "Android device is locked (dumpsys trust reports deviceLocked=1). "
+            "Wake and unlock the device before running benchmarks."
+        )
+
+    policy_dump = device.run("shell", "dumpsys", "window", "policy")
+    if _keyguard_is_showing(policy_dump):
+        raise RuntimeError(
+            "Android device keyguard is showing (dumpsys window policy reports "
+            "KeyguardServiceDelegate showing=true). "
+            "Wake and unlock the device before running benchmarks."
+        )
 
 
 @contextmanager
@@ -1084,7 +1302,7 @@ def _run_android_trial(device, step, *, motion_mode, timeout=45):
 
 def _cmd_validate(args):
     records = load_jsonl(args.inputs)
-    report = validate_records(records)
+    report = validate_records(records, expected_refresh_rate_hz=args.refresh_rate)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if report["valid"] else 1
 
@@ -1130,6 +1348,15 @@ def _cmd_plan(args):
 
 
 def _cmd_run_android(args):
+    try:
+        tracks, apk_map = resolve_android_tracks(
+            candidate_apk=args.candidate_apk,
+            baseline_apk=args.baseline_apk,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
     if not args.serial:
         adb = shutil.which("adb")
         if not adb:
@@ -1157,15 +1384,7 @@ def _cmd_run_android(args):
     model = device.run("shell", "getprop", "ro.product.model")
     environment = classify_android_environment(is_qemu=is_qemu, model=model)
     fingerprint = device.run("shell", "getprop", "ro.build.fingerprint")
-
-    apk_map = {
-        "candidate": args.candidate_apk,
-        "recycler-control": args.candidate_apk,
-    }
-    tracks = ["candidate", "recycler-control"]
-    if args.baseline_apk:
-        apk_map["baseline-2.4.0"] = args.baseline_apk
-        tracks = ["candidate", "baseline-2.4.0", "recycler-control"]
+    ensure_screen_ready(device)
 
     apk_hashes = {
         track: hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -1188,7 +1407,9 @@ def _cmd_run_android(args):
 
     installed_apk = None
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with configured_animation_scale(device, args.motion_mode):
+    with configured_animation_scale(device, args.motion_mode), configured_refresh_rate(
+        device, args.refresh_rate
+    ):
         with args.output.open("x", encoding="utf-8") as output:
             for step in plan:
                 apk_path = apk_map[step["track"]]
@@ -1197,6 +1418,21 @@ def _cmd_run_android(args):
                     device.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE)
                     installed_apk = apk_path
                 row = _run_android_trial(device, step, motion_mode=args.motion_mode)
+                observed_track = row.get("artifactTrack")
+                if observed_track != step["track"]:
+                    raise RuntimeError(
+                        f"APK emitted artifactTrack={observed_track!r} for planned track "
+                        f"{step['track']!r}; verify --candidate-apk / --baseline-apk paths"
+                    )
+                if args.refresh_rate is not None:
+                    observed_hz = row.get("refreshRateHz")
+                    if not refresh_rate_matches_target(observed_hz, args.refresh_rate):
+                        raise RuntimeError(
+                            f"Display refresh rate did not lock to requested {args.refresh_rate} Hz "
+                            f"band: observed refreshRateHz={observed_hz!r} for "
+                            f"{step['workload']} ({step['track']})"
+                        )
+                    row["requestedRefreshRateHz"] = args.refresh_rate
                 row["environment"] = environment
                 row["fingerprint"] = fingerprint
                 row["apkSha256"] = apk_hashes[step["track"]]
@@ -1228,6 +1464,12 @@ def build_parser():
 
     val_p = subparsers.add_parser("validate", help="Validate benchmark JSONL files")
     val_p.add_argument("inputs", nargs="+", type=Path)
+    val_p.add_argument(
+        "--refresh-rate",
+        type=int,
+        choices=VALID_REFRESH_RATES,
+        help="Require every record to match the specified display refresh rate band (60 or 120 Hz)",
+    )
     val_p.set_defaults(func=_cmd_validate)
 
     ana_p = subparsers.add_parser("analyze", help="Analyze JSONL files and render comparison tables")
@@ -1247,13 +1489,27 @@ def build_parser():
 
     run_p = subparsers.add_parser("run-android", help="Run suite on an Android emulator or device")
     run_p.add_argument("--serial", help="ADB device serial (optional; fails cleanly if no device)")
-    run_p.add_argument("--candidate-apk", type=Path, required=True)
-    run_p.add_argument("--baseline-apk", type=Path, help="Optional Parchment 2.4.0 baseline APK")
+    run_p.add_argument(
+        "--candidate-apk",
+        type=Path,
+        help="Candidate benchmark release APK (runs counterbalanced candidate vs recycler-control)",
+    )
+    run_p.add_argument(
+        "--baseline-apk",
+        type=Path,
+        help="Parchment 2.4.0 baseline APK (alone runs baseline-2.4.0 vs recycler-control with one install; combined runs all 3 tracks)",
+    )
     run_p.add_argument(
         "--motion-mode",
         choices=ANDROID_MOTION_MODES,
         default="real-motion",
         help="Separate real-motion (animationScale=1.0) from deterministic CI (0.0)",
+    )
+    run_p.add_argument(
+        "--refresh-rate",
+        type=int,
+        choices=VALID_REFRESH_RATES,
+        help="Lock Android display peak/min refresh rate to 60 or 120 Hz and restore on exit",
     )
     run_p.add_argument("--workload", choices=WORKLOADS, action="append")
     run_p.add_argument("--run-kind", choices=RUN_KINDS, action="append")

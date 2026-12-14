@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import suite  # noqa: E402
@@ -315,6 +316,93 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(resize_report["valid"], resize_report["errors"])
         self.assertTrue(any("adaptiveLanesSupported" in warn for warn in resize_report["warnings"]))
 
+    def test_validation_enforces_counterbalanced_order_per_slot_and_rejects_mixed_refresh_bands(self):
+        valid_60 = [
+            make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=0, artifact_track="candidate"),
+            make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler"),
+            make_android_record(refresh_rate_hz=60.0, iteration=1, order_index=0, artifact_track="recycler-control", engine="recycler"),
+            make_android_record(refresh_rate_hz=60.0, iteration=1, order_index=1, artifact_track="candidate"),
+        ]
+        biased_120 = [
+            make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=0, artifact_track="candidate"),
+            make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler"),
+            make_android_record(refresh_rate_hz=120.0, iteration=1, order_index=0, artifact_track="candidate"),
+            make_android_record(refresh_rate_hz=120.0, iteration=1, order_index=1, artifact_track="recycler-control", engine="recycler"),
+        ]
+        slot_order_report = suite.validate_records(valid_60 + biased_120)
+        self.assertFalse(slot_order_report["valid"])
+        self.assertTrue(
+            any("physical-hardware-120hz" in err and "counterbalanced" in err.lower() for err in slot_order_report["errors"]),
+            slot_order_report["errors"],
+        )
+
+        report_60_ok = suite.validate_records(valid_60, expected_refresh_rate_hz=60)
+        self.assertTrue(report_60_ok["valid"], report_60_ok["errors"])
+
+        mixed_records = [
+            make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=0, artifact_track="candidate"),
+            make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler"),
+        ]
+        mixed_expected_60 = suite.validate_records(mixed_records, expected_refresh_rate_hz=60)
+        self.assertFalse(mixed_expected_60["valid"])
+        self.assertTrue(any("60 Hz" in err for err in mixed_expected_60["errors"]), mixed_expected_60["errors"])
+
+        mixed_expected_120 = suite.validate_records(mixed_records, expected_refresh_rate_hz=120)
+        self.assertFalse(mixed_expected_120["valid"])
+        self.assertTrue(any("120 Hz" in err for err in mixed_expected_120["errors"]), mixed_expected_120["errors"])
+
+        tagged_mixed = [
+            dict(make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=0, artifact_track="candidate"), requestedRefreshRateHz=60, _source="run.jsonl"),
+            dict(make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler"), requestedRefreshRateHz=60, _source="run.jsonl"),
+        ]
+        tagged_report = suite.validate_records(tagged_mixed)
+        self.assertFalse(tagged_report["valid"])
+        self.assertTrue(any("refresh" in err.lower() for err in tagged_report["errors"]), tagged_report["errors"])
+
+        boundary_90_as_60 = suite.validate_records(
+            [make_android_record(refresh_rate_hz=90.0)], expected_refresh_rate_hz=60
+        )
+        self.assertFalse(boundary_90_as_60["valid"])
+        boundary_90_as_120 = suite.validate_records(
+            [make_android_record(refresh_rate_hz=90.0)], expected_refresh_rate_hz=120
+        )
+        self.assertTrue(boundary_90_as_120["valid"], boundary_90_as_120["errors"])
+
+        host_with_expected = suite.validate_records([make_host_record()], expected_refresh_rate_hz=60)
+        self.assertFalse(host_with_expected["valid"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mixed_path = Path(tmp) / "mixed.jsonl"
+            mixed_path.write_text(
+                "\n".join(json.dumps(row, sort_keys=True) for row in mixed_records) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(suite.main(["validate", "--refresh-rate", "60", str(mixed_path)]), 1)
+
+        with self.assertRaises(ValueError):
+            suite.validate_records([], expected_refresh_rate_hz=75)
+
+        bad_host_req = dict(make_host_record(), requestedRefreshRateHz=60)
+        self.assertFalse(suite.validate_records([bad_host_req])["valid"])
+
+        bad_android_req = dict(make_android_record(refresh_rate_hz=60.0), requestedRefreshRateHz=90)
+        self.assertFalse(suite.validate_records([bad_android_req])["valid"])
+
+        mixed_tagged_sources = [
+            dict(make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=0), requestedRefreshRateHz=60, _source="mixed-req.jsonl"),
+            dict(make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=1), requestedRefreshRateHz=120, _source="mixed-req.jsonl"),
+        ]
+        mixed_req_report = suite.validate_records(mixed_tagged_sources)
+        self.assertFalse(mixed_req_report["valid"])
+        self.assertTrue(
+            any("Mixed requestedRefreshRateHz" in err for err in mixed_req_report["errors"]),
+            mixed_req_report["errors"],
+        )
+
+        invalid_env_summary = suite.analyze_records([{"environment": "bogus"}])
+        self.assertFalse(invalid_env_summary["validation"]["valid"])
+        self.assertEqual(invalid_env_summary["environments"], {})
+
 
 class AnalysisAndMarkdownTests(unittest.TestCase):
     def test_analysis_separates_environments_cold_vs_warm_and_paired_recycler_controls(self):
@@ -363,14 +451,274 @@ class AnalysisAndMarkdownTests(unittest.TestCase):
             make_android_record(refresh_rate_hz=120.0, device_model="Pixel 9 Pro", thermal_status="LIGHT", iteration=1, order_index=0),
         ]
         summary = suite.analyze_records(records)
+        self.assertTrue(summary["validation"]["valid"], summary["validation"]["errors"])
         self.assertEqual(summary["hardwareSlots"]["physical-hardware-60hz"]["status"], "CAPTURED")
         slot_120 = summary["hardwareSlots"]["physical-hardware-120hz"]
         self.assertEqual(slot_120["status"], "CAPTURED")
         self.assertIn("Pixel 8", slot_120["details"])
         self.assertIn("Pixel 9 Pro", slot_120["details"])
         self.assertIn("LIGHT", slot_120["details"])
+        self.assertIn("physical-hardware-60hz", summary["environments"])
+        self.assertIn("physical-hardware-120hz", summary["environments"])
+        self.assertNotIn("physical-hardware", summary["environments"])
         markdown = suite.render_markdown(summary)
+        self.assertIn("## Environment: physical-hardware (60 Hz)", markdown)
+        self.assertIn("## Environment: physical-hardware (120 Hz)", markdown)
         self.assertNotIn("N/A (host-jvm)", markdown)
+
+    def test_analysis_separates_all_five_hardware_slots_and_scopes_recycler_labels_per_slot(self):
+        host_cand = [
+            make_host_record(iteration=0, order_index=0, artifact_track="candidate", binds=4),
+            make_host_record(iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler", binds=6),
+            make_host_record(iteration=1, order_index=0, artifact_track="recycler-control", engine="recycler", binds=6),
+            make_host_record(iteration=1, order_index=1, artifact_track="candidate", binds=4),
+        ]
+        for row in host_cand:
+            row["_source"] = "host-jvm-candidate-and-recycler.jsonl"
+
+        host_base = [
+            make_host_record(iteration=0, order_index=0, artifact_track="baseline-2.4.0", binds=8),
+            make_host_record(iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler", binds=6),
+            make_host_record(iteration=1, order_index=0, artifact_track="recycler-control", engine="recycler", binds=6),
+            make_host_record(iteration=1, order_index=1, artifact_track="baseline-2.4.0", binds=8),
+        ]
+        for row in host_base:
+            row["_source"] = "host-jvm-baseline-2.4.0.jsonl"
+
+        emu_ci = [
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=0.0,
+                motion_mode="ci-deterministic",
+                iteration=0,
+                order_index=0,
+                artifact_track="candidate",
+                p50_ms=7.0,
+            ),
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=0.0,
+                motion_mode="ci-deterministic",
+                iteration=0,
+                order_index=1,
+                artifact_track="recycler-control",
+                engine="recycler",
+                p50_ms=8.0,
+            ),
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=0.0,
+                motion_mode="ci-deterministic",
+                iteration=1,
+                order_index=0,
+                artifact_track="recycler-control",
+                engine="recycler",
+                p50_ms=8.0,
+            ),
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=0.0,
+                motion_mode="ci-deterministic",
+                iteration=1,
+                order_index=1,
+                artifact_track="candidate",
+                p50_ms=7.0,
+            ),
+        ]
+        for row in emu_ci:
+            row["_source"] = "emulator-ci-deterministic.jsonl"
+
+        emu_real = [
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=1.0,
+                motion_mode="real-motion",
+                iteration=0,
+                order_index=0,
+                artifact_track="candidate",
+                p50_ms=11.0,
+            ),
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=1.0,
+                motion_mode="real-motion",
+                iteration=0,
+                order_index=1,
+                artifact_track="recycler-control",
+                engine="recycler",
+                p50_ms=12.0,
+            ),
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=1.0,
+                motion_mode="real-motion",
+                iteration=1,
+                order_index=0,
+                artifact_track="recycler-control",
+                engine="recycler",
+                p50_ms=12.0,
+            ),
+            make_android_record(
+                environment="emulator",
+                device_model="sdk_gphone64_arm64",
+                refresh_rate_hz=60.0,
+                animation_scale=1.0,
+                motion_mode="real-motion",
+                iteration=1,
+                order_index=1,
+                artifact_track="candidate",
+                p50_ms=11.0,
+            ),
+        ]
+        for row in emu_real:
+            row["_source"] = "emulator-real-motion.jsonl"
+
+        phys_60 = [
+            make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=0, artifact_track="candidate", p50_ms=3.2, overrun_count=0),
+            make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=1, artifact_track="baseline-2.4.0", p50_ms=4.4, overrun_count=0),
+            make_android_record(refresh_rate_hz=60.0, iteration=0, order_index=2, artifact_track="recycler-control", engine="recycler", p50_ms=4.0, overrun_count=0),
+            make_android_record(refresh_rate_hz=60.0, iteration=1, order_index=0, artifact_track="baseline-2.4.0", p50_ms=4.4, overrun_count=0),
+            make_android_record(refresh_rate_hz=60.0, iteration=1, order_index=1, artifact_track="recycler-control", engine="recycler", p50_ms=4.0, overrun_count=0),
+            make_android_record(refresh_rate_hz=60.0, iteration=1, order_index=2, artifact_track="candidate", p50_ms=3.2, overrun_count=0),
+        ]
+        for row in phys_60:
+            row["_source"] = "physical-60hz.jsonl"
+
+        phys_120 = [
+            make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=0, artifact_track="candidate", p50_ms=5.5, overrun_count=2),
+            make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=1, artifact_track="baseline-2.4.0", p50_ms=6.7, overrun_count=4),
+            make_android_record(refresh_rate_hz=120.0, iteration=0, order_index=2, artifact_track="recycler-control", engine="recycler", p50_ms=6.1, overrun_count=3),
+            make_android_record(refresh_rate_hz=120.0, iteration=1, order_index=0, artifact_track="baseline-2.4.0", p50_ms=6.7, overrun_count=4),
+            make_android_record(refresh_rate_hz=120.0, iteration=1, order_index=1, artifact_track="recycler-control", engine="recycler", p50_ms=6.1, overrun_count=3),
+            make_android_record(refresh_rate_hz=120.0, iteration=1, order_index=2, artifact_track="candidate", p50_ms=5.5, overrun_count=2),
+        ]
+        for row in phys_120:
+            row["_source"] = "physical-120hz.jsonl"
+
+        summary = suite.analyze_records(
+            host_cand + host_base + emu_ci + emu_real + phys_60 + phys_120
+        )
+        self.assertTrue(summary["validation"]["valid"], summary["validation"]["errors"])
+
+        expected_slots = [
+            "host-jvm",
+            "emulator-ci-deterministic",
+            "emulator-real-motion",
+            "physical-hardware-60hz",
+            "physical-hardware-120hz",
+        ]
+        self.assertEqual(list(summary["environments"].keys()), expected_slots)
+        self.assertEqual(list(summary["environmentMetadata"].keys()), expected_slots)
+
+        scenario = ("drag-reversal", "fixed", "ltr", 1.0)
+        self.assertEqual(
+            set(summary["environments"]["host-jvm"]["warm"][scenario].keys()),
+            {
+                "candidate",
+                "baseline-2.4.0",
+                "recycler-control (candidate pair)",
+                "recycler-control (baseline-2.4.0 pair)",
+            },
+        )
+        self.assertEqual(
+            set(summary["environments"]["emulator-ci-deterministic"]["warm"][scenario].keys()),
+            {"candidate", "recycler-control"},
+        )
+        self.assertEqual(
+            set(summary["environments"]["emulator-real-motion"]["warm"][scenario].keys()),
+            {"candidate", "recycler-control"},
+        )
+        self.assertEqual(
+            set(summary["environments"]["physical-hardware-60hz"]["warm"][scenario].keys()),
+            {"candidate", "baseline-2.4.0", "recycler-control"},
+        )
+        self.assertEqual(
+            set(summary["environments"]["physical-hardware-120hz"]["warm"][scenario].keys()),
+            {"candidate", "baseline-2.4.0", "recycler-control"},
+        )
+        self.assertEqual(
+            summary["environments"]["physical-hardware-60hz"]["warm"][scenario]["candidate"]["p50Ms"]["median"],
+            3.2,
+        )
+        self.assertEqual(
+            summary["environments"]["physical-hardware-120hz"]["warm"][scenario]["candidate"]["p50Ms"]["median"],
+            5.5,
+        )
+        self.assertEqual(
+            summary["environments"]["physical-hardware-60hz"]["warm"][scenario]["candidate"]["overrunCount"]["median"],
+            0.0,
+        )
+        self.assertEqual(
+            summary["environments"]["physical-hardware-120hz"]["warm"][scenario]["candidate"]["overrunCount"]["median"],
+            2.0,
+        )
+
+        markdown = suite.render_markdown(summary)
+        for heading in (
+            "## Environment: host-jvm (Robolectric)",
+            "## Environment: emulator (CI deterministic, animationScale=0.0)",
+            "## Environment: emulator (real-motion, animationScale=1.0)",
+            "## Environment: physical-hardware (60 Hz)",
+            "## Environment: physical-hardware (120 Hz)",
+        ):
+            self.assertIn(heading, markdown)
+        self.assertNotIn("physical-60hz.jsonl", markdown)
+        self.assertNotIn("physical-120hz.jsonl", markdown)
+        self.assertNotIn("emulator-ci-deterministic.jsonl", markdown)
+        self.assertNotIn("emulator-real-motion.jsonl", markdown)
+
+        serialized = suite.serialize_summary_json(summary)
+        self.assertEqual(list(serialized["environments"].keys()), expected_slots)
+        self.assertEqual(list(serialized["environmentMetadata"].keys()), expected_slots)
+        self.assertIn("drag-reversal|fixed|ltr|1.0", serialized["environments"]["physical-hardware-60hz"]["warm"])
+        self.assertIn("drag-reversal|fixed|ltr|1.0", serialized["environments"]["physical-hardware-120hz"]["warm"])
+        json.dumps(serialized)
+
+    def test_analysis_supports_paired_two_file_physical_captures_per_slot(self):
+        def paired_records(hz, track, source_name):
+            rows = [
+                make_android_record(refresh_rate_hz=hz, iteration=0, order_index=0, artifact_track=track),
+                make_android_record(refresh_rate_hz=hz, iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler"),
+                make_android_record(refresh_rate_hz=hz, iteration=1, order_index=0, artifact_track="recycler-control", engine="recycler"),
+                make_android_record(refresh_rate_hz=hz, iteration=1, order_index=1, artifact_track=track),
+            ]
+            for row in rows:
+                row["_source"] = source_name
+            return rows
+
+        all_rows = (
+            paired_records(60.0, "candidate", "physical-60hz-candidate-and-recycler.jsonl")
+            + paired_records(60.0, "baseline-2.4.0", "physical-60hz-baseline-2.4.0.jsonl")
+            + paired_records(120.0, "candidate", "physical-120hz-candidate-and-recycler.jsonl")
+            + paired_records(120.0, "baseline-2.4.0", "physical-120hz-baseline-2.4.0.jsonl")
+        )
+        summary = suite.analyze_records(all_rows)
+        self.assertTrue(summary["validation"]["valid"], summary["validation"]["errors"])
+        scenario = ("drag-reversal", "fixed", "ltr", 1.0)
+        expected_tracks = {
+            "candidate",
+            "baseline-2.4.0",
+            "recycler-control (candidate pair)",
+            "recycler-control (baseline-2.4.0 pair)",
+        }
+        self.assertEqual(set(summary["environments"]["physical-hardware-60hz"]["warm"][scenario].keys()), expected_tracks)
+        self.assertEqual(set(summary["environments"]["physical-hardware-120hz"]["warm"][scenario].keys()), expected_tracks)
+        markdown = suite.render_markdown(summary)
+        self.assertNotIn(".jsonl", markdown)
 
     def test_cli_validate_and_analyze_round_trip(self):
         records = [
@@ -508,6 +856,391 @@ class RunnerAndPlanTests(unittest.TestCase):
         )
         self.assertEqual(len(devices), 1)
         self.assertTrue(devices[0]["emulator"])
+
+    def test_refresh_rate_context_sets_and_restores_prior_and_null_values(self):
+        commands = []
+
+        class MockDevice:
+            def run(self, *args, timeout=90):
+                commands.append(args)
+                if args == ("shell", "settings", "get", "system", "peak_refresh_rate"):
+                    return "120.0"
+                if args == ("shell", "settings", "get", "system", "min_refresh_rate"):
+                    return "null"
+                return ""
+
+        with suite.configured_refresh_rate(MockDevice(), 60) as desired:
+            self.assertEqual(desired, "60.0")
+            self.assertIn(("shell", "settings", "put", "system", "peak_refresh_rate", "60.0"), commands)
+            self.assertIn(("shell", "settings", "put", "system", "min_refresh_rate", "60.0"), commands)
+
+        self.assertIn(("shell", "settings", "put", "system", "peak_refresh_rate", "120.0"), commands)
+        self.assertIn(("shell", "settings", "delete", "system", "min_refresh_rate"), commands)
+
+        noop_commands = []
+
+        class NoopDevice:
+            def run(self, *args, timeout=90):
+                noop_commands.append(args)
+                return ""
+
+        with suite.configured_refresh_rate(NoopDevice(), None) as desired_none:
+            self.assertIsNone(desired_none)
+        self.assertEqual(noop_commands, [])
+
+        with self.assertRaises(ValueError):
+            with suite.configured_refresh_rate(NoopDevice(), 90):
+                pass
+
+    def test_refresh_rate_context_restores_on_partial_write_failure(self):
+        commands = []
+
+        class FlakyDevice:
+            def run(self, *args, timeout=90):
+                commands.append(args)
+                if args == ("shell", "settings", "get", "system", "peak_refresh_rate"):
+                    return "null"
+                if args == ("shell", "settings", "get", "system", "min_refresh_rate"):
+                    return "60.0"
+                if args == ("shell", "settings", "put", "system", "min_refresh_rate", "120.0"):
+                    raise RuntimeError("transient adb failure")
+                return ""
+
+        with self.assertRaises(RuntimeError):
+            with suite.configured_refresh_rate(FlakyDevice(), 120):
+                pass
+
+        self.assertIn(("shell", "settings", "delete", "system", "peak_refresh_rate"), commands)
+        self.assertIn(("shell", "settings", "put", "system", "min_refresh_rate", "60.0"), commands)
+
+        first_fail_commands = []
+
+        class FirstPutFailsDevice:
+            def run(self, *args, timeout=90):
+                first_fail_commands.append(args)
+                if args == ("shell", "settings", "get", "system", "peak_refresh_rate"):
+                    return ""
+                if args == ("shell", "settings", "put", "system", "peak_refresh_rate", "60.0"):
+                    raise RuntimeError("first put failed")
+                return ""
+
+        with self.assertRaises(RuntimeError):
+            with suite.configured_refresh_rate(FirstPutFailsDevice(), 60):
+                pass
+        self.assertIn(("shell", "settings", "delete", "system", "peak_refresh_rate"), first_fail_commands)
+        self.assertFalse(any("min_refresh_rate" in cmd for cmd in first_fail_commands))
+
+    def test_refresh_rate_matches_target_boundaries(self):
+        self.assertTrue(suite.refresh_rate_matches_target(59.94, 60))
+        self.assertTrue(suite.refresh_rate_matches_target(60.0, 60))
+        self.assertTrue(suite.refresh_rate_matches_target(89.9, 60))
+        self.assertFalse(suite.refresh_rate_matches_target(90.0, 60))
+        self.assertFalse(suite.refresh_rate_matches_target(120.0, 60))
+        self.assertFalse(suite.refresh_rate_matches_target(0.0, 60))
+        self.assertFalse(suite.refresh_rate_matches_target(None, 60))
+
+        self.assertTrue(suite.refresh_rate_matches_target(90.0, 120))
+        self.assertTrue(suite.refresh_rate_matches_target(120.0, 120))
+        self.assertFalse(suite.refresh_rate_matches_target(89.9, 120))
+        self.assertFalse(suite.refresh_rate_matches_target(60.0, 120))
+        self.assertFalse(suite.refresh_rate_matches_target(None, 120))
+
+    def test_ensure_screen_ready_covers_awake_unlocked_dozing_and_locked_states(self):
+        class FakeDevice:
+            def __init__(self, power, trust, policy):
+                self.power = power
+                self.trust = trust
+                self.policy = policy
+
+            def run(self, *args, timeout=90):
+                if args == ("shell", "dumpsys", "power"):
+                    return self.power
+                if args == ("shell", "dumpsys", "trust"):
+                    return self.trust
+                if args == ("shell", "dumpsys", "window", "policy"):
+                    return self.policy
+                raise AssertionError(f"Unexpected command: {args}")
+
+        awake_unlocked = FakeDevice(
+            power="Power Manager State:\n  mWakefulness=Awake\n  Display Power: state=ON\n",
+            trust=(
+                "Trust manager state:\n"
+                ' User "Owner" (id=0) (current): trusted=0, trustManaged=0, deviceLocked=0\n'
+                ' User "Work" (id=10): trusted=0, trustManaged=0, deviceLocked=1\n'
+            ),
+            policy=(
+                "  KeyguardServiceDelegate\n"
+                "    showing=false\n"
+                "    occluded=false\n"
+                "  StatusBar\n"
+                "    showing=true\n"
+            ),
+        )
+        suite.ensure_screen_ready(awake_unlocked)
+
+        dozing = FakeDevice(
+            power="Power Manager State:\n  mWakefulness=Dozing\n",
+            trust=' User "Owner" (id=0): deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+        )
+        with self.assertRaises(RuntimeError) as dozing_ctx:
+            suite.ensure_screen_ready(dozing)
+        self.assertIn("Dozing", str(dozing_ctx.exception))
+        self.assertIn("unlock", str(dozing_ctx.exception).lower())
+
+        asleep = FakeDevice(
+            power="Power Manager State:\n  mWakefulness=Asleep\n",
+            trust=' User "Owner" (id=0): deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+        )
+        with self.assertRaises(RuntimeError) as asleep_ctx:
+            suite.ensure_screen_ready(asleep)
+        self.assertIn("Asleep", str(asleep_ctx.exception))
+
+        locked_trust = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0) (current): trusted=0, deviceLocked=1\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+        )
+        with self.assertRaises(RuntimeError) as locked_trust_ctx:
+            suite.ensure_screen_ready(locked_trust)
+        self.assertIn("deviceLocked=1", str(locked_trust_ctx.exception))
+
+        locked_keyguard = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=true\n    occluded=false\n",
+        )
+        with self.assertRaises(RuntimeError) as locked_kg_ctx:
+            suite.ensure_screen_ready(locked_keyguard)
+        self.assertIn("Keyguard", str(locked_kg_ctx.exception))
+
+    def test_resolve_android_tracks_and_parser_support_baseline_only_and_refresh_rate(self):
+        cand = Path("/tmp/cand.apk")
+        base = Path("/tmp/base.apk")
+        self.assertEqual(
+            suite.resolve_android_tracks(candidate_apk=cand),
+            (["candidate", "recycler-control"], {"candidate": cand, "recycler-control": cand}),
+        )
+        self.assertEqual(
+            suite.resolve_android_tracks(baseline_apk=base),
+            (["baseline-2.4.0", "recycler-control"], {"baseline-2.4.0": base, "recycler-control": base}),
+        )
+        self.assertEqual(
+            suite.resolve_android_tracks(candidate_apk=cand, baseline_apk=base),
+            (
+                ["candidate", "baseline-2.4.0", "recycler-control"],
+                {"candidate": cand, "baseline-2.4.0": base, "recycler-control": cand},
+            ),
+        )
+        with self.assertRaises(ValueError):
+            suite.resolve_android_tracks()
+
+        parser = suite.build_parser()
+        base_only = parser.parse_args(
+            [
+                "run-android",
+                "--baseline-apk",
+                "/tmp/base.apk",
+                "--refresh-rate",
+                "60",
+                "--output",
+                "/tmp/out.jsonl",
+            ]
+        )
+        self.assertIsNone(base_only.candidate_apk)
+        self.assertEqual(base_only.baseline_apk, base)
+        self.assertEqual(base_only.refresh_rate, 60)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "missing-apk.jsonl"
+            rc = suite.main(["run-android", "--output", str(out_path)])
+            self.assertEqual(rc, 2)
+            self.assertFalse(out_path.exists())
+
+    def test_run_android_baseline_only_installs_once_validates_refresh_rate_and_track(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base_apk = Path(tmp) / "baseline.apk"
+            base_apk.write_bytes(b"fake-baseline-apk")
+            out_path = Path(tmp) / "physical-60hz-baseline.jsonl"
+
+            commands = []
+
+            class FakeAdbDevice:
+                def __init__(self, serial):
+                    self.serial = serial
+                    self.command = ["adb", "-s", serial]
+
+                def run(self, *args, timeout=90):
+                    commands.append(args)
+                    if args == ("shell", "getprop", "ro.kernel.qemu"):
+                        return "0"
+                    if args == ("shell", "getprop", "ro.product.model"):
+                        return "Pixel 8"
+                    if args == ("shell", "getprop", "ro.build.fingerprint"):
+                        return "google/shiba/shiba:15/AP4A/123:user/release-keys"
+                    if args == ("shell", "dumpsys", "power"):
+                        return "  mWakefulness=Awake"
+                    if args == ("shell", "dumpsys", "trust"):
+                        return ' User "Owner" (id=0): deviceLocked=0'
+                    if args == ("shell", "dumpsys", "window", "policy"):
+                        return "  KeyguardServiceDelegate\n    showing=false"
+                    if args[:4] == ("shell", "settings", "get", "global"):
+                        return "1.0"
+                    if args[:4] == ("shell", "settings", "get", "system"):
+                        return "null"
+                    return ""
+
+            def fake_trial(device, step, *, motion_mode, timeout=45):
+                return make_android_record(
+                    environment="physical-hardware",
+                    device_model="Pixel 8",
+                    refresh_rate_hz=60.0,
+                    animation_scale=1.0,
+                    motion_mode=motion_mode,
+                    workload=step["workload"],
+                    artifact_track=step["track"],
+                    engine="recycler" if step["track"] == "recycler-control" else "parchment",
+                    run_kind=step["runKind"],
+                    iteration=step["iteration"],
+                    order_index=step["orderIndex"],
+                )
+
+            with mock.patch.object(suite, "AdbDevice", FakeAdbDevice), mock.patch.object(
+                suite, "_run_android_trial", side_effect=fake_trial
+            ):
+                rc = suite.main(
+                    [
+                        "run-android",
+                        "--serial",
+                        "PIXEL8SERIAL",
+                        "--baseline-apk",
+                        str(base_apk),
+                        "--refresh-rate",
+                        "60",
+                        "--workload",
+                        "drag-reversal",
+                        "--run-kind",
+                        "warm",
+                        "--iterations",
+                        "2",
+                        "--output",
+                        str(out_path),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+
+            installs = [cmd for cmd in commands if cmd[:2] == ("install", "-r")]
+            compiles = [cmd for cmd in commands if cmd[:4] == ("shell", "cmd", "package", "compile")]
+            self.assertEqual(len(installs), 1)
+            self.assertEqual(len(compiles), 1)
+            self.assertIn(("shell", "settings", "put", "system", "peak_refresh_rate", "60.0"), commands)
+            self.assertIn(("shell", "settings", "delete", "system", "peak_refresh_rate"), commands)
+
+            rows = suite.load_jsonl([out_path])
+            self.assertEqual(len(rows), 4)
+            self.assertEqual([r["artifactTrack"] for r in rows], ["baseline-2.4.0", "recycler-control", "recycler-control", "baseline-2.4.0"])
+            self.assertTrue(all(r["requestedRefreshRateHz"] == 60 for r in rows))
+            report = suite.validate_records(rows, expected_refresh_rate_hz=60)
+            self.assertTrue(report["valid"], report["errors"])
+
+            # Verify immediate failure if refresh rate does not lock to requested band
+            bad_rate_out = Path(tmp) / "bad-rate.jsonl"
+            commands.clear()
+
+            def wrong_rate_trial(device, step, *, motion_mode, timeout=45):
+                row = fake_trial(device, step, motion_mode=motion_mode, timeout=timeout)
+                row["refreshRateHz"] = 120.0
+                return row
+
+            with mock.patch.object(suite, "AdbDevice", FakeAdbDevice), mock.patch.object(
+                suite, "_run_android_trial", side_effect=wrong_rate_trial
+            ):
+                with self.assertRaises(RuntimeError) as rate_err:
+                    suite.main(
+                        [
+                            "run-android",
+                            "--serial",
+                            "PIXEL8SERIAL",
+                            "--baseline-apk",
+                            str(base_apk),
+                            "--refresh-rate",
+                            "60",
+                            "--workload",
+                            "drag-reversal",
+                            "--run-kind",
+                            "warm",
+                            "--iterations",
+                            "1",
+                            "--output",
+                            str(bad_rate_out),
+                        ]
+                    )
+            self.assertIn("60 Hz", str(rate_err.exception))
+            self.assertIn(("shell", "settings", "delete", "system", "peak_refresh_rate"), commands)
+
+            # Verify immediate failure if APK emits mismatched artifactTrack
+            bad_track_out = Path(tmp) / "bad-track.jsonl"
+
+            def wrong_track_trial(device, step, *, motion_mode, timeout=45):
+                row = fake_trial(device, step, motion_mode=motion_mode, timeout=timeout)
+                row["artifactTrack"] = "candidate"
+                return row
+
+            with mock.patch.object(suite, "AdbDevice", FakeAdbDevice), mock.patch.object(
+                suite, "_run_android_trial", side_effect=wrong_track_trial
+            ):
+                with self.assertRaises(RuntimeError) as track_err:
+                    suite.main(
+                        [
+                            "run-android",
+                            "--serial",
+                            "PIXEL8SERIAL",
+                            "--baseline-apk",
+                            str(base_apk),
+                            "--refresh-rate",
+                            "60",
+                            "--workload",
+                            "drag-reversal",
+                            "--run-kind",
+                            "warm",
+                            "--iterations",
+                            "1",
+                            "--output",
+                            str(bad_track_out),
+                        ]
+                    )
+            self.assertIn("artifactTrack", str(track_err.exception))
+
+            # Verify ensure_screen_ready fails BEFORE modifying settings or creating output
+            locked_out = Path(tmp) / "locked-device.jsonl"
+            locked_commands = []
+
+            class LockedAdbDevice(FakeAdbDevice):
+                def run(self, *args, timeout=90):
+                    locked_commands.append(args)
+                    if args == ("shell", "dumpsys", "power"):
+                        return "  mWakefulness=Dozing"
+                    return super().run(*args, timeout=timeout)
+
+            with mock.patch.object(suite, "AdbDevice", LockedAdbDevice):
+                with self.assertRaises(RuntimeError) as locked_err:
+                    suite.main(
+                        [
+                            "run-android",
+                            "--serial",
+                            "PIXEL8SERIAL",
+                            "--baseline-apk",
+                            str(base_apk),
+                            "--refresh-rate",
+                            "60",
+                            "--output",
+                            str(locked_out),
+                        ]
+                    )
+            self.assertIn("Dozing", str(locked_err.exception))
+            self.assertFalse(locked_out.exists())
+            self.assertFalse(any(cmd[:3] == ("shell", "settings", "put") for cmd in locked_commands))
 
 
 if __name__ == "__main__":
