@@ -12,14 +12,19 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import java.time.Duration;
 import mobi.parchment.playground.PlaygroundXml;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
@@ -28,6 +33,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowDialog;
 
@@ -304,6 +310,43 @@ public class DemoScrollToTest {
         assertThat(dialog.isShowing()).isTrue();
         assertThat(offeredPosition(dialog))
                 .isEqualTo(Integer.toString(lastPosition(controller.get())));
+    }
+
+    @Test
+    public void
+            scrollToPositionInput_excludesAutofillAcceptsKeyboardInputAndRestoresAcrossRotation() {
+        final ActivityController<DemoActivity> controller = controller(Preset.listView);
+        openScrollTo(controller.get());
+        final Dialog beforeDialog = ShadowDialog.getLatestDialog();
+        final EditText beforeInput = beforeDialog.findViewById(R.id.demo_scroll_to_position);
+
+        assertThat(beforeInput.getImportantForAutofill()).isEqualTo(View.IMPORTANT_FOR_AUTOFILL_NO);
+        assertThat(beforeInput.getInputType()).isEqualTo(InputType.TYPE_CLASS_NUMBER);
+        final EditorInfo editorInfo = new EditorInfo();
+        final InputConnection connection = beforeInput.onCreateInputConnection(editorInfo);
+        assertThat(connection).isNotNull();
+        assertThat(editorInfo.inputType).isEqualTo(InputType.TYPE_CLASS_NUMBER);
+
+        beforeInput.setSelection(0, beforeInput.length());
+        assertThat(connection.commitText("7", 1)).isTrue();
+        assertThat(beforeInput.getText().toString()).isEqualTo("7");
+
+        RuntimeEnvironment.setQualifiers("+land");
+        controller.recreate();
+        idleMainLooper();
+        assertThat(controller.get().getResources().getConfiguration().orientation)
+                .isEqualTo(Configuration.ORIENTATION_LANDSCAPE);
+
+        final Dialog afterDialog = ShadowDialog.getLatestDialog();
+        assertThat(afterDialog.isShowing()).isTrue();
+        final EditText afterInput = afterDialog.findViewById(R.id.demo_scroll_to_position);
+        assertThat(afterInput.getImportantForAutofill()).isEqualTo(View.IMPORTANT_FOR_AUTOFILL_NO);
+        assertThat(afterInput.getText().toString()).isEqualTo("7");
+        final AlertDialog alertDialog = (AlertDialog) afterDialog;
+        alertDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
+        final AbstractAdapterView<BaseAdapter, ?> view = parchmentView(controller.get());
+        assertThat(startOf(view, 7)).isEqualTo(view.getPaddingLeft());
     }
 
     @Test

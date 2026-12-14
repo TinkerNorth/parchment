@@ -7,36 +7,38 @@ import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.view.View;
-import androidx.annotation.RequiresApi;
 
 /** Adds stable checked IDs to an otherwise ordinary collection layout state. */
-public final class CheckedItemsState extends View.BaseSavedState {
+public final class CheckedItemsState implements Parcelable {
+    private static final int NO_CONTENTS = 0;
+
+    private final Parcelable mSuperState;
     private final CheckedIds mIds;
 
     CheckedItemsState(final Parcelable layout, final CheckedIds ids) {
-        super(nonNullSuperState(layout));
+        mSuperState = nonNullSuperState(layout);
         mIds = nonNullIds(ids);
     }
 
     private CheckedItemsState(final Parcelable layout, final Parcel parcel) {
-        super(nonNullSuperState(layout));
+        mSuperState = nonNullSuperState(layout);
         mIds = CheckedIds.readFrom(parcel);
     }
 
-    @RequiresApi(Build.VERSION_CODES.N)
-    private CheckedItemsState(final Parcel parcel, final ClassLoader loader) {
-        super(parcel, loader);
-        mIds = CheckedIds.readFrom(parcel);
-    }
-
-    static CheckedItemsState readLegacy(
+    static CheckedItemsState readFromParcel(
             final Parcel parcel, final ClassLoader loader, final int sdkInt) {
         final ClassLoader resolved = resolveLoader(loader);
-        final Parcelable layout = readLegacySuperState(parcel, resolved);
-        if (sdkInt >= Build.VERSION_CODES.M) {
-            parcel.readString();
-        }
+        final Parcelable layout = readSuperState(parcel, resolved, sdkInt);
         return new CheckedItemsState(layout, parcel);
+    }
+
+    /**
+     * Returns the wrapped layout state restored ahead of checked item identities.
+     *
+     * @return wrapped layout state, or {@link View.BaseSavedState#EMPTY_STATE}
+     */
+    public Parcelable getSuperState() {
+        return mSuperState;
     }
 
     long[] ids() {
@@ -44,8 +46,13 @@ public final class CheckedItemsState extends View.BaseSavedState {
     }
 
     @Override
+    public int describeContents() {
+        return NO_CONTENTS;
+    }
+
+    @Override
     public void writeToParcel(final Parcel parcel, final int flags) {
-        super.writeToParcel(parcel, flags);
+        parcel.writeParcelable(mSuperState, flags);
         mIds.writeTo(parcel);
     }
 
@@ -54,14 +61,23 @@ public final class CheckedItemsState extends View.BaseSavedState {
     }
 
     private static Parcelable nonNullSuperState(final Parcelable layout) {
-        return layout == null ? EMPTY_STATE : layout;
+        return layout == null ? View.BaseSavedState.EMPTY_STATE : layout;
     }
 
     private static CheckedIds nonNullIds(final CheckedIds ids) {
         return ids == null ? CheckedIds.EXTERNAL : ids;
     }
 
-    @SuppressWarnings("deprecation") // API 21–23 do not provide the superclass loader constructor.
+    private static Parcelable readSuperState(
+            final Parcel parcel, final ClassLoader loader, final int sdkInt) {
+        if (sdkInt >= Build.VERSION_CODES.TIRAMISU
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return parcel.readParcelable(loader, Parcelable.class);
+        }
+        return readLegacySuperState(parcel, loader);
+    }
+
+    @SuppressWarnings("deprecation") // API 21–32 do not provide typed Parcel.readParcelable.
     private static Parcelable readLegacySuperState(final Parcel parcel, final ClassLoader loader) {
         return parcel.readParcelable(loader);
     }
@@ -74,11 +90,7 @@ public final class CheckedItemsState extends View.BaseSavedState {
             implements Parcelable.ClassLoaderCreator<CheckedItemsState> {
         @Override
         public CheckedItemsState createFromParcel(final Parcel parcel, final ClassLoader loader) {
-            final ClassLoader resolved = resolveLoader(loader);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                return new CheckedItemsState(parcel, resolved);
-            }
-            return readLegacy(parcel, resolved, Build.VERSION.SDK_INT);
+            return readFromParcel(parcel, loader, Build.VERSION.SDK_INT);
         }
 
         @Override

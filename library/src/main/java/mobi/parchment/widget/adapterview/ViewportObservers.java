@@ -13,12 +13,12 @@ import java.util.Arrays;
 /** Shared delivery outside the host's layout and recycling pass. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 public final class ViewportObservers implements Runnable {
-    /** Provider supplying the host's latest committed {@link ViewportState}. */
+    /** Supplies the latest committed viewport snapshot for observer delivery. */
     public interface Source {
         /**
-         * Captures the current committed viewport snapshot.
+         * Returns the host's current committed viewport geometry and motion state.
          *
-         * @return immutable viewport state
+         * @return immutable snapshot of the current viewport
          */
         ViewportState getViewportState();
     }
@@ -30,20 +30,50 @@ public final class ViewportObservers implements Runnable {
     private boolean mQueued;
 
     /**
-     * Creates a viewport observer dispatcher backed by {@code source}.
+     * Creates a viewport observer dispatcher backed by the supplied snapshot source.
      *
-     * @param source provider of committed viewport snapshots
+     * @param source source queried on the main thread when delivering updates
      */
     public ViewportObservers(final Source source) {
         mSource = source;
     }
 
     /**
-     * Registers a viewport observer and queues an initial notification when attached to {@code
-     * host}.
+     * Returns an immutable viewport snapshot, reusing {@code previous} when all fields match.
      *
-     * @param host current collection host view, or {@code null}
-     * @param observer listener to register
+     * @param previous previously captured snapshot to reuse if unchanged
+     * @param first first visible adapter position, or {@code -1} when empty
+     * @param last last visible adapter position, or {@code -1} when empty
+     * @param firstEdge physical leading edge of the first visible item relative to padding
+     * @param count total adapter item count
+     * @param width padded viewport width in pixels
+     * @param height padded viewport height in pixels
+     * @param offset signed scroll offset in pixels, or {@link
+     *     AbstractAdapterView#UNKNOWN_SCROLL_OFFSET}
+     * @param vertical {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param motion current scroll state
+     * @return {@code previous} if unchanged, or a new {@link ViewportState}
+     */
+    public static ViewportState capture(
+            final ViewportState previous,
+            final int first,
+            final int last,
+            final int firstEdge,
+            final int count,
+            final int width,
+            final int height,
+            final long offset,
+            final boolean vertical,
+            final ScrollState motion) {
+        return ViewportState.capture(
+                previous, first, last, firstEdge, count, width, height, offset, vertical, motion);
+    }
+
+    /**
+     * Registers an observer and schedules delivery for the current host if not already present.
+     *
+     * @param host collection host view passed to callbacks
+     * @param observer listener to register, ignored when {@code null} or already registered
      */
     public void add(final View host, final OnViewportChangedListener observer) {
         if (observer == null) return;
@@ -54,7 +84,7 @@ public final class ViewportObservers implements Runnable {
     }
 
     /**
-     * Unregisters a previously registered viewport observer.
+     * Unregisters an observer and cancels pending delivery when no observers remain.
      *
      * @param observer listener to remove
      */
@@ -75,7 +105,7 @@ public final class ViewportObservers implements Runnable {
     }
 
     /**
-     * Schedules asynchronous delivery of the current viewport snapshot on the main looper.
+     * Marks the viewport dirty for {@code host} and coalesces delivery onto the main looper.
      *
      * @param host collection host view whose viewport changed
      */

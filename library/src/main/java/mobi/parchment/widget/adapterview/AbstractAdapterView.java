@@ -29,7 +29,6 @@ import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
-import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import mobi.parchment.R;
 
@@ -53,6 +52,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private static final int NO_ITEMS = 0;
     private static final int FIRST_ADAPTER_POSITION = 0;
+    private static final int LEGACY_NOT_FOCUSABLE = 0;
     private static final String CHECKED_IDS_REQUIRED = "Checked IDs must be supplied.";
 
     private OnItemSelectedListener mOnItemSelectedListener;
@@ -349,7 +349,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
-    @RequiresApi(26)
     public boolean restoreDefaultFocus() {
         // A newly laid-out parent can recheck default focus after a keyed shelf has restored it.
         if (isInLayout()
@@ -362,7 +361,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     && inFocusedKeylineShelf(current)
                     && current.requestFocus()) return true;
         }
-        return super.restoreDefaultFocus();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return super.restoreDefaultFocus();
+        }
+        return requestFocus();
     }
 
     private boolean inFocusedKeylineShelf(final View focused) {
@@ -1251,18 +1253,34 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setFocusable(final boolean focusable) {
+        setLegacyFocusable(focusable);
+    }
+
+    @Override
+    public void setFocusable(final int focusable) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            setModernFocusable(focusable);
+            return;
+        }
+        final boolean enabled = focusable != LEGACY_NOT_FOCUSABLE;
+        setLegacyFocusable(enabled);
+    }
+
+    private void setLegacyFocusable(final boolean focusable) {
         mKeyboardFocusable = focusable;
         mAutomaticFocus = false;
         if (!focusable) mTouchFocusable = false;
         super.setFocusable(focusable);
     }
 
-    @Override
-    @RequiresApi(Build.VERSION_CODES.O)
-    public void setFocusable(final int focusable) {
-        mKeyboardFocusable = focusable != NOT_FOCUSABLE;
-        mAutomaticFocus = focusable == FOCUSABLE_AUTO;
-        if (focusable == NOT_FOCUSABLE) mTouchFocusable = false;
+    private void setModernFocusable(final int focusable) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        final boolean notFocusable = focusable == NOT_FOCUSABLE;
+        final boolean keyboardFocusable = !notFocusable;
+        final boolean automaticFocus = focusable == FOCUSABLE_AUTO;
+        mKeyboardFocusable = keyboardFocusable;
+        mAutomaticFocus = automaticFocus;
+        if (notFocusable) mTouchFocusable = false;
         super.setFocusable(focusable);
     }
 

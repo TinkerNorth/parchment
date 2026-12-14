@@ -10,6 +10,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.database.DataSetObserver;
+import android.os.Build;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -131,7 +132,6 @@ public class ListLayoutManagerUpdatesTest {
 
     @Test
     @org.robolectric.annotation.Config(sdk = {24, 33, 35, 36})
-    @SuppressWarnings("deprecation") // isChecked is available on every supported API.
     public void selectionActionsExposeIndependentCheckedStateToAService() {
         mList.setMultiSelectEnabled(true);
         final View row = mList.findViewWithTag(12);
@@ -140,13 +140,25 @@ public class ListLayoutManagerUpdatesTest {
         assertThat(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SELECT, null))
                 .isTrue();
         final AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
-        assertThat(info.isChecked()).isTrue();
+        assertThat(isNodeChecked(info)).isTrue();
         assertThat(info.getCollectionItemInfo().isSelected()).isTrue();
         assertThat(
                         row.performAccessibilityAction(
                                 AccessibilityNodeInfo.ACTION_CLEAR_SELECTION, null))
                 .isTrue();
         assertThat(mList.getCheckedItemIds()).isEmpty();
+    }
+
+    private static boolean isNodeChecked(final AccessibilityNodeInfo info) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            return info.getChecked() == AccessibilityNodeInfo.CHECKED_STATE_TRUE;
+        }
+        return isLegacyChecked(info);
+    }
+
+    @SuppressWarnings("deprecation") // isChecked is the only checked getter on API 21–35.
+    private static boolean isLegacyChecked(final AccessibilityNodeInfo info) {
+        return info.isChecked();
     }
 
     @Test
@@ -1190,8 +1202,6 @@ public class ListLayoutManagerUpdatesTest {
         mContent.addView(mList, new FrameLayout.LayoutParams(SIZE, SIZE));
     }
 
-    // API 21 reads a Parcelable through the untyped class-loader overload.
-    @SuppressWarnings("deprecation")
     private Parcelable parcelRoundTrip(final Parcelable state) {
         final Parcel parcel = Parcel.obtain();
         try {
@@ -1199,7 +1209,8 @@ public class ListLayoutManagerUpdatesTest {
             parcel.writeInt(9876);
             parcel.setDataPosition(0);
             final Parcelable result =
-                    parcel.readParcelable(LayoutManagerState.class.getClassLoader());
+                    parcel.readParcelable(
+                            LayoutManagerState.class.getClassLoader(), Parcelable.class);
             assertThat(parcel.readInt()).isEqualTo(9876);
             return result;
         } finally {

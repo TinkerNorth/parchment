@@ -11,71 +11,26 @@ import android.util.LongSparseArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
-import androidx.annotation.RestrictTo;
 import java.util.ArrayDeque;
 import java.util.Objects;
 
 /** A main-thread observation of continuous tile visibility. Close to end the observation. */
 public final class TileExposureSubscription implements AutoCloseable {
-    /**
-     * Host adapter bridge supplying child positions, identities, and readiness to exposure
-     * tracking.
-     */
-    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public interface Source {
-        /**
-         * Returns the host's current adapter instance.
-         *
-         * @return current adapter, or {@code null}
-         */
+    interface Source {
         Object adapter();
 
-        /**
-         * Returns a monotonic revision incremented when adapter contents change.
-         *
-         * @return data revision counter
-         */
         long revision();
 
-        /**
-         * Returns whether child geometry is committed and safe to measure.
-         *
-         * @return {@code true} when layout is settled
-         */
         boolean ready();
 
-        /**
-         * Returns the currently pinned header view overlapping content, if any.
-         *
-         * @return pinned header view, or {@code null}
-         */
         View pinned();
 
-        /**
-         * Returns the adapter position represented by {@code child}.
-         *
-         * @param child attached host child view
-         * @return adapter position, or a negative value when unbound
-         */
         int position(View child);
 
-        /**
-         * Returns the stable ID for {@code child}, or {@code null} for positional adapters.
-         *
-         * @param child attached host child view
-         * @return stable item ID, or {@code null}
-         */
         Long stableId(View child);
 
-        /**
-         * Returns the view whose bounds represent the tile's visible content.
-         *
-         * @param child attached host child view
-         * @return content view to measure, or {@code null}
-         */
         View content(View child);
 
-        /** Releases any adapter observers registered by this source. */
         void release();
     }
 
@@ -96,18 +51,7 @@ public final class TileExposureSubscription implements AutoCloseable {
     private long mWake = -1;
     private ViewTreeObserver mTree;
 
-    /**
-     * Starts observing continuous geometric tile exposure on {@code host}.
-     *
-     * @param host collection view being observed
-     * @param source host-specific adapter and geometry bridge
-     * @param minimumFraction visible area threshold in {@code [0, 1]}
-     * @param dwellMillis nonnegative continuous exposure duration in milliseconds
-     * @param listener callback notified on enter and exit transitions
-     * @return closeable exposure subscription
-     */
-    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public static TileExposureSubscription observe(
+    static TileExposureSubscription observe(
             final ViewGroup host,
             final Source source,
             final double minimumFraction,

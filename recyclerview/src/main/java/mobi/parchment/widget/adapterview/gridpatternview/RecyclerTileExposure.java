@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview.gridpatternview;
 import android.view.View;
 import androidx.recyclerview.widget.RecyclerView;
 import mobi.parchment.widget.adapterview.OnTileExposureListener;
+import mobi.parchment.widget.adapterview.TileExposureBridge;
 import mobi.parchment.widget.adapterview.TileExposureSubscription;
 
 /** Continuous geometric visibility of attached AndroidX adapter holders. */
@@ -26,12 +27,12 @@ public final class RecyclerTileExposure {
             final double minimumFraction,
             final long dwellMillis,
             final OnTileExposureListener listener) {
-        return TileExposureSubscription.observe(
+        return TileExposureBridge.observe(
                 host, new Rows(host), minimumFraction, dwellMillis, listener);
     }
 
     private static final class Rows extends RecyclerView.AdapterDataObserver
-            implements TileExposureSubscription.Source {
+            implements TileExposureBridge.Source {
         private final RecyclerView mHost;
         private RecyclerView.Adapter<?> mWatched;
         private long mRevision;

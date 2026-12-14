@@ -208,7 +208,6 @@ public final class GridSpanUpdatesTest {
 
     @Test
     @Config(sdk = {24, 33, 35, 36})
-    @SuppressWarnings("deprecation") // Item heading is the public heading flag on API 24.
     public void arrowsAndAccessibilityUseTheSameOccupiedLanesInBothOrientations() {
         final Cards cards = new Cards(5, false);
         cards.mFeature = 1;
@@ -226,7 +225,7 @@ public final class GridSpanUpdatesTest {
         key(vertical, KeyEvent.KEYCODE_DPAD_UP);
         assertThat(vertical.getSelectedItemPosition()).isOne();
         assertThat(item(vertical, 1).isSelected()).isTrue();
-        assertThat(item(vertical, 1).isHeading()).isFalse();
+        assertThat(isLegacyItemHeading(item(vertical, 1))).isFalse();
         assertThat(item(vertical, 4).isSelected()).isFalse();
         key(vertical, KeyEvent.KEYCODE_DPAD_LEFT);
         assertThat(vertical.getSelectedItemPosition()).isZero();
@@ -250,6 +249,12 @@ public final class GridSpanUpdatesTest {
         assertThat(child(horizontal, 4).requestFocus()).isTrue();
         key(horizontal, KeyEvent.KEYCODE_DPAD_LEFT);
         assertThat(horizontal.getSelectedItemPosition()).isOne();
+    }
+
+    @SuppressWarnings(
+            "deprecation") // CollectionItemInfo.isHeading is the public heading flag on API 24.
+    private static boolean isLegacyItemHeading(final CollectionItemInfo info) {
+        return info.isHeading();
     }
 
     @Test

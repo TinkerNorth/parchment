@@ -48,7 +48,7 @@ public final class SectionDecorationsTest {
 
         final RecordingDecoration callback = new RecordingDecoration();
         final PatternChapterIndex.Pixels pixels = decoratedPixels(callback);
-        decorations.commit(host, pixels, true, 0L, 0L);
+        decorations.commit(host, pixels, true, 0L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
 
         decorations.draw(canvas, null, false);
         decorations.draw(canvas, heading, false);
@@ -82,7 +82,7 @@ public final class SectionDecorationsTest {
         final SectionDecorations decorations = new SectionDecorations();
         final RecordingDecoration callback = new RecordingDecoration();
         final PatternChapterIndex.Pixels pixels = decoratedPixels(callback);
-        decorations.commit(host, pixels, true, 0L, 0L);
+        decorations.commit(host, pixels, true, 0L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
 
         final Bitmap firstFrame = createSurface();
         final Canvas firstCanvas = new Canvas(firstFrame);
@@ -107,7 +107,7 @@ public final class SectionDecorationsTest {
         assertSame(firstPath, decorations.pinClip());
         assertEquals(2, callback.mOverlays);
 
-        decorations.commit(host, pixels, true, 0L, 0L);
+        decorations.commit(host, pixels, true, 0L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
         final Bitmap thirdFrame = createSurface();
         final Canvas thirdCanvas = new Canvas(thirdFrame);
         decorations.draw(thirdCanvas, heading, true);

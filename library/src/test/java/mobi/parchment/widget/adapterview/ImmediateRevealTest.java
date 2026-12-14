@@ -307,7 +307,7 @@ public final class ImmediateRevealTest {
         final int[] resources = {R.layout.justified_grid, R.layout.masonry_large_gap};
         for (final int resource : resources) {
             final View inflated = LayoutInflater.from(mActivity).inflate(resource, mRoot, false);
-            @SuppressWarnings("unchecked")
+            @SuppressWarnings("unchecked") // Inflated layout is a collection populated with mRows.
             final AbstractAdapterView<BaseAdapter, ?> view =
                     (AbstractAdapterView<BaseAdapter, ?>) inflated;
             view.setPadding(10, 20, 10, 30);
@@ -339,7 +339,7 @@ public final class ImmediateRevealTest {
 
     private ListView<BaseAdapter> list(final int resource) {
         final View inflated = LayoutInflater.from(mActivity).inflate(resource, mRoot, false);
-        @SuppressWarnings("unchecked")
+        @SuppressWarnings("unchecked") // Inflated layout is a ListView populated with mRows.
         final ListView<BaseAdapter> list = (ListView<BaseAdapter>) inflated;
         setUp(list);
         return list;

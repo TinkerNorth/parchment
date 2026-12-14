@@ -3,8 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import androidx.annotation.RestrictTo;
-
 /** Immutable committed collection geometry and motion. Dimensions exclude the host padding. */
 public final class ViewportState {
     /** No collection layout is available. */
@@ -51,24 +49,7 @@ public final class ViewportState {
         mMotion = motion;
     }
 
-    /**
-     * Returns an immutable viewport snapshot, reusing {@code previous} when all values match.
-     *
-     * @param previous prior snapshot to reuse if unchanged
-     * @param first first visible adapter position, or {@code -1}
-     * @param last last visible adapter position, or {@code -1}
-     * @param firstEdge leading physical edge of the first visible item relative to padding
-     * @param count total adapter item count
-     * @param width padded viewport width in pixels
-     * @param height padded viewport height in pixels
-     * @param offset exact scroll coordinate in pixels, or {@link
-     *     AbstractAdapterView#UNKNOWN_SCROLL_OFFSET}
-     * @param vertical {@code true} for vertical scrolling, {@code false} for horizontal
-     * @param motion current scroll motion state
-     * @return matching prior snapshot or a new immutable instance
-     */
-    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public static ViewportState capture(
+    static ViewportState capture(
             final ViewportState previous,
             final int first,
             final int last,

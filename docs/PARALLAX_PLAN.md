@@ -1,6 +1,6 @@
 # Parallax between two adapter layouts
 
-This is the original design for the paired-layout feature. The [usage guide](USAGE.md#paired-parallax) describes the implemented public API. The [architecture guide](ARCHITECTURE.md#paired-parallax-layouts) traces how one foreground commit places the background.
+> **Historical design plan (superseded).** This document preserves the original design and implementation plan for the paired-layout feature. For the implemented public API, see [Paired parallax](USAGE.md#paired-parallax). For the current runtime architecture, see [Paired parallax layouts](ARCHITECTURE.md#paired-parallax-layouts).
 
 Start with two real layouts. Give the foreground and background separate adapters, measured cells and recycled views. Let the foreground own the gesture, the snap or page destination, and the selected item. On every committed foreground layout, determine which part of the background belongs behind the viewport. This also gives an immediate answer on first layout, a direct jump, rotation, or a data edit while idle.
 

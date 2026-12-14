@@ -244,8 +244,8 @@ public final class ReverseOrderTest {
         return gallery;
     }
 
-    @SuppressWarnings("unchecked") // The XML creates a ListView whose adapter is set here.
     private ListView<BaseAdapter> list(final boolean reverse, final boolean end) {
+        @SuppressWarnings("unchecked") // The XML creates a ListView whose adapter is set here.
         final ListView<BaseAdapter> list =
                 (ListView<BaseAdapter>)
                         mActivity

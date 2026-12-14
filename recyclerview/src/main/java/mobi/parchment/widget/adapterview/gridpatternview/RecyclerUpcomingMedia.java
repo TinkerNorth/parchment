@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview.gridpatternview;
 
 import androidx.recyclerview.widget.RecyclerView;
+import mobi.parchment.widget.adapterview.MediaForecastBridge;
 import mobi.parchment.widget.adapterview.MediaForecastSubscription;
 import mobi.parchment.widget.adapterview.OnUpcomingMediaListener;
 
@@ -20,11 +21,11 @@ public final class RecyclerUpcomingMedia {
      */
     public static MediaForecastSubscription observe(
             final RecyclerView host, final OnUpcomingMediaListener listener) {
-        return MediaForecastSubscription.observe(host, new Rows(host), listener);
+        return MediaForecastBridge.observe(host, new Rows(host), listener);
     }
 
     private static final class Rows extends RecyclerView.OnScrollListener
-            implements MediaForecastSubscription.Source,
+            implements MediaForecastBridge.Source,
                     RecyclerView.LayoutManager.LayoutPrefetchRegistry {
         private final RecyclerView mHost;
         private final int[] mPositions = new int[2];
@@ -49,7 +50,7 @@ public final class RecyclerUpcomingMedia {
 
         @Override
         public void onScrolled(final RecyclerView host, final int dx, final int dy) {
-            mWatch.changed(dx != 0 ? dx : dy);
+            MediaForecastBridge.changed(mWatch, dx != 0 ? dx : dy);
         }
 
         @Override
@@ -81,7 +82,7 @@ public final class RecyclerUpcomingMedia {
                         || mHost.getLayoutManager() != manager
                         || mHost.hasPendingAdapterUpdates()
                         || version != pattern.itemVersion()) return false;
-                sink.offer(position, id, tile.mWidth, tile.mHeight);
+                MediaForecastBridge.offer(sink, position, id, tile.mWidth, tile.mHeight);
             }
             return true;
         }
