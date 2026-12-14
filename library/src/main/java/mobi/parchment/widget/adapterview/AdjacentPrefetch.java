@@ -93,6 +93,10 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
         mLayout.prefetchAdjacent(mDisplacement, mDeadline);
     }
 
+    final boolean isScheduled() {
+        return mScheduled;
+    }
+
     void cancel() {
         mLayout.getAdapterViewManager().cancelPreparedContent();
         if (!mScheduled) return;

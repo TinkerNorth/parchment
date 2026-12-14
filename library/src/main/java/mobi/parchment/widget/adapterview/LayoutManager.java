@@ -3171,8 +3171,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean shouldSchedulePrefetch(final int displacement) {
-        if (displacement == 0 || mCells.isEmpty()) {
+        if (displacement == 0) {
             return false;
+        }
+        if (mCells.isEmpty()) {
+            final boolean isAttached = mViewGroup.isAttachedToWindow();
+            if (!isAttached) {
+                return false;
+            }
+            final boolean isLayoutRequested = mViewGroup.isLayoutRequested();
+            if (!isLayoutRequested) {
+                return false;
+            }
+            final int adapterCount = getAdapterCount();
+            return adapterCount > 0;
         }
         if (hasContiguousWindow()) {
             return approachingAdjacentCell(displacement)
