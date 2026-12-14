@@ -2,11 +2,11 @@
 
 Show the same eight places in three columns, then give the first place a larger tile. Both examples use Parchment {{stable}} and Android’s `ArrayAdapter`. Start with the [first list](/guides/start/) if you still need the dependency or a working activity.
 
-| Desired result                                                    | View                                   | What you provide                           |
-| ----------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
-| Three places per row, or two per column in a horizontal strip     | [GridView](/api/GridView/)             | A count in XML                             |
-| One large tile beside two small tiles, followed by a pair         | `GridPatternView`                      | A sequence of rectangles in code           |
-| The same repeating pattern inside an existing AndroidX collection | [RecyclerView bridge](/guides/bridge/) | A layout manager for your existing adapter |
+| Desired result                                                         | View                                   | What you provide                           |
+| ---------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
+| Three places per row, or responsive columns that adapt to window width | [GridView](/api/GridView/)             | A fixed count or `parchment_minLaneSize`   |
+| One large tile beside two small tiles, followed by a pair              | `GridPatternView`                      | A sequence of rectangles in code           |
+| The same repeating pattern inside an existing AndroidX collection      | [RecyclerView bridge](/guides/bridge/) | A layout manager for your existing adapter |
 
 ## Make a tile for both grids
 
@@ -62,11 +62,11 @@ places.setAdapter(new ArrayAdapter<>(this, R.layout.place, names));
 
 Run the screen. The first row reads **Arch**, **Bay**, **Cove**. The last row contains only **Gulf** and **Hill**. You can leave the final row incomplete.
 
-## Change the scroll direction
+## Change direction or adapt to window width
 
-Set `p:parchment_orientation="horizontal"` and `p:parchment_numberOfViewsPerCell="2"`. Now a cell is a column. **Arch** sits above **Bay**, and **Cove** starts the next column. The same eight names fill four columns.
+Set `p:parchment_orientation="horizontal"` and `p:parchment_numberOfViewsPerCell="2"` to scroll sideways. Now a cell is a column. **Arch** sits above **Bay**, and **Cove** starts the next column. The same eight names fill four columns.
 
-In {{stable}} the count stays fixed when the window changes size. To choose different counts for phones and wider windows, reference `@integer/places_per_row` from `parchment_numberOfViewsPerCell`. Define that integer in `res/values/integers.xml` and override it in `res/values-w600dp/integers.xml`. Android selects the matching resource when the layout is inflated.
+To fit more columns or rows automatically as the window grows, replace the fixed count with `p:parchment_minLaneSize="120dp"` (or call `setMinLaneSize` in code). `parchment_minLaneSize` takes precedence over `parchment_numberOfViewsPerCell` and keeps the leading or focused item anchored when the lane count changes. See [Build an adaptive grid](/guides/adaptive/) for the sizing formula and live preview.
 
 ## Give the first place a larger tile
 

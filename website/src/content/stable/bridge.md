@@ -95,14 +95,32 @@ Pass the view to `installGallery(gallery)` in Kotlin or `GalleryLayout.install(g
 
 - **Spacing** takes nonnegative pixels. Both examples convert 8dp to pixels. Margins and item decorations consume space inside each tile, so check for duplicate gaps if your previous manager used a spacing decoration.
 - **Ratio** scales a tile unit along the scroll axis. The vertical layout derives its unit from the width inside the padding. Start with `1f` and use a positive, finite value.
-- **Direction** uses `true` and `RecyclerView.VERTICAL` for vertical scrolling. Change both to `false` and `RecyclerView.HORIZONTAL` for horizontal scrolling. In {{stable}} horizontal positions increase from the physical left even in RTL layouts.
+- **Direction** uses `true` and `RecyclerView.VERTICAL` for vertical scrolling. Change both to `false` and `RecyclerView.HORIZONTAL` for horizontal scrolling. By default horizontal positions increase from the physical left; call `setUseLogicalDirection(true)` to follow Android’s RTL layout direction, and use `setReverseLayout(true)` or `setStackFromEnd(true)` when needed.
 - **Snapping** aligns the nearest visible group start with the padded start. A fling targets one group boundary at a time. To reveal a particular tile, call `gallery.scrollToPosition(position)`.
 
 ## Verify the final group
 
 Try seven photos. You should see two complete groups followed by one wide photo. The collection stops at the content edge, so the last group may stop short of the top. Each group must contain a drawable tile. The manager copies the definitions when you install it. To change the pattern, install a new [PatternLayoutManager](/api/PatternLayoutManager/).
 
-The {{stable}} bridge supports finite patterns. RecyclerView can animate ordinary item changes, but this manager does not run predictive pre-layout. For circular scrolling, explore the native examples in [Samples](/samples/).
+The {{stable}} bridge supports finite patterns, chapter boundaries (`setPatternChapterStarts`), mixed `ConcatAdapter` section layouts and pinned headings (`setSectionLayoutLookup`), paired parallax (`RecyclerParallaxView`), exposure and media forecasting (`RecyclerTileExposure` and `RecyclerUpcomingMedia`), and pooling-aware rows (`PooledRowLayout`). RecyclerView can animate ordinary item changes, but this manager does not run predictive pre-layout. For circular scrolling, explore the native examples in [Samples](/samples/).
+
+## Page remote data with placeholders
+
+Install a `PagingDataAdapter` on the same `RecyclerView` as `PatternLayoutManager`. With `PagingConfig.enablePlaceholders` enabled on a countable `PagingSource`, `getItem(position)` returns `null` for an unloaded slot. Bind a placeholder with the usual tile dimensions and clear recycled text, images, and actions until the real item arrives.
+
+```java
+@Override
+public void onBindViewHolder(final PrintHolder holder, final int position) {
+    final Print print = getItem(position);
+    if (print == null) {
+        holder.showPlaceholder();
+    } else {
+        holder.showPrint(print);
+    }
+}
+```
+
+Keep selection, navigation, and drafts keyed by your loaded model’s own ID (`PagingDataAdapter` rejects `setHasStableIds`). Observe `CombinedLoadStates` to show refresh, retry, or empty states cleanly.
 
 ## Share a fling with a scrolling parent
 

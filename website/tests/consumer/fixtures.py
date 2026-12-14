@@ -310,6 +310,7 @@ def shell_commands(blocks, preview, meta):
             "adb install -r sample/build/outputs/apk/debug/sample-debug.apk",
             "adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity",
         ],
+        "compose_test": ["./gradlew -p examples/compose connectedDebugAndroidTest"],
     }
     if preview:
         version = meta["next"]["version"]
@@ -327,7 +328,6 @@ def shell_commands(blocks, preview, meta):
                     f"./gradlew -PVERSION_NAME={version} -Dmaven.repo.local=$PWD/build/dev-maven "
                     ":library:publishToMavenLocal :recyclerview:publishToMavenLocal",
                 ],
-                "compose_test": ["./gradlew -p examples/compose connectedDebugAndroidTest"],
             }
         )
     declared_commands = blocks.keys_of_kind("command")
@@ -361,13 +361,20 @@ def fill_template(name, blocks, boundaries):
     return rendered
 
 
-def layouts(main, blocks, preview):
-    standalone = ["pair", "horizontal", "divider"]
-    if preview:
-        standalone.extend(["adaptive", "threshold", "masonry", "justified", "carousel"])
+def layouts(main, blocks, preview=False):
+    standalone = [
+        "pair",
+        "horizontal",
+        "divider",
+        "adaptive",
+        "threshold",
+        "masonry",
+        "justified",
+        "carousel",
+    ]
     for key in standalone:
         put(main / f"res/layout/{key}.xml", blocks.example(key, "xml"))
-    contextual = ["sizing", "snap", "paging"] + (["circular"] if preview else [])
+    contextual = ["sizing", "snap", "paging", "circular"]
     for key in contextual:
         children = blocks.fragment(key, "xml")
         if key == "circular":
@@ -394,11 +401,11 @@ def layouts(main, blocks, preview):
     )
 
 
-def android_tests(bridge, blocks, preview_ref):
+def android_tests(bridge, blocks, ref):
     test = bridge / "src/androidTest/java"
     for filename in ("ParchmentActions.java", "PatternActions.java"):
         path = "mobi/parchment/testing/" + filename
-        put(test / path, git_show(preview_ref, "library/src/androidTest/java/" + path))
+        put(test / path, git_show(ref, "library/src/androidTest/java/" + path))
     imports, body = blocks.fragment("native_action", "java").split("\n\n// Inside the test,", 1)
     pattern_body = blocks.fragment("pattern_action", "java")
     put(
@@ -420,14 +427,14 @@ final class Actions {{
     )
 
 
-def compose(root, blocks, preview_ref):
+def compose(root, blocks, ref):
     module = root / "compose"
     source = "examples/compose/"
     share = "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
-    put(root / "gradle/compose.versions.toml", git_show(preview_ref, source + "gradle/libs.versions.toml"))
+    put(root / "gradle/compose.versions.toml", git_show(ref, source + "gradle/libs.versions.toml"))
     layout = "src/main/res/layout/compose_shelf.xml"
     for path in (share, layout):
-        put(module / path, git_show(preview_ref, source + path))
+        put(module / path, git_show(ref, source + path))
     put(module / "src/main/AndroidManifest.xml", "<manifest/>")
     put(
         module / "src/main/java/mobi/parchment/compose/PrintShelf.kt",
@@ -441,6 +448,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 {blocks.fragment("composable", "kotlin")}""",
+    )
+    core_decl = blocks.declaration("core")
+    core_deps = (
+        "dependencies {" + core_decl.split("\ndependencies {", 1)[1]
+        if "\ndependencies {" in core_decl
+        else core_decl
     )
     put(
         module / "build.gradle.kts",
@@ -463,7 +476,7 @@ kotlin {{
         allWarningsAsErrors.set(true)
     }}
 }}
-{blocks.declaration("core")}
+{core_deps}
 dependencies {{
     implementation(platform(ui.compose.bom))
     implementation(ui.compose.ui)
@@ -476,6 +489,7 @@ def fragments(root, blocks, preview, meta):
     shell_commands(blocks, preview, meta)
     main = root / "app/src/main"
     app = main / "java/com/example/coast"
+    ref = meta["next" if preview else "stable"]["ref"]
     layouts(main, blocks, preview)
     put(
         app / "GuideFragments.java",
@@ -485,32 +499,35 @@ def fragments(root, blocks, preview, meta):
             {"listener": ("listener_type", "listener_bind", "listView.setOnScrollListener(")},
         ),
     )
+    put(
+        app / "PreviewFragments.java",
+        fill_template(
+            "PreviewFragments",
+            blocks,
+            {
+                "layouts": ("layouts_type", "layouts_bind", "gallery.setSectionLayoutLookup("),
+                "scrub": ("scrub_type", "scrub_bind", "scrubber.setOnSectionScrubListener("),
+                "tail": ("tail_follow", "tail_clear", "// When the reader turns off following:"),
+            },
+        ),
+    )
+    bridge = root / "bridge"
+    put(
+        bridge / "src/main/res/values/ids.xml",
+        """<resources>
+        <item type="id" name="recycler_gallery"/>
+        <item type="id" name="prints"/>
+    </resources>""",
+    )
+    put(
+        bridge / "src/main/java/com/example/coast/BridgeFragments.java",
+        fill_template("BridgeFragments", blocks, {}),
+    )
     if preview:
-        preview_ref = meta["next"]["ref"]
         put(
-            app / "PreviewFragments.java",
+            bridge / "src/main/java/com/example/coast/NextBridgeManager.java",
             fill_template(
-                "PreviewFragments",
-                blocks,
-                {
-                    "layouts": ("layouts_type", "layouts_bind", "gallery.setSectionLayoutLookup("),
-                    "scrub": ("scrub_type", "scrub_bind", "scrubber.setOnSectionScrubListener("),
-                    "tail": ("tail_follow", "tail_clear", "// When the reader turns off following:"),
-                },
-            ),
-        )
-        bridge = root / "bridge"
-        put(
-            bridge / "src/main/res/values/ids.xml",
-            """<resources>
-            <item type="id" name="recycler_gallery"/>
-            <item type="id" name="prints"/>
-        </resources>""",
-        )
-        put(
-            bridge / "src/main/java/com/example/coast/BridgeFragments.java",
-            fill_template(
-                "BridgeFragments",
+                "NextBridgeManager",
                 blocks,
                 {
                     "manager": (
@@ -521,5 +538,5 @@ def fragments(root, blocks, preview, meta):
                 },
             ),
         )
-        android_tests(bridge, blocks, preview_ref)
-        compose(root, blocks, preview_ref)
+    android_tests(bridge, blocks, ref)
+    compose(root, blocks, ref)

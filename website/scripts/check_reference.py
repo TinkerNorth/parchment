@@ -18,10 +18,10 @@ from reference import ARTIFACT_GROUP, MODULES, NEXT, SITE, STABLE
 
 
 CHECKSUMS = {
-    "parchment-2.4.0.aar": "3785e72f3e6dfc2f1d878b0f7fe7d4be94cdeda780bd5d0cbdd021b46f166df7",
-    "parchment-recyclerview-2.4.0.aar": "31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9",
-    "parchment-2.4.0-sources.jar": "769b4f50379f820303fd5dcb240cc671ad2b5189db150ed4709ee2c1b1afc91b",
-    "parchment-recyclerview-2.4.0-sources.jar": "ce6d341cc7ffc1ca998f9b7274da4feb9a5e52dd0ad3980d0a7ce69d5205038d",
+    "parchment-3.0.0.aar": "98a4db2a13d6bf7a89dd4c17b9792b2ac1b00051df8de6bcb9d72a2352a607c9",
+    "parchment-recyclerview-3.0.0.aar": "66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569",
+    "parchment-3.0.0-sources.jar": "1310d18f46fa2c4b4b5bbb2310f3ab8ca043fdef709baa5cf3f42443410047b9",
+    "parchment-recyclerview-3.0.0-sources.jar": "bce2386f31103d26b041aeae6e36d649a6b13d1904706af4b1d563a4aa553940",
 }
 GRADLE_RETRY = SITE.parent / "scripts" / "gradle-with-maven-retry.sh"
 MAX_DOWNLOAD_ATTEMPTS = 4

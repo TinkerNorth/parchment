@@ -178,25 +178,21 @@ test("compact phone sample delays MP4 fetch until Play, API anchors resolve, and
     });
     const page = await desktopContext.newPage();
     try {
-        await page.goto("/next/api/MasonryGridView/");
+        await page.goto("/api/MasonryGridView/");
         const sharedAttr = page
             .locator(".article")
             .getByRole("link", { name: "app:parchment_numberOfViewsPerCell", exact: true });
         await sharedAttr.click();
-        await expect(page).toHaveURL(
-            /\/next\/api\/GridView\/#attr-parchment_numberOfViewsPerCell$/,
-        );
+        await expect(page).toHaveURL(/\/api\/GridView\/#attr-parchment_numberOfViewsPerCell$/);
         await expect(page.locator(":target")).toContainText("number of columns");
         await expect(page.locator(":target > div > a")).toBeInViewport();
 
-        await page.goto("/next/api/MasonryItemAspectRatios/");
+        await page.goto("/api/MasonryItemAspectRatios/");
         const inheritedMethod = page
             .locator(".member-types a")
             .filter({ hasText: "getItemAspectRatio(int)" });
         await inheritedMethod.click();
-        await expect(page).toHaveURL(
-            /\/next\/api\/ItemAspectRatios\/#member-getItemAspectRatio-int$/,
-        );
+        await expect(page).toHaveURL(/\/api\/ItemAspectRatios\/#member-getItemAspectRatio-int$/);
         await expect(page.locator(":target")).toContainText("width-to-height ratio");
 
         // 12.6.3b: isolated /demos/ Motion Lab interactive comparisons and adaptive reflow.
@@ -206,7 +202,7 @@ test("compact phone sample delays MP4 fetch until Play, API anchors resolve, and
         await expect(page.locator("#paging-settled")).toContainText("Card 2 of 6 (Fog Arch)");
         await expect(page.locator("#snap-paging-delta")).toContainText("Divergence: 1 card apart");
 
-        await page.goto("/next/demos/#lab-adaptive");
+        await page.goto("/demos/#lab-adaptive");
         await expect(page.locator("#adaptive-size")).toHaveText("415 dp");
         await expect(page.locator("#adaptive-lanes")).toHaveText("2 lanes");
         await page.locator("#adaptive-width").focus();

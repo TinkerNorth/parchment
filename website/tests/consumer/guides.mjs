@@ -21,19 +21,43 @@ const command = (id) => ({ id, language: "sh", kind: "command" });
 const declaration = (id) => ({ id, language: "kotlin", kind: "declaration" });
 const xml = (id) => example(id, "xml");
 
+const sections = [fragment("sections"), fragment("isolated")];
+const snap = fragment("snap", "xml");
+const paging = fragment("paging", "xml");
+
 const common = {
+    adaptive: [xml("adaptive")],
     "paired-parallax": [xml("pair"), fragment("presentation"), fragment("scene_map")],
+    "androidx-foreground": [fragment("recycler_pair")],
     xml: [xml("horizontal")],
     sizing: [fragment("sizing", "xml")],
     dividers: [xml("divider")],
     java: [fragment("list"), fragment("tiles")],
+    "restarting-a-mosaic-at-chapter-boundaries": [fragment("chapters")],
+    "masonry-photo-grids": [xml("masonry"), fragment("ratio")],
+    "justified-photo-rows": [xml("justified")],
+    "masked-photo-carousels": [xml("carousel")],
+    "different-layouts-in-one-collection": [fragment("layouts")],
+    "pin-a-section-heading": [fragment("pin")],
+    "give-a-chapter-a-header-footer-and-background": [fragment("decoration")],
+    "remember-an-independently-scrolling-shelf": [
+        fragment("bind_shelf"),
+        fragment("restore_shelf"),
+    ],
+    "scrolling-programmatically": [fragment("reveal")],
+    "pixel-movement-and-exact-offsets": [fragment("smooth")],
+    "scrub-to-a-named-chapter": [fragment("scrub")],
+    "seeking-an-item-by-id": [fragment("seek")],
     "scroll-listener": [fragment("listener")],
+    snapping: [fragment("alignment"), fragment("circular", "xml"), snap],
+    "paging-through-adapter-cells": [paging],
+    "loading-an-empty-result-and-retry": [fragment("drag")],
+    "update-data": [fragment("tail"), ...sections],
+    "xml-attributes": [xml("threshold"), fragment("spans")],
     "serving-sample-artwork-over-usb": [command("server"), command("usb")],
+    compose: [fragment("composable", "kotlin"), command("compose_test")],
+    testing: [declaration("espresso"), fragment("native_action"), fragment("pattern_action")],
 };
-
-const sections = [fragment("sections"), fragment("isolated")];
-const snap = fragment("snap", "xml");
-const paging = fragment("paging", "xml");
 
 const cases = {
     stable: {
@@ -59,16 +83,13 @@ const cases = {
             xml("gallery"),
             example("kotlin_setup", "kotlin"),
             example("java_setup", "java"),
+            fragment("placeholder"),
         ],
         adapters: [
             fragment("tasks", "kotlin"),
             fragment("editable", "kotlin"),
             fragment("snapshot", "kotlin"),
         ],
-        "scrolling-programmatically": [fragment("smooth")],
-        snapping: [snap],
-        paging: [paging],
-        "update-data": sections,
     },
     next: {
         ...common,
@@ -78,7 +99,6 @@ const cases = {
             declaration("repositories"),
             declaration("core"),
         ],
-        adaptive: [xml("adaptive")],
         grid: [
             xml("place"),
             xml("coast_grid"),
@@ -88,30 +108,7 @@ const cases = {
             example("next_pattern_kotlin", "kotlin"),
             example("next_pattern_java", "java"),
         ],
-        "androidx-foreground": [fragment("recycler_pair")],
-        "restarting-a-mosaic-at-chapter-boundaries": [fragment("chapters")],
-        "masonry-photo-grids": [xml("masonry"), fragment("ratio")],
-        "justified-photo-rows": [xml("justified")],
-        "masked-photo-carousels": [xml("carousel")],
-        "different-layouts-in-one-collection": [fragment("layouts")],
-        "pin-a-section-heading": [fragment("pin")],
-        "give-a-chapter-a-header-footer-and-background": [fragment("decoration")],
-        "remember-an-independently-scrolling-shelf": [
-            fragment("bind_shelf"),
-            fragment("restore_shelf"),
-        ],
-        "scrolling-programmatically": [fragment("reveal")],
-        "pixel-movement-and-exact-offsets": [fragment("smooth")],
-        "scrub-to-a-named-chapter": [fragment("scrub")],
-        "seeking-an-item-by-id": [fragment("seek")],
-        snapping: [fragment("alignment"), fragment("circular", "xml"), snap],
-        "paging-through-adapter-cells": [paging],
-        "loading-an-empty-result-and-retry": [fragment("drag")],
-        "update-data": [fragment("tail"), ...sections],
-        "xml-attributes": [xml("threshold"), fragment("spans")],
         bridge: [fragment("manager"), fragment("placeholder")],
-        compose: [fragment("composable", "kotlin"), command("compose_test")],
-        testing: [declaration("espresso"), fragment("native_action"), fragment("pattern_action")],
     },
 };
 

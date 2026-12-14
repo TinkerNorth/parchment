@@ -8,18 +8,14 @@ import android.view.View;
 import android.widget.Adapter;
 import androidx.paging.PagingDataAdapter;
 import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.RecyclerView;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 import mobi.parchment.widget.adapterview.ParallaxSceneMap;
 import mobi.parchment.widget.adapterview.RecyclerParallaxView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
-{{manager_imports}}
+import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
 
 public final class BridgeFragments extends Activity {
-    public static void configure(
-            final RecyclerView recyclerView, final RecyclerView.Adapter<?> adapter) {
-        {{manager_body}}
-    }
-
     public RecyclerParallaxView pair(
             final RecyclerView foreground,
             final PatternLayoutManager patternLayoutManager,

@@ -24,7 +24,6 @@ const rawDemos = [
             "A sliver of coastline opens into a full card as it moves to the front. The mask changes width while the artwork keeps its proportions.",
         sample: "coastal-carousel",
         guide: "masked-photo-carousels",
-        preview: true,
     },
     {
         id: "stretch",
@@ -34,7 +33,6 @@ const rawDemos = [
             "Follow the bottom row as you pull past the first print. The grid stretches, then springs back on release. This is Android’s native edge response on Android 12 and later.",
         sample: "motion-and-edges",
         guide: "finite-edges-and-fling-friction",
-        preview: true,
     },
     {
         id: "loop",
@@ -43,8 +41,7 @@ const rawDemos = [
         description:
             "After the tide pool, the lighthouse slides back into view. Circular scrolling lets people keep browsing in the same direction without a jump to the start.",
         sample: "circular-scroll",
-        guide: "xml-attributes",
-        nextGuide: "snapping",
+        guide: "snapping",
     },
     {
         id: "parallax",
@@ -90,7 +87,6 @@ const rawDemos = [
             "The title stays at the top as photos pass underneath. When the next chapter arrives, its heading pushes the previous one out of the way.",
         sample: "pinned-gallery-titles",
         guide: "pin-a-section-heading",
-        preview: true,
     },
     {
         id: "scenes",

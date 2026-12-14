@@ -152,11 +152,24 @@ class ConsumerGeneratorTest(unittest.TestCase):
             check.project(stable_root)
             stable_app = (stable_root / "app/build.gradle.kts").read_text(encoding="utf-8")
             stable_bridge = (stable_root / "bridge/build.gradle.kts").read_text(encoding="utf-8")
-            self.assertIn("compileOnly(libs.androidx.annotation)", stable_app)
+            self.assertNotIn("compileOnly(libs.androidx.annotation)", stable_app)
             self.assertNotIn("compileOnly(libs.androidx.annotation)", stable_bridge)
             for script in (stable_app, stable_bridge):
                 self.assertIn("allWarningsAsErrors.set(true)", script)
                 self.assertIn('"-Xlint:all", "-Werror"', script)
+
+            pre_hygiene_stable_repo = tmp / "pre-hygiene-stable"
+            self._write_fake_aar(
+                pre_hygiene_stable_repo,
+                self.stable,
+                b"Landroidx/annotation/RequiresApi;",
+            )
+            pre_stable_root = tmp / "stable-pre"
+            check.project(pre_stable_root, repository=pre_hygiene_stable_repo, preview=False)
+            self.assertIn(
+                "compileOnly(libs.androidx.annotation)",
+                (pre_stable_root / "app/build.gradle.kts").read_text(encoding="utf-8"),
+            )
 
             pre_hygiene_repo = tmp / "pre-hygiene"
             self._write_fake_aar(
@@ -203,10 +216,14 @@ class ConsumerGeneratorTest(unittest.TestCase):
             stable_tests = stable_root / "app/src/test/java/com/example/coast"
             self.assertTrue((stable_pkg / "DepthActivity.kt").is_file())
             self.assertTrue((stable_pkg / "MosaicJavaActivity.java").is_file())
-            self.assertFalse((stable_pkg / "CarouselActivity.kt").exists())
-            self.assertFalse((stable_layouts / "motion_carousel.xml").exists())
+            self.assertTrue((stable_pkg / "CarouselActivity.kt").is_file())
+            self.assertTrue((stable_pkg / "StretchJavaActivity.java").is_file())
+            self.assertTrue((stable_pkg / "PinnedActivity.kt").is_file())
+            self.assertTrue((stable_layouts / "motion_carousel.xml").is_file())
             self.assertTrue((stable_tests / "MotionTest.kt").is_file())
-            self.assertFalse((stable_tests / "PreviewMotionTest.kt").exists())
+            self.assertTrue((stable_tests / "PreviewMotionTest.kt").is_file())
+            self.assertFalse((stable_tests / "NextGridTest.kt").exists())
+            self.assertFalse((stable_pkg / "NextGridActivity.kt").exists())
 
             repo = tmp / "dev-maven"
             repo.mkdir()
@@ -234,6 +251,10 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 (preview_pkg / "NextGridActivity.kt").read_text(encoding="utf-8"),
             )
             self.assertTrue((preview_tests / "PreviewMotionTest.kt").is_file())
+            self.assertTrue((preview_tests / "NextGridTest.kt").is_file())
+            self.assertTrue(
+                (preview_root / "bridge/src/test/java/com/example/coast/NextBridgeTest.kt").is_file()
+            )
 
     def test_gradle_command_uses_maven_retry_wrapper_on_posix_and_gradlew_bat_on_windows(self):
         project_dir = Path("/tmp/parchment-guides-demo")
@@ -245,7 +266,8 @@ class ConsumerGeneratorTest(unittest.TestCase):
         self.assertIn("--no-daemon", posix_stable)
         self.assertIn("-p", posix_stable)
         self.assertIn(project_dir, posix_stable)
-        self.assertNotIn(":compose:assembleRelease", posix_stable)
+        self.assertIn(":bridge:compileDebugAndroidTestJavaWithJavac", posix_stable)
+        self.assertIn(":compose:assembleRelease", posix_stable)
         self.assertNotIn("--offline", posix_stable)
 
         posix_preview = check.gradle_command(project_dir, preview=True, offline=True, os_name="posix")

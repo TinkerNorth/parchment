@@ -5,7 +5,11 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
-## [3.0.0] - In preparation
+## [Unreleased]
+
+- No unreleased library changes yet since `3.0.0`.
+
+## [3.0.0] - 2026-12-14
 
 ### Added
 

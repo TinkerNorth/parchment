@@ -321,11 +321,21 @@ class DocumentationVersionTest(unittest.TestCase):
                 check_documentation(manifest, self.release, [self.catalog], self.artifacts)
 
     def test_requires_next_local_version_strictly_greater_than_stable_version(self):
-        for rejected in ("2.4.0-local", "1.9.0-local", "2.3.9-local"):
+        major, minor, patch = map(int, self.manifest["stable"]["version"].split("."))
+        for rejected in (
+            f"{major}.{minor}.{patch}-local",
+            f"{max(0, major - 1)}.9.0-local",
+            f"{major}.{minor}.{max(0, patch - 1)}-local",
+        ):
             with self.subTest(rejected=rejected), self.assertRaisesRegex(ValueError, "strictly greater"):
                 manifest = {**self.manifest, "next": {**self.manifest["next"], "localVersion": rejected}}
                 check_documentation(manifest, self.release, [self.catalog], self.artifacts)
-        for accepted in ("2.4.1-local", "2.5.0-local", "2.10.0-local", "3.0.0-local"):
+        for accepted in (
+            f"{major}.{minor}.{patch + 1}-local",
+            f"{major}.{minor + 1}.0-local",
+            f"{major}.{minor + 10}.0-local",
+            f"{major + 1}.0.0-local",
+        ):
             with self.subTest(accepted=accepted):
                 manifest = {**self.manifest, "next": {**self.manifest["next"], "localVersion": accepted}}
                 check_documentation(manifest, self.release, [self.catalog], self.artifacts)
@@ -346,22 +356,28 @@ class DocumentationVersionTest(unittest.TestCase):
             "GIT_COMMITTER_NAME": "Test",
             "GIT_COMMITTER_EMAIL": "test@example.com",
         }
+        stable_version = self.manifest["stable"]["version"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.assertIsNone(resolve_tag_commit(root, "2.4.0"))
+            self.assertIsNone(resolve_tag_commit(root, stable_version))
             subprocess.run(["git", "init", "-q"], cwd=root, env=env, check=True)
             (root / "README.md").write_text("hello\n", encoding="utf-8")
             subprocess.run(["git", "add", "README.md"], cwd=root, env=env, check=True)
             subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, env=env, check=True)
             commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, env=env, text=True).strip()
-            self.assertIsNone(resolve_tag_commit(root, "2.4.0"))
+            self.assertIsNone(resolve_tag_commit(root, stable_version))
 
-            subprocess.run(["git", "tag", "-a", "2.4.0", "-m", "Release 2.4.0"], cwd=root, env=env, check=True)
-            self.assertEqual(resolve_tag_commit(root, "2.4.0"), commit)
+            subprocess.run(
+                ["git", "tag", "-a", stable_version, "-m", f"Release {stable_version}"],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+            self.assertEqual(resolve_tag_commit(root, stable_version), commit)
 
-            subprocess.run(["git", "tag", "-d", "2.4.0"], cwd=root, env=env, check=True, stdout=subprocess.DEVNULL)
-            subprocess.run(["git", "tag", "2.4.0"], cwd=root, env=env, check=True)
-            self.assertEqual(resolve_tag_commit(root, "2.4.0"), commit)
+            subprocess.run(["git", "tag", "-d", stable_version], cwd=root, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "tag", stable_version], cwd=root, env=env, check=True)
+            self.assertEqual(resolve_tag_commit(root, stable_version), commit)
 
             site = root / "website"
             data = site / "src/data"

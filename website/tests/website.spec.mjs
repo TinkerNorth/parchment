@@ -14,19 +14,29 @@ test("primary paths install the published artifacts directly into an app", async
     await expect(page.locator(".funding a")).toHaveCount(3);
 });
 
-test("search separates published types from source changes", async ({ page }) => {
+test("search jumps to published declarations, separates preview-only setup, and switches versions", async ({
+    page,
+}) => {
     await page.goto("/api/GridView/");
-    await expect(page.locator(".article")).not.toContainText("setMinLaneSize");
+    await expect(page.locator(".article")).toContainText("setMinLaneSize");
     await page.locator("#find").click();
     await page.locator("#search").fill("setMinLaneSize");
-    await expect(page.locator("#hits")).toContainText("Only available in " + trackLabel(true));
+    await expect(page.locator("#hits a").first()).toHaveAttribute(
+        "href",
+        "/api/GridView/#member-setMinLaneSize-int",
+    );
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/next\/api\/GridView\/#member-setMinLaneSize-int$/);
+    await expect(page).toHaveURL(/\/api\/GridView\/#member-setMinLaneSize-int$/);
     await expect(page.locator(".members :target")).toContainText("setMinLaneSize(int)");
     await expect(page.locator(".members :target code")).toBeInViewport();
+    await page.locator("#find").click();
+    await page.locator("#search").fill("publishToMavenLocal");
+    await expect(page.locator("#hits")).toContainText("Only available in " + trackLabel(true));
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/next\/guides\/start\/$/);
     await page.locator(".version summary").click();
     await page.locator(".version a").click();
-    await expect(page).toHaveURL(/^http:\/\/[^/]+\/api\/GridView\/$/);
+    await expect(page).toHaveURL(/^http:\/\/[^/]+\/guides\/start\/$/);
     await page.keyboard.press("Control+k");
     await expect(page.locator("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -54,12 +64,14 @@ test("artwork and adaptive grid respond to controls", async ({ page }) => {
     expect(mosaicDims[0].h).toBeGreaterThan(mosaicDims[0].w);
     expect(mosaicDims[1].w).toBeGreaterThan(mosaicDims[1].h);
     expect(mosaicDims[2].w).toBeGreaterThan(mosaicDims[2].h);
-    await page.goto("/next/guides/adaptive/");
-    await page.locator('[data-width="415"]').click();
-    await expect(page.locator("#count")).toHaveText("2 columns");
-    await page.locator("#width").focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.locator("#count")).toHaveText("3 columns");
+    for (const adaptiveRoute of ["/guides/adaptive/", "/next/guides/adaptive/"]) {
+        await page.goto(adaptiveRoute);
+        await page.locator('[data-width="415"]').click();
+        await expect(page.locator("#count")).toHaveText("2 columns");
+        await page.locator("#width").focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(page.locator("#count")).toHaveText("3 columns");
+    }
 });
 test("mobile menu and topic filter", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
@@ -89,6 +101,7 @@ for (const width of [320, 390, 768, 910, 1040, 1380]) {
             "/samples/",
             "/api/GridView/",
             "/donate/",
+            "/guides/adaptive/",
             "/next/guides/adaptive/",
         ]) {
             await page.goto(route);

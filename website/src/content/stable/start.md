@@ -30,7 +30,7 @@ dependencies {
 }
 ```
 
-Sync the project. The core artifact includes the list, fixed grid and pattern grid.
+Sync the project. The core artifact includes lists, fixed and adaptive grids, pattern mosaics, masonry and justified photo galleries, masked carousels, and paired parallax.
 
 ## Create the strip
 

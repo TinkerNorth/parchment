@@ -19,15 +19,16 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 | A row of cards that snaps, pages or loops | [Horizontal list](#a-horizontal-list) · [Snap to a card](https://parchment.tinkernorth.com/samples/center-snap/) |
 | Different tile sizes in a repeating group | [Repeating mosaic](#a-repeating-mosaic) · [Kotlin, Java and XML](https://parchment.tinkernorth.com/guides/grid/) |
 | Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
-| Adaptive columns, masonry, justified rows or a masked carousel (`Next` source preview) | [Build the source preview](https://parchment.tinkernorth.com/next/guides/start/) |
+| Adaptive columns, masonry, justified rows or a masked carousel | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
 
-The documentation opens on the published 2.4.0 release. Choose
-[Next](https://parchment.tinkernorth.com/next/) for unreleased features —
-including adaptive grids, [masonry photo grids](docs/USAGE.md#masonry-photo-grids),
+The documentation opens on the published 3.0.0 release — including
+[adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
+[masonry photo grids](docs/USAGE.md#masonry-photo-grids),
 [justified photo rows](docs/USAGE.md#justified-photo-rows), and
-[masked photo carousels](docs/USAGE.md#masked-photo-carousels) — and
-instructions for trying them in a local build. A checkout of `main` can contain
-newer work than the pinned preview; use the revision shown on a sample page to
+[masked photo carousels](docs/USAGE.md#masked-photo-carousels). Choose
+[Next](https://parchment.tinkernorth.com/next/) for the source preview and
+instructions for trying local builds. A checkout of `main` can contain newer
+work than the pinned preview; use the revision shown on a sample page to
 reproduce that example.
 
 The [scrolling benchmark](benchmark/README.md) runs Parchment and RecyclerView
@@ -44,7 +45,7 @@ matching core artifact).
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("mobi.parchment:parchment:2.4.0")
+    implementation("mobi.parchment:parchment:3.0.0")
 }
 ```
 
@@ -53,7 +54,7 @@ For AndroidX `RecyclerView`:
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("mobi.parchment:parchment-recyclerview:2.4.0")
+    implementation("mobi.parchment:parchment-recyclerview:3.0.0")
 }
 ```
 
@@ -61,8 +62,8 @@ Or in a version catalog:
 
 ```toml
 [libraries]
-parchment = { group = "mobi.parchment", name = "parchment", version = "2.4.0" }
-parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "2.4.0" }
+parchment = { group = "mobi.parchment", name = "parchment", version = "3.0.0" }
+parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "3.0.0" }
 ```
 
 Both the core library and the optional RecyclerView bridge support devices
@@ -75,7 +76,7 @@ build with `compileSdk` 37 or later. An app can compile with SDK 37 and keep
 names and packages are unchanged. [`CHANGELOG.md`](CHANGELOG.md) lists every
 change, with the breaking ones marked.
 
-Unreleased source builds (`Next` preview) also include copyable [Espresso actions](docs/TESTING.md) for testing stable-ID scrolls, settling and clipped tile visibility.
+Copyable [Espresso actions](docs/TESTING.md) are also included for testing stable-ID scrolls, settling and clipped tile visibility.
 
 ## A horizontal list
 
@@ -133,15 +134,15 @@ and the [pattern grid sample](https://parchment.tinkernorth.com/samples/pattern-
 
 ## Paired parallax
 
-`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. In unreleased source builds (`Next` preview), the optional `RecyclerParallaxView` also pairs an AndroidX patterned foreground with a native Parchment background. [Native pairing](docs/USAGE.md#paired-parallax) · [AndroidX foreground](docs/USAGE.md#androidx-foreground)
+`ParallaxView` lets a foreground collection drive a second collection with its own adapter and dimensions. Either plane can be a list, grid or repeating pattern. Snapping, paging and circular scrolling stay on the foreground. The optional `RecyclerParallaxView` also pairs an AndroidX patterned foreground with a native Parchment background. [Native pairing](docs/USAGE.md#paired-parallax) · [AndroidX foreground](docs/USAGE.md#androidx-foreground)
 
-Open **Tidal atlas** in the sample app and use **Choose a walk** to explore the fixed examples: four walks in the published release, plus a fifth unreleased walk (**Shoreline field log**) in source builds. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time. Shoreline field log (`Next` source preview) uses `RecyclerParallaxView` with an AndroidX RecyclerView to open field notes and moves the native atlas prints in route order.
+Open **Tidal atlas** in the sample app and use **Choose a walk** to explore the five fixed walks. Headland passage shows neighboring prints on a continuous strip. Contact sheets isolates one patterned scene at a time. Shoreline field log uses `RecyclerParallaxView` with an AndroidX RecyclerView to open field notes and moves the native atlas prints in route order.
 
 ![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
 
 ## Sample app
 
-The gallery in this source tree includes unreleased (`Next`) features such as the adaptive grid, masonry and justified photo galleries, masked carousel, and **Shoreline field log**. The published [release samples](https://parchment.tinkernorth.com/samples/) target the published Maven Central release; to try unreleased views in your own app, follow the [source build instructions](https://parchment.tinkernorth.com/next/guides/start/).
+The sample gallery demonstrates adaptive grids, masonry and justified photo galleries, masked carousels, and all five **Tidal atlas** walks including **Shoreline field log**. Browse the [sample gallery](https://parchment.tinkernorth.com/samples/) online, or follow the [source build instructions](https://parchment.tinkernorth.com/next/guides/start/) to test unreleased changes locally.
 
 Start with **Tidal atlas** for paired scrolling, **Carousel** for expanding previews or **Mosaics** for an editable chapter grid. Search for terms like `scrubber`, `RTL` or `prefetch`, or [browse by feature](docs/USAGE.md#exploring-the-sample-app).
 

@@ -150,6 +150,29 @@ test("guide helpers handle adaptive, changelog and next-bridge transforms", () =
         ),
         "- Candidate note",
     );
+    assert.equal(
+        extractChangelogSection(
+            `# Changelog\n\n## [${stable}] - In preparation\n\n- Shipped\n`,
+            false,
+        ),
+        "- Shipped",
+    );
+    assert.throws(
+        () =>
+            extractChangelogSection(
+                `# Changelog\n\n## [${stable}] - In preparation\n\n- Shipped\n`,
+                true,
+            ),
+        /Missing \[Unreleased\] or In preparation/,
+    );
+    assert.throws(
+        () =>
+            extractChangelogSection(
+                `# Changelog\n\n## [Unreleased]\n\n## [${stable}] - In preparation\n\n- Shipped\n`,
+                true,
+            ),
+        /Empty upcoming release notes/,
+    );
     assert.throws(
         () =>
             extractChangelogSection(

@@ -1,13 +1,13 @@
 {
     "stable": {
-        "version": "2.4.0",
-        "commit": "07e7ed92dae9a713b542164323218e29ddb835c6",
-        "published": "2026-12-03",
+        "version": "3.0.0",
+        "commit": "12225a26e31d9e9d173d31b35dc10d63b5105fa9",
+        "published": "2026-12-14",
         "label": "Stable"
     },
     "next": {
-        "commit": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
-        "localVersion": "2.5.0-local",
+        "commit": "12225a26e31d9e9d173d31b35dc10d63b5105fa9",
+        "localVersion": "3.1.0-local",
         "label": "Next",
         "status": "Source preview"
     },

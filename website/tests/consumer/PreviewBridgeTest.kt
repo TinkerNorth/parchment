@@ -26,11 +26,9 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinit
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager
-import mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,39 +41,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
 class PreviewBridgeTest {
-    @Test
-    fun configureInstallsHorizontalPatternAndSnapHelper() {
-        val context = RuntimeEnvironment.getApplication()
-        val recyclerView = RecyclerView(context)
-        BridgeFragments.configure(recyclerView, StableTileAdapter(listOf(1L, 2L, 3L, 4L, 5L, 6L)))
-
-        assertTrue(recyclerView.layoutManager is PatternLayoutManager)
-        assertTrue(recyclerView.onFlingListener is PatternSnapHelper)
-
-        recyclerView.measure(
-            View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY),
-        )
-        recyclerView.layout(0, 0, 640, 240)
-
-        fun tile(index: Int): View =
-            requireNotNull(recyclerView.layoutManager?.findViewByPosition(index)) {
-                "Expected laid-out horizontal tile at position $index"
-            }
-
-        val hero = tile(0)
-        val topRight = tile(1)
-        val bottomRight = tile(2)
-        val repeatHero = tile(3)
-        assertEquals(hero.top, topRight.top)
-        assertEquals(hero.bottom, bottomRight.bottom)
-        assertEquals(hero.height, topRight.height + 8 + bottomRight.height)
-        assertEquals(hero.right + 8, topRight.left)
-        assertEquals(topRight.left, bottomRight.left)
-        assertEquals(topRight.bottom + 8, bottomRight.top)
-        assertEquals(hero.height, repeatHero.height)
-    }
-
     @Test
     fun pairSynchronizesRecyclerViewForegroundWithBackgroundScenes() {
         Robolectric.buildActivity(BridgeFragments::class.java).use { controller ->

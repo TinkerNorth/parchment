@@ -174,7 +174,7 @@ export function extractAdaptiveSection(usage) {
     return section;
 }
 
-const inPreparationHeading = /^\[(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}\] - In preparation$/;
+const inPreparationHeading = /^\[((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})\] - In preparation$/;
 
 export function extractChangelogSection(changelog, next) {
     const sections = changelog
@@ -200,7 +200,10 @@ export function extractChangelogSection(changelog, next) {
     const unreleased = sections.find(({ heading }) => heading === "[Unreleased]");
     if (unreleased?.body) return unreleased.body;
 
-    const candidate = sections.find(({ heading }) => inPreparationHeading.test(heading));
+    const candidate = sections.find(({ heading }) => {
+        const match = inPreparationHeading.exec(heading);
+        return Boolean(match && match[1] !== stable);
+    });
     if (candidate?.body) return candidate.body;
 
     if (unreleased || candidate) {

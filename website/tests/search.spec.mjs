@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { trackLabel } from "../src/lib/paths.mjs";
 
-test("stable search shows both tracks, leads to preview carousel and makes the Android edge-stretch notice accessible", async ({
+test("stable search shows both tracks, leads to active-track carousel and makes the Android edge-stretch notice accessible", async ({
     page,
 }) => {
     await page.goto("/");
@@ -12,29 +12,38 @@ test("stable search shows both tracks, leads to preview carousel and makes the A
 
     for (const query of ["iOS", "iPhone", "iOS_style"]) {
         await input.fill(query);
-        await expect(page.locator("#search-status")).toContainText("1 preview result");
+        await expect(page.locator("#search-status")).toContainText(
+            "1 stable result · 1 preview result",
+        );
         await expect(page.locator("#search-status")).toContainText("Parchment runs on Android");
         const note = page.locator("#search-note");
         await expect(note).toBeVisible();
         await expect(note).toHaveAttribute("role", "note");
         await expect(note).toContainText("Android’s native edge response");
-        const hit = page.locator("#hits a");
-        await expect(hit).toHaveCount(1);
-        await expect(hit).toHaveAttribute("href", "/next/#demo-stretch");
-        await expect(hit).toHaveAttribute("aria-describedby", "search-note");
+        const hits = page.locator("#hits a");
+        await expect(hits).toHaveCount(2);
+        await expect(hits.nth(0)).toHaveAttribute("href", "/#demo-stretch");
+        await expect(hits.nth(0)).toHaveAttribute("aria-describedby", "search-note");
+        await expect(hits.nth(1)).toHaveAttribute("href", "/next/#demo-stretch");
+        await expect(hits.nth(1)).toHaveAttribute("aria-describedby", "search-note");
     }
 
     await input.fill("os");
     await expect(page.locator("#search-note")).toHaveCount(0);
+    await expect(page.locator('#hits a[href="/#demo-stretch"]')).toHaveCount(0);
     await expect(page.locator('#hits a[href="/next/#demo-stretch"]')).toHaveCount(0);
+
+    await input.fill("publishToMavenLocal");
+    await expect(page.locator("#hits h2")).toHaveText(["Only available in " + trackLabel(true)]);
+    await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/next/guides/start/");
 
     await input.fill("carousel");
     await expect(page.locator("#search-note")).toHaveCount(0);
-    await expect(page.locator("#hits h2")).toHaveText([trackLabel(true), /Stable/]);
-    await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/next/#demo-carousel");
-    await expect(page.locator('#hits a[href="/guides/paging/"]')).toHaveCount(1);
+    await expect(page.locator("#hits h2")).toHaveText([/Stable/, trackLabel(true)]);
+    await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/#demo-carousel");
+    await expect(page.locator('#hits a[href="/guides/masked-photo-carousels/"]')).toHaveCount(1);
     await input.press("Enter");
-    await expect(page).toHaveURL(/\/next\/#demo-carousel$/);
+    await expect(page).toHaveURL(/\/#demo-carousel$/);
     await expect(page.getByRole("tab", { name: "Carousel" })).toHaveAttribute(
         "aria-selected",
         "true",
@@ -50,7 +59,7 @@ test("GIF search prefers the active track on both tracks and supports keyboard e
     const stableInput = page.locator("#search");
     await stableInput.fill("GIF");
     await expect(page.locator("#search-status")).toHaveText(
-        "7 stable results · 10 preview results",
+        "10 stable results · 10 preview results",
     );
     await expect(page.locator("#hits h2")).toHaveText([/Stable/, trackLabel(true)]);
 
@@ -59,7 +68,7 @@ test("GIF search prefers the active track on both tracks and supports keyboard e
     const input = page.locator("#search");
     await input.fill("GIF");
     await expect(page.locator("#search-status")).toHaveText(
-        "10 preview results · 7 stable results",
+        "10 preview results · 10 stable results",
     );
     const preview = page.getByRole("region", { name: trackLabel(true) });
     const more = preview.getByRole("button", { name: /Show 4 more/ });
@@ -176,7 +185,7 @@ test("rapid open, Escape and reopen deduplicates in-flight search index fetches 
     await page.locator("#search").fill("carousel");
     releaseFirst();
 
-    await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/next/#demo-carousel");
+    await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/#demo-carousel");
     expect(requests).toBe(1);
 });
 
@@ -285,7 +294,7 @@ test("XML attribute search highlights the canonical target and finds reachable c
     for (const [query, expectedHref] of [
         ["NestedFlingConnection", "/api/NestedFlingConnection/"],
         ["ParallaxOptions.Curve", "/api/ParallaxOptions.Curve/"],
-        ["MasonryItemAspectRatios", "/next/api/MasonryItemAspectRatios/"],
+        ["MasonryItemAspectRatios", "/api/MasonryItemAspectRatios/"],
     ]) {
         await page.locator("#find").click();
         await input.fill(query);
@@ -300,9 +309,36 @@ test("a wrapped version heading stays clear of keyboard focus on narrow screens"
     page,
 }) => {
     await page.setViewportSize({ width: 320, height: 680 });
+    await page.route("**/search.json", async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        data.push(
+            {
+                version: "next",
+                path: "next/api/PreviewOnlyDeck/",
+                kind: "API reference",
+                title: "PreviewOnlyDeck",
+                group: "API reference",
+                terms: "PreviewOnlyDeck synthetic preview class for wrapped heading clearance",
+            },
+            ...Array.from({ length: 5 }, (_, i) => ({
+                version: "next",
+                path: `next/api/PreviewOnlyDeck/#member-step${i}`,
+                kind: "Member",
+                title: `step${i}()`,
+                group: "PreviewOnlyDeck",
+                terms: `PreviewOnlyDeck step${i} preview member`,
+            })),
+        );
+        await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(data),
+        });
+    });
     await page.goto("/");
     await page.locator("#find").click();
-    await page.locator("#search").fill("MaskedCarouselView");
+    await page.locator("#search").fill("PreviewOnlyDeck");
     const heading = page.locator("#hits h2");
     await expect(heading).toHaveText("Only available in " + trackLabel(true));
     const hits = page.locator("#hits a");
@@ -329,8 +365,9 @@ for (const colorScheme of ["light", "dark"]) {
             const input = page.locator("#search");
 
             for (const [query, href] of [
-                ["carousel", "/next/#demo-carousel"],
-                ["iOS", "/next/#demo-stretch"],
+                ["carousel", "/#demo-carousel"],
+                ["iOS", "/#demo-stretch"],
+                ["publishToMavenLocal", "/next/guides/start/"],
                 ["donate", "/donate/"],
             ]) {
                 await input.fill(query);
