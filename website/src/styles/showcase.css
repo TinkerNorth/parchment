@@ -281,6 +281,35 @@
     font: 12px var(--mono);
     margin-left: 4px;
 }
+.show-lab-bar {
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 1px solid #2a5357;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 20px;
+}
+.show-lab-bar p {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #c5dad5;
+}
+.show-lab-bar a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #adedd4;
+    font-size: 15px;
+    font-weight: 600;
+    min-height: 36px;
+}
+.show-lab-bar a:hover {
+    color: #fff;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
 .reel {
     position: relative;
     margin: 0 -6px 18px;

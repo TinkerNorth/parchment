@@ -1,4 +1,5 @@
 import { pages, titleFor } from "../lib/content.mjs";
+import { LAB_SECTIONS } from "../lib/lab.mjs";
 import { memberAnchor, memberSignature } from "../lib/members.mjs";
 import { demos } from "../lib/motion.mjs";
 
@@ -33,6 +34,7 @@ const aliases = {
     "api/SectionLayout/": ["sticky header layout", "pinned header layout"],
     "api/CollectionEdgeEffectFactory/": ["overscroll edge effect", "edge effect factory"],
     "releases/": ["changelog", "change log", "release notes", "releases"],
+    "demos/": ["motion lab", "interactive lab", "interactive comparisons", "comparison lab"],
     "donate/": ["donate", "donations", "sponsor", "support"],
 };
 const memberAliases = {
@@ -106,6 +108,20 @@ function entries(page) {
         aliases: aliases[path.slice(prefix.length)],
         terms: [!members && terms, description].filter(Boolean).join(" "),
     };
+    if (kind === "demos") {
+        const sectionEntries = LAB_SECTIONS.filter((section) => next || !section.previewOnly).map(
+            (section) => ({
+                version,
+                path: path + "#" + section.id,
+                kind: "Lab",
+                title: section.title,
+                group: section.group,
+                aliases: section.aliases,
+                terms: section.terms,
+            }),
+        );
+        return [entry, ...sectionEntries];
+    }
     if (!members) return [entry];
     return [
         entry,

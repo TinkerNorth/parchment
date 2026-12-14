@@ -385,3 +385,41 @@ test("member links depend on names and argument types and never collide between 
         "member-SectionAdapter-int-SectionAdapter-StableIdMode-SectionAdapter-ViewTypeMode",
     );
 });
+
+test("interactive motion lab comparisons and spring evaluation are discoverable with version-accurate grouping", () => {
+    for (const [version, prefix] of [
+        ["stable", ""],
+        ["next", "next/"],
+    ]) {
+        assert.equal(first("snap vs paging", version), prefix + "demos/#compare-snap-paging");
+        assert.equal(first("parallax on off", version), prefix + "demos/#compare-parallax");
+        assert.equal(first("synchronized scrubber", version), prefix + "demos/#lab-scrubber");
+        assert.equal(first("undo", version), prefix + "demos/#lab-gestures-undo");
+        assert.equal(
+            first("android spring evaluation", version),
+            prefix + "demos/#android-spring-evaluation",
+        );
+
+        // Next-only interactive lab demos resolve cleanly to next/demos/ on both tracks.
+        assert.equal(
+            first("masonry vs justified", version),
+            "next/demos/#compare-masonry-justified",
+        );
+        assert.equal(first("nested shelves", version), "next/demos/#lab-nested-shelves");
+        assert.equal(first("chapter scrubber", version), "next/demos/#lab-chapter-scrubber");
+        assert.equal(first("stable id jump", version), "next/demos/#lab-chapter-scrubber");
+        assert.equal(first("416 dp", version), "next/demos/#lab-adaptive");
+
+        // "spring" keeps Edge stretch first while also surfacing the honest spring evaluation.
+        const springPaths = allPaths("spring", version);
+        assert.equal(
+            springPaths[0],
+            "next/#demo-stretch",
+            `spring leads with stretch (${version})`,
+        );
+        assert.ok(
+            springPaths.includes(prefix + "demos/#android-spring-evaluation"),
+            `spring surfaces honest spring evaluation (${version})`,
+        );
+    }
+});

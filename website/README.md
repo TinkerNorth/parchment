@@ -67,6 +67,21 @@ The [homepage gallery](https://parchment.tinkernorth.com/#motion), sample pages,
 
 4. Development and production builds run [the GIF encoder](scripts/motion.mjs) and [the compact phone video encoder](scripts/compact.mjs). The downloadable GIFs in `public/gifs`, content-hashed 648 × 432 `+faststart` phone MP4s in `public/compact`, clip durations and FFmpeg build-signature metadata in `.astro/motion.json`, and compact manifest in `.astro/compact.json` are generated locally and in CI, with stale orphan files pruned automatically. Both encoder caches key on the script digest, input digest, and installed `ffmpeg -version` digest (with `motion.mjs` also pinning the structured FFmpeg build signature into `.astro/motion.json`) so FFmpeg upgrades invalidate cached GIFs and compact MP4s cleanly across macOS and Linux. Individual GIF downloads remain strictly opt-in (0 GIF requests during normal browsing) with visible sizes on both the showcase and sample pages. Commit only the 810 × 540 MP4, poster, thumbnail, and manifest metadata. Run `python3 -B scripts/check_motion_integrity.py --check-gifs` (also enforced in CI) to verify complete decode, resolution, zero audio, `+faststart`, frame cadence, duration, blank frames, loop seams, poster/thumbnail fidelity, and GIF structure. To create an optional single ZIP archive of generated GIFs on demand outside Git, run `python3 -B capture/encode.py --bundle-gifs /tmp/parchment-motion-gifs.zip`. Run the checks above and test a real download. The Playwright server supports HTTP byte ranges (`206 Partial Content`) so dragging the playhead exercises seeking.
 
+## Interactive motion lab
+
+The homepage keeps its curated ten-demo showcase lightweight. Side-by-side interactive comparisons live on dedicated routes (`/demos/` for stable and `/next/demos/` for Next) with isolated CSS and JavaScript (`src/styles/demos.css` and `src/scripts/demos.js`) so zero lab assets load on `/` or `/next/`. Each demonstration is explicitly labeled as an interactive browser model paired with its real Android API, copyable XML/Java snippet, version-accurate guide and sample links, and unmodified downloadable Android recordings:
+
+- Paired **Snap vs Paging** under one shared swipe/fling gesture
+- Paired **Parallax On vs Off** sharing one scroll position (with static and 1:1 locked contrast modes)
+- **Synchronized Plane & Card Scrubber** (`STRIP` continuous vs `ONE_SCENE` with `handoff(0.5)`)
+- **Adaptive Reflow** crossing the exact `415 dp` (2 lanes) ↔ `416 dp` (3 lanes) boundary with live anchor coordinates
+- Matched **Masonry vs Justified** photo gallery layout comparison (Next)
+- **Reorder, Swipe-to-Dismiss & Undo** restoring dismissed items to their exact original index with live announcements
+- **Independent Nested Shelves** (`ShelfStateStore`) retaining horizontal offsets across outer-feed virtualization and row recycling (Next)
+- **Chapter Scrubber & Stable-ID Jump** (`SectionScrubber` + `smoothScrollToItemId`) following stable IDs across chapter mutations (Next)
+- **Opt-in Gesture & Metric Overlays** (`#overlay-toggle`, default off) so clean presentation and unmodified Android footage downloads remain uncluttered
+- **Android Edge Stretch, Fling Friction & Spring Evaluation** honestly distinguishing native Android `EdgeEffect` stretch (API 31+) and `Scroller` / `setFlingFriction` from rubber-band `SpringForce` / `SpringAnimation` overscroll without fabricating unavailable capabilities.
+
 ## Deploy
 
 [The documentation workflow](../.github/workflows/website.yml) tests pull requests across site build/Playwright checks, Android consumer examples, and AAR-derived API/XML reference verification (`check_reference.py`). Only a successful run of all three jobs on `main` can publish the static artifact to the `github-pages` environment. The deploy job alone gets the Pages and identity token permissions. The workflow can also be run manually on `main`.

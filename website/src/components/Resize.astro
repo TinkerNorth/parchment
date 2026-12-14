@@ -1,3 +1,7 @@
+---
+import { to } from "../lib/paths.mjs";
+---
+
 <section hidden class="lab">
     <h2>Resize the grid</h2>
     <p>
@@ -25,5 +29,9 @@
     <div class="tray">
         <div id="tiles"></div>
     </div>
-    <small>Browser illustration · 120dp minimum · 12dp gaps · 16dp padding on each side</small>
+    <small>
+        Browser illustration · 120dp minimum · 12dp gaps · 16dp padding on each side ·{" "}
+        <span id="col-width">120.0 dp per column</span> ·{" "}
+        <a href={to("next/demos/#lab-adaptive")}>Open full anchor &amp; overlay lab</a>
+    </small>
 </section>

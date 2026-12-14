@@ -218,8 +218,11 @@ if (width) {
     function resize() {
         const w = Number(width.value);
         const n = Math.max(1, Math.floor((w - 2 * 16 + 12) / (120 + 12)));
+        const colW = ((w - 2 * 16 - (n - 1) * 12) / n).toFixed(1);
         $("#size").textContent = w + " dp";
         $("#count").textContent = n === 1 ? "1 column" : n + " columns";
+        const colWidthEl = $("#col-width");
+        if (colWidthEl) colWidthEl.textContent = colW + " dp per column";
         tiles.style.width = (100 * w) / 700 + "%";
         tiles.style.gridTemplateColumns = "repeat(" + n + ",minmax(0,1fr))";
         for (const b of all("[data-width]"))

@@ -1,193 +1,31 @@
 ---
-import "../styles/site.css";
-import { fontStyles } from "../lib/fonts.mjs";
-import { pages, descriptionFor } from "../lib/content.mjs";
-import { repo, to, trackLabel, trackName } from "../lib/paths.mjs";
-import Icon from "../components/Icon.astro";
+import { pages } from "../lib/content.mjs";
+import Shell from "../components/Shell.astro";
 import Home from "../components/Home.astro";
 import Library from "../components/Library.astro";
 import Support from "../components/Support.astro";
+
 export function getStaticPaths() {
-    return pages.map((page) => ({
-        params: { path: page.path.slice(0, -1) || undefined },
-        props: { page },
-    }));
+    return pages
+        .filter((page) => page.kind !== "demos")
+        .map((page) => ({
+            params: { path: page.path.slice(0, -1) || undefined },
+            props: { page },
+        }));
 }
 const { page } = Astro.props;
-const { kind, prefix, next } = page;
-const section = kind === "samples" && page.id ? " sample" : "";
-const title = page.title + section + " · Parchment" + (next ? " " + trackName(true) : "");
-const description = descriptionFor(page);
-const canonical = new URL(to(page.path), Astro.site);
-const demoCard = kind === "samples" && page.demo;
-const socialImage = new URL(
-    to(demoCard ? "motion/" + page.demo.id + ".webp" : "social-card.png"),
-    Astro.site,
-);
-const socialWidth = demoCard ? "810" : "1200";
-const socialHeight = demoCard ? "540" : "630";
-const socialAlt = demoCard
-    ? page.demo.title + " — " + page.title + " scrolling demo in Parchment"
-    : "Parchment — scrolling layouts for Android featuring coastal mosaic artwork";
-const other =
-    pages.find((p) => p.next !== next && p.kind === kind && p.id === page.id) ??
-    pages.find((p) => p.next !== next && p.kind === kind && !p.id);
-const nav = [
-    ["guides", "Guides"],
-    ["api", "API reference"],
-    ["samples", "Samples"],
-    ["releases", "Releases"],
-    ["donate", "Support"],
-];
+const { kind } = page;
 ---
 
-<!doctype html>
-<html lang="en" data-base={to("")} data-version={next ? "next" : "stable"}>
-    <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <meta name="color-scheme" content="light dark" />
-        <title>{title}</title>
-        <meta name="description" content={description} />
-        {next && <meta name="robots" content="noindex, follow" />}
-        <link rel="canonical" href={canonical} />
-        <meta property="og:title" content={title} />
-        <meta property="og:type" content="website" />
-        <meta property="og:description" content={description} />
-        <meta property="og:url" content={canonical} />
-        <meta property="og:image" content={socialImage} />
-        <meta property="og:image:width" content={socialWidth} />
-        <meta property="og:image:height" content={socialHeight} />
-        <meta property="og:image:alt" content={socialAlt} />
-        <meta name="twitter:card" content="summary_large_image" />
-        <link rel="icon" href={to("mark.svg")} type="image/svg+xml" />
-        <style is:inline set:html={fontStyles} />
-        <script is:inline>
-            try {
-                if (
-                    localStorage.getItem("theme") === "dark" ||
-                    (!localStorage.getItem("theme") &&
-                        matchMedia("(prefers-color-scheme: dark)").matches)
-                )
-                    document.documentElement.classList.add("night");
-            } catch {}
-        </script>
-    </head>
-    <body>
-        <a href="#content" id="skip">
-            Skip to content
-        </a>
-        <header>
-            <div class="wrap topbar">
-                <a class="brand" href={to(prefix)}>
-                    <img src={to("mark.svg")} alt="" width="36" height="36" />
-                    Parchment
-                </a>
-                {other && (
-                    <details class="version">
-                        <summary aria-label={trackName(next) + " · Choose documentation version"}>
-                            {trackName(next)} <Icon name="down" />
-                        </summary>
-                        <div>
-                            <strong>{trackLabel(next)}</strong>
-                            <a href={to(other.path)}>{trackLabel(!next)}</a>
-                        </div>
-                    </details>
-                )}
-                <nav aria-label="Main" id="main-nav">
-                    {nav.map(([key, label]) => (
-                        <a
-                            href={to((key === "donate" ? "" : prefix) + key + "/")}
-                            aria-current={key === kind ? "page" : undefined}
-                        >
-                            {label}
-                        </a>
-                    ))}
-                </nav>
-                <button
-                    type="button"
-                    id="find"
-                    hidden
-                    aria-label="Search documentation"
-                    aria-keyshortcuts="Meta+k Control+k"
-                >
-                    <Icon name="search" />
-                    <span>Search</span>
-                    <kbd aria-hidden="true"></kbd>
-                </button>
-                <button
-                    type="button"
-                    class="tool"
-                    id="theme"
-                    hidden
-                    aria-label="Switch color theme"
-                >
-                    <Icon name="sun" />
-                    <Icon name="moon" />
-                </button>
-                <a class="tool" aria-label="Parchment on GitHub" href={repo}>
-                    <Icon name="git" />
-                </a>
-                <button
-                    type="button"
-                    class="tool"
-                    id="menu"
-                    hidden
-                    aria-controls="main-nav"
-                    aria-expanded="false"
-                    aria-label="Toggle navigation"
-                >
-                    <Icon name="menu" />
-                </button>
-            </div>
-        </header>
-        <main id="content" tabindex="-1">
-            {!kind ? (
-                <>
-                    <Home page={page} />
-                    <Support />
-                </>
-            ) : kind === "donate" ? (
-                <Support full />
-            ) : (
-                <Library page={page} />
-            )}
-        </main>
-        <footer>
-            <div class="wrap foot">
-                <span>
-                    <a href="https://tinkernorth.com/">Tinker North</a> ·{" "}
-                    <a href={to("assets/Parchment-LICENSE.txt")}>Apache 2.0</a>
-                </span>
-                <span>
-                    <a href={to("donate/")}>Support Parchment</a>
-                    <a href={repo}>
-                        GitHub <Icon name="jump" />
-                    </a>
-                </span>
-            </div>
-        </footer>
-        <dialog id="finder" aria-labelledby="search-title">
-            <form method="dialog">
-                <label id="search-title" for="search">
-                    Search Parchment
-                </label>
-                <button>
-                    Close <kbd>Esc</kbd>
-                </button>
-            </form>
-            <input
-                type="search"
-                id="search"
-                autocomplete="off"
-                placeholder="Try carousel or GridView"
-            />
-            <div id="search-status" role="status"></div>
-            <div id="hits"></div>
-        </dialog>
-        <div id="toast" role="status"></div>
-        <script>
-            import "../scripts/site.js";
-        </script>
-    </body>
-</html>
+<Shell page={page}>
+    {!kind ? (
+        <>
+            <Home page={page} />
+            <Support />
+        </>
+    ) : kind === "donate" ? (
+        <Support full />
+    ) : (
+        <Library page={page} />
+    )}
+</Shell>

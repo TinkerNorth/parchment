@@ -1,0 +1,1264 @@
+---
+import { statSync } from "node:fs";
+import { artwork } from "../lib/artwork.mjs";
+import { CHAPTERS, GALLERY_PRINTS, LAB_SECTIONS, NESTED_SHELVES, PRINTS } from "../lib/lab.mjs";
+import { eyebrowLabel, stable, to, trackLabel, trackName } from "../lib/paths.mjs";
+import Icon from "./Icon.astro";
+import "../styles/demos.css";
+
+const { page } = Astro.props;
+const { next, prefix } = page;
+const gifMb = (id) => (statSync("public/gifs/" + id + ".gif").size / 1000000).toFixed(1);
+const nextPrefix = "next/";
+const nextName = trackName(true);
+
+const snapPagingXml = `<!-- Nearest-card center snap -->
+<mobi.parchment.widget.adapterview.listview.ListView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    parchment:parchment_orientation="horizontal"
+    parchment:parchment_snapToPosition="true"
+    parchment:parchment_snapPosition="center"
+    parchment:parchment_scrollWithinContent="true" />
+
+<!-- Single-item paging: strictly one card per gesture -->
+<mobi.parchment.widget.adapterview.listview.ListView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    parchment:parchment_orientation="horizontal"
+    parchment:parchment_isViewPager="true"
+    parchment:parchment_viewPagerInterval="1" />`;
+
+const parallaxJava = `final ParallaxView gallery = findViewById(R.id.gallery);
+gallery.setOptions(new ParallaxOptions.Builder()
+        .alignment(ParallaxOptions.Alignment.CENTER)
+        .edges(ParallaxOptions.Edges.ENDS_TOGETHER)
+        .build());
+// Disable differential motion cleanly when needed:
+// gallery.setMotionEnabled(false);`;
+
+const scrubberJava = `final ParallaxView gallery = findViewById(R.id.gallery);
+gallery.setOptions(new ParallaxOptions.Builder()
+        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+        .handoff(0.5)
+        .build());`;
+
+const adaptiveXml = `<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp"
+    parchment:parchment_orientation="vertical"
+    parchment:parchment_cellSpacing="12dp"
+    parchment:parchment_minLaneSize="120dp" />`;
+
+const masonryJustifiedXml = `<!-- Column-packed variable heights -->
+<mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    parchment:parchment_numberOfViewsPerCell="2"
+    parchment:parchment_cellSpacing="8dp" />
+
+<!-- Edge-to-edge full-width balanced rows -->
+<mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    parchment:parchment_targetRowHeight="120dp"
+    parchment:parchment_cellSpacing="8dp" />`;
+
+const gesturesJava = `listView.setOnItemGestureListener(new PrintGestures(adapter));
+
+// Inside PrintGestures implements OnItemGestureListener:
+@Override
+public boolean onMove(final int from, final int to) {
+    adapter.moveItem(from, to);
+    adapter.notifyItemRangeMoved(from, to, 1);
+    return true;
+}
+
+@Override
+public boolean onSwipe(final int position, final int direction) {
+    final Print archived = adapter.removeAt(position);
+    adapter.notifyItemRangeRemoved(position, 1);
+    showUndoBanner(archived, position); // Undo calls insertAt(position, archived) + notifyItemRangeInserted(position, 1)
+    return true;
+}`;
+
+const shelvesJava = `private final ShelfStateStore mShelves = new ShelfStateStore();
+
+void bindShelfRow(final ShelfRow row, final Album album) {
+    mShelves.bind(album.getId(), row.photos, album.getPhotoAdapter());
+}
+
+// Save and restore with the outer screen:
+outState.putBundle("albumShelves", mShelves.saveState());
+if (savedInstanceState != null) {
+    mShelves.restoreState(savedInstanceState.getBundle("albumShelves"));
+}`;
+
+const chapterJava = `scrubber.setOnSectionScrubListener(new OpenChapter(gallery));
+scrubber.setSections(Arrays.asList(
+        new SectionScrubber.Section(10L, "Spring", 0),
+        new SectionScrubber.Section(20L, "Summer", 3),
+        new SectionScrubber.Section(30L, "Autumn", 6),
+        new SectionScrubber.Section(40L, "Winter", firstWinterPosition)));
+
+// Follow a stable print ID across insertions at the 25% reading line:
+gallery.smoothScrollToItemId(401L, new SnapAlignment(0.25, 0.0, 0));`;
+
+const edgeJava = `grid.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+grid.setFlingFriction(ViewConfiguration.getScrollFriction() * 1.4f);
+grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
+---
+
+<div class="wrap motion-lab" data-overlays="off">
+    <section class="lab-hero" aria-labelledby="lab-heading">
+        <div class="eyebrow">{eyebrowLabel(next)} / Motion lab</div>
+        <h1 id="lab-heading">Interactive motion lab</h1>
+        <p class="lead">
+            Compare Parchment’s scrolling rules, paired parallax planes, adaptive lane boundaries,
+            photo galleries, row gestures, nested shelves, and chapter jumps side by side without
+            cluttering the homepage.
+        </p>
+        <p class="lab-model-note">
+            <strong>Honest model note:</strong> Every interactive stage below is a live web model
+            paired directly with its real Android API, copyable Android snippet, and clean
+            unmodified Android 15 recordings. Toggle gesture and metric overlays on demand; clean
+            Android recordings remain unmodified and downloadable with visible sizes.
+        </p>
+        <div class="lab-toolbar">
+            <button
+                type="button"
+                id="overlay-toggle"
+                class="overlay-toggle"
+                aria-pressed="false"
+                hidden
+            >
+                <Icon name="eye" /> Show gesture &amp; metric overlays
+            </button>
+            <a class="inline" href={to(prefix + "#motion")}>
+                <Icon name="play" /> Back to curated Android recordings
+            </a>
+        </div>
+        <nav class="lab-toc" aria-label="Interactive demonstrations">
+            {LAB_SECTIONS.map((section) => (
+                <a href={"#" + section.id}>{section.shortLabel}</a>
+            ))}
+        </nav>
+    </section>
+
+    <noscript>
+        <p class="lab-noscript">
+            Interactive sliders and drag controls require JavaScript. Static comparison previews,
+            copyable Android snippets, API links, and unmodified Android GIF downloads remain
+            available below.
+        </p>
+    </noscript>
+
+    <!-- 1. Paired Snap vs Paging -->
+    <section class="lab-card" id="compare-snap-paging" aria-labelledby="heading-snap-paging">
+        <div class="lab-card-head">
+            <h2 id="heading-snap-paging">1. Paired Snap vs Paging</h2>
+            <div class="lab-badges">
+                <span class="lab-badge">Available in {stable}</span>
+                <span class="lab-badge preview">Custom SnapAlignment in {nextName}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Apply the <strong>exact same gesture</strong> to both coastal strips. On a short swipe
+            (+0.35 card), center snap settles back on the nearest card while single-item paging
+            advances one page. On a strong fling (+2.6 cards), center snap coasts three cards
+            forward while paging clamps strictly to one page per gesture.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-sp-gesture="short">
+                Short swipe (+0.35 card)
+            </button>
+            <button type="button" class="lab-btn" data-sp-gesture="fling">
+                Strong fling (+2.6 cards)
+            </button>
+            <button type="button" class="lab-btn" data-sp-gesture="reverse">
+                Reverse fling (−2.6 cards)
+            </button>
+            <button type="button" class="lab-btn" data-sp-gesture="reset">
+                Reset both
+            </button>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="sp-gesture-slider">
+                        Shared drag preview (drag either strip or move slider, then release)
+                    </label>
+                    <output id="sp-gesture-label" for="sp-gesture-slider">
+                        0.00 cards (ready)
+                    </output>
+                </div>
+                <input
+                    id="sp-gesture-slider"
+                    type="range"
+                    min="-300"
+                    max="300"
+                    step="5"
+                    value="0"
+                />
+                <div>
+                    <button type="button" class="lab-btn" id="sp-release-btn">
+                        Release gesture on both
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="compare-grid">
+            <div class="compare-pane">
+                <div class="compare-pane-head">
+                    <h3>Center Snap</h3>
+                    <code>parchment_snapToPosition="true"</code>
+                </div>
+                <div
+                    class="strip-stage"
+                    id="snap-stage"
+                    role="group"
+                    aria-label="Center snap card strip"
+                >
+                    <div class="lab-overlay-line snap-center-line" aria-hidden="true"></div>
+                    <div class="lab-overlay top-left" id="snap-overlay" aria-hidden="true">
+                        Center line 50% · Δ 0.00 cards
+                    </div>
+                    <div class="strip-track" id="snap-track">
+                        {PRINTS.map((print, i) => (
+                            <figure class="strip-card" data-active={i === 0 ? "true" : "false"}>
+                                <img
+                                    {...artwork(print.print, "landscape")}
+                                    alt={print.title}
+                                    loading="lazy"
+                                />
+                                <figcaption>
+                                    <span>{print.title}</span>
+                                    <small>{i + 1}/6</small>
+                                </figcaption>
+                            </figure>
+                        ))}
+                    </div>
+                </div>
+                <div class="pane-readout" id="snap-settled">
+                    Snap: Card 1 of 6 (Signal Point)
+                </div>
+            </div>
+            <div class="compare-pane">
+                <div class="compare-pane-head">
+                    <h3>Single-Item Paging</h3>
+                    <code>parchment_viewPagerInterval="1"</code>
+                </div>
+                <div
+                    class="strip-stage"
+                    id="paging-stage"
+                    role="group"
+                    aria-label="Single-item paging card strip"
+                >
+                    <div class="lab-overlay-line snap-center-line" aria-hidden="true"></div>
+                    <div class="lab-overlay top-left" id="paging-overlay" aria-hidden="true">
+                        Clamp ±1 page · Δ 0.00 cards
+                    </div>
+                    <div class="strip-track" id="paging-track">
+                        {PRINTS.map((print, i) => (
+                            <figure class="strip-card" data-active={i === 0 ? "true" : "false"}>
+                                <img
+                                    {...artwork(print.print, "landscape")}
+                                    alt={print.title}
+                                    loading="lazy"
+                                />
+                                <figcaption>
+                                    <span>{print.title}</span>
+                                    <small>{i + 1}/6</small>
+                                </figcaption>
+                            </figure>
+                        ))}
+                    </div>
+                </div>
+                <div class="pane-readout" id="paging-settled">
+                    Paging: Card 1 of 6 (Signal Point)
+                </div>
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span id="snap-paging-delta">Aligned on same card</span>
+        </div>
+        <p class="lab-status" id="sp-status" role="status" aria-live="polite">
+            Choose a gesture or drag either strip to compare nearest-card snapping with single-page
+            paging.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/snapping/")}>
+                    Snapping guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "guides/paging/")}>
+                    Paging guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "samples/center-snap/")}>
+                    Center snap sample <Icon name="phone" />
+                </a>
+                <a href={to(prefix + "samples/paging/")}>
+                    Paging sample <Icon name="phone" />
+                </a>
+                <a href={to("gifs/snap.gif")} download="parchment-snap.gif">
+                    <Icon name="download" /> Clean Snap GIF <span>{gifMb("snap")} MB</span>
+                </a>
+                <a href={to("gifs/paging.gif")} download="parchment-paging.gif">
+                    <Icon name="download" /> Clean Paging GIF <span>{gifMb("paging")} MB</span>
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy Android XML comparison</summary>
+                <div class="block">
+                    <div>
+                        <span>res/layout/snap_vs_paging.xml</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{snapPagingXml}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 2. Paired Parallax On vs Off -->
+    <section class="lab-card" id="compare-parallax" aria-labelledby="heading-parallax">
+        <div class="lab-card-head">
+            <h2 id="heading-parallax">2. Paired Parallax On vs Off</h2>
+            <div class="lab-badges">
+                <span class="lab-badge">Available in {stable}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Both viewports share one scroll position and identical foreground cards. On the left,{" "}
+            <code>ParallaxView</code> drives the coastline backdrop at 0.55× differential speed. On
+            the right, parallax is turned off (compare either a static backdrop or 1:1 locked
+            scroll) so the depth contrast registers in the first second.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-parallax-off="static" aria-pressed="true">
+                OFF: Static backdrop (0×)
+            </button>
+            <button type="button" class="lab-btn" data-parallax-off="locked" aria-pressed="false">
+                OFF: 1:1 locked scroll (1×)
+            </button>
+            <button type="button" class="lab-btn" data-parallax-stop="0">
+                0%
+            </button>
+            <button type="button" class="lab-btn" data-parallax-stop="50">
+                50%
+            </button>
+            <button type="button" class="lab-btn" data-parallax-stop="100">
+                100%
+            </button>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="parallax-scroll">Shared scroll position</label>
+                    <output id="parallax-pct" for="parallax-scroll">
+                        35%
+                    </output>
+                </div>
+                <input id="parallax-scroll" type="range" min="0" max="100" step="1" value="35" />
+            </div>
+        </div>
+        <div class="compare-grid">
+            <div class="compare-pane">
+                <div class="compare-pane-head">
+                    <h3>Parallax ON</h3>
+                    <code>ParallaxView · 0.55× bg</code>
+                </div>
+                <div
+                    class="parallax-stage"
+                    id="parallax-on-stage"
+                    role="group"
+                    aria-label="Parallax enabled viewport"
+                >
+                    <div class="lab-overlay top-left" id="parallax-on-overlay" aria-hidden="true">
+                        FG −140px · BG −77px (0.55×)
+                    </div>
+                    <div class="parallax-bg" id="parallax-on-bg">
+                        {PRINTS.slice(0, 5).map((p) => (
+                            <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
+                        ))}
+                    </div>
+                    <div class="parallax-fg" id="parallax-on-fg">
+                        {PRINTS.slice(0, 5).map((p) => (
+                            <div class="parallax-note">
+                                <strong>{p.title}</strong>
+                                <span>{p.subtitle}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+            <div class="compare-pane">
+                <div class="compare-pane-head">
+                    <h3>Parallax OFF</h3>
+                    <code id="parallax-off-mode-label">Static backdrop (0.00×)</code>
+                </div>
+                <div
+                    class="parallax-stage"
+                    id="parallax-off-stage"
+                    role="group"
+                    aria-label="Parallax disabled viewport"
+                >
+                    <div class="lab-overlay top-left" id="parallax-off-overlay" aria-hidden="true">
+                        FG −140px · BG 0px (Δ 77px)
+                    </div>
+                    <div class="parallax-bg" id="parallax-off-bg">
+                        {PRINTS.slice(0, 5).map((p) => (
+                            <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
+                        ))}
+                    </div>
+                    <div class="parallax-fg" id="parallax-off-fg">
+                        {PRINTS.slice(0, 5).map((p) => (
+                            <div class="parallax-note">
+                                <strong>{p.title}</strong>
+                                <span>{p.subtitle}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span id="parallax-fg-px">Foreground: 140 px</span>
+            <span id="parallax-on-px">Parallax ON bg: 77 px (0.55×)</span>
+            <span id="parallax-off-px">Parallax OFF bg: 0 px (0.00× static)</span>
+            <span id="parallax-delta-px">BG travel delta: Δ 77 px</span>
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/paired-parallax/")}>
+                    Paired parallax guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "api/ParallaxView/")}>
+                    <Icon name="code" /> ParallaxView
+                </a>
+                <a href={to(prefix + "api/ParallaxOptions.Builder/")}>
+                    <Icon name="code" /> ParallaxOptions.Builder
+                </a>
+                <a href={to(prefix + "samples/headland-passage/")}>
+                    Headland passage <Icon name="phone" />
+                </a>
+                <a href={to("gifs/parallax.gif")} download="parchment-parallax.gif">
+                    <Icon name="download" /> Clean Layers GIF <span>{gifMb("parallax")} MB</span>
+                </a>
+                <a href={to("gifs/depth.gif")} download="parchment-depth.gif">
+                    <Icon name="download" /> Clean Depth GIF <span>{gifMb("depth")} MB</span>
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy Android ParallaxView setup</summary>
+                <div class="block">
+                    <div>
+                        <span>ParallaxGallerySetup.java</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{parallaxJava}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 3. Synchronized Scrubber -->
+    <section class="lab-card" id="lab-scrubber" aria-labelledby="heading-scrubber">
+        <div class="lab-card-head">
+            <h2 id="heading-scrubber">3. Synchronized Plane &amp; Card Scrubber</h2>
+            <div class="lab-badges">
+                <span class="lab-badge">Available in {stable}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Inspect synchronized foreground and background travel frame by frame with keyboard
+            arrows or direct scrubbing. Switch between <code>STRIP</code> (continuous) interpolation
+            and <code>ONE_SCENE</code> with <code>handoff(0.5)</code> to see the exact midpoint cut
+            between paired scenes.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-scrub-mode="strip" aria-pressed="true">
+                STRIP (continuous)
+            </button>
+            <button type="button" class="lab-btn" data-scrub-mode="one-scene" aria-pressed="false">
+                ONE_SCENE handoff(0.5)
+            </button>
+            <button type="button" class="lab-btn" data-scrub-step="-10">
+                −10
+            </button>
+            <button type="button" class="lab-btn" data-scrub-step="-1">
+                −1
+            </button>
+            <button type="button" class="lab-btn" data-scrub-step="1">
+                +1
+            </button>
+            <button type="button" class="lab-btn" data-scrub-step="10">
+                +10
+            </button>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="sync-scrubber">Synchronized scrub position</label>
+                    <output id="scrub-frame" for="sync-scrubber">
+                        Frame 0 / 100
+                    </output>
+                </div>
+                <input id="sync-scrubber" type="range" min="0" max="100" step="1" value="0" />
+            </div>
+        </div>
+        <div class="scrubber-stage">
+            <div
+                class="lab-overlay-line scrubber-needle"
+                id="scrub-needle"
+                aria-hidden="true"
+            ></div>
+            <div class="lab-overlay bottom-right" id="scrub-overlay" aria-hidden="true">
+                STRIP · 0.60× sync · Frame 0
+            </div>
+            <div class="scrubber-plane scrubber-bg-frame">
+                <span class="scrubber-plane-label">Background plane</span>
+                <div class="scrubber-strip" id="scrub-bg-strip">
+                    {PRINTS.slice(0, 4).map((p, i) => (
+                        <div class="scrubber-scene-tile" data-active={i === 0 ? "true" : "false"}>
+                            <img {...artwork(p.print, "landscape")} alt={p.title} loading="lazy" />
+                            <span>
+                                Scene {i + 1} · {p.title}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+            <div class="scrubber-plane scrubber-fg-frame">
+                <span class="scrubber-plane-label">Foreground strip</span>
+                <div class="scrubber-strip" id="scrub-fg-strip">
+                    {PRINTS.slice(0, 4).map((p, i) => (
+                        <div class="scrubber-card">
+                            <strong>
+                                Card {i + 1} · {p.title}
+                            </strong>
+                            <small>{p.subtitle}</small>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span id="scrub-fg-px">FG: 0 px</span>
+            <span id="scrub-bg-px">BG: 0 px</span>
+            <span id="scrub-scene">Scene 1 of 4 · Signal Point</span>
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/paired-parallax/")}>
+                    Paired parallax guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "samples/contact-sheets/")}>
+                    Contact sheets sample <Icon name="phone" />
+                </a>
+                <a href={to("gifs/scenes.gif")} download="parchment-scenes.gif">
+                    <Icon name="download" /> Clean Scenes GIF <span>{gifMb("scenes")} MB</span>
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy ONE_SCENE handoff snippet</summary>
+                <div class="block">
+                    <div>
+                        <span>SceneHandoffSetup.java</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{scrubberJava}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 4. Adaptive Reflow crossing 415 dp <-> 416 dp -->
+    <section class="lab-card" id="lab-adaptive" aria-labelledby="heading-adaptive">
+        <div class="lab-card-head">
+            <h2 id="heading-adaptive">4. Adaptive Reflow Crossing 415 dp ↔ 416 dp</h2>
+            <div class="lab-badges">
+                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            With <code>parchment_minLaneSize="120dp"</code>, <code>12dp</code> spacing, and{" "}
+            <code>16dp</code> padding on each side, crossing from <strong>415 dp</strong> to{" "}
+            <strong>416 dp</strong> switches cleanly from <strong>2 lanes</strong> (185.5 dp wide)
+            to <strong>3 lanes</strong> (120.0 dp wide) while keeping the focused/selected print
+            anchored. Select any tile below to track its row and column across the threshold.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-adaptive-width="280">
+                280 dp (1)
+            </button>
+            <button type="button" class="lab-btn" data-adaptive-width="415" aria-pressed="true">
+                415 dp (2 lanes)
+            </button>
+            <button type="button" class="lab-btn" data-adaptive-width="416">
+                416 dp (3 lanes)
+            </button>
+            <button type="button" class="lab-btn" data-adaptive-width="560">
+                560 dp (4)
+            </button>
+            <button type="button" class="lab-btn" data-adaptive-width="680">
+                680 dp (5)
+            </button>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="adaptive-width">Simulated Android viewport width (mdpi)</label>
+                    <output id="adaptive-size" for="adaptive-width">
+                        415 dp
+                    </output>
+                </div>
+                <input id="adaptive-width" type="range" min="200" max="700" step="1" value="415" />
+            </div>
+        </div>
+        <div class="adaptive-tray">
+            <div class="lab-overlay top-right" id="adaptive-overlay" aria-hidden="true">
+                3-lane threshold 416 dp (−1 dp) · pad 16dp · gap 12dp
+            </div>
+            <div
+                class="adaptive-window"
+                id="adaptive-window"
+                style="width: 59.3%; grid-template-columns: repeat(2, minmax(0, 1fr));"
+            >
+                {PRINTS.map((print, i) => (
+                    <button
+                        type="button"
+                        class="adaptive-tile"
+                        data-anchor-idx={String(i)}
+                        aria-pressed={i === 2 ? "true" : "false"}
+                        disabled
+                    >
+                        <img {...artwork(print.print, "adaptive")} alt="" loading="lazy" />
+                        <span>
+                            {print.title}
+                            <small>
+                                R{Math.floor(i / 2) + 1}·C{(i % 2) + 1}
+                            </small>
+                        </span>
+                    </button>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span id="adaptive-lanes" aria-live="polite">
+                2 lanes
+            </span>
+            <span id="adaptive-col-width">Column width: 185.5 dp</span>
+            <span id="adaptive-anchor">Anchor: Red Wharf · Row 2, Col 1</span>
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(nextPrefix + "guides/adaptive/")}>
+                    Adaptive grid guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "samples/adaptive-grid/")}>
+                    Adaptive grid sample ({nextName}) <Icon name="phone" />
+                </a>
+                <a href={to(nextPrefix + "api/GridView/")}>
+                    <Icon name="code" /> GridView.setMinLaneSize ({nextName})
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy adaptive GridView XML</summary>
+                <div class="block">
+                    <div>
+                        <span>res/layout/adaptive_grid.xml</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{adaptiveXml}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 5. Matched Masonry vs Justified Gallery -->
+    <section
+        class="lab-card"
+        id="compare-masonry-justified"
+        aria-labelledby="heading-masonry-justified"
+    >
+        <div class="lab-card-head">
+            <h2 id="heading-masonry-justified">5. Matched Masonry vs Justified Gallery</h2>
+            <div class="lab-badges">
+                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            The same 8 mixed-aspect coastal prints (ratios 0.55 to 1.65) laid out with Parchment’s
+            exact placement algorithms. <code>MasonryGridView</code> packs each print into the
+            shortest column with staggered vertical flow; <code>JustifiedGridView</code> balances
+            each completed row edge to edge at one uniform row height.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-masonry-cols="2" aria-pressed="true">
+                Masonry: 2 cols
+            </button>
+            <button type="button" class="lab-btn" data-masonry-cols="3" aria-pressed="false">
+                Masonry: 3 cols
+            </button>
+            <button type="button" class="lab-btn" data-justified-target="85" aria-pressed="false">
+                Justified: 85 dp rows
+            </button>
+            <button type="button" class="lab-btn" data-justified-target="110" aria-pressed="true">
+                Justified: 110 dp rows
+            </button>
+            <button type="button" class="lab-btn" data-justified-target="145" aria-pressed="false">
+                Justified: 145 dp rows
+            </button>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="gallery-width">Gallery container width</label>
+                    <output id="gallery-width-out" for="gallery-width">
+                        400 px
+                    </output>
+                </div>
+                <input id="gallery-width" type="range" min="260" max="480" step="10" value="400" />
+            </div>
+        </div>
+        <div class="compare-grid">
+            <div class="compare-pane">
+                <div class="compare-pane-head">
+                    <h3>MasonryGridView</h3>
+                    <code>Shortest-column packing</code>
+                </div>
+                <div class="gallery-canvas-wrap" id="masonry-wrap">
+                    <div class="lab-overlay top-left" id="masonry-overlay" aria-hidden="true">
+                        Column heights
+                    </div>
+                    <div class="gallery-canvas" id="masonry-canvas">
+                        <p class="pane-readout">
+                            {GALLERY_PRINTS.length} mixed-aspect coastal prints packed into variable
+                            columns by shortest column height.
+                        </p>
+                    </div>
+                </div>
+                <div class="pane-readout" id="masonry-stats">
+                    2 cols · shortest-column placement
+                </div>
+            </div>
+            <div class="compare-pane">
+                <div class="compare-pane-head">
+                    <h3>JustifiedGridView</h3>
+                    <code>Edge-to-edge balanced rows</code>
+                </div>
+                <div class="gallery-canvas-wrap" id="justified-wrap">
+                    <div class="lab-overlay top-left" id="justified-overlay" aria-hidden="true">
+                        Balanced flush rows
+                    </div>
+                    <div class="gallery-canvas" id="justified-canvas">
+                        <p class="pane-readout">
+                            {GALLERY_PRINTS.length} mixed-aspect coastal prints grouped into
+                            full-width rows matching target row height.
+                        </p>
+                    </div>
+                </div>
+                <div class="pane-readout" id="justified-stats">
+                    Balanced rows · flush container width
+                </div>
+            </div>
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(nextPrefix + "guides/masonry-photo-grids/")}>
+                    Masonry guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "guides/justified-photo-rows/")}>
+                    Justified guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "samples/masonry-prints/")}>
+                    Masonry prints sample <Icon name="phone" />
+                </a>
+                <a href={to(nextPrefix + "samples/justified-prints/")}>
+                    Justified prints sample <Icon name="phone" />
+                </a>
+                <a href={to(nextPrefix + "api/ItemAspectRatios/")}>
+                    <Icon name="code" /> ItemAspectRatios
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy Masonry &amp; Justified XML</summary>
+                <div class="block">
+                    <div>
+                        <span>res/layout/masonry_vs_justified.xml</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{masonryJustifiedXml}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 6. Reorder, Swipe-to-Dismiss & Undo -->
+    <section class="lab-card" id="lab-gestures-undo" aria-labelledby="heading-gestures-undo">
+        <div class="lab-card-head">
+            <h2 id="heading-gestures-undo">6. Reorder, Swipe-to-Dismiss &amp; Undo</h2>
+            <div class="lab-badges">
+                <span class="lab-badge">Core gestures in {stable}</span>
+                <span class="lab-badge preview">Drag handles &amp; drop target in {nextName}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Drag a row’s grip handle (or use <strong>Move up / Move down</strong> or{" "}
+            <code>Alt+Arrow</code>) to fire <code>OnItemGestureListener.onMove</code>. Swipe a row
+            sideways or activate <strong>Archive</strong> to dismiss it, then choose{" "}
+            <strong>Undo</strong> to restore the print to its <strong>exact original index</strong>{" "}
+            with a live accessibility announcement.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" id="gesture-reset">
+                Reset 5 prints
+            </button>
+            <span class="pane-readout">
+                Tip: Drag grip ⋮⋮ to reorder · Swipe row horizontally or activate Archive to dismiss
+            </span>
+        </div>
+        <div class="gesture-stage">
+            <div class="lab-overlay top-right" id="gesture-overlay" aria-hidden="true">
+                Grip drag → onDrawDropTarget + onMove · Swipe ≥ 35% (Android 50%) → onSwipe
+            </div>
+            <ol class="gesture-list" id="gesture-list">
+                {PRINTS.slice(0, 5).map((print, i) => (
+                    <li class="gesture-row" data-item-id={String(print.stableId)}>
+                        <img
+                            class="gesture-thumb"
+                            {...artwork(print.print, "adaptive")}
+                            alt=""
+                            loading="lazy"
+                        />
+                        <div class="gesture-info">
+                            <strong>{print.title}</strong>
+                            <small>
+                                pos {i} · stableId {print.stableId}
+                            </small>
+                        </div>
+                    </li>
+                ))}
+            </ol>
+        </div>
+        <div class="undo-bar" id="gesture-undo-bar" hidden>
+            <span id="gesture-undo-text"></span>
+            <button type="button" id="gesture-undo-btn">
+                <Icon name="undo" /> Undo
+            </button>
+        </div>
+        <p class="lab-status" id="gesture-live" role="status" aria-live="polite"></p>
+        <div class="callback-log" id="gesture-log">
+            OnItemGestureListener + IncrementalAdapter callback trace
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "api/OnItemGestureListener/")}>
+                    <Icon name="code" /> OnItemGestureListener
+                </a>
+                <a href={to(prefix + "api/IncrementalAdapter/")}>
+                    <Icon name="code" /> IncrementalAdapter
+                </a>
+                <a
+                    href={to(
+                        next
+                            ? "next/guides/loading-an-empty-result-and-retry/#row-gestures"
+                            : "guides/the-inherited-adapterview-surface/#row-gestures",
+                    )}
+                >
+                    Row gestures guide <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "samples/archive-prints/")}>
+                    Archive prints sample ({nextName}) <Icon name="phone" />
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy OnItemGestureListener reorder &amp; undo pattern</summary>
+                <div class="block">
+                    <div>
+                        <span>PrintGestures.java</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{gesturesJava}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 7. Independent Nested Shelves Retaining Scroll Position -->
+    <section class="lab-card" id="lab-nested-shelves" aria-labelledby="heading-nested-shelves">
+        <div class="lab-card-head">
+            <h2 id="heading-nested-shelves">
+                7. Independent Nested Shelves Retaining Scroll Position
+            </h2>
+            <div class="lab-badges">
+                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Scroll <strong>Shelf A</strong> and <strong>Shelf B</strong> horizontally to different
+            offsets, then scroll the outer feed to the bottom so both rows leave the viewport and
+            recycle. Returning to the top restores each shelf’s exact independent horizontal offset
+            via <code>ShelfStateStore</code> — or toggle <code>ShelfStateStore</code> off to see
+            unmanaged recycled rows reset to zero.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" id="shelf-store-toggle" aria-pressed="true">
+                ShelfStateStore: ON (retain)
+            </button>
+            <button type="button" class="lab-btn" id="nested-top">
+                Scroll to Top (Shelves A &amp; B)
+            </button>
+            <button type="button" class="lab-btn" id="nested-bottom">
+                Scroll to Bottom (Recycles A &amp; B)
+            </button>
+            <button type="button" class="lab-btn" id="nested-reset">
+                Reset shelves
+            </button>
+        </div>
+        <div class="nested-feed-shell">
+            <div class="lab-overlay top-right" id="nested-overlay" aria-hidden="true">
+                ShelfStateStore ON · A:0px B:0px
+            </div>
+            <div
+                class="nested-feed"
+                id="nested-feed"
+                tabindex="0"
+                role="region"
+                aria-label="Outer vertical feed with nested horizontal shelves"
+            >
+                {NESTED_SHELVES.map((shelf) => (
+                    <section class="nested-shelf" data-shelf-row={String(shelf.key)}>
+                        <div class="nested-shelf-head">
+                            <h3>
+                                Shelf {shelf.code} · {shelf.title}
+                            </h3>
+                            <span class="nested-shelf-meta">
+                                Key {shelf.key} · 12 coastal cards
+                            </span>
+                        </div>
+                    </section>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span id="shelf-a-readout">Shelf A offset: 0 px (Card 1)</span>
+            <span id="shelf-b-readout">Shelf B offset: 0 px (Card 1)</span>
+            <span id="shelf-store-readout">Recycled: 0 · Restored: 0</span>
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(nextPrefix + "guides/remember-an-independently-scrolling-shelf/")}>
+                    Shelf state guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "samples/coastal-shelves/")}>
+                    Coastal shelves sample ({nextName}) <Icon name="phone" />
+                </a>
+                <a href={to(nextPrefix + "api/ShelfStateStore/")}>
+                    <Icon name="code" /> ShelfStateStore ({nextName})
+                </a>
+                <a href={to(nextPrefix + "api/SharedRowPool/")}>
+                    <Icon name="code" /> SharedRowPool ({nextName})
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy ShelfStateStore bind &amp; save snippet</summary>
+                <div class="block">
+                    <div>
+                        <span>CoastalShelvesBinding.java</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{shelvesJava}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 8. Chapter Scrubber & Stable-ID Jump -->
+    <section class="lab-card" id="lab-chapter-scrubber" aria-labelledby="heading-chapter-scrubber">
+        <div class="lab-card-head">
+            <h2 id="heading-chapter-scrubber">8. Chapter Scrubber &amp; Stable-ID Jump</h2>
+            <div class="lab-badges">
+                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge model">Interactive web model</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Scrub across named chapters with <code>SectionScrubber</code> (<code>scrubToKey</code>)
+            or jump directly to a print by stable ID with{" "}
+            <code>smoothScrollToItemId(id, SnapAlignment)</code> on <code>ListView</code>,{" "}
+            <code>GridView</code>, or <code>GridPatternView</code>. Insert a print into Autumn to
+            shift Winter’s indices, then jump to <strong>Spruce Reach (ID 401)</strong> to verify
+            that the stable ID still resolves at its new position.
+        </p>
+        <div class="lab-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" id="chapter-insert-autumn">
+                Insert print into Autumn (+1)
+            </button>
+            <button type="button" class="lab-btn" id="chapter-jump-401">
+                Jump to ID 401 (Spruce Reach)
+            </button>
+            <button type="button" class="lab-btn" id="chapter-jump-301">
+                Jump to ID 301 (Red Wharf)
+            </button>
+            <button type="button" class="lab-btn" id="chapter-reset">
+                Reset chapters
+            </button>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="chapter-range">SectionScrubber chapter index</label>
+                    <output id="scrubber-active-chapter" for="chapter-range">
+                        Active chapter: Spring (key 10 · pos 0)
+                    </output>
+                </div>
+                <input id="chapter-range" type="range" min="0" max="3" step="1" value="0" />
+            </div>
+        </div>
+        <div class="chapter-shell">
+            <div class="chapter-viewport-wrap">
+                <div class="lab-overlay top-left" id="scrubber-overlay" aria-hidden="true">
+                    Spring:pos 0 · Summer:pos 3 · Autumn:pos 6 · Winter:pos 9
+                </div>
+                <div class="lab-overlay-line chapter-reading-line" aria-hidden="true"></div>
+                <div
+                    class="chapter-viewport"
+                    id="chapter-viewport"
+                    tabindex="0"
+                    role="region"
+                    aria-label="Multi-chapter coastal gallery"
+                >
+                    {CHAPTERS.map((chapter, cIdx) => (
+                        <section class="chapter-group">
+                            <h3>
+                                <span>{chapter.name}</span>
+                                <span>key {chapter.key}</span>
+                            </h3>
+                            {chapter.items.map((item, i) => (
+                                <div class="chapter-item" data-stable-id={String(item.stableId)}>
+                                    <img
+                                        {...artwork(item.print, "adaptive")}
+                                        alt=""
+                                        loading="lazy"
+                                    />
+                                    <div>
+                                        <strong>{item.title}</strong>
+                                        <small>
+                                            pos {cIdx * 3 + i} · stableId {item.stableId} ·{" "}
+                                            {item.note}
+                                        </small>
+                                    </div>
+                                </div>
+                            ))}
+                        </section>
+                    ))}
+                </div>
+            </div>
+            <div class="chapter-rail" role="navigation" aria-label="Chapter scrubber">
+                <div class="chapter-rail-buttons" id="chapter-rail-buttons">
+                    {CHAPTERS.map((chapter, i) => (
+                        <button
+                            type="button"
+                            data-chapter-key={String(chapter.key)}
+                            aria-current={i === 0 ? "true" : undefined}
+                            disabled
+                        >
+                            <span>{chapter.name}</span>
+                            <small>#{i * 3}</small>
+                        </button>
+                    ))}
+                </div>
+                <span class="pane-readout">SnapAlignment(0.25, 0)</span>
+            </div>
+        </div>
+        <p class="lab-status" id="scrubber-jump-status" role="status" aria-live="polite">
+            Ready · Scrub a chapter or jump directly by stable ID.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(nextPrefix + "guides/scrub-to-a-named-chapter/")}>
+                    Chapter scrubber guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "guides/seeking-an-item-by-id/")}>
+                    Seek by stable ID guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "samples/chapter-mosaics/")}>
+                    Chapter mosaics sample ({nextName}) <Icon name="phone" />
+                </a>
+                <a href={to(nextPrefix + "api/SectionScrubber/")}>
+                    <Icon name="code" /> SectionScrubber
+                </a>
+                <a href={to(nextPrefix + "api/StableIdLookup/")}>
+                    <Icon name="code" /> StableIdLookup
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy SectionScrubber &amp; smoothScrollToItemId snippet</summary>
+                <div class="block">
+                    <div>
+                        <span>ChapterJumpSetup.java</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{chapterJava}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+
+    <!-- 9. Honest Evaluation of Android Spring & Momentum Capability -->
+    <section class="lab-card" id="android-spring-evaluation" aria-labelledby="heading-spring-eval">
+        <div class="lab-card-head">
+            <h2 id="heading-spring-eval">
+                Android Edge Stretch, Fling Friction &amp; Spring Evaluation
+            </h2>
+            <div class="lab-badges">
+                <span class="lab-badge preview">
+                    Edge stretch, factory &amp; friction in {nextName}
+                </span>
+                <span class="lab-badge">Engineering evaluation</span>
+            </div>
+        </div>
+        <p class="lab-summary">
+            Parchment is a native Android Views library with zero runtime dependencies. Rather than
+            emulating non-Android rubber-band overscroll or bundling an external spring engine,
+            Parchment uses Android’s real platform scroller and edge-effect contracts.
+        </p>
+        <div class="eval-grid">
+            <div class="eval-box">
+                <h3>What Parchment implements on Android</h3>
+                <p>
+                    <strong>Native platform EdgeEffect (API 21+ / Stretch on API 31+):</strong> In{" "}
+                    {nextName}, finite Parchment collections delegate edge drag, fling absorption,
+                    and release to <code>android.widget.EdgeEffect</code>, controlled by{" "}
+                    <code>android:overScrollMode</code> / <code>setOverScrollMode</code>. On Android
+                    12+ (API 31+), the system renders Android’s native elastic stretch and release
+                    rebound while respecting system animation scale and nested-scrolling parents.
+                </p>
+                <p>
+                    <strong>Custom edge hooks &amp; fling deceleration:</strong> In {nextName},{" "}
+                    <code>setEdgeEffectFactory(CollectionEdgeEffectFactory)</code> lets an app
+                    supply its own <code>EdgeEffect</code> per physical <code>Gravity</code> edge,
+                    and <code>setFlingFriction(float)</code> tunes the platform{" "}
+                    <code>Scroller</code> deceleration curve for user flings.
+                </p>
+            </div>
+            <div class="eval-box">
+                <h3>Why no built-in rubber-band SpringAnimation engine</h3>
+                <p>
+                    <strong>Zero runtime dependencies:</strong> AndroidX <code>SpringForce</code>{" "}
+                    and <code>SpringAnimation</code> live in <code>androidx.dynamicanimation</code>.
+                    Requiring them inside core <code>mobi.parchment:parchment</code> would break
+                    Parchment’s zero-dependency contract.
+                </p>
+                <p>
+                    <strong>Android platform convention &amp; nested scroll safety:</strong>{" "}
+                    Rubber-banding content past finite bounds into blank gutters fights Android 12+
+                    system stretch conventions, complicates nested-scroll handoff with{" "}
+                    <code>CoordinatorLayout</code> or parent feeds, and breaks scroll-capture
+                    bounds. Apps that genuinely need custom edge visuals or spring-driven pull
+                    behavior can install a custom <code>EdgeEffect</code> through{" "}
+                    <code>CollectionEdgeEffectFactory</code> without imposing rubber-band physics on
+                    every consumer.
+                </p>
+            </div>
+        </div>
+        <div class="tablewrap" tabindex="0">
+            <table class="eval-table">
+                <thead>
+                    <tr>
+                        <th>Capability</th>
+                        <th>Android implementation in Parchment</th>
+                        <th>Availability</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Elastic edge stretch &amp; rebound</td>
+                        <td>
+                            Platform <code>android.widget.EdgeEffect</code> (elastic stretch on API
+                            31+, classic glow on API 21–30)
+                        </td>
+                        <td>{trackLabel(true)}</td>
+                    </tr>
+                    <tr>
+                        <td>Fling deceleration &amp; snap timing</td>
+                        <td>
+                            Platform <code>android.widget.Scroller</code> with{" "}
+                            <code>DecelerateInterpolator</code>; tunable via{" "}
+                            <code>setFlingFriction(float)</code>
+                        </td>
+                        <td>
+                            Scroller in {stable}; friction API in {nextName}
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>Custom edge rendering / pull hook</td>
+                        <td>
+                            <code>setEdgeEffectFactory(CollectionEdgeEffectFactory)</code> per
+                            physical <code>Gravity</code> edge
+                        </td>
+                        <td>{trackLabel(true)}</td>
+                    </tr>
+                    <tr>
+                        <td>
+                            Built-in rubber-band <code>SpringForce</code> overscroll
+                        </td>
+                        <td>
+                            Intentionally not bundled (preserves zero runtime dependencies and
+                            native Android 12+ stretch conventions)
+                        </td>
+                        <td>Not shipped</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(nextPrefix + "guides/finite-edges-and-fling-friction/")}>
+                    Finite edges &amp; fling friction guide ({nextName}) <Icon name="arrow" />
+                </a>
+                <a href={to(nextPrefix + "samples/motion-and-edges/")}>
+                    Motion and edges sample ({nextName}) <Icon name="phone" />
+                </a>
+                <a href={to(nextPrefix + "api/CollectionEdgeEffectFactory/")}>
+                    <Icon name="code" /> CollectionEdgeEffectFactory
+                </a>
+                <a href={to("gifs/stretch.gif")} download="parchment-stretch.gif">
+                    <Icon name="download" /> Clean Edge Stretch GIF{" "}
+                    <span>{gifMb("stretch")} MB</span>
+                </a>
+            </div>
+            <details class="lab-snippet">
+                <summary>Copy native Android edge stretch &amp; friction setup</summary>
+                <div class="block">
+                    <div>
+                        <span>MotionAndEdgesSetup.java</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>{edgeJava}</code></pre>
+                </div>
+            </details>
+        </div>
+    </section>
+</div>
+<script>
+    import "../scripts/demos.js";
+</script>

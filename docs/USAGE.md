@@ -611,6 +611,8 @@ Native collections use Android’s `EdgeEffect` when a touch drag or fling reach
 
 Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical `Gravity` edge, or pass null to restore the platform effect. Android controls the built-in glow or stretch and respects system animation settings. A positive, finite `setFlingFriction` value configures subsequent user flings. Higher friction shortens their travel. The default comes from the platform scroller. Programmatic seeks and release snap timing use their existing curves.
 
+**Platform overscroll and spring physics.** Parchment delegates user flings and snaps to Android’s `Scroller` (`DecelerateInterpolator`) and finite edge feedback to `android.widget.EdgeEffect` (elastic stretch on Android 12 / API 31 and later; classic glow on API 21–30). Core Parchment intentionally does not bundle AndroidX `SpringForce` / `SpringAnimation` or rubber-band content past finite bounds into empty gutters: doing so would add an external runtime dependency, conflict with Android 12+ stretch conventions, and interfere with nested scrolling and scroll-capture bounds. Applications that want custom edge rendering or spring-driven edge behavior can install their own `EdgeEffect` subclass via `setEdgeEffectFactory(CollectionEdgeEffectFactory)` and tune fling deceleration with `setFlingFriction(float)`.
+
 ## Scrolling programmatically
 
 Call `scrollToPosition` on a native collection to reveal an item immediately on

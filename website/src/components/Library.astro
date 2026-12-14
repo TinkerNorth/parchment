@@ -34,6 +34,27 @@ const groupLinks = groups.map((group) => ({
 }));
 const source = p.source;
 const pairedSources = kind === "samples" && !demo ? pairedSourcesFor(id, p.ref) : [];
+const labLinks = {
+    snapping: ["compare-snap-paging", "Compare Snap vs Paging"],
+    paging: ["compare-snap-paging", "Compare Snap vs Paging"],
+    "paired-parallax": ["compare-parallax", "Compare Parallax On vs Off"],
+    adaptive: ["lab-adaptive", "Try 415↔416 dp reflow & anchor lab"],
+    "masonry-photo-grids": ["compare-masonry-justified", "Compare Masonry vs Justified"],
+    "justified-photo-rows": ["compare-masonry-justified", "Compare Masonry vs Justified"],
+    adapters: ["lab-gestures-undo", "Try reorder, swipe & undo"],
+    "update-data": ["lab-gestures-undo", "Try reorder, swipe & undo"],
+    "remember-an-independently-scrolling-shelf": [
+        "lab-nested-shelves",
+        "Try nested shelves retaining scroll",
+    ],
+    "scrub-to-a-named-chapter": ["lab-chapter-scrubber", "Try chapter scrubber & ID jump"],
+    "seeking-an-item-by-id": ["lab-chapter-scrubber", "Try chapter scrubber & ID jump"],
+    "finite-edges-and-fling-friction": [
+        "android-spring-evaluation",
+        "Android edge stretch & spring evaluation",
+    ],
+};
+const labLink = kind === "guides" && id ? labLinks[id] : null;
 const others =
     kind === "guides" && id ? index.slice(index.indexOf(p) + 1, index.indexOf(p) + 2) : [];
 ---
@@ -114,9 +135,14 @@ const others =
                             alt={"Parchment " + stable + " sample menu, configuration and preview"}
                         />
                     )}
-                    <a class="inline" href={to(prefix + "guides/exploring-the-sample-app/")}>
-                        Sample walkthrough <Icon name="arrow" />
-                    </a>
+                    <div class="device-links">
+                        <a class="inline" href={to(prefix + "guides/exploring-the-sample-app/")}>
+                            Sample walkthrough <Icon name="arrow" />
+                        </a>
+                        <a class="inline" href={to(prefix + "demos/")}>
+                            Interactive motion lab <Icon name="slide" />
+                        </a>
+                    </div>
                 </div>
             )}
         </div>
@@ -535,16 +561,26 @@ const others =
             )}
             {id === "adaptive" && <Resize />}
             {p.html && <div class="prose" set:html={p.html} />}
-            {p.related && (
+            {(p.related || labLink) && (
                 <div class="related">
-                    <a href={to(prefix + "api/" + p.related[0] + "/")}>
-                        <Icon name="code" />
-                        {p.related[0]}
-                    </a>
-                    <a href={to(prefix + "samples/" + slug(p.related[1]) + "/")}>
-                        <Icon name="phone" />
-                        {p.related[1]}
-                    </a>
+                    {p.related && (
+                        <>
+                            <a href={to(prefix + "api/" + p.related[0] + "/")}>
+                                <Icon name="code" />
+                                {p.related[0]}
+                            </a>
+                            <a href={to(prefix + "samples/" + slug(p.related[1]) + "/")}>
+                                <Icon name="phone" />
+                                {p.related[1]}
+                            </a>
+                        </>
+                    )}
+                    {labLink && (
+                        <a href={to(prefix + "demos/#" + labLink[0])}>
+                            <Icon name="slide" />
+                            {labLink[1]}
+                        </a>
+                    )}
                 </div>
             )}
             {kind === "guides" && source && (

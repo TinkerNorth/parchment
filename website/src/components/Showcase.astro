@@ -8,6 +8,7 @@ import Icon from "./Icon.astro";
 import "../styles/showcase.css";
 
 const { next } = Astro.props;
+const labPrefix = next ? "next/" : "";
 const first = demos[0];
 const media = JSON.parse(readFileSync(".astro/motion.json", "utf8"));
 const movie = (id) => to("motion/" + id + ".mp4");
@@ -162,6 +163,15 @@ const number = (n) => String(n).padStart(2, "0");
                     );
                 })}
             </div>
+        </div>
+        <div class="show-lab-bar">
+            <p>
+                Compare snapping vs paging, parallax on vs off, adaptive 415↔416 dp reflow, and more
+                side by side.
+            </p>
+            <a href={to(labPrefix + "demos/")}>
+                Open interactive motion lab <Icon name="arrow" />
+            </a>
         </div>
     </div>
 </section>

@@ -140,6 +140,7 @@ test("the main routes exist on both tracks", () => {
     for (const prefix of ["", "next/"]) {
         for (const path of [
             "",
+            "demos/",
             "guides/",
             "guides/start/",
             "guides/bridge/",
@@ -1555,4 +1556,147 @@ test("every page has unique titles, clean non-code descriptions, and verified so
     }
 
     assert.equal(demoCardCount, 17, "Expected 7 stable + 10 Next static demo sample OG cards");
+});
+
+test("interactive motion lab builds cleanly on both tracks without bloating homepage assets", () => {
+    const requiredSections = [
+        "compare-snap-paging",
+        "compare-parallax",
+        "lab-scrubber",
+        "lab-adaptive",
+        "compare-masonry-justified",
+        "lab-gestures-undo",
+        "lab-nested-shelves",
+        "lab-chapter-scrubber",
+        "android-spring-evaluation",
+    ];
+    for (const [route, expectedPrefix] of [
+        ["", ""],
+        ["next/", "next/"],
+    ]) {
+        const home = pages.get(route);
+        assert.ok(home, `Missing homepage /${route}`);
+        assert.ok(
+            !home.html.includes("MotionLab"),
+            `Homepage /${route} must not load MotionLab CSS/JS bundles`,
+        );
+        assert.ok(
+            home.links.has(site.pathname + expectedPrefix + "demos/"),
+            `Homepage /${route} must link cleanly to /${expectedPrefix}demos/`,
+        );
+    }
+
+    const titles = new Set();
+    for (const route of ["demos/", "next/demos/"]) {
+        const page = pages.get(route);
+        assert.ok(page, `Missing /${route}`);
+        const title = page.html.match(/<title>([^<]+)<\/title>/)?.[1];
+        assert.ok(title, `Missing <title> on /${route}`);
+        assert.ok(!titles.has(title), `Duplicate title "${title}" on /${route}`);
+        titles.add(title);
+        const description = page.elements.find(
+            (el) => el.name === "meta" && el.attrs.name === "description",
+        )?.attrs.content;
+        assert.ok(
+            description && description.length >= 60 && !description.includes("..."),
+            `Expected complete non-ellipsis description on /${route}`,
+        );
+        assert.ok(
+            page.html.includes("MotionLab"),
+            `/${route} must load its isolated MotionLab bundle`,
+        );
+        assert.ok(
+            page.html.includes('data-overlays="off"'),
+            `/${route} must default gesture/metric overlays to off`,
+        );
+        const overlayBtn = page.elementsById.get("overlay-toggle");
+        assert.ok(
+            overlayBtn && overlayBtn.name === "button",
+            `Missing #overlay-toggle on /${route}`,
+        );
+        assert.equal(overlayBtn.attrs["aria-pressed"], "false", `Overlay default on /${route}`);
+        assert.notEqual(
+            overlayBtn.attrs.hidden,
+            undefined,
+            `#overlay-toggle must carry hidden for no-script cleanliness on /${route}`,
+        );
+        assert.ok(page.html.includes("<noscript>"), `Missing <noscript> fallback on /${route}`);
+        for (const sectionId of requiredSections) {
+            assert.ok(page.ids.has(sectionId), `Missing #${sectionId} on /${route}`);
+        }
+        for (const gifId of ["snap", "paging", "parallax", "depth", "scenes", "stretch"]) {
+            assert.ok(
+                page.links.has(site.pathname + "gifs/" + gifId + ".gif"),
+                `/${route} must link unmodified ${gifId}.gif`,
+            );
+        }
+        assert.match(page.html, /Clean Snap GIF <span>\d+\.\d+ MB<\/span>/, route);
+        assert.match(page.html, /Clean Edge Stretch GIF <span>\d+\.\d+ MB<\/span>/, route);
+        assert.doesNotMatch(
+            page.html,
+            /[a-z,.:;]<code>/i,
+            `/${route} must not drop whitespace before inline <code> elements`,
+        );
+        assert.doesNotMatch(
+            page.html,
+            /\bseekStableItem\b/,
+            `/${route} must not reference protected internal seekStableItem`,
+        );
+        assert.ok(
+            page.html.includes("<code>STRIP</code>"),
+            `/${route} must document ParallaxOptions.Presentation.STRIP`,
+        );
+        for (const token of [
+            "EdgeEffect",
+            "CollectionEdgeEffectFactory",
+            "setFlingFriction",
+            "Scroller",
+            "SpringForce",
+            "SpringAnimation",
+            "API 31+",
+            "Not shipped",
+        ]) {
+            assert.ok(
+                page.html.includes(token),
+                `/${route} missing spring evaluation detail: ${token}`,
+            );
+        }
+    }
+
+    const contextualChecks = [
+        ["guides/snapping/", "demos/#compare-snap-paging"],
+        ["guides/paired-parallax/", "demos/#compare-parallax"],
+        ["next/guides/adaptive/", "next/demos/#lab-adaptive"],
+        ["next/guides/masonry-photo-grids/", "next/demos/#compare-masonry-justified"],
+        ["next/guides/justified-photo-rows/", "next/demos/#compare-masonry-justified"],
+        [
+            "next/guides/remember-an-independently-scrolling-shelf/",
+            "next/demos/#lab-nested-shelves",
+        ],
+        ["next/guides/scrub-to-a-named-chapter/", "next/demos/#lab-chapter-scrubber"],
+        ["next/guides/finite-edges-and-fling-friction/", "next/demos/#android-spring-evaluation"],
+    ];
+    for (const [guideRoute, expectedTarget] of contextualChecks) {
+        const guidePage = pages.get(guideRoute);
+        assert.ok(guidePage, `Missing /${guideRoute}`);
+        assert.ok(
+            guidePage.links.has(site.pathname + expectedTarget),
+            `/${guideRoute} must link to /${expectedTarget}`,
+        );
+    }
+
+    const rowGestureDestinations = [
+        ["demos/", "guides/the-inherited-adapterview-surface/", "row-gestures"],
+        ["next/demos/", "next/guides/loading-an-empty-result-and-retry/", "row-gestures"],
+    ];
+    for (const [labRoute, targetRoute, fragment] of rowGestureDestinations) {
+        const labPage = pages.get(labRoute);
+        const targetPage = pages.get(targetRoute);
+        assert.ok(targetPage, `Missing target /${targetRoute}`);
+        assert.ok(targetPage.ids.has(fragment), `Target /${targetRoute} must define #${fragment}`);
+        assert.ok(
+            labPage.links.has(`${site.pathname}${targetRoute}#${fragment}`),
+            `/${labRoute} must link Row gestures guide to /${targetRoute}#${fragment}`,
+        );
+    }
 });
