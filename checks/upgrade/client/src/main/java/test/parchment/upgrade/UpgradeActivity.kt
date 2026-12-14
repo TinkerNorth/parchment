@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import mobi.parchment.widget.adapterview.ParallaxOptions
@@ -176,8 +177,12 @@ class UpgradeActivity : Activity() {
         check(itemInfo.rowIndex == 0 && itemInfo.rowSpan == 1 && itemInfo.columnSpan == 1) {
             "Unexpected CollectionItemInfo row=${itemInfo.rowIndex} span=${itemInfo.rowSpan}x${itemInfo.columnSpan}"
         }
+        val accessibility = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
         check(firstRow.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)) {
-            "Expected ACTION_ACCESSIBILITY_FOCUS to succeed on visible row"
+            "Expected ACTION_ACCESSIBILITY_FOCUS to succeed on visible row " +
+                "(enabled=${accessibility.isEnabled}, " +
+                "touchExploration=${accessibility.isTouchExplorationEnabled}, " +
+                "visibility=${firstRow.visibility}, focused=${firstRow.isAccessibilityFocused})"
         }
         check(firstRow.isAccessibilityFocused) {
             "Expected visible row to hold accessibility focus"

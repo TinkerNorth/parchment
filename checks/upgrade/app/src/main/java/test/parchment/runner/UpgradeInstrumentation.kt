@@ -35,15 +35,13 @@ class UpgradeInstrumentation : Instrumentation() {
             automation = activeAutomation
             serviceInfo = activeInfo
             originalFlags = activeInfo.flags
-            activeInfo.flags =
-                originalFlags or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-            activeAutomation.setServiceInfo(activeInfo)
-            waitForAccessibility(targetContext)
+            ensureTouchExplorationEnabled(activeAutomation, activeInfo, targetContext)
 
             val intent = Intent(targetContext, UpgradeActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val screen = startActivitySync(intent) as UpgradeActivity
             waitForIdleSync()
+            ensureTouchExplorationEnabled(activeAutomation, activeInfo, screen)
             val application =
                 checkNotNull(screen.application) { "UpgradeActivity application unavailable" }
             val tracker = RecreationTracker(screen, UpgradeActivity::class.java)
@@ -77,6 +75,21 @@ class UpgradeInstrumentation : Instrumentation() {
                 try {
                     activeInfo.flags = originalFlags
                     activeAutomation.setServiceInfo(activeInfo)
+                    if (
+                        (originalFlags and
+                            AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE) == 0
+                    ) {
+                        val manager =
+                            targetContext.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                                as AccessibilityManager
+                        val settleDeadline = SystemClock.uptimeMillis() + 1_000L
+                        while (
+                            manager.isTouchExplorationEnabled &&
+                                SystemClock.uptimeMillis() < settleDeadline
+                        ) {
+                            SystemClock.sleep(25L)
+                        }
+                    }
                 } catch (_: Throwable) {
                 }
             }
@@ -97,13 +110,37 @@ class UpgradeInstrumentation : Instrumentation() {
         }
     }
 
-    private fun waitForAccessibility(context: Context) {
+    private fun ensureTouchExplorationEnabled(
+        automation: UiAutomation,
+        info: AccessibilityServiceInfo,
+        context: Context
+    ) {
         val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-        val deadline = SystemClock.uptimeMillis() + 5_000L
-        while (!manager.isTouchExplorationEnabled && SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(10L)
+        val requiredFlags =
+            info.flags or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+        info.flags = requiredFlags
+        automation.setServiceInfo(info)
+        val deadline = SystemClock.uptimeMillis() + 10_000L
+        var nextRefresh = SystemClock.uptimeMillis() + 500L
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (manager.isEnabled && manager.isTouchExplorationEnabled) {
+                waitForIdleSync()
+                if (manager.isEnabled && manager.isTouchExplorationEnabled) {
+                    return
+                }
+            }
+            val now = SystemClock.uptimeMillis()
+            if (now >= nextRefresh) {
+                info.flags = requiredFlags
+                automation.setServiceInfo(info)
+                nextRefresh = now + 500L
+            }
+            SystemClock.sleep(25L)
         }
-        check(manager.isEnabled) { "UiAutomation failed to enable accessibility" }
+        check(manager.isEnabled && manager.isTouchExplorationEnabled) {
+            "UiAutomation failed to enable touch exploration " +
+                "(enabled=${manager.isEnabled}, touchExploration=${manager.isTouchExplorationEnabled})"
+        }
     }
 
     private abstract class Probe : Runnable {
