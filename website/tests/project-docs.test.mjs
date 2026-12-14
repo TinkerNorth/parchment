@@ -385,3 +385,77 @@ test("host support, architecture and policy docs avoid known stale claims", () =
         );
     }
 });
+
+test("CONTRIBUTING.md documents release rollback, abort, and immutable promotion boundary", () => {
+    const contributing = read("CONTRIBUTING.md");
+    const prepIndex = contributing.indexOf("## Preparing a release");
+    const securityIndex = contributing.indexOf("## Security");
+    assert.ok(prepIndex !== -1 && securityIndex > prepIndex, "Missing release preparation section");
+    const prepSection = contributing.slice(prepIndex, securityIndex);
+
+    const rollbackHeading = "### Rollback, abort, and promotion boundary";
+    const rollbackIndex = prepSection.indexOf(rollbackHeading);
+    assert.ok(rollbackIndex !== -1, `CONTRIBUTING.md must include "${rollbackHeading}"`);
+    const afterHeading = prepSection.slice(rollbackIndex + rollbackHeading.length);
+    const nextSubsection = afterHeading.search(/\n#{2,3}\s+/);
+    const rollbackSection =
+        rollbackHeading +
+        (nextSubsection === -1 ? afterHeading : afterHeading.slice(0, nextSubsection));
+    const normalizedRollback = rollbackSection.replace(/\s+/g, " ");
+    const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    assert.match(
+        rollbackSection,
+        new RegExp(`(?<![A-Za-z0-9._+-])${escapeRegExp(stable)}(?![A-Za-z0-9._+-])`),
+        `Rollback section must reference exact current published release ${stable}`,
+    );
+    assert.ok(
+        rollbackSection.includes(coreArtifact) && rollbackSection.includes(bridgeArtifact),
+        `Rollback section must name both ${coreArtifact} and ${bridgeArtifact}`,
+    );
+    assert.ok(
+        rollbackSection.includes("scripts/pending_publications.py"),
+        "Rollback section must document scripts/pending_publications.py pre-publish verification",
+    );
+    assert.ok(
+        normalizedRollback.includes('gh workflow run release.yml --ref "$tag" -f tag="$tag"'),
+        "Rollback section must document safe workflow_dispatch retry for an incomplete tag run",
+    );
+    assert.match(
+        normalizedRollback,
+        /Sigstore Rekor/i,
+        "Rollback section must mention Sigstore Rekor transparency logs",
+    );
+    assert.match(
+        normalizedRollback,
+        /never delete or force-move a pushed version tag/i,
+        "Rollback section must forbid deleting or force-moving an observed version tag",
+    );
+    assert.match(
+        normalizedRollback,
+        /Maven Central artifacts and Sigstore transparency log entries are immutable/i,
+        "Rollback section must state Maven Central and Sigstore immutability",
+    );
+    assert.ok(
+        rollbackSection.includes("CHANGELOG.md"),
+        "Rollback section must instruct documenting regressions in CHANGELOG.md",
+    );
+    assert.ok(
+        rollbackSection.includes("scripts/check_version_consistency.py"),
+        "Rollback section must document check_version_consistency.py alignment when reverting a promotion PR",
+    );
+    assert.ok(
+        rollbackSection.includes("X.Y.(Z+1)"),
+        "Rollback section must document forward patch release recovery (X.Y.(Z+1))",
+    );
+    const versionTokens =
+        rollbackSection.match(
+            /(?<![A-Za-z0-9._+-])\d+\.\d+\.\d+(?:[-+.][A-Za-z0-9._+-]+)?(?![A-Za-z0-9._+-])/g,
+        ) || [];
+    const unguardedVersions = versionTokens.filter((version) => version !== stable);
+    assert.deepEqual(
+        unguardedVersions,
+        [],
+        `Found unguarded version literals in CONTRIBUTING.md rollback section: ${unguardedVersions.join(", ")}`,
+    );
+});

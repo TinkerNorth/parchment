@@ -349,6 +349,37 @@ verify the release tag commit, refresh the sample catalog
 `python3 website/tests/consumer/check.py`, and
 `node website/tests/consumer/preview.mjs`.
 
+### Rollback, abort, and promotion boundary
+
+- **Promotion boundary.** Keep the current published Maven Central release
+  (`2.4.0`) live and default on the documentation site and in `README.md` and
+  `recyclerview/README.md` until explicit maintainer promotion approval and both
+  public coordinates (`mobi.parchment:parchment` and
+  `mobi.parchment:parchment-recyclerview`) resolve cleanly from Maven Central.
+- **Pre-publish abort and retry.** If a release run fails or is aborted before
+  publication finishes, do not bypass checks or publish partial artifacts.
+  [`scripts/pending_publications.py`](scripts/pending_publications.py) checks
+  Maven Central against the verified bundle before publishing, so
+  `gh workflow run release.yml --ref "$tag" -f tag="$tag"` safely resumes an
+  incomplete tag run and publishes only missing coordinates. Never delete or
+  force-move a pushed version tag after external systems or Sigstore Rekor
+  transparency logs observe it; if the tagged commit itself has a defect, leave
+  the tag intact (or mark any draft GitHub release accordingly) and cut the next
+  version from a fixed commit.
+- **Post-publish rollback.** Maven Central artifacts and Sigstore transparency
+  log entries are immutable and cannot be overwritten or deleted once published.
+  If a serious regression is discovered after publication, advise consumers to
+  pin back to the prior published version immediately, document the regression
+  in [`CHANGELOG.md`](CHANGELOG.md) and the GitHub release notes, keep the docs
+  site on the unaffected version (if reverting a promotion PR back to the prior
+  published version while preparing a forward patch release, keep the newest
+  dated `CHANGELOG.md` heading aligned with `README.md`,
+  `recyclerview/README.md`, and `website/versions.json` for
+  `scripts/check_version_consistency.py`, and record the regression in the
+  GitHub release notes and under `## [Unreleased]` or the incoming patch
+  heading), and ship a forward patch release (`X.Y.(Z+1)`) through the full
+  verified release pipeline.
+
 ## Security
 
 ### Adding a vulnerability allowlist entry

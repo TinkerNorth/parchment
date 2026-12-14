@@ -8,25 +8,17 @@ else
     gradlew="$script_dir/../gradlew"
 fi
 
-has_offline=0
-has_refresh=0
-for arg in "$@"; do
-    if [[ "$arg" == "--offline" ]]; then
-        has_offline=1
-    elif [[ "$arg" == "--refresh-dependencies" ]]; then
-        has_refresh=1
-    fi
-done
+if (( $# > 0 )); then
+    cmd=("$gradlew" "$@")
+else
+    cmd=("$gradlew")
+fi
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
 for attempt in 1 2 3; do
-    args=("$@")
-    if (( attempt > 1 && has_offline == 0 && has_refresh == 0 )); then
-        args=(--refresh-dependencies "${args[@]}")
-    fi
-    if "$gradlew" "${args[@]}" 2>&1 | tee "$log"; then
+    if "${cmd[@]}" 2>&1 | tee "$log"; then
         exit 0
     else
         status=("${PIPESTATUS[@]}")

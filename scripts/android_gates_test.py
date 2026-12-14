@@ -86,11 +86,13 @@ class AndroidGatesTest(unittest.TestCase):
             ["--console=plain", "--no-configuration-cache", "resolveRuntimeDependencies"],
             calls[0],
         )
-        self.assertEqual(["--refresh-dependencies", *calls[0]], calls[1])
+        self.assertEqual(calls[0], calls[1])
+        self.assertNotIn("--refresh-dependencies", calls[1])
         self.assertIn(":library:releaseJavadocJar", calls[2])
         self.assertIn(":recyclerview:releaseJavadocJar", calls[2])
         self.assertIn("spotlessCheck", calls[2])
-        self.assertEqual(["--refresh-dependencies", *calls[2]], calls[3])
+        self.assertEqual(calls[2], calls[3])
+        self.assertNotIn("--refresh-dependencies", calls[3])
         self.assertEqual(
             [
                 "check_version_consistency",
@@ -110,7 +112,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 ["--console=plain", ":library:connectedDebugAndroidTest"],
-                ["--refresh-dependencies", "--console=plain", ":library:connectedDebugAndroidTest"],
+                ["--console=plain", ":library:connectedDebugAndroidTest"],
                 ["--console=plain", "-p", "examples/compose", "connectedDebugAndroidTest"],
             ],
             calls,

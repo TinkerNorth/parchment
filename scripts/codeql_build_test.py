@@ -122,7 +122,7 @@ class CodeQLBuildTest(unittest.TestCase):
         self.assertEqual((proc.returncode, count, delays), (0, 2, ["30"]))
         self.assertIn("attempt 2 of 3", proc.stderr)
 
-    def test_retries_add_refresh_dependencies_only_on_online_retry_attempts(self):
+    def test_retries_preserve_caller_arguments_verbatim_without_injecting_refresh_dependencies(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             scripts = work / "scripts"
@@ -156,13 +156,15 @@ class CodeQLBuildTest(unittest.TestCase):
             self.assertEqual(
                 [
                     ["--no-daemon", "assembleDebug"],
-                    ["--refresh-dependencies", "--no-daemon", "assembleDebug"],
-                    ["--refresh-dependencies", "--no-daemon", "assembleDebug"],
+                    ["--no-daemon", "assembleDebug"],
+                    ["--no-daemon", "assembleDebug"],
                 ],
                 recorded,
             )
+            self.assertEqual(["30", "60"], (work / "delays").read_text().splitlines())
 
             (work / "calls").unlink()
+            (work / "delays").unlink()
             (work / "outcomes").write_text(json.dumps([(9, RATE_LIMIT), (0, "ok")]))
             offline_proc = subprocess.run(
                 ["bash", str(scripts / "gradle-with-maven-retry.sh"), "--offline", "assembleDebug"],
@@ -180,6 +182,79 @@ class CodeQLBuildTest(unittest.TestCase):
                 ],
                 offline_recorded,
             )
+            self.assertEqual(["30"], (work / "delays").read_text().splitlines())
+
+            (work / "calls").unlink()
+            (work / "delays").unlink()
+            (work / "outcomes").write_text(json.dumps([(9, RATE_LIMIT), (0, "ok")]))
+            refresh_proc = subprocess.run(
+                [
+                    "bash",
+                    str(scripts / "gradle-with-maven-retry.sh"),
+                    "--refresh-dependencies",
+                    "--no-daemon",
+                    "assembleDebug",
+                ],
+                cwd=work,
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(0, refresh_proc.returncode, refresh_proc.stderr)
+            refresh_recorded = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
+            self.assertEqual(
+                [
+                    ["--refresh-dependencies", "--no-daemon", "assembleDebug"],
+                    ["--refresh-dependencies", "--no-daemon", "assembleDebug"],
+                ],
+                refresh_recorded,
+            )
+            self.assertEqual(["30"], (work / "delays").read_text().splitlines())
+
+    def test_retries_preserve_zero_whitespace_and_empty_arguments_across_shells(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            scripts = work / "scripts"
+            scripts.mkdir()
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            gradle = work / "gradlew"
+            gradle.write_text(
+                "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
+                "calls = Path('calls')\n"
+                "index = len(calls.read_text().splitlines()) if calls.exists() else 0\n"
+                "with calls.open('a') as log: print(json.dumps(sys.argv[1:]), file=log)\n"
+                "code, message = json.loads(Path('outcomes').read_text())[index]\n"
+                "print(message, file=sys.stderr)\nsys.exit(code)\n"
+            )
+            gradle.chmod(0o755)
+            sleep = work / "sleep"
+            sleep.write_text('#!/bin/sh\necho "$1" >> delays\n')
+            sleep.chmod(0o755)
+            env = {**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"]}
+
+            for shell in ("bash", "/bin/bash"):
+                for argv in (
+                    [],
+                    ["-Pmsg=hello world", "assembleDebug"],
+                    [""],
+                    ["-Pmsg=hello world", ""],
+                ):
+                    with self.subTest(shell=shell, argv=argv):
+                        for path in (work / "calls", work / "delays"):
+                            if path.exists():
+                                path.unlink()
+                        (work / "outcomes").write_text(json.dumps([(9, RATE_LIMIT), (0, "ok")]))
+                        proc = subprocess.run(
+                            [shell, str(scripts / "gradle-with-maven-retry.sh"), *argv],
+                            cwd=work,
+                            text=True,
+                            capture_output=True,
+                            env=env,
+                        )
+                        self.assertEqual(0, proc.returncode, proc.stderr)
+                        recorded = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
+                        self.assertEqual([argv, argv], recorded)
+                        self.assertEqual(["30"], (work / "delays").read_text().splitlines())
 
     def test_retry_script_uses_repo_gradlew_when_invoked_from_external_cwd(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -215,9 +290,13 @@ class CodeQLBuildTest(unittest.TestCase):
             )
             self.assertEqual(0, proc.returncode, proc.stderr)
             recorded = [json.loads(line) for line in calls.read_text().splitlines()]
-            self.assertEqual(2, len(recorded))
-            self.assertEqual(str(external.resolve()), recorded[0][0])
-            self.assertEqual(["--no-daemon", "-p", str(external), "assembleDebug"], recorded[0][1])
+            self.assertEqual(
+                [
+                    [str(external.resolve()), ["--no-daemon", "-p", str(external), "assembleDebug"]],
+                    [str(external.resolve()), ["--no-daemon", "-p", str(external), "assembleDebug"]],
+                ],
+                recorded,
+            )
 
     def test_retry_script_prefers_cwd_gradlew_when_present(self):
         with tempfile.TemporaryDirectory() as temp:
