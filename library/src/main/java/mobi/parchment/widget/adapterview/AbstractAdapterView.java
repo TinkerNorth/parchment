@@ -46,8 +46,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 OnClickListener,
                 OnSelectedListener,
                 AdapterViewHandler,
-                AnimationFrameScheduler,
-                ViewportObservers.Source {
+                AnimationFrameScheduler {
 
     /** A drawable finite content origin is unavailable. Valid pixel offsets can be negative. */
     public static final long UNKNOWN_SCROLL_OFFSET = Long.MIN_VALUE;
@@ -621,8 +620,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 final AbstractAdapterView<?, ?> view, final ScrollState state) {}
     }
 
-    /** A snapshot of the committed padded viewport, visible endpoints and motion. */
-    @Override
+    /**
+     * A snapshot of the committed padded viewport, visible endpoints and motion.
+     *
+     * @return immutable viewport snapshot, or {@link ViewportState#EMPTY} when unavailable
+     */
     public ViewportState getViewportState() {
         if (mPassive || !isAttachedToWindow() || !isLaidOut() || isLayoutRequested())
             return ViewportState.EMPTY;
@@ -667,8 +669,23 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (listener == null) return;
-        if (mViewportObservers == null) mViewportObservers = new ViewportObservers(this);
+        if (mViewportObservers == null) {
+            mViewportObservers = new ViewportObservers(new NativeViewport(this));
+        }
         mViewportObservers.add(this, listener);
+    }
+
+    private static final class NativeViewport implements ViewportObservers.Source {
+        private final AbstractAdapterView<?, ?> mHost;
+
+        NativeViewport(final AbstractAdapterView<?, ?> host) {
+            mHost = host;
+        }
+
+        @Override
+        public ViewportState getViewportState() {
+            return mHost.getViewportState();
+        }
     }
 
     /**

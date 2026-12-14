@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/grid"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:parchment_numberOfViewsPerCell="2"
+    app:parchment_orientation="vertical" />

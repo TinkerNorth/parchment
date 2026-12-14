@@ -29,9 +29,13 @@ public final class CheckedItemsState extends View.BaseSavedState {
         mIds = CheckedIds.readFrom(parcel);
     }
 
-    static CheckedItemsState readLegacy(final Parcel parcel, final ClassLoader loader) {
+    static CheckedItemsState readLegacy(
+            final Parcel parcel, final ClassLoader loader, final int sdkInt) {
         final ClassLoader resolved = resolveLoader(loader);
         final Parcelable layout = readLegacySuperState(parcel, resolved);
+        if (sdkInt >= Build.VERSION_CODES.M) {
+            parcel.readString();
+        }
         return new CheckedItemsState(layout, parcel);
     }
 
@@ -74,7 +78,7 @@ public final class CheckedItemsState extends View.BaseSavedState {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 return new CheckedItemsState(parcel, resolved);
             }
-            return readLegacy(parcel, resolved);
+            return readLegacy(parcel, resolved, Build.VERSION.SDK_INT);
         }
 
         @Override

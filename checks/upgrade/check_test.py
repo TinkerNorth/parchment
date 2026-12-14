@@ -1,0 +1,879 @@
+"""Check the upgrade gate independently of Gradle, network and device availability."""
+
+import argparse
+import gc
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import warnings
+from zipfile import ZipFile
+
+HERE = str(Path(__file__).resolve().parent)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import check
+import device
+
+
+class InputTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        folder = Path(scratch.name)
+        files = {}
+        for name in ("parchment", "parchment-recyclerview", "core", "bridge"):
+            files[name] = folder / f"{name}.aar"
+            files[name].write_text(name, encoding="utf-8")
+        hashes = {key: check.digest(path) for key, path in files.items()}
+        self.library = ("trial", {key: hashes[key] for key in check.PUBLISHED}, folder)
+        self.clients = {key: hashes[key] for key in ("core", "bridge")}
+        records = []
+        client_only_records = []
+        for variant in ("DebugCompile", "ReleaseCompile", "DebugRuntime", "ReleaseRuntime"):
+            for surface in ("core", "bridge"):
+                key = f"{surface}{variant}Classpath"
+                records.append(f"{key}\tfrozen\t{surface}\t{files[surface]}")
+                row = f"{key}\tparchment\ttrial\t{files['parchment']}"
+                records.append(row)
+                client_only_records.append(row)
+            bridge = files["parchment-recyclerview"]
+            bridge_row = f"{key}\tparchment-recyclerview\ttrial\t{bridge}"
+            records.append(bridge_row)
+            client_only_records.append(bridge_row)
+        self.records = "\n".join(records)
+        self.client_only_records = "\n".join(client_only_records)
+
+    def test_complete_graph(self):
+        check.verify_inputs(self.records, self.library, self.clients)
+
+    def test_complete_graph_without_frozen_clients(self):
+        check.verify_inputs(self.client_only_records, self.library, clients=None)
+
+    def test_duplicate_row_rejected(self):
+        first_line = self.records.splitlines()[0]
+        with self.assertRaisesRegex(ValueError, "Unexpected artifact"):
+            check.verify_inputs(self.records + "\n" + first_line, self.library, self.clients)
+
+    def test_missing_compile_dependency(self):
+        with self.assertRaisesRegex(ValueError, "Missing inputs"):
+            check.verify_inputs(self.records.split("\n", 1)[1], self.library, self.clients)
+
+    def test_wrong_version(self):
+        records = self.records.replace("\ttrial\t", "\t2.4.0\t", 1)
+        with self.assertRaisesRegex(ValueError, "Unexpected artifact"):
+            check.verify_inputs(records, self.library, self.clients)
+
+    def test_changed_frozen_client(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected artifact"):
+            check.verify_inputs(self.records, self.library, dict(self.clients, core="stale"))
+
+    def test_bridge_on_core_classpath(self):
+        record = self.records.splitlines()[-1].replace("bridgeRelease", "coreRelease")
+        with self.assertRaisesRegex(ValueError, "Unexpected artifact"):
+            check.verify_inputs(self.records + "\n" + record, self.library, self.clients)
+
+
+class CompileAndRunTest(unittest.TestCase):
+    @staticmethod
+    def _write_aar(path, class_names):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        jar_bytes = io.BytesIO()
+        with ZipFile(jar_bytes, "w") as jar:
+            for name in class_names:
+                jar.writestr(f"test/parchment/upgrade/{name}.class", b"\xca\xfe\xba\xbe")
+        with ZipFile(path, "w") as aar:
+            aar.writestr("classes.jar", jar_bytes.getvalue())
+
+    def test_compile_clients_accepts_complete_class_set(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            build = Path(scratch) / "build"
+            for surface, classes in check.CLIENT_CLASSES.items():
+                self._write_aar(
+                    build / f"outputs/aar/client-{surface}-release.aar",
+                    classes,
+                )
+            with patch("check.project", return_value=build):
+                clients = check.compile_clients(
+                    Path(scratch), ("2.4.0", check.PUBLISHED, None), True
+                )
+            self.assertEqual(set(clients), set(check.SURFACES))
+
+    def test_compile_clients_rejects_missing_class(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            build = Path(scratch) / "build"
+            self._write_aar(
+                build / "outputs/aar/client-core-release.aar",
+                ("Rows", "UpgradeActivity"),
+            )
+            self._write_aar(
+                build / "outputs/aar/client-bridge-release.aar",
+                ("Rows", "UpgradeActivity", "GalleryKt"),
+            )
+            with patch("check.project", return_value=build):
+                with self.assertRaises(KeyError):
+                    check.compile_clients(Path(scratch), ("2.4.0", check.PUBLISHED, None), True)
+
+    def _prepare_app_build(
+        self, root, *, xml_attrs=None, suite_counts=None, mapping_text="a -> b\n"
+    ):
+        xml_attrs = xml_attrs or {"skipped": "0", "errors": "0", "failures": "0"}
+        suite_counts = suite_counts or dict(check.EXPECTED_HOST_SUITES)
+        build = root / "build"
+        clients = {}
+        for surface in check.SURFACES:
+            client_aar = root / f"{surface}.aar"
+            client_aar.write_bytes(surface.encode("utf-8"))
+            clients[surface] = client_aar
+            task = f"test{surface.capitalize()}DebugUnitTest"
+            for suite_name, testcase_count in suite_counts.items():
+                xml_path = (
+                    build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
+                )
+                xml_path.parent.mkdir(parents=True, exist_ok=True)
+                cases = "".join(f'<testcase name="t{i}"/>' for i in range(testcase_count))
+                xml = (
+                    f'<testsuite tests="{testcase_count}" '
+                    f'skipped="{xml_attrs["skipped"]}" '
+                    f'errors="{xml_attrs["errors"]}" '
+                    f'failures="{xml_attrs["failures"]}">{cases}</testsuite>'
+                )
+                xml_path.write_text(xml, encoding="utf-8")
+            for variant in check.TYPES:
+                apk = build / "outputs/apk" / surface / variant.lower() / f"app-{surface}-{variant.lower()}.apk"
+                apk.parent.mkdir(parents=True, exist_ok=True)
+                apk.write_bytes(f"{surface}-{variant}".encode("utf-8"))
+                if variant == "Release":
+                    mapping = build / "outputs/mapping" / f"{surface}{variant}" / "mapping.txt"
+                    mapping.parent.mkdir(parents=True, exist_ok=True)
+                    mapping.write_text(mapping_text, encoding="utf-8")
+        return build, clients
+
+    def test_run_apps_rejects_empty_mapping(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            build, clients = self._prepare_app_build(root, mapping_text="")
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            with patch("check.project", return_value=build):
+                with self.assertRaisesRegex(ValueError, "Missing R8 mapping"):
+                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+
+    def test_run_apps_rejects_failed_xml_test_case(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            build, clients = self._prepare_app_build(
+                root, xml_attrs={"skipped": "0", "errors": "0", "failures": "1"}
+            )
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            with patch("check.project", return_value=build):
+                with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
+                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+
+    def test_run_apps_rejects_incomplete_testcase_count(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            counts = dict(check.EXPECTED_HOST_SUITES)
+            counts["UpgradeTest"] -= 1
+            build, clients = self._prepare_app_build(root, suite_counts=counts)
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            with patch("check.project", return_value=build):
+                with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
+                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+
+    def test_run_apps_rejects_incomplete_recreation_tracker_suite(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            counts = dict(check.EXPECTED_HOST_SUITES)
+            counts["RecreationTrackerTest"] -= 1
+            build, clients = self._prepare_app_build(root, suite_counts=counts)
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            with patch("check.project", return_value=build):
+                with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
+                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+
+    def test_run_apps_rejects_skipped_xml_test_case(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            build, clients = self._prepare_app_build(
+                root, xml_attrs={"skipped": "1", "errors": "0", "failures": "0"}
+            )
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            with patch("check.project", return_value=build):
+                with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
+                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+
+
+class MavenRetryTest(unittest.TestCase):
+    CENTRAL_429 = (
+        "* What went wrong:\n"
+        "Could not resolve all files for configuration ':client:coreReleaseCompileClasspath'.\n"
+        "> Could not GET 'https://repo.maven.apache.org/maven2/mobi/parchment/parchment/2.4.0/parchment-2.4.0.pom'. "
+        "Received status code 429 from server: Too Many Requests\n"
+        "* Try:\n"
+        "> Run with --stacktrace option.\n"
+    )
+
+    def test_detects_single_maven_central_429(self):
+        self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_429))
+
+    def test_ignores_non_central_or_multiple_failures(self):
+        other_host = self.CENTRAL_429.replace("repo.maven.apache.org/maven2/", "dl.google.com/dl/android/maven2/")
+        self.assertFalse(check.is_maven_central_rate_limit(other_host))
+        self.assertFalse(check.is_maven_central_rate_limit(self.CENTRAL_429 + "\n" + self.CENTRAL_429))
+        self.assertFalse(check.is_maven_central_rate_limit("* What went wrong:\nCompilation failed\n* Try:\n"))
+
+    @patch("check.time.sleep")
+    @patch("check._run_gradle_once")
+    def test_retries_central_429_until_success(self, run_once, sleep):
+        run_once.side_effect = [(1, self.CENTRAL_429), (0, "BUILD SUCCESSFUL\n")]
+        check.gradle(Path("."), False, ":client:assembleRelease")
+        self.assertEqual(run_once.call_count, 2)
+        sleep.assert_called_once_with(30)
+
+    @patch("check.time.sleep")
+    @patch("check._run_gradle_once")
+    def test_stops_after_max_attempts_on_repeated_429(self, run_once, sleep):
+        run_once.side_effect = [(1, self.CENTRAL_429)] * 3
+        with self.assertRaises(subprocess.CalledProcessError):
+            check.gradle(Path("."), False, ":client:assembleRelease")
+        self.assertEqual(run_once.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [30, 60])
+
+    @patch("check.time.sleep")
+    @patch("check._run_gradle_once")
+    def test_does_not_retry_offline_or_compile_error(self, run_once, sleep):
+        run_once.return_value = (1, "* What went wrong:\nCompilation failed\n* Try:\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            check.gradle(Path("."), False, ":client:assembleRelease")
+        self.assertEqual(run_once.call_count, 1)
+        sleep.assert_not_called()
+
+        run_once.reset_mock()
+        run_once.return_value = (1, self.CENTRAL_429)
+        with self.assertRaises(subprocess.CalledProcessError):
+            check.gradle(Path("."), True, ":client:assembleRelease")
+        self.assertEqual(run_once.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_run_gradle_once_closes_stdout_pipe_cleanly(self):
+        captured = io.StringIO()
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always", ResourceWarning)
+            with patch("check.sys.stdout", captured):
+                code, output = check._run_gradle_once([sys.executable, "-c", "print('ok')"], Path("."))
+            gc.collect()
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "ok\n")
+        self.assertEqual(captured.getvalue(), "ok\n")
+        self.assertEqual(recorded, [])
+
+
+class DeviceTest(unittest.TestCase):
+    def test_success_marker_and_completion_required(self):
+        marker = "INSTRUMENTATION_RESULT: upgrade=passed"
+        ok = "INSTRUMENTATION_CODE: -1"
+        self.assertTrue(device.passed(marker + "\n" + ok))
+        self.assertFalse(device.passed(marker))
+        self.assertFalse(device.passed(ok))
+        self.assertFalse(device.passed(marker + "\nINSTRUMENTATION_CODE: 0"))
+        self.assertFalse(device.passed(marker + "\n" + ok + "\nINSTRUMENTATION_FAILED"))
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_never_replaces_an_existing_package(self, run, which):
+        run.return_value.stdout = "package:test.parchment.runner.core"
+        with self.assertRaisesRegex(RuntimeError, "already installed"):
+            device.verify("emulator-5554", Path("core.apk"), "core")
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][:3], ["adb", "-s", "emulator-5554"])
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_rejects_non_numeric_sdk(self, run, which):
+        replies = ["", "unknown"]
+        run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
+        with self.assertRaisesRegex(RuntimeError, "Could not determine Android SDK"):
+            device.verify("emulator-5554", Path("core.apk"), "core", 35)
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_rejects_api_mismatch(self, run, which):
+        replies = ["", "34"]
+        run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
+        with self.assertRaisesRegex(RuntimeError, "Expected API 35 on emulator-5554, got 34"):
+            device.verify("emulator-5554", Path("core.apk"), "core", 35)
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_rejects_install_failure(self, run, which):
+        replies = ["", "35", "Failure [INSTALL_FAILED_OLDER_SDK]"]
+        run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
+        with self.assertRaisesRegex(RuntimeError, "Install failed"):
+            device.verify("emulator-5554", Path("core.apk"), "core", 35)
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_verify_clears_logcat_before_instrument_and_skips_dump_on_pass(self, run, which):
+        replies = [
+            "",
+            "21",
+            "Success",
+            "",
+            "INSTRUMENTATION_RESULT: upgrade=passed\nINSTRUMENTATION_CODE: -1",
+            "Success",
+        ]
+        run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
+        with patch("sys.stdout", io.StringIO()):
+            api = device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertEqual(api, 21)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(
+            commands,
+            [
+                ["adb", "-s", "emulator-5554", "shell", "pm", "list", "packages", "test.parchment.runner.core"],
+                ["adb", "-s", "emulator-5554", "shell", "getprop", "ro.build.version.sdk"],
+                ["adb", "-s", "emulator-5554", "install", "--no-streaming", Path("core.apk")],
+                ["adb", "-s", "emulator-5554", "logcat", "-c"],
+                [
+                    "adb",
+                    "-s",
+                    "emulator-5554",
+                    "shell",
+                    "am",
+                    "instrument",
+                    "-w",
+                    "test.parchment.runner.core/test.parchment.runner.UpgradeInstrumentation",
+                ],
+                ["adb", "-s", "emulator-5554", "uninstall", "test.parchment.runner.core"],
+            ],
+        )
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_uninstalls_after_failed_probe_and_captures_crash_logcat(self, run, which):
+        crash_log = "\n".join(
+            [
+                "12-14 03:50:58.100  1000  1001 D NoiseTag: unrelated chatter",
+                "12-14 03:50:58.200  1234  1256 F libc    : Fatal signal 11 (SIGSEGV), code 1, fault addr 0x0",
+                "12-14 03:50:58.210   500   500 F DEBUG   : *** *** *** *** *** *** *** ***",
+                "12-14 03:50:58.220   500   500 F DEBUG   : backtrace:",
+                "12-14 03:50:58.230   500   500 F DEBUG   :     #00 pc 00001234 /system/lib/libandroid_runtime.so",
+                "12-14 03:50:58.240   700   701 W ActivityManager: Error in test.parchment.runner.core",
+            ]
+        )
+        replies = [
+            "",
+            "21",
+            "Success",
+            "",
+            "INSTRUMENTATION_RESULT: shortMsg=Native crash\nINSTRUMENTATION_CODE: 0",
+            crash_log,
+            "Success",
+        ]
+        run.side_effect = [device.subprocess.CompletedProcess([], 0, line) for line in replies]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        message = str(ctx.exception)
+        self.assertIn("Probe failed on emulator-5554, API 21", message)
+        self.assertIn("--- device logcat ---", message)
+        self.assertIn("Fatal signal 11 (SIGSEGV)", message)
+        self.assertIn("libandroid_runtime.so", message)
+        self.assertNotIn("unrelated chatter", message)
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_failed_probe_falls_back_to_tail_and_handles_logcat_errors(self, run, which):
+        generic_log = "\n".join(f"12-14 03:50:58.{i:03d}  100  100 I AppTag : line-{i}" for i in range(80))
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "23"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            subprocess.TimeoutExpired(["adb", "logcat", "-c"], 15),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 0, generic_log),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 23)
+        message = str(ctx.exception)
+        self.assertIn("--- device logcat ---", message)
+        self.assertIn("line-79", message)
+        self.assertNotIn("line-0\n", message)
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "23"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 1, "clear unsupported"),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            subprocess.TimeoutExpired(["adb", "logcat", "-d"], 15),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 23)
+        self.assertIn("<logcat unavailable:", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "23"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 1, "logd unreachable"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 23)
+        self.assertIn("<logcat exited 1: logd unreachable>", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    def test_extract_crash_logcat_caps_matching_lines(self):
+        lines = [f"12-14 03:50:58.000   500   500 F DEBUG   : frame #{i}" for i in range(200)]
+        extracted = device._extract_crash_logcat("\n".join(lines), max_lines=120)
+        out_lines = extracted.splitlines()
+        self.assertEqual(len(out_lines), 120)
+        self.assertIn("frame #80", out_lines[0])
+        self.assertIn("frame #199", out_lines[-1])
+        self.assertEqual(device._extract_crash_logcat("   \n\n"), "")
+
+    def test_extract_crash_logcat_matches_all_signals_fatal_tags_and_markers(self):
+        samples = [
+            "12-14 03:50:58.100  1234  1256 E AndroidRuntime: FATAL EXCEPTION: main",
+            "12-14 03:50:58.101  1234  1256 F libc    : Fatal signal 6 (SIGABRT)",
+            "12-14 03:50:58.102  1234  1256 F libc    : Fatal signal 7 (SIGBUS)",
+            "12-14 03:50:58.103  1234  1256 F libc    : Fatal signal 8 (SIGFPE)",
+            "12-14 03:50:58.104  1234  1256 F libc    : Fatal signal 4 (SIGILL)",
+            "12-14 03:50:58.105  1234  1256 I App     : art/runtime/runtime.cc:500 abort",
+            "12-14 03:50:58.106  1234  1256 I App     : FORTIFY: pthread_mutex_lock called on destroyed mutex",
+            "12-14 03:50:58.107  1234  1256 I App     : JNI DETECTED ERROR IN APPLICATION",
+            "12-14 03:50:58.108  1234  1256 I App     : Runtime aborting...",
+            "12-14 03:50:58.109  1234  1256 I App     : java.lang.IllegalStateException: Check failed.",
+            "12-14 03:50:58.110  1234  1256 I App     : ANR in test.app",
+            "12-14 03:50:58.111   180   180 I DEBUG   : *** *** *** *** *** *** *** ***",
+            "12-14 03:50:58.112  4321  4321 F t.runner.bridge: runtime.cc:669] Check failed: x != nullptr",
+            "F/t.runner.bridge( 4321): abrupt fatal line",
+            "12-14 03:50:58.113  1234  1256 I ActivityManager: Process test.parchment.runner.bridge (pid 4321) has died",
+            "12-14 03:50:58.114  1234  1256 W art     : Verification failed for class Foo",
+            "12-14 03:50:58.115  1234  1256 E dex2oat : Compilation error",
+            "12-14 03:50:58.116   500   500 I debuggerd64: dumping tombstone",
+            "12-14 03:50:58.117   500   500 I crash_dump32: obtaining output fd",
+        ]
+        noise = [
+            "12-14 03:50:58.001  1234  1240 I art     : Background sticky concurrent mark sweep GC freed 12KB",
+            "12-14 03:50:58.002   700   701 I ActivityManager: Start proc 4321:com.example.other",
+            "12-14 03:50:58.003   700   701 I ActivityManager: Displayed com.example.other/.Main: +120ms",
+            "12-14 03:50:58.004  1234  1240 I libc    : routine info message",
+            "12-14 03:50:58.005  1234  1240 I dex2oat : dex2oat took 42ms",
+            "12-14 03:50:58.006  1234  1240 I AppTag  : score F is not a fatal priority",
+        ]
+        extracted = device._extract_crash_logcat("\n".join(noise + samples)).splitlines()
+        self.assertEqual(extracted, samples)
+
+    def test_routine_art_and_activity_manager_info_do_not_suppress_tail_fallback(self):
+        lines = [
+            "12-14 03:50:58.000  1234  1240 I art     : Background sticky concurrent mark sweep GC",
+            "12-14 03:50:58.001   700   701 I ActivityManager: Start proc 1234:com.android.systemui",
+        ] + [f"12-14 03:50:58.{i:03d}  100  100 I AppTag  : tail-{i}" for i in range(80)]
+        extracted = device._extract_crash_logcat("\n".join(lines), fallback_lines=60).splitlines()
+        self.assertEqual(len(extracted), 60)
+        self.assertIn("tail-20", extracted[0])
+        self.assertIn("tail-79", extracted[-1])
+        self.assertFalse(any("Background sticky" in line for line in extracted))
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_instrument_subprocess_errors_preserve_cause_and_handle_empty_or_failing_logcat(
+        self, run, which
+    ):
+        instrument_error = subprocess.CalledProcessError(1, ["adb", "shell", "am", "instrument"])
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            instrument_error,
+            subprocess.TimeoutExpired(["adb", "logcat", "-d"], 15),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertIs(ctx.exception.__cause__, instrument_error)
+        self.assertIn("<logcat unavailable:", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 1, ""),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertIn("--- device logcat ---\n<logcat exited 1>", str(ctx.exception))
+        self.assertNotIn("<logcat exited 1:", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+        run.reset_mock()
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "INSTRUMENTATION_CODE: 0"),
+            device.subprocess.CompletedProcess([], 0, "   \n"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        self.assertNotIn("--- device logcat ---", str(ctx.exception))
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_instrument_timeout_captures_logcat_and_uninstalls(self, run, which):
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, "21"),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+            device.subprocess.CompletedProcess([], 0, ""),
+            subprocess.TimeoutExpired(["adb", "shell", "am", "instrument"], 120),
+            device.subprocess.CompletedProcess(
+                [], 0, "12-14 03:50:58.000  1234  1256 F libc    : Fatal signal 11 (SIGSEGV)"
+            ),
+            device.subprocess.CompletedProcess([], 0, "Success"),
+        ]
+        with self.assertRaises(RuntimeError) as ctx:
+            device.verify("emulator-5554", Path("core.apk"), "core", 21)
+        message = str(ctx.exception)
+        self.assertIn("Probe failed on emulator-5554, API 21", message)
+        self.assertIn("Fatal signal 11 (SIGSEGV)", message)
+        self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
+
+    @patch("device.prepare_device")
+    @patch("device.verify")
+    def test_check_bundle_verifies_all_twelve_apks(self, verify, prepare_device):
+        with tempfile.TemporaryDirectory() as scratch:
+            bundle = Path(scratch)
+            results = {}
+            for phase in ("control", "binary", "source"):
+                results[phase] = {}
+                for surface in ("core", "bridge"):
+                    for variant in ("Debug", "Release"):
+                        key = surface + variant
+                        apk = bundle / f"{phase}-{key}.apk"
+                        apk.write_bytes(f"{phase}-{key}".encode("utf-8"))
+                        results[phase][key] = {"sha256": check.digest(apk)}
+            (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
+            device.check_bundle(bundle, "emulator-5554", 35)
+            prepare_device.assert_called_once_with("emulator-5554", 35)
+            self.assertEqual(verify.call_count, 12)
+
+    @patch("device.prepare_device")
+    @patch("device.verify")
+    def test_check_bundle_rejects_digest_mismatch(self, verify, prepare_device):
+        with tempfile.TemporaryDirectory() as scratch:
+            bundle = Path(scratch)
+            results = {}
+            for phase in ("control", "binary", "source"):
+                results[phase] = {}
+                for surface in ("core", "bridge"):
+                    for variant in ("Debug", "Release"):
+                        key = surface + variant
+                        apk = bundle / f"{phase}-{key}.apk"
+                        apk.write_bytes(f"{phase}-{key}".encode("utf-8"))
+                        results[phase][key] = {"sha256": check.digest(apk)}
+            (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
+            (bundle / "binary-bridgeRelease.apk").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "Unexpected digest"):
+                device.check_bundle(bundle, "emulator-5554", 35)
+            prepare_device.assert_called_once_with("emulator-5554", 35)
+            self.assertEqual(verify.call_count, 7)
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_prepare_device_uses_keycode_menu_below_api_26_and_dismiss_keyguard_from_api_26(
+        self, run, which
+    ):
+        for sdk in (21, 23):
+            run.reset_mock()
+            run.return_value = device.subprocess.CompletedProcess([], 0, "")
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_device("emulator-5554", sdk)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(
+                commands,
+                [
+                    ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
+                    ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_MENU"],
+                    ["adb", "-s", "emulator-5554", "shell", "svc", "power", "stayon", "true"],
+                ],
+            )
+        for sdk in (26, 35, 37):
+            run.reset_mock()
+            run.return_value = device.subprocess.CompletedProcess([], 0, "")
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_device("emulator-5554", sdk)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(
+                commands,
+                [
+                    ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
+                    ["adb", "-s", "emulator-5554", "shell", "wm", "dismiss-keyguard"],
+                    ["adb", "-s", "emulator-5554", "shell", "svc", "power", "stayon", "true"],
+                ],
+            )
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_prepare_device_ignores_non_zero_exit_and_logs(self, run, which):
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 1, "stayon unsupported"),
+        ]
+        captured = io.StringIO()
+        with patch("sys.stdout", captured):
+            device.prepare_device("emulator-5554", 23)
+        self.assertIn("Ignored non-zero exit (1)", captured.getvalue())
+        self.assertIn("stayon unsupported", captured.getvalue())
+
+    def test_parse_megabytes_handles_all_units_and_invalid_values(self):
+        self.assertEqual(device._parse_megabytes("4096"), 4096)
+        self.assertEqual(device._parse_megabytes("4096M"), 4096)
+        self.assertEqual(device._parse_megabytes("512m"), 512)
+        self.assertEqual(device._parse_megabytes("512MB"), 512)
+        self.assertEqual(device._parse_megabytes("2G"), 2048)
+        self.assertEqual(device._parse_megabytes("2GB"), 2048)
+        self.assertEqual(device._parse_megabytes("2097152K"), 2048)
+        self.assertEqual(device._parse_megabytes("512KB"), 0)
+        self.assertEqual(device._parse_megabytes("4096B"), 0)
+        self.assertEqual(device._parse_megabytes("4194304b"), 4)
+        self.assertIsNone(device._parse_megabytes(""))
+        self.assertIsNone(device._parse_megabytes("invalid"))
+        self.assertIsNone(device._parse_megabytes("-512M"))
+        self.assertIsNone(device._parse_megabytes("512T"))
+
+    def test_resolve_avd_base_precedence_and_explicit_paths(self):
+        with patch.dict(
+            os.environ,
+            {
+                "ANDROID_AVD_HOME": "/custom/avds",
+                "ANDROID_EMULATOR_HOME": "/emu/home",
+                "ANDROID_USER_HOME": "/user/home",
+                "ANDROID_SDK_HOME": "/sdk/home",
+            },
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/custom/avds/test"))
+            self.assertEqual(device.resolve_avd_base("/explicit/path/test"), Path("/explicit/path/test"))
+        with patch.dict(
+            os.environ,
+            {
+                "ANDROID_AVD_HOME": "  ",
+                "ANDROID_EMULATOR_HOME": "/emu/home",
+                "ANDROID_USER_HOME": "/user/home",
+                "ANDROID_SDK_HOME": "/sdk/home",
+            },
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/emu/home/avd/test"))
+        with patch.dict(
+            os.environ,
+            {
+                "ANDROID_USER_HOME": "/user/home",
+                "ANDROID_SDK_HOME": "/sdk/home",
+            },
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/user/home/avd/test"))
+        with patch.dict(
+            os.environ,
+            {"ANDROID_AVD_HOME": "  ", "ANDROID_SDK_HOME": "/sdk/home"},
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/sdk/home/.android/avd/test"))
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(device.resolve_avd_base("test"), Path.home() / ".android" / "avd" / "test")
+        for blank in ("", "   "):
+            with self.assertRaises(ValueError):
+                device.resolve_avd_base(blank)
+
+    def test_prepare_avd_repairs_broken_target_and_enforces_ram_and_heap_floors(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(
+                f"avd.ini.encoding = UTF-8\npath = {avd_dir}\ntarget = android-0\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                "# emulator config\n"
+                "abi.type = x86_64\n"
+                "hw.ramSize = 2G\n"
+                "hw.ramSize = 1536M\n"
+                "vm.heapSize = 32M\n"
+                "target = android-0\n"
+                "hw.lcd.width = 1080\n"
+                "image.sysdir.1 = system-images/android-37.0/google_apis/x86_64/\n",
+                encoding="utf-8",
+            )
+            captured = io.StringIO()
+            with patch.dict(os.environ, {"ANDROID_AVD_HOME": str(avd_home)}, clear=False):
+                with patch("sys.stdout", captured):
+                    device.main(
+                        [
+                            "--prepare-avd",
+                            "test",
+                            "--image",
+                            "37.0",
+                            "--min-ram-mb",
+                            "4096",
+                            "--min-heap-mb",
+                            "576",
+                        ]
+                    )
+            ini_text = ini_path.read_text(encoding="utf-8")
+            config_lines = config_path.read_text(encoding="utf-8").splitlines()
+            self.assertIn("target=android-37.0\n", ini_text)
+            self.assertNotIn("android-0", ini_text)
+            self.assertEqual(device._ini_values(config_lines, "hw.ramSize"), ["4096"])
+            self.assertEqual(device._ini_values(config_lines, "vm.heapSize"), ["576"])
+            self.assertEqual(device._ini_values(config_lines, "target"), ["android-37.0"])
+            self.assertIn("hw.lcd.width=1080", captured.getvalue())
+            self.assertIn("Prepared AVD", captured.getvalue())
+
+    def test_prepare_avd_preserves_valid_short_target_deduplicates_and_does_not_insert_config_target(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(
+                f"path={avd_dir}\ntarget = android-37\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                "hw.ramSize = 2G\n"
+                "hw.ramSize = 8G\n"
+                "vm.heapSize = 256M\n"
+                "vm.heapSize = 1024M\n",
+                encoding="utf-8",
+            )
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_avd(avd_base, "37.0", min_ram_mb=4096, min_heap_mb=576)
+            # Valid android-37 preserved verbatim for 37.0 image.
+            self.assertEqual(
+                ini_path.read_text(encoding="utf-8"),
+                f"path={avd_dir}\ntarget = android-37\n",
+            )
+            config_lines = config_path.read_text(encoding="utf-8").splitlines()
+            # config.ini without target= must not gain one; duplicate keys deduplicated keeping last valid value.
+            self.assertEqual(device._ini_values(config_lines, "target"), [])
+            self.assertEqual(device._ini_values(config_lines, "hw.ramSize"), ["8G"])
+            self.assertEqual(device._ini_values(config_lines, "vm.heapSize"), ["1024M"])
+
+    def test_prepare_avd_deduplicates_valid_targets_and_replaces_byte_ram_below_floor(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(
+                f"path={avd_dir}\ntarget=android-0\ntarget = android-37\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                "target=android-0\n"
+                "target = android-37\n"
+                "hw.ramSize=4096B\n"
+                "vm.heapSize=4096B\n",
+                encoding="utf-8",
+            )
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_avd(avd_base, "37.0", min_ram_mb=4096, min_heap_mb=576)
+            self.assertEqual(
+                device._ini_values(ini_path.read_text(encoding="utf-8").splitlines(), "target"),
+                ["android-37"],
+            )
+            config_lines = config_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(device._ini_values(config_lines, "target"), ["android-37"])
+            self.assertEqual(device._ini_values(config_lines, "hw.ramSize"), ["4096"])
+            self.assertEqual(device._ini_values(config_lines, "vm.heapSize"), ["576"])
+
+    def test_prepare_avd_leaves_config_untouched_when_floors_are_zero_and_adds_missing_ini_target(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(f"path={avd_dir}\n", encoding="utf-8")
+            original_config = "hw.ramSize = 1024M\nvm.heapSize = 256M\n"
+            config_path.write_text(original_config, encoding="utf-8")
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_avd(avd_base, "21", min_ram_mb=0, min_heap_mb=0)
+            self.assertEqual(
+                device._ini_values(ini_path.read_text(encoding="utf-8").splitlines(), "target"),
+                ["android-21"],
+            )
+            self.assertEqual(config_path.read_text(encoding="utf-8"), original_config)
+
+    def test_prepare_avd_rejects_missing_files_and_invalid_arguments(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            with self.assertRaises(FileNotFoundError):
+                device.prepare_avd(avd_base, "37.0")
+            (avd_home / "test.ini").write_text("target=android-37.0\n", encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                device.prepare_avd(avd_base, "37.0")
+            for bad_image in ("", "37.0-bad", "abc", "37..0"):
+                with self.assertRaises(ValueError):
+                    device.prepare_avd(avd_base, bad_image)
+            with self.assertRaises(ValueError):
+                device.prepare_avd(avd_base, "37.0", min_ram_mb=-1)
+            with self.assertRaises(ValueError):
+                device.prepare_avd(avd_base, "37.0", min_heap_mb=-1)
+
+    def test_device_cli_parser_errors(self):
+        for argv in (
+            ["--prepare-avd", "", "--image", "37.0"],
+            ["--prepare-avd", "   ", "--image", "37.0"],
+            ["--prepare-avd", "test"],
+            ["--prepare-avd", "test", "--image", "bad-image"],
+            ["--prepare-avd", "test", "--image", "37.0", "--min-ram-mb", "-1"],
+            ["--prepare-avd", "test", "--image", "37.0", "--min-heap-mb", "-1"],
+            [],
+            ["bundle-dir"],
+            ["bundle-dir", "--serial", "emulator-5554"],
+        ):
+            with patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    device.main(argv)
+            self.assertEqual(ctx.exception.code, 2)

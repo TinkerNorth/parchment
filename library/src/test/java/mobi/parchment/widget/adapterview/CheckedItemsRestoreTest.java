@@ -1111,11 +1111,15 @@ public final class CheckedItemsRestoreTest {
 
             parcel.setDataPosition(0);
             final CheckedItemsState explicit =
-                    CheckedItemsState.readLegacy(parcel, CheckedItemsState.class.getClassLoader());
+                    CheckedItemsState.readLegacy(
+                            parcel,
+                            CheckedItemsState.class.getClassLoader(),
+                            Build.VERSION_CODES.LOLLIPOP);
             assertLegacyStableState(explicit);
 
             parcel.setDataPosition(0);
-            final CheckedItemsState fallbackLoader = CheckedItemsState.readLegacy(parcel, null);
+            final CheckedItemsState fallbackLoader =
+                    CheckedItemsState.readLegacy(parcel, null, Build.VERSION_CODES.LOLLIPOP);
             assertLegacyStableState(fallbackLoader);
 
             final SparseArray<Parcelable> state = new SparseArray<>();
@@ -1127,6 +1131,36 @@ public final class CheckedItemsRestoreTest {
             verifyRestored();
         } finally {
             parcel.recycle();
+        }
+
+        final Parcel api23Parcel = Parcel.obtain();
+        try {
+            api23Parcel.writeParcelable(layoutState, 0);
+            api23Parcel.writeString(null);
+            api23Parcel.writeLongArray(new long[] {11L, 15L});
+
+            api23Parcel.setDataPosition(0);
+            final CheckedItemsState api23Explicit =
+                    CheckedItemsState.readLegacy(
+                            api23Parcel,
+                            CheckedItemsState.class.getClassLoader(),
+                            Build.VERSION_CODES.M);
+            assertLegacyStableState(api23Explicit);
+
+            api23Parcel.setDataPosition(0);
+            final CheckedItemsState api23NullLoader =
+                    CheckedItemsState.readLegacy(api23Parcel, null, Build.VERSION_CODES.M);
+            assertLegacyStableState(api23NullLoader);
+
+            final SparseArray<Parcelable> api23State = new SparseArray<>();
+            api23State.put(mList.getId(), api23NullLoader);
+            final Rows api23Rows = new Rows();
+            restoreStateOntoNewList(api23Rows, api23State);
+            assertThat(mList.getCheckedItemIds()).containsExactly(11, 15);
+            api23Rows.insert(15, 12, 11, 13);
+            verifyRestored();
+        } finally {
+            api23Parcel.recycle();
         }
     }
 
@@ -1142,10 +1176,28 @@ public final class CheckedItemsRestoreTest {
             nullSuperEmptyIds.setDataPosition(0);
             final CheckedItemsState restored =
                     CheckedItemsState.readLegacy(
-                            nullSuperEmptyIds, CheckedItemsState.class.getClassLoader());
+                            nullSuperEmptyIds,
+                            CheckedItemsState.class.getClassLoader(),
+                            Build.VERSION_CODES.LOLLIPOP);
             assertThat(restored.ids()).isNotNull().isEmpty();
         } finally {
             nullSuperEmptyIds.recycle();
+        }
+
+        final Parcel api23EmptyIds = Parcel.obtain();
+        try {
+            api23EmptyIds.writeParcelable(null, 0);
+            api23EmptyIds.writeString(null);
+            api23EmptyIds.writeLongArray(new long[0]);
+            api23EmptyIds.setDataPosition(0);
+            final CheckedItemsState restored =
+                    CheckedItemsState.readLegacy(
+                            api23EmptyIds,
+                            CheckedItemsState.class.getClassLoader(),
+                            Build.VERSION_CODES.M);
+            assertThat(restored.ids()).isNotNull().isEmpty();
+        } finally {
+            api23EmptyIds.recycle();
         }
 
         final Parcel emptySuperExternalIds = Parcel.obtain();
@@ -1155,10 +1207,25 @@ public final class CheckedItemsRestoreTest {
             emptySuperExternalIds.writeLongArray(null);
             emptySuperExternalIds.setDataPosition(0);
             final CheckedItemsState restored =
-                    CheckedItemsState.readLegacy(emptySuperExternalIds, null);
+                    CheckedItemsState.readLegacy(
+                            emptySuperExternalIds, null, Build.VERSION_CODES.LOLLIPOP);
             assertThat(restored.ids()).isNull();
         } finally {
             emptySuperExternalIds.recycle();
+        }
+
+        final Parcel api23ExternalIds = Parcel.obtain();
+        try {
+            api23ExternalIds.writeParcelable(View.BaseSavedState.EMPTY_STATE, 0);
+            api23ExternalIds.writeString(null);
+            api23ExternalIds.writeLongArray(null);
+            api23ExternalIds.writeLongArray(null);
+            api23ExternalIds.setDataPosition(0);
+            final CheckedItemsState restored =
+                    CheckedItemsState.readLegacy(api23ExternalIds, null, Build.VERSION_CODES.M);
+            assertThat(restored.ids()).isNull();
+        } finally {
+            api23ExternalIds.recycle();
         }
     }
 
@@ -1198,7 +1265,9 @@ public final class CheckedItemsRestoreTest {
             legacyNullSuper.setDataPosition(0);
             legacyWithIds =
                     CheckedItemsState.readLegacy(
-                            legacyNullSuper, CheckedItemsState.class.getClassLoader());
+                            legacyNullSuper,
+                            CheckedItemsState.class.getClassLoader(),
+                            Build.VERSION_CODES.LOLLIPOP);
         } finally {
             legacyNullSuper.recycle();
         }

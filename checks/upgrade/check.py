@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Run published Android clients unchanged and recompiled against staged Parchment AARs."""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+import device
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+STABLE = "2.4.0"
+PUBLISHED = {
+    "parchment": "3785e72f3e6dfc2f1d878b0f7fe7d4be94cdeda780bd5d0cbdd021b46f166df7",
+    "parchment-recyclerview": "31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9",
+}
+SURFACES = {"core": ["parchment"], "bridge": list(PUBLISHED)}
+TYPES = ("Debug", "Release")
+EXPECTED_HOST_SUITES = {
+    "UpgradeTest": 6,
+    "RecreationTrackerTest": 42,
+}
+MAX_GRADLE_ATTEMPTS = 3
+RETRY_BASE_DELAY_SECONDS = 30
+MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
+CLIENT_CLASSES = {
+    "core": (
+        "Rows",
+        "Parcels",
+        "Touches",
+        "UpgradeActivity",
+        "JavaContractProbe",
+        "CandidateProbes",
+        "CandidateSurfaceProbes",
+        "GridKt",
+    ),
+    "bridge": (
+        "Rows",
+        "Parcels",
+        "Touches",
+        "UpgradeActivity",
+        "JavaContractProbe",
+        "CandidateProbes",
+        "CandidateSurfaceProbes",
+        "GalleryKt",
+        "BridgeContractProbe",
+    ),
+}
+
+
+def digest(file):
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def is_maven_central_rate_limit(output):
+    failure = False
+    failures = 0
+    maven = False
+    limited = False
+    for line in output.splitlines():
+        if line.startswith("* What went wrong:"):
+            failure = True
+            failures += 1
+        elif line.startswith("* Try:"):
+            failure = False
+        elif failure:
+            if re.search(r"Could not (GET|HEAD) ", line):
+                maven = MAVEN_CENTRAL_URL in line
+            if maven and "Received status code 429 from server:" in line:
+                limited = True
+    return limited and failures == 1
+
+
+def _run_gradle_once(command, directory):
+    with subprocess.Popen(
+        command,
+        cwd=directory,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ) as process:
+        chunks = []
+        assert process.stdout is not None
+        for line in process.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            chunks.append(line)
+        return process.wait(), "".join(chunks)
+
+
+def gradle(directory, offline, *args):
+    wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    command = [
+        wrapper,
+        "--no-daemon",
+        "--max-workers=2",
+        "--console=plain",
+        "--no-configuration-cache",
+    ]
+    if offline:
+        command.append("--offline")
+    full = [*command, *args]
+    for attempt in range(1, MAX_GRADLE_ATTEMPTS + 1):
+        returncode, output = _run_gradle_once(full, directory)
+        if returncode == 0:
+            return
+        if offline or attempt == MAX_GRADLE_ATTEMPTS or not is_maven_central_rate_limit(output):
+            raise subprocess.CalledProcessError(returncode, full, output=output)
+        delay = RETRY_BASE_DELAY_SECONDS * attempt
+        print(
+            f"Maven Central rate-limited the Gradle build. Retrying in {delay}s.",
+            file=sys.stderr,
+            flush=True,
+        )
+        time.sleep(delay)
+
+
+def stage(work, offline):
+    repo = work / "staged"
+    version = "0.0.0-upgrade"
+    gradle(ROOT, offline, f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={version}",
+           ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal")
+    hashes = {}
+    for artifact in PUBLISHED:
+        folder = repo / "mobi/parchment" / artifact / version
+        hashes[artifact] = digest(folder / f"{artifact}-{version}.aar")
+    return version, hashes, repo
+
+
+def verify_inputs(records, library, clients=None):
+    version, hashes, _ = library
+    expected = {}
+    for surface, modules in SURFACES.items():
+        for variant in TYPES:
+            for scope in ("Compile", "Runtime"):
+                name = surface + variant + scope + "Classpath"
+                for module in modules:
+                    expected[(name, module, version)] = hashes[module]
+                if clients is not None:
+                    expected[(name, "frozen", surface)] = clients[surface]
+    for line in records.splitlines():
+        name, module, selected, file = line.split("\t")
+        if digest(Path(file)) != expected.pop((name, module, selected), None):
+            raise ValueError(f"Unexpected artifact in {name}: {module} {selected} at {file}")
+    if expected:
+        raise ValueError(f"Missing inputs: {sorted(expected)}")
+
+
+def project(work, module, library, offline, clients=None, api_level=None):
+    version, hashes, repo = library
+    (work / "gradle").mkdir(parents=True)
+    shutil.copy(ROOT / "gradle/libs.versions.toml", work / "gradle")
+    settings = (HERE / "settings.gradle.kts").read_text(encoding="utf-8")
+    (work / "settings.gradle.kts").write_text(settings + f'include(":{module}")\n', encoding="utf-8")
+    (work / "gradle.properties").write_text("android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n",
+                                           encoding="utf-8")
+    target = work / module
+    shutil.copytree(HERE / module / "src", target / "src")
+    shutil.copy(HERE / module / "build.gradle.kts", target)
+    shutil.copy(HERE / "artifacts.gradle.kts", target)
+    args = [f"-PparchmentVersion={version}", f":{module}:recordInputs", f":{module}:assembleRelease"]
+    if api_level:
+        args.append(f"-PparchmentApi={api_level}")
+    if repo:
+        args.append(f"-Pstaged={repo.as_uri()}")
+    frozen = None
+    if clients:
+        (target / "frozen").mkdir()
+        frozen = {}
+        for surface, archive in clients.items():
+            frozen[surface] = digest(archive)
+            shutil.copy(archive, target / "frozen" / f"{surface}.aar")
+        args += [":app:assembleDebug", ":app:testCoreDebugUnitTest", ":app:testBridgeDebugUnitTest"]
+    gradle(work, offline, *args)
+    build = target / "build"
+    verify_inputs((build / "inputs.tsv").read_text(encoding="utf-8"), library, frozen)
+    print(f"{work.name} verified {version} artifacts {hashes}", flush=True)
+    return build
+
+
+def compile_clients(work, library, offline, api_level="baseline"):
+    build = project(work, "client", library, offline, api_level=api_level)
+    clients = {}
+    for surface in SURFACES:
+        archive = build / f"outputs/aar/client-{surface}-release.aar"
+        with ZipFile(archive) as aar, ZipFile(io.BytesIO(aar.read("classes.jar"))) as jar:
+            for name in CLIENT_CLASSES[surface]:
+                jar.getinfo("test/parchment/upgrade/" + name + ".class")
+        clients[surface] = archive
+    return clients
+
+
+def run_apps(work, library, clients, args):
+    build = project(work, "app", library, args.offline, clients)
+    results = {"versions": library[1], "clients": {s: digest(a) for s, a in clients.items()}}
+    for surface in SURFACES:
+        task = f"test{surface.capitalize()}DebugUnitTest"
+        for suite_name, expected_cases in EXPECTED_HOST_SUITES.items():
+            path = build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
+            suite = ET.parse(path).getroot()
+            cases = suite.findall("testcase")
+            if len(cases) != expected_cases or any(
+                int(suite.get(k)) for k in ("skipped", "errors", "failures")
+            ):
+                raise ValueError(f"Incomplete API 24, 35, 37 suite in {path}")
+        for variant in TYPES:
+            key = surface + variant
+            outputs = build / "outputs"
+            (apk,) = (outputs / "apk" / surface / variant.lower()).glob("*.apk")
+            if variant == "Release" and not (outputs / "mapping" / key / "mapping.txt").stat().st_size:
+                raise ValueError(f"Missing R8 mapping for {key}")
+            if args.output:
+                shutil.copy(apk, args.output / f"{work.name}-{key}.apk")
+            devices = [device.verify(serial, apk, surface) for serial in args.serial]
+            results[key] = {"bytes": apk.stat().st_size, "device_apis": devices, "sha256": digest(apk)}
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies")
+    parser.add_argument("--serial", action="append", default=[],
+                        help="Install, exercise and remove each APK on this test device. Repeat for more devices.")
+    parser.add_argument("--output", type=Path, help="Store 12 APKs and a digest manifest in a new directory")
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(parents=True)
+    build = HERE / "build"
+    build.mkdir(exist_ok=True)
+    baseline = (STABLE, PUBLISHED, None)
+    with tempfile.TemporaryDirectory(prefix="trial-", dir=build) as scratch:
+        work = Path(scratch)
+        candidate = stage(work, args.offline)
+        clients = compile_clients(work / "published-clients", baseline, args.offline, api_level="baseline")
+        results = {"control": run_apps(work / "control", baseline, clients, args),
+                   "binary": run_apps(work / "binary", candidate, clients, args)}
+        if results["binary"]["clients"] != results["control"]["clients"]:
+            raise ValueError("The client changed during the runtime swap")
+        rebuilt = compile_clients(work / "rebuilt-clients", candidate, args.offline, api_level="candidate")
+        results["source"] = run_apps(work / "source", candidate, rebuilt, args)
+    report = json.dumps(results, indent=2, sort_keys=True)
+    if args.output:
+        (args.output / "results.json").write_text(report + "\n", encoding="utf-8")
+    print(report)
+    if not args.serial:
+        print("No devices selected. APK installation and minified runtime checks were skipped.")
+    print("Verified published, binary-swap and recompiled clients.")
+
+
+if __name__ == "__main__":
+    main()

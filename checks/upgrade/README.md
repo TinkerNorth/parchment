@@ -1,0 +1,140 @@
+# Android consumer upgrade checks
+
+Compile against the published 2.4.0 AARs, keep the compiled Java and Kotlin clients,
+then replace Parchment under them. Run from the repository root using Python 3.9+,
+JDK 21 and the Android SDK and build tools required by this checkout.
+
+```sh
+python3 -B -m unittest discover -s checks/upgrade -p '*_test.py'
+python3 -Bu checks/upgrade/check.py --serial emulator-5554
+```
+
+Use a disposable test emulator. Pass `--serial` once per target. The check installs
+each APK, runs the activity and removes its own fixture. It refuses to replace an
+existing fixture. Omitting `--serial` builds all 12 APKs and runs the host tests only.
+`--offline` selects cached Gradle dependencies. Robolectric also needs its three
+Android runtime images available locally when disconnected. Online Gradle invocations
+retry boundedly (up to three attempts with 30 s / 60 s backoff) when Maven Central
+returns HTTP 429.
+
+## What the check proves
+
+| Phase | Java and Kotlin clients compiled against | Installed library |
+| --- | --- | --- |
+| Control | 2.4.0 (`baseline` source set) | 2.4.0 |
+| Binary | Same client AAR bytes as control | Staged candidate |
+| Source | Staged candidate (`candidate` source sets) | Staged candidate |
+
+Each phase covers core alone and the AndroidX bridge with its transitive core
+dependency. The runner has no client sources. It takes a frozen AAR containing the
+adapters, probes, activity and resources. It resolves Parchment independently. For every
+debug and release compile and runtime classpath, the check validates the artifact
+coordinates and the SHA-256 of the resolved files. The published digests in
+[check.py](check.py) pin both Maven Central artifacts. Keep this baseline fixed
+when changing a release version. Add a separate baseline intentionally if the
+supported upgrade policy changes.
+
+The candidate comes from both modules' local Maven tasks in an isolated temporary
+repository. It uses a distinct local version and POM resolution. Parchment
+dependencies are restricted to that repository in candidate builds. No release
+credentials, tags or uploads to Maven Central are involved.
+
+Both Java (`-Xlint:all,-options,-classfile -Werror`) and Kotlin
+(`allWarningsAsErrors = true`) compile cleanly across all phases with zero AndroidX
+compile dependencies on the `core` flavor:
+
+- **2.4.0 binary & source compatibility (all 3 phases):**
+  - Two-plane `ParallaxView` in RTL (assigned as `FrameLayout`, configured with
+    `ParallaxOptions.Builder` and `ParallaxSceneMap`), asserting passive background
+    hiding (`IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, `FOCUS_BLOCK_DESCENDANTS`,
+    and `addChildrenForAccessibility` exclusion), `AccessibilityNodeInfo` collection and
+    item metadata, `ACTION_ACCESSIBILITY_FOCUS`, and real background projection when the
+    foreground scrolls.
+  - Real touch-drag nested scrolling (`ACTION_DOWN`/`MOVE`/`UP`) verifying
+    `onStartNestedScroll`, `onNestedPreScroll`, `onNestedScroll`, and `onStopNestedScroll`.
+  - Rotation and dimension reflow (`360x256` to `256x360`, activity `recreate()`, and
+    Robolectric `Configuration` orientation change) preserving layout geometry and
+    visible anchor.
+  - Data changes during an active fling (`ScrollState.settling` verified before mutation,
+    followed by real animation frames settling cleanly to `ScrollState.idle`) for both
+    mutable `BaseAdapter` (`notifyDataSetChanged()`) and `IncrementalAdapter` granular
+    range and payload updates.
+  - Overscroll edge feedback (`OVER_SCROLL_ALWAYS`) pulled past start and end edges,
+    drawn to a canvas while held, and released cleanly.
+  - Horizontal `ListView`, horizontal `GridView`, and horizontal `PatternLayoutManager`
+    in `LAYOUT_DIRECTION_RTL`.
+  - Saved-state parcel round-trip across `StableLayoutManagerState` (`hasStableIds() == true`),
+    positional `LayoutManagerState` (`hasStableIds() == false`), and `PatternLayoutManager`
+    `onSaveInstanceState`/`onRestoreInstanceState`.
+  - Dedicated Java-caller bytecode coverage for `ListView`, `GridView`, `GridPatternView`,
+    `ParallaxView`, `SectionAdapter`, `AsyncListAdapter`, `IncrementalAdapter`,
+    `OnItemGestureListener`, `RowLifecycle`, `ItemContentAdapter`, `NestedFlingConnection`,
+    `PatternLayoutManager`, `PatternSnapHelper`, `AndroidXNestedFling`, and XML/programmatic
+    `PooledRowLayout`.
+- **Candidate runtime & R8 proof (`source` phase):**
+  - Multi-selection `CheckedItemsState` (`setMultiSelectEnabled`, `setItemChecked`)
+    and `SectionScrubber.SavedState` parcel round-trip under Debug and R8 Release.
+  - `CollectionEdgeEffectFactory` verifying `Gravity.TOP` and `Gravity.BOTTOM`
+    `EdgeEffect` creation, `onPull`, `draw`, and `onRelease`.
+  - Opt-in logical RTL mirroring (`setUseLogicalDirection(true)`) asserting right-edge
+    placement coordinates on horizontal `ListView`, `GridView`, and `PatternLayoutManager`.
+  - XML-inflated candidate views (`MasonryGridView`, `JustifiedGridView`,
+    `MaskedCarouselView`, `SectionScrubber`, and `RecyclerParallaxView` on `bridge`) under
+    Debug and R8-minified, resource-shrunk Release.
+
+Robolectric runs the debug client and recreation tracker suites on API 24, 35 and 37
+(48 host tests per surface: 6 in `UpgradeTest` and 42 in `RecreationTrackerTest`).
+The device runner uses framework instrumentation (`Application.ActivityLifecycleCallbacks`
+for recreation tracking so API 21/23 `callActivityOnDestroy` monitor notifications do not
+capture the dying activity, and `UiAutomation` for accessibility focus) so API 21 does not
+depend on the minimum SDK of a test framework. Before each probe, `device.py` clears
+device logcat and captures crash/tombstone logcat lines automatically if instrumentation
+fails. Each device runs six debug and six R8-minified, resource-shrunk APKs. All APKs
+are disposable test applications signed with a debug key.
+
+## Consumer R8 / ProGuard rules
+
+`library/consumer-rules.pro` uses `-keepclassmembers` rather than unconditional `-keep`
+rules so unused Parchment widgets shrink away in consumer apps, explicitly retains
+`Parcelable.Creator` on retained `mobi.parchment.**` saved-state classes (even when a
+consumer does not apply `proguard-android-optimize.txt`), and adds
+`-dontwarn androidx.annotation.**` for zero-AndroidX consumers because
+`androidx.annotation` is `compileOnly`. `recyclerview/consumer-rules.pro` independently
+retains XML inflation constructors for `PooledRowLayout` and `RecyclerParallaxView` when
+referenced.
+
+Empirical single-`ListView` consumer APK measurement (`isMinifyEnabled = true`,
+`isShrinkResources = true`):
+
+| Ruleset | APK bytes | `classes.dex` bytes | Parchment DEX classes | `CREATOR` without default PG |
+| --- | ---: | ---: | ---: | --- |
+| Previous (`-keep` / `-keepclasseswithmembers`) | 124,827 | 193,588 | 152 | Stripped (`0` surviving; failed R8 without `-dontwarn`) |
+| Hardened (`-keepclassmembers` + `CREATOR` + `-dontwarn`) | 76,071 (-39.1%) | 99,600 (-48.6%) | 72 (-52.6%) | All retained saved-state `CREATOR` fields survive (`67,039` B APK, `81,340` B DEX) |
+
+Under strict R8 without `proguard-android-optimize.txt`, a `PatternLayoutManager`-only
+bridge consumer shrinks `PooledRowLayout` and `RecyclerParallaxView` completely (116,528 B
+APK, 173,904 B DEX, 13 Parchment classes), while inflating both from XML retains all of
+their XML constructors (124,168 B APK, 189,504 B DEX, 25 Parchment classes).
+
+## Repeat the installed checks without rebuilding
+
+Use a new output directory. The manifest captures the hashes and sizes of all
+APKs plus the client and library inputs. Check the device serial and expected API
+before running.
+
+```sh
+python3 -Bu checks/upgrade/check.py --output build/upgrade-apks
+python3 -B checks/upgrade/device.py build/upgrade-apks --serial emulator-5554 --api 35
+```
+
+[Consumer upgrade](../../.github/workflows/upgrade.yml) shares those APKs across API
+21, 23, 35 and 37 emulators with animations disabled, upgraded `cmdline-tools` for API
+37's `37.0` AVD metadata, `device.py --prepare-avd` normalization of AVD target, RAM, and
+VM heap floors before boot, and `device.py` screen wakeup, API-gated keyguard dismissal
+(`wm dismiss-keyguard` on API 26+, `KEYCODE_MENU` on API 21–25), and stay-awake setup. It
+runs on relevant pull requests and manual dispatch. The release workflow requires the same
+checks before hardening.
+
+These are representative compatibility tests. They do not exhaust the supported
+API or measure rendering speed. Keep the signature review, signed publication
+checks and broader Android input, focus and scrolling suites alongside them.

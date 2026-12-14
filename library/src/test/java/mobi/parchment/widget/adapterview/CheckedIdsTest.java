@@ -512,26 +512,99 @@ public final class CheckedIdsTest {
         }
     }
 
+    @Test
+    @Config(sdk = 24)
+    public void api23BaseSavedStateWireFormatRoundTripsDirectIdsWithoutRunMisinterpretation() {
+        final StableLayoutManagerState layoutState =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        LAYOUT_OFFSET,
+                        LAYOUT_START,
+                        new UpdateTarget(LAYOUT_START, ANCHOR_ID),
+                        new UpdateTarget(1, SELECTION_ID),
+                        null,
+                        View.NO_ID);
+        final CheckedItemsState saved =
+                new CheckedItemsState(layoutState, CheckedIds.capture(setOf(2L, 5L)));
+        final Parcel parcel = Parcel.obtain();
+        try {
+            saved.writeToParcel(parcel, 0);
+            parcel.writeInt(TRAILING_SENTINEL);
+            parcel.setDataPosition(0);
+            final CheckedItemsState explicit =
+                    CheckedItemsState.readLegacy(
+                            parcel,
+                            CheckedItemsState.class.getClassLoader(),
+                            Build.VERSION_CODES.M);
+            assertRestoredState(explicit, new long[] {2L, 5L}, true);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState nullLoader =
+                    CheckedItemsState.readLegacy(parcel, null, Build.VERSION_CODES.M);
+            assertRestoredState(nullLoader, new long[] {2L, 5L}, true);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
     private static void verifyLegacyParcel(
             final Parcelable superState,
             final CheckedIds ids,
             final long[] expectedIds,
             final boolean expectStableSuper) {
+        verifyLegacyWireFormat(
+                superState,
+                ids,
+                expectedIds,
+                expectStableSuper,
+                Build.VERSION_CODES.LOLLIPOP,
+                null);
+        verifyLegacyWireFormat(
+                superState,
+                ids,
+                expectedIds,
+                expectStableSuper,
+                Build.VERSION_CODES.LOLLIPOP_MR1,
+                null);
+        verifyLegacyWireFormat(
+                superState, ids, expectedIds, expectStableSuper, Build.VERSION_CODES.M, null);
+        verifyLegacyWireFormat(
+                superState,
+                ids,
+                expectedIds,
+                expectStableSuper,
+                Build.VERSION_CODES.M,
+                "activity-request-who");
+    }
+
+    private static void verifyLegacyWireFormat(
+            final Parcelable superState,
+            final CheckedIds ids,
+            final long[] expectedIds,
+            final boolean expectStableSuper,
+            final int sdkInt,
+            final String startActivityRequestWho) {
         final Parcel parcel = Parcel.obtain();
         try {
             parcel.writeParcelable(superState, 0);
+            if (sdkInt >= Build.VERSION_CODES.M) {
+                parcel.writeString(startActivityRequestWho);
+            }
             ids.writeTo(parcel);
             assertThat(parcel.dataSize()).isLessThan(MAX_STATE_PARCEL_BYTES);
             parcel.writeInt(TRAILING_SENTINEL);
 
             parcel.setDataPosition(0);
             final CheckedItemsState explicit =
-                    CheckedItemsState.readLegacy(parcel, CheckedItemsState.class.getClassLoader());
+                    CheckedItemsState.readLegacy(
+                            parcel, CheckedItemsState.class.getClassLoader(), sdkInt);
             assertRestoredState(explicit, expectedIds, expectStableSuper);
             assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
 
             parcel.setDataPosition(0);
-            final CheckedItemsState nullLoader = CheckedItemsState.readLegacy(parcel, null);
+            final CheckedItemsState nullLoader = CheckedItemsState.readLegacy(parcel, null, sdkInt);
             assertRestoredState(nullLoader, expectedIds, expectStableSuper);
             assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
         } finally {

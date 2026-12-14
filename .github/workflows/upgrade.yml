@@ -1,0 +1,106 @@
+name: Consumer upgrade
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    branches: [main]
+    paths:
+      - "checks/upgrade/**"
+      - "library/**"
+      - "recyclerview/**"
+      - "gradle/**"
+      - "gradle.properties"
+      - "gradlew"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/upgrade.yml"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  clients:
+    name: Verify published bytecode and recompiled clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Check the verification harness
+        run: python3 -B -m unittest discover -s checks/upgrade -p '*_test.py'
+      - name: Compile, substitute AARs, recompile and run host tests
+        run: python3 -Bu checks/upgrade/check.py --output build/upgrade-apks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: consumer-upgrade-apks
+          path: build/upgrade-apks
+          if-no-files-found: error
+          retention-days: 3
+
+  installed:
+    name: Unmodified and recompiled Android clients (API ${{ matrix.sdk }})
+    needs: clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sdk: 21, image: "21", profile: "", ram: "", min_ram_mb: 0, min_heap_mb: 0 }
+          - { sdk: 23, image: "23", profile: "", ram: "", min_ram_mb: 0, min_heap_mb: 0 }
+          - { sdk: 35, image: "35", profile: "pixel_6", ram: "", min_ram_mb: 2560, min_heap_mb: 576 }
+          - { sdk: 37, image: "37.0", profile: "pixel_6", ram: "4096M", min_ram_mb: 4096, min_heap_mb: 576 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: consumer-upgrade-apks
+          path: build/upgrade-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Upgrade Android cmdline-tools
+        if: matrix.sdk >= 36
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?}"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "cmdline-tools;latest" > /dev/null
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest-2" ]; then
+            rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+            mv "$ANDROID_HOME/cmdline-tools/latest-2" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+      - name: Exercise the exact debug and minified APKs
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.image }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          ram-size: ${{ matrix.ram }}
+          emulator-port: 5554
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -no-metrics -gpu swiftshader_indirect
+          pre-emulator-launch-script: |
+            python3 -B checks/upgrade/device.py --prepare-avd test --image ${{ matrix.image }} --min-ram-mb ${{ matrix.min_ram_mb }} --min-heap-mb ${{ matrix.min_heap_mb }}
+          script: |
+            python3 -B checks/upgrade/device.py build/upgrade-apks --serial emulator-5554 --api ${{ matrix.sdk }}
