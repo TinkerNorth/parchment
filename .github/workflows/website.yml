@@ -10,6 +10,11 @@ on:
       - "docs/**"
       - "CHANGELOG.md"
       - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "CODE_OF_CONDUCT.md"
+      - "THIRD_PARTY.md"
+      - "benchmark/README.md"
       - "library/**"
       - "recyclerview/**"
       - "examples/**"
@@ -19,6 +24,7 @@ on:
       - "gradle/**"
       - ".github/workflows/website.yml"
       - ".github/FUNDING.yml"
+      - ".github/ISSUE_TEMPLATE/**"
       - "LICENSE"
   push:
     branches: [main]

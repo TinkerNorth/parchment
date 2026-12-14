@@ -17,6 +17,74 @@ export const headingKey = (value) =>
         .replace(/[^\w -]/g, "")
         .replaceAll(" ", "-");
 
+export const textOf = (raw) =>
+    raw
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[*`#]/g, "")
+        .trim();
+
+export function proseFrom(raw) {
+    const withoutCode = raw.replace(/```[\s\S]*?```/g, "");
+    for (const block of withoutCode.split(/\n\s*\n/)) {
+        const trimmed = block.trim();
+        if (!trimmed || /^[#>*\-]\s?/.test(trimmed)) continue;
+        if (/^\|/.test(trimmed)) break;
+        const plain = textOf(trimmed)
+            .replace(/\bmobi\.parchment\.widget\.adapterview\.(?:[a-z]+\.)*/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (plain.length < 30) continue;
+        return plain;
+    }
+    return "";
+}
+
+export function trimDescription(raw, limit = 160) {
+    const text = raw.replace(/\s+/g, " ").trim().replace(/:$/, ".");
+    if (text.length <= limit) return text;
+    const sentences = text.split(/(?<=[.!?])\s+/);
+    let combined = "";
+    for (const sentence of sentences) {
+        const candidate = combined ? combined + " " + sentence : sentence;
+        if (candidate.length > limit) break;
+        combined = candidate;
+    }
+    if (combined.length >= 38) return combined;
+    const cut = text.slice(0, limit - 1);
+    const space = cut.lastIndexOf(" ");
+    let head = (space > 30 ? cut.slice(0, space) : cut).replace(/[\s,:;\-—.]+$/, "");
+    while (/\s+(?:a|an|and|as|by|for|from|in|its|of|on|or|such|the|to|with)$/i.test(head)) {
+        head = head
+            .replace(/\s+(?:a|an|and|as|by|for|from|in|its|of|on|or|such|the|to|with)$/i, "")
+            .replace(/[\s,:;\-—.]+$/, "");
+    }
+    return head + "…";
+}
+
+export const guideDescriptions = {
+    xml: "Declare a Parchment ListView, GridView, or GridPatternView in Android XML with orientation, spacing, snapping, and paging attributes.",
+    java: "Attach an Android Adapter to a Parchment view in Java and configure repeating GridPatternView tile groups in code.",
+    "lists-with-known-variable-row-sizes":
+        "Implement ItemExtentProvider or FixedItemExtentProvider so Parchment can compute exact scroll distances without binding every row.",
+    "horizontal-reading-direction":
+        "Enable logical scrolling with setUseLogicalDirection(true) so horizontal lists, grids, and mosaics follow RTL layout direction.",
+    "align-a-keyboard-focused-shelf-control":
+        "Center or align keyboard-focused descendants along the padded scroll axis with setFocusAlignment and SnapAlignment.",
+    "navigate-by-accessibility-heading":
+        "Expose Next chapter and Previous chapter accessibility actions on patterned collections with section headers or pinned headers.",
+    "reverse-order-and-start-at-the-end":
+        "Reverse layout order or anchor at the last item with setReverseLayout and setStackFromEnd on native views and PatternLayoutManager.",
+    "upcoming-media":
+        "Prefetch images ahead of the viewport with observeUpcomingMedia or RecyclerUpcomingMedia to get target dimensions before binding.",
+    testing:
+        "Use Espresso actions in ParchmentActions and PatternActions to scroll to stable IDs, await settling, and check tile visibility.",
+};
+
+export const fallbackGuideDescriptions = {
+    "xml-attributes":
+        "Reference of Parchment XML attributes for orientation, spacing, circular scrolling, snapping, selection, paging, and grid layout.",
+};
+
 export const guideGroups = [
     [
         "Layouts",

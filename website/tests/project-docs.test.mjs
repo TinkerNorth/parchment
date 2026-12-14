@@ -1,0 +1,387 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import MarkdownIt from "markdown-it";
+import {
+    bridgeInstallPattern,
+    extractAdaptiveSection,
+    fallbackGuideDescriptions,
+    guideDescriptions,
+    guideGroups,
+    headingKey,
+    proseFrom,
+    rewriteNextBridge,
+    trimDescription,
+} from "../src/lib/guides.mjs";
+import { bridgeArtifact, coreArtifact, funding, stable, trackName } from "../src/lib/paths.mjs";
+
+const root = new URL("../../", import.meta.url);
+const rootPath = fileURLToPath(root);
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const canonicalSite = new URL("https://parchment.tinkernorth.com/");
+
+const read = (file) => readFileSync(new URL(file, root), "utf8");
+const md = new MarkdownIt({ html: true });
+const { unescapeAll } = md.utils;
+
+function walkMarkdown(relativeDir) {
+    const dir = join(rootPath, relativeDir);
+    const found = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const next = relativeDir + "/" + entry.name;
+        if (entry.isDirectory()) found.push(...walkMarkdown(next));
+        else if (entry.name.endsWith(".md")) found.push(next);
+    }
+    return found.sort();
+}
+
+const docs = [
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    "THIRD_PARTY.md",
+    ...walkMarkdown("docs"),
+    "recyclerview/README.md",
+    "benchmark/README.md",
+    "examples/compose/README.md",
+    "website/README.md",
+    "website/scripts/reference.md",
+    ...walkMarkdown(".github"),
+];
+
+function headings(file) {
+    const tokens = md.parse(readFileSync(file, "utf8"), {});
+    const ids = new Set();
+    tokens.forEach(({ type }, index) => {
+        if (type !== "heading_open") return;
+        const text = tokens[index + 1].children
+            .filter((token) => token.type !== "html_inline")
+            .map((token) => token.content)
+            .join("");
+        const stem = text
+            .trim()
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}_ -]/gu, "")
+            .replaceAll(" ", "-");
+        let id = stem;
+        for (let n = 1; ids.has(id); n++) id = stem + "-" + n;
+        ids.add(id);
+    });
+    return ids;
+}
+
+function collectDist() {
+    const files = new Set(
+        readdirSync(dist, { recursive: true })
+            .filter((name) => statSync(join(dist, name)).isFile())
+            .map((name) => name.split(sep).join("/")),
+    );
+    const pages = new Map();
+    for (const name of files) {
+        if (!name.endsWith(".html")) continue;
+        const html = readFileSync(join(dist, name), "utf8");
+        const ids = new Set();
+        const markup = html.replace(
+            /<!--[\s\S]*?-->|(<(script|style)\b[^>]*>)[\s\S]*?<\/\2>/gi,
+            "$1",
+        );
+        for (const [tag] of markup.matchAll(/<([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+            for (const [, key, double, single, bare] of tag.matchAll(
+                /\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g,
+            )) {
+                if (key === "id") ids.add(unescapeAll(double ?? single ?? bare));
+            }
+        }
+        pages.set(name.replace(/(^|\/)index\.html$/, "$1"), ids);
+    }
+    return { files, pages };
+}
+
+test("repository guides, images and local headings are reachable", () => {
+    const broken = [];
+    const anchors = new Map();
+    let checked = 0;
+    for (const file of docs) {
+        const html = md.render(read(file));
+        for (const [, encoded] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+            const raw = unescapeAll(encoded);
+            const url = new URL(raw, new URL(file, root));
+            if (url.protocol !== "file:") continue;
+            checked++;
+            const fragment = decodeURIComponent(url.hash.slice(1));
+            url.hash = "";
+            if (!url.href.startsWith(root.href) || !existsSync(url)) {
+                broken.push(file + " → " + raw);
+            } else if (fragment && url.pathname.endsWith(".md")) {
+                if (!anchors.has(url.href)) anchors.set(url.href, headings(url));
+                if (!anchors.get(url.href).has(fragment)) broken.push(file + " → " + raw);
+            }
+        }
+    }
+    assert.ok(checked > 0, "Expected repository docs to contain local links or images");
+    assert.ok(anchors.size > 0, "Expected repository docs to contain local heading anchors");
+    assert.deepEqual(broken, []);
+});
+
+test("documentation site URLs and fragments in repository docs resolve against the built site", () => {
+    const { files, pages } = collectDist();
+    const broken = [];
+    let checked = 0;
+    for (const file of docs) {
+        const html = md.render(read(file));
+        for (const [, encoded] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+            const raw = unescapeAll(encoded);
+            const url = new URL(raw, new URL(file, root));
+            if (url.origin !== canonicalSite.origin) continue;
+            checked++;
+            const target = decodeURIComponent(url.pathname.slice(canonicalSite.pathname.length));
+            const ids = pages.get(target);
+            if (!ids) {
+                if (!files.has(target) || target.endsWith(".html")) {
+                    broken.push(`${file} → ${raw} (missing page or asset)`);
+                }
+                continue;
+            }
+            const fragment = decodeURIComponent(url.hash.slice(1));
+            if (fragment && fragment.toLowerCase() !== "top" && !ids.has(fragment)) {
+                broken.push(`${file} → ${raw} (missing #${fragment})`);
+            }
+        }
+    }
+    assert.ok(checked > 0, "Expected repository docs to link to the documentation site");
+    assert.deepEqual(broken, []);
+});
+
+test("every working-tree docs/USAGE.md heading is classified in website/src/lib/guides.mjs", () => {
+    const classified = new Set();
+    const duplicateGroupIds = [];
+    for (const [, ids] of guideGroups) {
+        for (const id of ids) {
+            if (classified.has(id)) duplicateGroupIds.push(id);
+            classified.add(id);
+        }
+    }
+    assert.deepEqual(duplicateGroupIds, []);
+
+    const usage = read("docs/USAGE.md");
+    assert.ok(
+        usage.includes("**Adaptive grids.**"),
+        "docs/USAGE.md must keep the **Adaptive grids.** marker expected by guides.mjs",
+    );
+    const keys = [...usage.matchAll(/^#{2,4} (.+)$/gm)].map(([, text]) => headingKey(text));
+    assert.ok(keys.length > 0, "Expected headings in docs/USAGE.md");
+    const seenHeadings = new Set();
+    const duplicateHeadings = [];
+    for (const key of keys) {
+        if (seenHeadings.has(key)) duplicateHeadings.push(key);
+        seenHeadings.add(key);
+    }
+    assert.deepEqual(duplicateHeadings, []);
+    const unclassified = keys.filter((key) => !classified.has(key));
+    assert.deepEqual(unclassified, []);
+
+    const bridgeReadme = read("recyclerview/README.md");
+    assert.ok(
+        bridgeInstallPattern.test(bridgeReadme),
+        "recyclerview/README.md must match guides.mjs bridge replacement regex",
+    );
+    const rewrittenBridge = rewriteNextBridge(bridgeReadme);
+    for (const forbidden of [
+        `${bridgeArtifact}:${stable}`,
+        `${coreArtifact}:${stable}`,
+        "publishToMavenLocal",
+    ]) {
+        assert.ok(
+            !rewrittenBridge.includes(forbidden),
+            `guides.mjs bridge replacement must strip ${forbidden} from recyclerview/README.md`,
+        );
+    }
+});
+
+test("working-tree docs/USAGE.md sections and linked docs yield complete-sentence meta descriptions within 160 chars", () => {
+    const usage = read("docs/USAGE.md");
+    const nextPrefix = `Parchment ${trackName(true)} preview. `;
+    const entries = [["docs/USAGE.md (adaptive)", "adaptive", extractAdaptiveSection(usage)]];
+    const usageHeadings = [...usage.matchAll(/^#{2,4} (.+)$/gm)];
+    usageHeadings.forEach(({ index, 0: mark, 1: text }, i) => {
+        const key = headingKey(text);
+        const body = usage.slice(index + mark.length, usageHeadings[i + 1]?.index).trim();
+        if (!body) return;
+        entries.push([`docs/USAGE.md#${key}`, key, body]);
+    });
+    for (const [file, id, transform] of [
+        ["docs/ADAPTER_UPDATES.md", "update-data", (body) => body],
+        ["docs/PARALLAX_PRESETS.md", "parallax-presets", (body) => body],
+        ["recyclerview/README.md", "bridge", (body) => body],
+        ["recyclerview/README.md (next)", "bridge", rewriteNextBridge],
+        ["examples/compose/README.md", "compose", (body) => body],
+        ["docs/TESTING.md", "testing", (body) => body],
+    ]) {
+        const sourcePath = file.replace(/ \(next\)$/, "");
+        const body = read(sourcePath).split("\n").slice(1).join("\n").trim();
+        entries.push([file, id, transform(body)]);
+    }
+
+    const failures = [];
+    for (const [label, id, body] of entries) {
+        const summary =
+            guideDescriptions[id] || proseFrom(body) || fallbackGuideDescriptions[id] || "";
+        if (!summary) {
+            failures.push(`${label}: missing prose description`);
+            continue;
+        }
+        for (const [track, raw] of [
+            ["stable", summary],
+            ["next", nextPrefix + summary],
+        ]) {
+            const desc = trimDescription(raw, 160);
+            if (desc.length < 30 || desc.length > 160) {
+                failures.push(
+                    `${label} [${track}]: length ${desc.length} out of [30, 160]: ${desc}`,
+                );
+            } else if (!/[.!?]$/.test(desc) || desc.endsWith("…")) {
+                failures.push(
+                    `${label} [${track}]: truncated description (${desc.length}): ${desc}`,
+                );
+            }
+        }
+    }
+    assert.ok(entries.length > 40, "Expected working-tree usage sections and linked docs");
+    assert.deepEqual(failures, []);
+});
+
+test("README.md and recyclerview/README.md align with website/versions.json without unguarded version literals", () => {
+    const readme = read("README.md");
+    const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const [group, coreName] = coreArtifact.split(":");
+    const [, bridgeName] = bridgeArtifact.split(":");
+    const guardedPatterns = [
+        new RegExp(`\\bpublished ${escapeRegExp(stable)} release\\b`, "g"),
+        new RegExp(`implementation\\("${escapeRegExp(`${coreArtifact}:${stable}`)}"\\)`, "g"),
+        new RegExp(`implementation\\("${escapeRegExp(`${bridgeArtifact}:${stable}`)}"\\)`, "g"),
+        new RegExp(
+            `\\b${escapeRegExp(coreName)}\\s*=\\s*\\{\\s*group\\s*=\\s*"${escapeRegExp(group)}",\\s*name\\s*=\\s*"${escapeRegExp(coreName)}",\\s*version\\s*=\\s*"${escapeRegExp(stable)}"\\s*\\}`,
+            "g",
+        ),
+        new RegExp(
+            `\\b${escapeRegExp(bridgeName)}\\s*=\\s*\\{\\s*group\\s*=\\s*"${escapeRegExp(group)}",\\s*name\\s*=\\s*"${escapeRegExp(bridgeName)}",\\s*version\\s*=\\s*"${escapeRegExp(stable)}"\\s*\\}`,
+            "g",
+        ),
+    ];
+
+    let stripped = readme;
+    for (const pattern of guardedPatterns) {
+        const matches = stripped.match(pattern) || [];
+        assert.equal(matches.length, 1, `Expected README.md to match ${pattern} exactly once`);
+        stripped = stripped.replace(pattern, "");
+    }
+    const unguardedVersions = stripped.match(/\b\d+\.\d+\.\d+\b/g) || [];
+    assert.deepEqual(
+        unguardedVersions,
+        [],
+        `Found unguarded X.Y.Z literals in README.md: ${unguardedVersions.join(", ")}`,
+    );
+
+    const bridgeReadme = read("recyclerview/README.md");
+    assert.ok(
+        bridgeReadme.includes(`implementation("${bridgeArtifact}:${stable}")`),
+        `recyclerview/README.md must reference ${bridgeArtifact}:${stable}`,
+    );
+});
+
+test("the README configures a real repeating group from the tested stable grid guide", () => {
+    const gridGuide = read("website/src/content/stable/grid.md");
+    const readme = read("README.md");
+    const snippets = md
+        .parse(readme, {})
+        .filter(
+            (token) =>
+                token.type === "fence" &&
+                token.info === "kotlin" &&
+                token.content.includes("addGridPatternGroupDefinition"),
+        );
+    assert.equal(snippets.length, 1);
+    const normalize = (code) => code.replace(/\s+/g, " ").trim();
+    assert.ok(
+        normalize(gridGuide).includes(normalize(snippets[0].content)),
+        "README repeating mosaic snippet must match the tested stable grid guide",
+    );
+    assert.ok((snippets[0].content.match(/GridPatternItemDefinition\(/g) || []).length >= 3);
+    assert.ok(
+        readme.includes("https://parchment.tinkernorth.com/#motion"),
+        "README must link the motion gallery",
+    );
+    assert.doesNotMatch(readme, /repeating grid patterns are single XML attributes/i);
+    assert.doesNotMatch(readme, /install the playground/i);
+});
+
+test("website donations match the repository’s funding accounts", () => {
+    const file = read(".github/FUNDING.yml");
+    const account = (name) => {
+        const match = file.match(new RegExp("^" + name + ":\\s*\\[?([\\w-]+)\\]?\\s*$", "m"));
+        assert.ok(match, name);
+        return match[1];
+    };
+    assert.deepEqual(
+        new Set(funding.map((entry) => entry.url)),
+        new Set([
+            "https://github.com/sponsors/" + account("github"),
+            "https://ko-fi.com/" + account("ko_fi"),
+            "https://buymeacoffee.com/" + account("buy_me_a_coffee"),
+        ]),
+    );
+});
+
+test("host support, architecture and policy docs avoid known stale claims", () => {
+    const usage = read("docs/USAGE.md");
+    assert.doesNotMatch(usage, /\bthree views\b/i);
+
+    const architecture = read("docs/ARCHITECTURE.md");
+    assert.doesNotMatch(architecture, /\bthree views\b/i);
+    assert.ok(architecture.includes("MaskedCarouselLayout"));
+    assert.ok(architecture.includes("MasonryGridView"));
+    assert.ok(architecture.includes("JustifiedGridView"));
+    assert.ok(architecture.includes("MaskedCarouselView"));
+    assert.ok(architecture.includes("parchment_alignCircularItems"));
+    assert.doesNotMatch(
+        architecture,
+        /The snap strategy is `onScreen` whatever `parchment_snapPosition` declares/,
+    );
+
+    const security = read("SECURITY.md");
+    assert.doesNotMatch(security, /third-party host over HTTPS/i);
+    assert.doesNotMatch(security, /workflow prepared for 2\.3\.0/i);
+    assert.ok(security.includes("parchment-recyclerview"));
+
+    const benchmark = read("benchmark/README.md");
+    assert.doesNotMatch(benchmark, /Parchment 2\.4\.0 candidate/i);
+    assert.ok(benchmark.includes("StableIdMode.ISOLATED"));
+    assert.ok(benchmark.includes("ViewTypeMode.SHARED"));
+
+    const contributing = read("CONTRIBUTING.md");
+    assert.ok(contributing.includes("website.yml"));
+    assert.ok(contributing.includes("website/versions.json"));
+    assert.ok(contributing.includes("check-drift.mjs"));
+    assert.ok(contributing.includes(":recyclerview:assembleRelease"));
+    assert.ok(contributing.includes(":recyclerview:test"));
+    assert.doesNotMatch(contributing, /\bboth README installation examples\b/i);
+
+    const websiteWorkflow = read(".github/workflows/website.yml");
+    for (const triggerPath of [
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "CODE_OF_CONDUCT.md",
+        "THIRD_PARTY.md",
+        "benchmark/README.md",
+        ".github/ISSUE_TEMPLATE/**",
+    ]) {
+        assert.ok(
+            websiteWorkflow.includes(`"${triggerPath}"`),
+            `.github/workflows/website.yml must trigger on ${triggerPath}`,
+        );
+    }
+});

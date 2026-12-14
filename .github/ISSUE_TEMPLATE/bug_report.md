@@ -6,31 +6,25 @@ labels: bug
 assignees: ''
 ---
 
-## Describe the Bug
-<!-- A clear and concise description of what the bug is -->
+For suspected vulnerabilities, use the [private reporting process](https://github.com/TinkerNorth/parchment/security/policy).
 
-## Steps to Reproduce
-<!-- The XML for the Parchment view plus the adapter behaviour that triggers it. A minimal
-     layout and a stack trace beat a description of an app we cannot see. -->
-1. Layout: '...'
-2. Adapter returns '...'
-3. Scroll / rotate / notifyDataSetChanged '...'
-4. See error
+## What happened
 
-## Expected Behavior
-<!-- A clear description of what you expected to happen -->
+Describe what you expected and what you observed. Include a screenshot, recording or stack trace when useful. Remove private data.
 
-## Actual Behavior
-<!-- A clear description of what actually happened -->
+## How to reproduce
 
-## Screenshots
-<!-- If applicable, add screenshots or a screen recording -->
+1. Share the smallest layout and setup that show the problem. Include the adapter, pattern or section definitions and stable ID behavior.
+2. Describe the gesture, key, adapter notification, resize or recreation that triggers it.
+3. Include the resulting scroll position, focus or checked items if relevant.
+
+If you can reproduce this in the sample, give the example name and any settings you changed.
 
 ## Environment
-- Parchment version: [e.g. 2.0.0, or the commit SHA if built from source]
-- View: [ListView | GridView | GridPatternView, plus orientation / snap attributes]
-- Device: [e.g. Pixel 8, or emulator image]
-- Android version: [e.g. Android 15]
 
-## Additional Context
-<!-- Add any other context about the problem here -->
+- Parchment version or full source commit
+- Artifact and host, such as a native collection, a parallax pair or RecyclerView with PatternLayoutManager
+- AndroidX RecyclerView version for bridge issues
+- Android API level and device or emulator image
+- Orientation, layout direction, snapping, paging and circular settings
+- Accessibility service, input device or window size if relevant

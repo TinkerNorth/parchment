@@ -79,14 +79,19 @@ pool. Call `layoutManager.setItemPrefetchEnabled(false)` to disable it.
 By default, pattern groups run rightward on horizontal shelves, including in RTL,
 and downward on vertical collections. Call `setUseLogicalDirection(true)` to
 start a horizontal RTL pattern at the padded right edge and run groups leftward.
-`setReverseLayout(true)` reverses the group order on either axis. D-pad arrows
+`setReverseLayout(true)` reverses the group order on either axis, and
+`setStackFromEnd(true)` opens at the last group and aligns short content to the
+end of the layout. D-pad arrows
 move focus toward the pressed direction. Use `setFocusAlignment` to place the
 focused control on a reading line. Signed pixel placement still measures from
 the padded top or left, and positive scroll deltas reveal content down or right.
 
 The module supports finite data and nonnegative spacing. It uses AndroidX focus search,
 reports logical row and column spans for accessibility, and accepts standard
-RecyclerView adapters, including ListAdapter and ConcatAdapter.
+RecyclerView adapters, including ListAdapter and ConcatAdapter. `PatternLayoutManager`
+does not provide circular scrolling or predictive item pre-layout. RecyclerView can
+still animate ordinary item changes. For an endlessly wrapping strip, use a
+[native Parchment collection](../docs/USAGE.md#xml-attributes) and set `parchment_isCircularScroll="true"`.
 
 ## Page remote data with placeholders
 

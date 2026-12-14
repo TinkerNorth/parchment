@@ -74,14 +74,14 @@ The window records Android FrameMetrics on a dedicated thread. The measurement i
 
 ## Feature comparison
 
-| Area | Parchment 2.4.0 candidate | RecyclerView 1.4.0 |
+| Area | Parchment (2.4.0 and `main`) | RecyclerView 1.4.0 |
 | --- | --- | --- |
-| Scrolling layouts | Built-in lists, grids, repeating tile patterns, circular scrolling and snap modes | Linear, grid and staggered grids, replaceable layout managers and snap helpers |
+| Scrolling layouts | Built-in lists, grids, repeating tile patterns, circular scrolling, snap modes, and paired parallax (plus masonry, justified rows, and masked carousel on `main`) | Linear, grid and staggered grids, replaceable layout managers and snap helpers |
 | List changes | Range and payload notifications, stable-ID snapshots, retained unchanged windows. A visible regroup can rebuild the window. | Adapter notifications and DiffUtil with caller-defined identity and individual edit operations |
 | Prefetch | Per-widget frame budget, one adjacent row or up to two patterned tiles, optional immutable preparation on an application executor | Prioritizes requests across widgets and can prefetch nested RecyclerViews |
 | Nested scrolling | Platform drag and fling handoff, with per-frame settling consumption through the optional AndroidX bridge | Built-in typed nested scrolling during touch and settling |
 | Animations and gestures | Opt-in insert, move, remove and change transitions plus drag and swipe callbacks with accessibility actions | Replaceable ItemAnimator, pre-layout animation support and ItemTouchHelper |
-| Composition | SectionAdapter reserves its view-type capacity. Sections can use positional or globally unique stable IDs. | ConcatAdapter also supports isolated stable IDs and opt-in shared view types |
+| Composition | `SectionAdapter` reserves a fixed view-type capacity and supports `StableIdMode.NONE` (positional), `StableIdMode.SHARED` (globally unique 64-bit IDs), `StableIdMode.ISOLATED` (persistent section keys with signed 32-bit child IDs), `ViewTypeMode.ISOLATED` (default), and opt-in `ViewTypeMode.SHARED`. | `ConcatAdapter` supports positional, shared, and isolated stable IDs plus isolated or opt-in shared view types |
 
 For a full refresh or restored state, adapters implementing `StableIdLookup` can resolve a moved or missing stable ID through their index. Other stable-ID adapters may scan their rows on the UI thread. Granular updates carry position mappings. The timed content-update workload uses granular notifications for both current implementations. The optional pattern manager lets applications keep their existing RecyclerView adapter, pool and item animator while using finite Parchment tile geometry. [AndroidX integration](../recyclerview/README.md) · [AndroidX RecyclerView 1.4.0 source](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.4.0/recyclerview-1.4.0-sources.jar)
 

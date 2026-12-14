@@ -33,8 +33,9 @@ In scope:
 
 Out of scope:
 
-- The `sample` app. It is a demo, ships nowhere, and loads images from a
-  third-party host over HTTPS purely for illustration.
+- The `sample` demo app. It bundles artwork by default. The optional
+  [USB artwork mode](docs/USAGE.md#serving-sample-artwork-over-usb) loads images
+  from a developer-controlled loopback server in debug builds.
 - Bugs that need a malicious adapter in the host app. The library trusts
   its adapter the way `ListView` does.
 
@@ -45,7 +46,12 @@ Out of scope:
 | Version | Supported |
 |---|---|
 | 2.x releases of `mobi.parchment:parchment` | Yes. Include the affected version in your report. |
-| `1.6.x` (2014) | No. Unmaintained; upgrade to the current 2.x release |
+| `1.6.x` (2014) | No. Upgrade to the current 2.x release. |
+
+For a suspected vulnerability involving `mobi.parchment:parchment-recyclerview`,
+use the same private reporting channel and include the bridge, core and AndroidX
+versions. The support commitment above covers the core artifact. The bridge has
+no separate maintenance commitment in this policy.
 
 ---
 
@@ -56,37 +62,49 @@ Out of scope:
 - External GitHub Actions and reusable workflows are pinned to 40-character commit SHAs.
 - Allowlist entries in `.security/allowlist.yaml` require a reason, owner and an expiry within 90 days.
 - Dependency review: GitHub advisory DB (PR-only).
-- OSV-Scanner checks the resolved Maven coordinates in the runtime lockfiles.
+- OSV-Scanner scans the repository recursively (`osv_scan_paths: .`), checking
+  the resolved Maven coordinates in the runtime lockfiles alongside
+  `website/package-lock.json`.
 - Gitleaks: secret scanning over the full history.
 - CodeQL: `java-kotlin`, security-extended + security-and-quality packs.
 - Gradle wrapper validation (checksums of `gradle-wrapper.jar` and the
   pinned distribution).
 
-Dependabot opens weekly PRs for Gradle dependencies and GitHub Actions.
+Dependabot opens weekly PRs for Gradle dependencies, GitHub Actions, and `npm`
+dependencies under `/website`.
 
 ---
 
 ## Release verification
 
-Maven Central carries the signed AAR, sources, Javadocs, and POM. The GitHub
-releases through 2.2.0 carry the AAR. The workflow prepared for 2.3.0 also
-attaches the POM, SHA-256 checksums, SPDX and CycloneDX inventories, Sigstore
-bundles, and SLSA provenance. Each pull request rehearses the signing process
-with a temporary key. The release run signs on the version tag and checks the
-staged files against the Maven publication. Published versions are listed in
-[Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/maven-metadata.xml).
+Maven Central carries the signed AAR, sources, Javadocs, and POM for
+`mobi.parchment:parchment` (and, starting with 2.4.0, for
+`mobi.parchment:parchment-recyclerview`). On GitHub Releases, releases through
+2.2.0 carry the core AAR; 2.3.0 added the POM, `SHA256SUMS`, SPDX and CycloneDX
+inventories, Sigstore bundles (`.sigstore.json`), and SLSA provenance
+(`parchment.intoto.jsonl`); and 2.4.0 onward attach the AAR, POM, component
+inventory, checksums, and per-file `.sigstore.json` Sigstore bundles for both
+`parchment` and `parchment-recyclerview` alongside the combined SPDX/CycloneDX
+SBOMs and SLSA provenance. Each pull request rehearses the signing process with
+a temporary key. The release workflow signs on the version tag, verifies
+`SHA256SUMS` and the component inventories, and checks the staged AARs and POMs
+byte-for-byte before publishing to Maven Central. Published versions are listed
+in [core Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/maven-metadata.xml)
+and [bridge Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-recyclerview/maven-metadata.xml).
 
-For a release that includes Sigstore bundles, download the AAR and its
-matching `.sigstore.json` from the GitHub release. Set `tag` to the bare
-release version and run the following command from their directory.
+For a release that includes Sigstore bundles (2.3.0 and later), download the
+artifact (for example `parchment-${tag}.aar`, `parchment-recyclerview-${tag}.aar`,
+or `SHA256SUMS`) and its matching `.sigstore.json` from the GitHub release. Set
+`tag` to the bare release version and run the following command from their
+directory.
 
 ```sh
-aar="parchment-${tag}.aar"
+file="parchment-${tag}.aar" # or "parchment-recyclerview-${tag}.aar" or "SHA256SUMS"
 cosign verify-blob \
-  --bundle "${aar}.sigstore.json" \
+  --bundle "${file}.sigstore.json" \
   --certificate-identity "https://github.com/TinkerNorth/parchment/.github/workflows/_release_harden.yml@refs/tags/${tag}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  "$aar"
+  "$file"
 ```
 
 Gradle dependency verification metadata is generated locally. See
