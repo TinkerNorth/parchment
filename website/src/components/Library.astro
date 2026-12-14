@@ -1,4 +1,5 @@
 ---
+import { statSync } from "node:fs";
 import Icon from "./Icon.astro";
 import compactManifest from "../../.astro/compact.json";
 import { legacyMemberId, memberAnchor } from "../lib/members.mjs";
@@ -21,6 +22,7 @@ import {
 const { page: p } = Astro.props;
 const { kind, id, next, prefix } = p;
 const { demo } = p;
+const gifMb = demo ? (statSync("public/gifs/" + demo.id + ".gif").size / 1000000).toFixed(1) : "";
 const index = pages.filter((q) => q.kind === kind && q.next === next && q.id);
 const groups = [...new Set(index.map((q) => q.group))];
 const start = to(prefix + "guides/start/");
@@ -481,8 +483,11 @@ const others =
                                     href={to("gifs/" + demo.id + ".gif")}
                                     download={"parchment-" + demo.id + ".gif"}
                                 >
-                                    Download GIF
+                                    Download GIF ({gifMb} MB)
                                 </a>
+                                <span class="capture-note" data-capture-kind={demo.captureKind}>
+                                    Capture: {demo.captureLabel}
+                                </span>
                             </figcaption>
                         </figure>
                     )}

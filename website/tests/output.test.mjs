@@ -722,8 +722,19 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
     const motionManifestPath = new URL("../.astro/motion.json", import.meta.url);
     assert.ok(existsSync(motionManifestPath), "Missing .astro/motion.json manifest");
     const motionManifest = JSON.parse(readFileSync(motionManifestPath, "utf8"));
+    assert.ok(
+        motionManifest.encoder?.version?.startsWith("ffmpeg version "),
+        "Missing ffmpeg version metadata in motion.json",
+    );
+    assert.match(
+        motionManifest.encoder?.digest || "",
+        /^[0-9a-f]{64}$/,
+        "Missing ffmpeg build-signature digest in motion.json",
+    );
     assert.deepEqual(
-        Object.keys(motionManifest).sort(),
+        Object.keys(motionManifest)
+            .filter((key) => key !== "encoder")
+            .sort(),
         demos.map((d) => d.id + ".gif").sort(),
         "motion.json GIF keys must match catalog",
     );
@@ -731,11 +742,73 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
         const gifEntry = motionManifest[id + ".gif"];
         const fullDigest = hash("sha256", readFileSync(join(dist, "motion", id + ".mp4")));
         assert.equal(
+            gifEntry.encoder,
+            motionManifest.encoder.digest,
+            `motion.json encoder digest for ${id}.gif must match encoder metadata`,
+        );
+        assert.equal(
             gifEntry.key,
-            motionRecipe + fullDigest,
-            `motion.json key for ${id}.gif must match motion.mjs + ffmpeg -version + full MP4 digest`,
+            motionRecipe + motionManifest.encoder.digest + fullDigest,
+            `motion.json key for ${id}.gif must match motion.mjs + ffmpeg -version + build signature + full MP4 digest`,
         );
         assert.ok(gifEntry.duration > 0, `Positive duration for ${id}.gif`);
+    }
+});
+
+test("every demo labels scripted vs gesture capture and motion cache pins the encoder build", () => {
+    const manifest = JSON.parse(
+        readFileSync(new URL("../capture/manifest.json", import.meta.url), "utf8"),
+    );
+    assert.deepEqual(
+        manifest.clips.map((c) => [c.id, c.sample, c.captureKind, c.captureLabel]),
+        demos.map((d) => [d.id, d.sample, d.captureKind, d.captureLabel]),
+    );
+    const cache = JSON.parse(
+        readFileSync(new URL("../.astro/motion.json", import.meta.url), "utf8"),
+    );
+    assert.ok(cache.encoder?.version?.startsWith("ffmpeg version "), "Missing ffmpeg version");
+    assert.match(cache.encoder?.digest || "", /^[0-9a-f]{64}$/, "Missing encoder digest");
+    for (const { id, sample, preview, captureKind, captureLabel } of demos) {
+        const entry = cache[id + ".gif"];
+        assert.ok(entry, `Missing .astro/motion.json entry for ${id}.gif`);
+        assert.equal(entry.encoder, cache.encoder.digest, `Encoder digest mismatch for ${id}.gif`);
+        assert.ok(
+            entry.key.includes(cache.encoder.digest),
+            `Cache key for ${id}.gif must include encoder digest`,
+        );
+        for (const route of ["", "next/"]) {
+            const page = pages.get(route);
+            const panelHtml = page.html.match(
+                new RegExp(
+                    `<div[^>]*id="story-${id}"[^>]*>[\\s\\S]*?<\\/div>(?=\\s*<div[^>]*id="story-|\\s*<\\/div>\\s*<\\/div>)`,
+                ),
+            )?.[0];
+            assert.ok(panelHtml, `Missing story-${id} HTML on /${route}`);
+            assert.ok(
+                panelHtml.includes(`data-capture-kind="${captureKind}"`),
+                `Missing data-capture-kind on /${route} story-${id}`,
+            );
+            assert.ok(
+                panelHtml.includes(`Capture: ${captureLabel}`),
+                `Missing captureLabel on /${route} story-${id}`,
+            );
+        }
+        for (const prefix of preview ? ["next/"] : ["", "next/"]) {
+            const samplePage = pages.get(prefix + "samples/" + sample + "/");
+            assert.ok(
+                samplePage.html.includes(`data-capture-kind="${captureKind}"`),
+                `Missing data-capture-kind on /${prefix}samples/${sample}/`,
+            );
+            assert.ok(
+                samplePage.html.includes(`Capture: ${captureLabel}`),
+                `Missing captureLabel on /${prefix}samples/${sample}/`,
+            );
+            assert.match(
+                samplePage.html,
+                /Download GIF \(\d+\.\d+ MB\)/,
+                `Missing visible GIF size on /${prefix}samples/${sample}/`,
+            );
+        }
     }
 });
 

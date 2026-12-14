@@ -121,6 +121,9 @@ const number = (n) => String(n).padStart(2, "0");
                             </div>
                             <h3>{demo.title}</h3>
                             <p>{demo.description}</p>
+                            <p class="capture-note" data-capture-kind={demo.captureKind}>
+                                Capture: {demo.captureLabel}
+                            </p>
                             <div class="film-links">
                                 <a
                                     href={to(

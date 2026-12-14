@@ -1,4 +1,12 @@
-export const demos = [
+import { existsSync, readFileSync } from "node:fs";
+
+const manifestSource = existsSync("capture/manifest.json")
+    ? "capture/manifest.json"
+    : new URL("../../capture/manifest.json", import.meta.url);
+const captureManifest = JSON.parse(readFileSync(manifestSource, "utf8"));
+const captureById = new Map(captureManifest.clips.map((clip) => [clip.id, clip]));
+
+const rawDemos = [
     {
         id: "depth",
         label: "Parallax",
@@ -94,6 +102,22 @@ export const demos = [
         guide: "paired-parallax",
     },
 ];
+
+if (captureManifest.clips.length !== rawDemos.length || captureById.size !== rawDemos.length) {
+    throw new Error(
+        `Capture manifest clip count (${captureManifest.clips.length} total, ${captureById.size} unique) does not match motion catalog (${rawDemos.length})`,
+    );
+}
+
+export const demos = rawDemos.map((demo) => {
+    const capture = captureById.get(demo.id);
+    if (!capture) throw new Error(`Missing capture manifest entry for demo "${demo.id}"`);
+    return {
+        ...demo,
+        captureKind: capture.captureKind,
+        captureLabel: capture.captureLabel,
+    };
+});
 
 export function motionGuide(demo, next) {
     return next && demo.nextGuide ? demo.nextGuide : demo.guide;

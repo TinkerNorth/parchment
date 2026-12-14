@@ -13,13 +13,38 @@ const videos = readdirSync(sources).filter((name) => name.endsWith(".mp4"));
 if (!videos.length) throw new Error("No motion clips found in public/motion");
 
 const digest = (path) => hash("sha256", readFileSync(path));
-const ffmpegVersion = hash("sha256", execFileSync("ffmpeg", ["-version"]));
+const ffmpegRaw = execFileSync("ffmpeg", ["-version"], {
+    stdio: ["ignore", "pipe", "inherit"],
+});
+const ffmpegVersion = hash("sha256", ffmpegRaw);
 const recipe = digest(import.meta.filename) + ffmpegVersion;
 const filter = [
     "[0:v]fps=15,scale=390:-2:flags=lanczos,split[colors][frames]",
     "[colors]palettegen=max_colors=192[palette]",
     "[frames][palette]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
 ].join(";");
+
+function encoderIdentity(raw) {
+    const lines = raw
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+    const header = lines.slice(0, 2);
+    if (header.length < 2 || !header[0].startsWith("ffmpeg version ")) {
+        throw new Error("Unexpected ffmpeg -version output");
+    }
+    const libraries = lines.slice(2).filter((line) => /^lib[a-z]+\s+\d+/i.test(line));
+    const signature = [...header, ...libraries].join("\n");
+    return {
+        version: header[0],
+        build: header[1],
+        signature,
+        digest: hash("sha256", signature),
+    };
+}
+
+const encoder = encoderIdentity(ffmpegRaw.toString("utf8"));
 
 function durationSeconds(input) {
     const progress = execFileSync(
@@ -70,15 +95,18 @@ function encode(input) {
 }
 
 mkdirSync(output, { recursive: true });
-const current = {};
+const current = { encoder };
+const expected = new Set();
 for (const video of videos) {
     const input = join(sources, video);
     const name = video.replace(/\.mp4$/, ".gif");
+    expected.add(name);
     const target = join(output, name);
-    const key = recipe + digest(input);
+    const key = recipe + encoder.digest + digest(input);
     const saved = previous[name];
     if (
         saved?.key === key &&
+        saved.encoder === encoder.digest &&
         saved.duration > 0 &&
         existsSync(target) &&
         digest(target) === saved.digest
@@ -89,11 +117,16 @@ for (const video of videos) {
     console.log(`Generating gifs/${name}`);
     const gif = encode(input);
     writeFileSync(target, gif);
-    current[name] = { key, digest: hash("sha256", gif), duration: durationSeconds(input) };
+    current[name] = {
+        key,
+        encoder: encoder.digest,
+        digest: hash("sha256", gif),
+        duration: durationSeconds(input),
+    };
 }
 
 for (const name of readdirSync(output)) {
-    if (!current[name]) rmSync(join(output, name), { force: true, recursive: true });
+    if (!expected.has(name)) rmSync(join(output, name), { force: true, recursive: true });
 }
 mkdirSync(cache, { recursive: true });
 writeFileSync(manifest, JSON.stringify(current));
