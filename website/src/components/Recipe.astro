@@ -1,9 +1,9 @@
 ---
-import { previewVersion, stable, to } from "../lib/paths.mjs";
+import { coreArtifact, localVersion, stable, to } from "../lib/paths.mjs";
 import { recipeFor } from "../lib/recipes.mjs";
 const { demo, page } = Astro.props;
 const recipe = recipeFor(demo.id, page.id, page.ref, page.next);
-const coordinate = "mobi.parchment:parchment:" + (page.next ? previewVersion : stable);
+const coordinate = coreArtifact + ":" + (page.next ? localVersion : stable);
 ---
 
 <section class="prose recipe" id="build" aria-labelledby="build-title">

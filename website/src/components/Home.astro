@@ -1,6 +1,6 @@
 ---
 import { artwork } from "../lib/artwork.mjs";
-import { to, stable } from "../lib/paths.mjs";
+import { coreArtifact, stable, to, trackLabel } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
 import Showcase from "./Showcase.astro";
 const { page } = Astro.props;
@@ -59,7 +59,7 @@ const choices = [
         <div class="intro">
             <div class="eyebrow">
                 <span class="dot"></span>
-                {next ? "Next · Source preview" : "Android Views · API 21+"}
+                {next ? trackLabel(true) : "Android Views · API 21+"}
             </div>
             <h1>
                 Scrolling layouts
@@ -159,7 +159,7 @@ const choices = [
                                 Copy
                             </button>
                         </div>
-                        <pre tabindex="0"><code>{'dependencies {\n    implementation("mobi.parchment:parchment:'+stable+'")\n}'}</code></pre>
+                        <pre tabindex="0"><code>{`dependencies {\n    implementation("${coreArtifact}:${stable}")\n}`}</code></pre>
                     </div>
                     <a class="inline" href={guide("start")}>
                         Connect a list in Kotlin or Java <Icon name="arrow" />

@@ -4,7 +4,9 @@ The optional `:recyclerview` Android library lays out a regular
 `RecyclerView.Adapter` using Parchment's repeating tile groups. RecyclerView
 owns its view holders, recycling pool, item decorations, adapter notifications,
 nested scrolling and item animations. Use `implementation(project(":recyclerview"))`
-in a source build. To try both Maven artifacts locally, run
+in a source build. To install the published bridge from Maven Central, add
+`implementation("mobi.parchment:parchment-recyclerview:2.4.0")`. To try both
+Maven artifacts locally, run
 `./gradlew :library:publishToMavenLocal :recyclerview:publishToMavenLocal`.
 The optional artifact ID is `mobi.parchment:parchment-recyclerview`, with the
 same version as the core artifact.

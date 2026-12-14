@@ -5,11 +5,21 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "scripts/check_version_consistency.py"
+      - "scripts/check_version_consistency_test.py"
+      - "docs/**"
+      - "CHANGELOG.md"
+      - "README.md"
+      - "library/**"
+      - "recyclerview/**"
+      - "examples/**"
       - "sample/src/main/**"
+      - "sample/build.gradle.kts"
+      - "gradle.properties"
+      - "gradle/**"
       - ".github/workflows/website.yml"
       - ".github/FUNDING.yml"
       - "LICENSE"
-      - "gradle/**"
   push:
     branches: [main]
     paths:
@@ -52,6 +62,12 @@ jobs:
       - name: Fetch the release and source preview
         run: npm run sources
 
+      - name: Verify version consistency and working-tree guide drift
+        run: |
+          python3 -B -m unittest discover -s ../scripts -p 'check_version_consistency_test.py'
+          python3 -B ../scripts/check_version_consistency.py
+          node scripts/check-drift.mjs
+
       - name: Provide FFmpeg for compact videos and downloadable GIFs
         run: |
           if ! command -v ffmpeg >/dev/null; then
@@ -66,6 +82,7 @@ jobs:
           npm audit --audit-level=moderate
           python3 -B scripts/reference_test.py
           python3 -B scripts/samples.py --check
+          python3 -B -m unittest discover -s tests/consumer -p '*_test.py'
           npm run check
 
       - name: Check browser behavior and accessibility

@@ -21,8 +21,11 @@ The first command fetches the public release tag and preview revision if they ar
 ```sh
 npm run format
 npm run check
+node scripts/check-drift.mjs
+python3 -B ../scripts/check_version_consistency.py
 python3 -B scripts/reference_test.py
 python3 -B scripts/samples.py --check
+python3 -B -m unittest discover -s tests/consumer -p '*_test.py'
 ./node_modules/.bin/playwright install --only-shell chromium webkit
 npm run browser
 npm run browser:webkit
@@ -41,13 +44,13 @@ python3 -B tests/consumer/check.py
 node tests/consumer/preview.mjs
 ```
 
-The first check builds against the published Maven Central artifacts (`2.4.0`). The second stages both preview artifacts from the pinned revision into a temporary Maven repository and verifies all ten motion recipes plus the Next grid guide’s XML, Kotlin, and Java examples. Both checks compile every Java source with `-Xlint:all -Werror` and every Kotlin source with `allWarningsAsErrors = true` (adding `compileOnly(libs.androidx.annotation)` only when the target AAR still exposes `@RequiresApi` or `ViewportObservers.Source` on `AbstractAdapterView`, as in immutable `2.4.0` or pinned `0ef32355`, and omitting it automatically for post-hygiene AARs). The Robolectric suites exercise real runtime scrolling, snapping, paging, parallax, carousel masking, edge effects, and pinned-header behavior. Use `--offline` only when the required artifacts are cached.
+Both extract Kotlin, Java, Gradle and XML from the rendered setup tutorials (using [versions.json](versions.json)) and assemble clean temporary Android apps independent of the library modules in this checkout. The first check builds against the published Maven Central artifacts (`stable.version`). The second stages both preview artifacts from the pinned `next.commit` revision into a temporary Maven repository and verifies all ten motion recipes plus the Next grid guide’s XML, Kotlin, and Java examples. Both checks compile every Java source with `-Xlint:all -Werror` and every Kotlin source with `allWarningsAsErrors = true` (adding `compileOnly(libs.androidx.annotation)` only when the target AAR still exposes `@RequiresApi` or `ViewportObservers.Source` on `AbstractAdapterView`, as in immutable `2.4.0` or pinned `0ef32355`, and omitting it automatically for post-hygiene AARs). The Robolectric suites exercise real runtime scrolling, snapping, paging, parallax, carousel masking, edge effects, and pinned-header behavior. Use `--offline` only when the required artifacts are cached.
 
 ## Update the content
 
 - Edit the setup tutorials in `src/content`. See `src/lib/content.mjs` for the mapping from pinned usage guides, Android samples and changelog sections to pages. Keep the default install path on Maven Central.
-- Set the release and preview revisions in `src/lib/paths.mjs`, the reference generator and `scripts/samples.py`. Fetch the new objects, refresh the checkout commands in the preview guide and check the labels in the README, site and tests. Advance stable only after both Maven artifacts can be consumed.
-- Run `python3 scripts/samples.py` to regenerate the sample index. Review the source links, example names and screenshots together. The current preview includes [the sample gallery proposal](https://github.com/TinkerNorth/parchment/pull/207).
+- Set the stable tag, publication date, peeled release commit, source preview commit, local development version, track labels and Maven artifact coordinates in [versions.json](versions.json). Run `npm run sources` to fetch both revisions and verify the release tag commit. Only advance stable after both Maven artifacts can be consumed. Setup guides use `{{stable}}`, `{{nextRef}}`, `{{localVersion}}`, `{{group}}`, `{{core}}`, `{{bridge}}` and `{{sampleCheckoutNext}}`, rendered by the same Node module for the site and Android consumer tests.
+- Run `python3 scripts/samples.py` to regenerate the sample index. Review the source links, example names and screenshots together.
 - Follow the [API reference instructions](scripts/reference.md) to regenerate declarations from actual AARs. Keep the focused guide links and the declared signatures in sync.
 - Keep the three support links in `src/lib/paths.mjs` aligned with [the project funding accounts](../.github/FUNDING.yml).
 

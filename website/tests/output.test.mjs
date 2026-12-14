@@ -7,7 +7,21 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { demos } from "../src/lib/motion.mjs";
 import MarkdownIt from "markdown-it";
-import { nextRef, repo, stable } from "../src/lib/paths.mjs";
+import {
+    availabilityLabel,
+    bridgeArtifact,
+    coreArtifact,
+    eyebrowLabel,
+    localVersion,
+    nextRef,
+    published,
+    repo,
+    sampleCheckout,
+    slug,
+    stable,
+    trackLabel,
+} from "../src/lib/paths.mjs";
+import { placeholderNames } from "../src/lib/tutorials.mjs";
 
 const site = new URL(process.env.SITE_URL || "https://parchment.tinkernorth.com/");
 if (!site.pathname.endsWith("/")) site.pathname += "/";
@@ -287,14 +301,23 @@ test("public output contains no workstation or CI checkout paths", () => {
 });
 
 test("installation coordinates distinguish published artifacts from the local source build", () => {
-    const coordinates = (html) =>
-        new Set(html.match(/mobi\.parchment:parchment(?:-recyclerview)?:[\w.+-]+/g));
-    const core = "mobi.parchment:parchment:";
-    const bridge = "mobi.parchment:parchment-recyclerview:";
+    const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const coordinatePattern = new RegExp(
+        `(?:${escapeRegex(coreArtifact)}|${escapeRegex(bridgeArtifact)}):[\\w.+-]+`,
+        "g",
+    );
+    const coordinates = (html) => new Set(html.match(coordinatePattern));
+    const core = coreArtifact + ":";
+    const bridge = bridgeArtifact + ":";
+    assert.deepEqual(coordinates(pages.get("").html), new Set([core + stable]));
     assert.deepEqual(coordinates(pages.get("guides/start/").html), new Set([core + stable]));
     assert.deepEqual(coordinates(pages.get("guides/bridge/").html), new Set([bridge + stable]));
     const preview = pages.get("next/guides/start/").html;
     assert.ok(preview.includes(nextRef), "Checkout command must pin the documented revision");
+    assert.ok(
+        preview.includes(sampleCheckout(true)),
+        "Next setup guide must share the manifest checkout command",
+    );
     assert.ok(preview.includes("-Dmaven.repo.local="));
     assert.ok(
         pages.get("next/guides/bridge/").html.includes("start/#test-a-feature-from-your-own-app"),
@@ -304,7 +327,7 @@ test("installation coordinates distinguish published artifacts from the local so
             assert.doesNotMatch(page.html, /publishToMavenLocal/, path);
     }
     const local = preview.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
-    assert.ok(local, "Next needs a distinct local staging version");
+    assert.equal(local, localVersion, "Next must stage the manifest localVersion");
     assert.deepEqual(coordinates(preview), new Set([core + local, bridge + local]));
     for (const [path, page] of pages) {
         for (const coordinate of coordinates(page.html)) {
@@ -313,6 +336,38 @@ test("installation coordinates distinguish published artifacts from the local so
                 [core + version, bridge + version].includes(coordinate),
                 `/${path} shows ${coordinate}`,
             );
+        }
+    }
+});
+
+test("release date, track labels, catalogs and sample checkouts come from versions.json", () => {
+    const samples = JSON.parse(readFileSync("src/data/samples.json", "utf8"));
+    const api = JSON.parse(readFileSync("src/data/api.json", "utf8"));
+    const placeholderPattern = new RegExp(`{{(?:${placeholderNames.join("|")})}}`);
+    assert.ok(pages.get("releases/").html.includes("Published " + published));
+    assert.ok(pages.get("").html.includes(trackLabel(false)));
+    assert.ok(pages.get("").html.includes(trackLabel(true)));
+    assert.ok(pages.get("").html.includes(availabilityLabel(false)));
+    assert.ok(pages.get("").html.includes(availabilityLabel(true)));
+    assert.ok(pages.get("guides/").html.includes(eyebrowLabel(false)));
+    assert.ok(pages.get("next/guides/").html.includes(eyebrowLabel(true)));
+    for (const [path, page] of pages) {
+        if (path === "404.html") continue;
+        assert.doesNotMatch(page.html, placeholderPattern, path);
+        const isNext = path.startsWith("next/");
+        const ref = isNext ? nextRef : stable;
+        if (/^(?:next\/)?samples\/[^/]+\/$/.test(path)) {
+            assert.ok(page.html.includes(sampleCheckout(isNext)), path);
+            const catalog = samples[isNext ? "next" : "stable"];
+            const sample = catalog.find((entry) => path.endsWith("/" + slug(entry.title) + "/"));
+            assert.ok(sample && page.links.has(sample.source), path);
+            assert.ok(sample.source.includes("/blob/" + ref + "/"), path);
+        }
+        if (/^(?:next\/)?api\/[^/]+\/$/.test(path)) {
+            const catalog = api[isNext ? "next" : "stable"];
+            const type = catalog.find((entry) => path.endsWith("/" + entry.name + "/"));
+            assert.ok(type && page.links.has(type.source), path);
+            assert.ok(type.source.includes("/blob/" + ref + "/"), path);
         }
     }
 });
@@ -696,8 +751,12 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
         },
     ];
     const previewHtml = pages.get("next/guides/start/").html;
-    const localVersion = previewHtml.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
-    assert.ok(localVersion, "Missing local preview version on /next/guides/start/");
+    const stagedVersion = previewHtml.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
+    assert.equal(
+        stagedVersion,
+        localVersion,
+        "Local preview version on /next/guides/start/ must match versions.json",
+    );
     for (const item of cases) {
         for (const prefix of ["", "next/"]) {
             const route = prefix + "samples/" + item.sample + "/";
@@ -720,7 +779,7 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
                 /<details[\s\S]*?<\/details>/g,
                 "",
             );
-            const expectedCoord = "mobi.parchment:parchment:" + (prefix ? localVersion : stable);
+            const expectedCoord = coreArtifact + ":" + (prefix ? localVersion : stable);
             assert.ok(
                 visibleOutsideDetails.includes("minSdk 21"),
                 `${route} must visibly state minSdk 21`,

@@ -1,0 +1,19 @@
+{
+    "stable": {
+        "version": "2.4.0",
+        "commit": "07e7ed92dae9a713b542164323218e29ddb835c6",
+        "published": "2026-12-03",
+        "label": "Stable"
+    },
+    "next": {
+        "commit": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+        "localVersion": "2.5.0-local",
+        "label": "Next",
+        "status": "Source preview"
+    },
+    "artifacts": {
+        "group": "mobi.parchment",
+        "core": "parchment",
+        "bridge": "parchment-recyclerview"
+    }
+}

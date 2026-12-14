@@ -35,7 +35,9 @@ include frame timings and counts of row creation, binding, measurement and layou
 ## Installation
 
 Parchment is on Maven Central as `mobi.parchment:parchment`, the same
-coordinates as the 2014 releases.
+coordinates as the 2014 releases. For AndroidX `RecyclerView`, use the optional
+`mobi.parchment:parchment-recyclerview` bridge instead (it brings in the
+matching core artifact).
 
 ```kotlin
 // build.gradle.kts
@@ -44,11 +46,21 @@ dependencies {
 }
 ```
 
+For AndroidX `RecyclerView`:
+
+```kotlin
+// build.gradle.kts
+dependencies {
+    implementation("mobi.parchment:parchment-recyclerview:2.4.0")
+}
+```
+
 Or in a version catalog:
 
 ```toml
 [libraries]
 parchment = { group = "mobi.parchment", name = "parchment", version = "2.4.0" }
+parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "2.4.0" }
 ```
 
 Both the core library and the optional RecyclerView bridge support devices

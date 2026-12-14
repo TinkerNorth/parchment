@@ -1,8 +1,14 @@
 """Regression checks for the committed API reference and binary extraction."""
 import json
+from pathlib import Path
+import sys
 import unittest
 
-from reference import NEXT, OUTPUT, STABLE, card, declarations, title, verified_source
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from reference import MODULES, NEXT, OUTPUT, STABLE, WEBSITE, card, declarations, title, verified_source
 
 
 class BinaryTest(unittest.TestCase):
@@ -114,6 +120,15 @@ class PublishedDataTest(unittest.TestCase):
         docs = snap["methodDescriptions"]
         self.assertIn("viewport", docs["public SnapAlignment(double, double)"])
         self.assertIn("offset", docs["public SnapAlignment(double, double, int)"])
+
+    def test_versions_and_artifacts_come_from_the_unified_manifest(self):
+        manifest = json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))
+        self.assertEqual(STABLE, manifest["stable"]["version"])
+        self.assertEqual(NEXT, manifest["next"]["commit"])
+        self.assertEqual(
+            MODULES,
+            (("library", manifest["artifacts"]["core"]), ("recyclerview", manifest["artifacts"]["bridge"])),
+        )
 
 
 if __name__ == "__main__":

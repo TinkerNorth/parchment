@@ -4,11 +4,11 @@ Keep your AndroidX `RecyclerView`, adapter and view holders. Replace the layout 
 
 ## Add the bridge to the app module
 
-With Google’s Maven repository and Maven Central enabled, add the bridge to `app/build.gradle.kts`. It brings in Parchment core 2.4.0 and AndroidX RecyclerView 1.4.0. Keep your direct RecyclerView dependency if the app already declares one. Both Parchment artifacts require `compileSdk` 37 or newer and support `minSdk` 21.
+With Google’s Maven repository and Maven Central enabled, add the bridge to `app/build.gradle.kts`. It brings in Parchment core {{stable}} and AndroidX RecyclerView 1.4.0. Keep your direct RecyclerView dependency if the app already declares one. Both Parchment artifacts require `compileSdk` 37 or newer and support `minSdk` 21.
 
 ```kotlin
 dependencies {
-    implementation("mobi.parchment:parchment-recyclerview:2.4.0")
+    implementation("{{bridge}}:{{stable}}")
 }
 ```
 
@@ -95,11 +95,11 @@ Pass the view to `installGallery(gallery)` in Kotlin or `GalleryLayout.install(g
 
 - **Spacing** takes nonnegative pixels. Both examples convert 8dp to pixels. Margins and item decorations consume space inside each tile, so check for duplicate gaps if your previous manager used a spacing decoration.
 - **Ratio** scales a tile unit along the scroll axis. The vertical layout derives its unit from the width inside the padding. Start with `1f` and use a positive, finite value.
-- **Direction** uses `true` and `RecyclerView.VERTICAL` for vertical scrolling. Change both to `false` and `RecyclerView.HORIZONTAL` for horizontal scrolling. In 2.4.0 horizontal positions increase from the physical left even in RTL layouts.
+- **Direction** uses `true` and `RecyclerView.VERTICAL` for vertical scrolling. Change both to `false` and `RecyclerView.HORIZONTAL` for horizontal scrolling. In {{stable}} horizontal positions increase from the physical left even in RTL layouts.
 - **Snapping** aligns the nearest visible group start with the padded start. A fling targets one group boundary at a time. To reveal a particular tile, call `gallery.scrollToPosition(position)`.
 
 ## Verify the final group
 
 Try seven photos. You should see two complete groups followed by one wide photo. The collection stops at the content edge, so the last group may stop short of the top. Each group must contain a drawable tile. The manager copies the definitions when you install it. To change the pattern, install a new [PatternLayoutManager](/api/PatternLayoutManager/).
 
-The 2.4.0 bridge supports finite patterns. RecyclerView can animate ordinary item changes, but this manager does not run predictive pre-layout. For circular scrolling, explore the native examples in [Samples](/samples/).
+The {{stable}} bridge supports finite patterns. RecyclerView can animate ordinary item changes, but this manager does not run predictive pre-layout. For circular scrolling, explore the native examples in [Samples](/samples/).

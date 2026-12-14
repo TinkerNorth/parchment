@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
+import { availabilityLabel } from "../src/lib/paths.mjs";
 
 const expectedDemos = [
     {
@@ -112,7 +113,7 @@ test("the selected demo plays, pauses off screen and remembers a manual pause", 
         .toBeLessThan(0.02);
     await page.getByRole("button", { name: "Next demo" }).click();
     await expect(film).toHaveJSProperty("paused", true);
-    await expect(page.getByRole("tabpanel")).toContainText("Next · Source preview");
+    await expect(page.getByRole("tabpanel")).toContainText(availabilityLabel(true));
     expect([...media]).toEqual(["/motion/depth.mp4"]);
     await page.getByRole("button", { name: "Play demo" }).click();
     await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);

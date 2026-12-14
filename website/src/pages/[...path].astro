@@ -2,7 +2,7 @@
 import "../styles/site.css";
 import { fontStyles } from "../lib/fonts.mjs";
 import { pages, descriptionFor } from "../lib/content.mjs";
-import { to, repo, stable } from "../lib/paths.mjs";
+import { repo, to, trackLabel, trackName } from "../lib/paths.mjs";
 import Icon from "../components/Icon.astro";
 import Home from "../components/Home.astro";
 import Library from "../components/Library.astro";
@@ -16,7 +16,7 @@ export function getStaticPaths() {
 const { page } = Astro.props;
 const { kind, prefix, next } = page;
 const section = kind === "samples" && page.id ? " sample" : "";
-const title = page.title + section + " · Parchment" + (next ? " Next" : "");
+const title = page.title + section + " · Parchment" + (next ? " " + trackName(true) : "");
 const description = descriptionFor(page);
 const canonical = new URL(to(page.path), Astro.site);
 const demoCard = kind === "samples" && page.demo;
@@ -85,18 +85,12 @@ const nav = [
                 </a>
                 {other && (
                     <details class="version">
-                        <summary
-                            aria-label={
-                                (next ? "Next" : stable) + " · Choose documentation version"
-                            }
-                        >
-                            {next ? "Next" : stable} <Icon name="down" />
+                        <summary aria-label={trackName(next) + " · Choose documentation version"}>
+                            {trackName(next)} <Icon name="down" />
                         </summary>
                         <div>
-                            <strong>{next ? "Next · Source preview" : stable + " · Stable"}</strong>
-                            <a href={to(other.path)}>
-                                {next ? stable + " · Stable" : "Next · Source preview"}
-                            </a>
+                            <strong>{trackLabel(next)}</strong>
+                            <a href={to(other.path)}>{trackLabel(!next)}</a>
                         </div>
                     </details>
                 )}

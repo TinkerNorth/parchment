@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
+import { coreArtifact, stable } from "../src/lib/paths.mjs";
 
 test("a preview reader can reach the self-contained Next grid guide and horizontal mosaic recipe", async ({
     page,
@@ -36,7 +37,7 @@ test("a narrow screen keeps prerequisites, API links, and complete activities ac
     const recipe = page.locator(".recipe");
     await expect(recipe).toContainText("minSdk 21");
     await expect(recipe).toContainText("compileSdk 37");
-    await expect(recipe).toContainText("mobi.parchment:parchment:2.4.0");
+    await expect(recipe).toContainText(coreArtifact + ":" + stable);
     await expect(recipe.getByRole("link", { name: "Install Parchment" })).toHaveAttribute(
         "href",
         "/guides/start/",

@@ -1,7 +1,39 @@
+import versions from "../../versions.json" with { type: "json" };
+
 export const repo = "https://github.com/TinkerNorth/parchment";
-export const stable = "2.4.0";
-export const previewVersion = "2.5.0-local";
-export const nextRef = "0ef323559b2a89351eee2abadfde0d6f7b04f76c";
+export const stable = versions.stable.version;
+export const releaseRef = versions.stable.commit;
+export const publishedDate = versions.stable.published;
+export const published = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "long",
+    timeZone: "UTC",
+}).format(new Date(versions.stable.published + "T00:00:00Z"));
+export const nextRef = versions.next.commit;
+export const localVersion = versions.next.localVersion;
+export const artifactGroup = versions.artifacts.group;
+export const coreArtifactId = versions.artifacts.core;
+export const bridgeArtifactId = versions.artifacts.bridge;
+export const coreArtifact = `${artifactGroup}:${coreArtifactId}`;
+export const bridgeArtifact = `${artifactGroup}:${bridgeArtifactId}`;
+export const trackName = (next) => (next ? versions.next.label : stable);
+export const trackLabel = (next) =>
+    next
+        ? `${versions.next.label} · ${versions.next.status}`
+        : `${stable} · ${versions.stable.label}`;
+export const eyebrowLabel = (next) => (next ? trackLabel(true) : "Parchment " + stable);
+export const availabilityLabel = (preview) =>
+    preview ? trackLabel(true) : "Available in " + stable;
+export const sampleTrackLabel = (next) => (next ? versions.next.status.toLowerCase() : stable);
+export const sampleCheckout = (next) => {
+    const ref = next ? nextRef : stable;
+    return [
+        `git clone ${repo}.git`,
+        "cd parchment",
+        ...(next ? [`git fetch origin ${ref}`] : []),
+        `git checkout --detach ${ref}`,
+        "./gradlew :sample:installDebug",
+    ].join("\n");
+};
 export const base = (import.meta.env?.BASE_URL || "/").replace(/\/$/, "");
 export const to = (path = "") => base + "/" + path.replace(/^\//, "");
 export const slug = (s) =>
