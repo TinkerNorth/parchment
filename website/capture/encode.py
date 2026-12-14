@@ -26,6 +26,7 @@ DEFAULT_OUTPUT_DIR = WEBSITE_DIR / "public" / "motion"
 DEFAULT_GIFS_DIR = WEBSITE_DIR / "public" / "gifs"
 DEFAULT_APP_ID = "mobi.parchment.motiondemo"
 _CLIP_ID_RE = re.compile(r"^[a-z0-9-]+$")
+_NUMBERED_FRAME_RE = re.compile(r"^\d{4}\.jpg$")
 
 
 def _is_int(value: Any) -> bool:
@@ -308,8 +309,8 @@ def build_encode_commands(
         input_args = ["-framerate", str(fps), "-i", str(src_dir / "%04d.jpg")]
         vf = (
             f"format={pix_fmt},split[forward][other];"
-            "[other]reverse,trim=start_frame=1,setpts=PTS-STARTPTS[back];"
-            f"[forward][back]concat=n=2:v=1:a=0,fps={fps}"
+            "[other]trim=start_frame=1,reverse,trim=start_frame=1,setpts=PTS-STARTPTS[back];"
+            f"[forward][back]concat=n=2:v=1:a=0,settb=1/{fps},setpts=N,fps={fps}"
         )
     elif mode == "loop":
         src_dir = staged_source if staged_source is not None else (input_dir / cid)
@@ -720,11 +721,24 @@ def main(argv: list[str] | None = None) -> int:
             cid = clip["id"]
             if args.capture:
                 _run_live_capture(manifest, clip, work_dir, serial=args.serial, app_id=args.app_id)
+            raw_source = work_dir / cid
+            if clip["encode"]["mode"] == "return":
+                frame_count = (
+                    sum(1 for p in raw_source.iterdir() if p.is_file() and _NUMBERED_FRAME_RE.match(p.name))
+                    if raw_source.is_dir()
+                    else 0
+                )
+                if frame_count < 3:
+                    print(
+                        f"Error: return mode for clip {cid!r} requires at least 3 numbered JPEG frames (%04d.jpg) in {raw_source} (found {frame_count}).",
+                        file=sys.stderr,
+                    )
+                    return 1
             staged_source: Path | None = None
             hold = clip.get("hold")
             if hold and not args.skip_holds and clip["encode"]["mode"] in {"return", "loop"}:
                 staged_source = held_base / cid
-                stage_held_frames(work_dir / cid, staged_source, int(hold["period"]), int(hold["lead"]))
+                stage_held_frames(raw_source, staged_source, int(hold["period"]), int(hold["lead"]))
             for cmd in build_encode_commands(
                 manifest, clip, work_dir, args.output_dir, staged_source=staged_source
             ):

@@ -51,8 +51,8 @@ def _make_seamless_mp4(
         f"testsrc2=size={width}x{height}:rate={fps}:duration=2,"
         f"trim=end_frame={half_frames + 1},setpts=PTS-STARTPTS,"
         f"split[fwd][rev];"
-        f"[rev]reverse,trim=start_frame=1,setpts=PTS-STARTPTS[back];"
-        f"[fwd][back]concat=n=2:v=1:a=0,fps={fps}"
+        f"[rev]trim=start_frame=1,reverse,trim=start_frame=1,setpts=PTS-STARTPTS[back];"
+        f"[fwd][back]concat=n=2:v=1:a=0,settb=1/{fps},setpts=N,fps={fps}"
     )
     if extra_vf:
         base_vf = f"{base_vf},{extra_vf}"
@@ -245,8 +245,8 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, poster, thumb, ts=0.0)
         _make_gif(mp4, gif)
         ref = {
-            "frameCount": 31,
-            "durationSec": 1.033333,
+            "frameCount": 30,
+            "durationSec": 1.0,
             "mp4Bytes": mp4.stat().st_size,
             "mp4Sha256": _sha256(mp4),
             "posterBytes": poster.stat().st_size,
@@ -271,15 +271,15 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.assertEqual(len(reports), 1)
         report = reports[0]
         self.assertEqual(report.errors, [])
-        self.assertEqual(report.frame_count, 31)
+        self.assertEqual(report.frame_count, 30)
         self.assertTrue(report.faststart)
         self.assertIsNotNone(report.seam_mad)
-        self.assertLess(report.seam_mad, 2.0)
+        self.assertLess(report.seam_mad, 5.0)
         self.assertIsNotNone(report.poster_mad)
         self.assertLess(report.poster_mad, 5.0)
         self.assertIsNotNone(report.thumb_mad)
         self.assertLess(report.thumb_mad, 8.0)
-        self.assertEqual(report.gif_frame_count, 16)
+        self.assertEqual(report.gif_frame_count, 15)
 
     def test_corrupt_truncated_mp4_fails_decode_check(self) -> None:
         self._create_valid_fixture()
@@ -676,7 +676,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
                         "key": "recipe" + live["digest"] + "input",
                         "encoder": live["digest"],
                         "digest": gif_sha,
-                        "duration": 1.033333,
+                        "duration": 1.0,
                     },
                 }
             ),
@@ -703,7 +703,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
                         "key": "recipe" + stale_digest + "input",
                         "encoder": stale_digest,
                         "digest": gif_sha,
-                        "duration": 1.033333,
+                        "duration": 1.0,
                     },
                 }
             ),
@@ -731,7 +731,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
                         "key": None,
                         "encoder": "a" * 64,
                         "digest": gif_sha,
-                        "duration": 1.033333,
+                        "duration": 1.0,
                     },
                 }
             ),
@@ -1070,6 +1070,83 @@ class CaptureEncodeHelperTests(unittest.TestCase):
             self.assertEqual(reports[0].errors, [])
             self.assertEqual(reports[0].frame_count, 30)
             self.assertTrue(reports[0].faststart)
+
+            # Verify true 2N-2 palindrome symmetry without duplicated endpoints:
+            # frame 29 mirrors frame 1 (not frame 0) and frame 16 mirrors frame 14 (not frame 15).
+            raw_rgb = integrity._decode_rgb_frames(["-i", str(out_dir / "synth.mp4"), "-vf", "scale=160:106"])
+            stride = 160 * 106 * 3
+            self.assertEqual(len(raw_rgb), 30 * stride)
+            frames = [raw_rgb[i * stride : (i + 1) * stride] for i in range(30)]
+            self.assertLess(
+                integrity._rgb_mad(frames[1], frames[29]),
+                integrity._rgb_mad(frames[0], frames[29]),
+            )
+            self.assertLess(
+                integrity._rgb_mad(frames[14], frames[16]),
+                integrity._rgb_mad(frames[15], frames[16]),
+            )
+
+            # Return mode with fewer than 3 numbered frames fails cleanly before hold staging,
+            # reporting the real input directory for both 0-frame and 2-frame+stray-jpg inputs.
+            held_manifest = _synthetic_manifest("synth", duration_range=[0.95, 1.15])
+            held_manifest["clips"][0]["hold"] = {"period": 6, "lead": 2}
+            held_manifest_path = root / "manifest_held.json"
+            held_manifest_path.write_text(json.dumps(held_manifest), encoding="utf-8")
+
+            empty_raw = root / "empty_raw"
+            empty_clip = empty_raw / "synth"
+            empty_clip.mkdir(parents=True)
+            empty_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(CAPTURE_DIR / "encode.py"),
+                    "--manifest",
+                    str(held_manifest_path),
+                    "--input-dir",
+                    str(empty_raw),
+                    "--output-dir",
+                    str(root / "empty_out"),
+                    "--clip",
+                    "synth",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(empty_proc.returncode, 1)
+            self.assertIn("at least 3 numbered JPEG frames", empty_proc.stderr)
+            self.assertIn(str(empty_clip), empty_proc.stderr)
+            self.assertNotIn("parchment-held-", empty_proc.stderr)
+
+            short_raw = root / "short_raw"
+            short_clip = short_raw / "synth"
+            short_clip.mkdir(parents=True)
+            for idx in range(2):
+                (short_clip / f"{idx:04d}.jpg").write_bytes((clip_frames / f"{idx:04d}.jpg").read_bytes())
+            (short_clip / "preview.jpg").write_bytes((clip_frames / "0000.jpg").read_bytes())
+            short_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(CAPTURE_DIR / "encode.py"),
+                    "--manifest",
+                    str(held_manifest_path),
+                    "--input-dir",
+                    str(short_raw),
+                    "--output-dir",
+                    str(root / "short_out"),
+                    "--clip",
+                    "synth",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(short_proc.returncode, 1)
+            self.assertIn("at least 3 numbered JPEG frames", short_proc.stderr)
+            self.assertIn(str(short_clip), short_proc.stderr)
+            self.assertNotIn("parchment-held-", short_proc.stderr)
 
     def test_stage_held_frames_stabilizes_stops_and_enforces_invariant(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
