@@ -44,12 +44,20 @@ class UpgradeInstrumentation : Instrumentation() {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val screen = startActivitySync(intent) as UpgradeActivity
             waitForIdleSync()
-            val monitor = addMonitor(UpgradeActivity::class.java.name, null, false)
+            val application =
+                checkNotNull(screen.application) { "UpgradeActivity application unavailable" }
+            val tracker = RecreationTracker(screen, UpgradeActivity::class.java)
             val prepare = Prepare(screen)
-            runOnMainSync(prepare)
-            prepare.throwFailure()
-            val next = checkNotNull(waitForMonitorWithTimeout(monitor, 15_000)) as UpgradeActivity
-            check(next !== screen)
+            application.registerActivityLifecycleCallbacks(tracker)
+            val next =
+                try {
+                    runOnMainSync(prepare)
+                    prepare.throwFailure()
+                    tracker.await(15_000L)
+                } finally {
+                    application.unregisterActivityLifecycleCallbacks(tracker)
+                }
+            check(next !== screen) { "Recreated UpgradeActivity must be a distinct instance" }
             waitForIdleSync()
             val verify = Verify(next, prepare.anchor)
             runOnMainSync(verify)

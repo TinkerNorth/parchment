@@ -54,10 +54,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { sdk: 21, image: "21" }
-          - { sdk: 23, image: "23" }
-          - { sdk: 35, image: "35" }
-          - { sdk: 37, image: "37.0" }
+          - { sdk: 21, image: "21", profile: "", ram: "", min_ram_mb: 0, min_heap_mb: 0 }
+          - { sdk: 23, image: "23", profile: "", ram: "", min_ram_mb: 0, min_heap_mb: 0 }
+          - { sdk: 35, image: "35", profile: "pixel_6", ram: "", min_ram_mb: 2560, min_heap_mb: 576 }
+          - { sdk: 37, image: "37.0", profile: "pixel_6", ram: "4096M", min_ram_mb: 4096, min_heap_mb: 576 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,17 +75,32 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Upgrade Android cmdline-tools
+        if: matrix.sdk >= 36
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?}"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install "cmdline-tools;latest" > /dev/null
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest-2" ]; then
+            rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+            mv "$ANDROID_HOME/cmdline-tools/latest-2" "$ANDROID_HOME/cmdline-tools/latest"
+          fi
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
       - name: Exercise the exact debug and minified APKs
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.image }}
           target: google_apis
           arch: x86_64
+          profile: ${{ matrix.profile }}
+          ram-size: ${{ matrix.ram }}
           emulator-port: 5554
           disable-animations: true
-          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -no-metrics -gpu swiftshader_indirect
+          pre-emulator-launch-script: |
+            python3 -B checks/upgrade/device.py --prepare-avd test --image ${{ matrix.image }} --min-ram-mb ${{ matrix.min_ram_mb }} --min-heap-mb ${{ matrix.min_heap_mb }}
           script: |
-            adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
-            adb -s emulator-5554 shell wm dismiss-keyguard || adb -s emulator-5554 shell input keyevent KEYCODE_MENU || true
-            adb -s emulator-5554 shell svc power stayon true || true
             python3 -B checks/upgrade/device.py build/upgrade-apks --serial emulator-5554 --api ${{ matrix.sdk }}

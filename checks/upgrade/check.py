@@ -28,7 +28,10 @@ PUBLISHED = {
 }
 SURFACES = {"core": ["parchment"], "bridge": list(PUBLISHED)}
 TYPES = ("Debug", "Release")
-EXPECTED_HOST_TESTS = 6
+EXPECTED_HOST_SUITES = {
+    "UpgradeTest": 6,
+    "RecreationTrackerTest": 42,
+}
 MAX_GRADLE_ATTEMPTS = 3
 RETRY_BASE_DELAY_SECONDS = 30
 MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
@@ -206,13 +209,14 @@ def run_apps(work, library, clients, args):
     results = {"versions": library[1], "clients": {s: digest(a) for s, a in clients.items()}}
     for surface in SURFACES:
         task = f"test{surface.capitalize()}DebugUnitTest"
-        path = build / "test-results" / task / "TEST-test.parchment.runner.UpgradeTest.xml"
-        suite = ET.parse(path).getroot()
-        cases = suite.findall("testcase")
-        if len(cases) != EXPECTED_HOST_TESTS or any(
-            int(suite.get(k)) for k in ("skipped", "errors", "failures")
-        ):
-            raise ValueError(f"Incomplete API 24, 35, 37 suite in {path}")
+        for suite_name, expected_cases in EXPECTED_HOST_SUITES.items():
+            path = build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
+            suite = ET.parse(path).getroot()
+            cases = suite.findall("testcase")
+            if len(cases) != expected_cases or any(
+                int(suite.get(k)) for k in ("skipped", "errors", "failures")
+            ):
+                raise ValueError(f"Incomplete API 24, 35, 37 suite in {path}")
         for variant in TYPES:
             key = surface + variant
             outputs = build / "outputs"

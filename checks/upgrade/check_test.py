@@ -4,6 +4,7 @@ import argparse
 import gc
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -120,9 +121,10 @@ class CompileAndRunTest(unittest.TestCase):
                     check.compile_clients(Path(scratch), ("2.4.0", check.PUBLISHED, None), True)
 
     def _prepare_app_build(
-        self, root, *, xml_attrs=None, testcase_count=check.EXPECTED_HOST_TESTS, mapping_text="a -> b\n"
+        self, root, *, xml_attrs=None, suite_counts=None, mapping_text="a -> b\n"
     ):
         xml_attrs = xml_attrs or {"skipped": "0", "errors": "0", "failures": "0"}
+        suite_counts = suite_counts or dict(check.EXPECTED_HOST_SUITES)
         build = root / "build"
         clients = {}
         for surface in check.SURFACES:
@@ -130,16 +132,19 @@ class CompileAndRunTest(unittest.TestCase):
             client_aar.write_bytes(surface.encode("utf-8"))
             clients[surface] = client_aar
             task = f"test{surface.capitalize()}DebugUnitTest"
-            xml_path = build / "test-results" / task / "TEST-test.parchment.runner.UpgradeTest.xml"
-            xml_path.parent.mkdir(parents=True, exist_ok=True)
-            cases = "".join(f'<testcase name="t{i}"/>' for i in range(testcase_count))
-            xml = (
-                f'<testsuite tests="{testcase_count}" '
-                f'skipped="{xml_attrs["skipped"]}" '
-                f'errors="{xml_attrs["errors"]}" '
-                f'failures="{xml_attrs["failures"]}">{cases}</testsuite>'
-            )
-            xml_path.write_text(xml, encoding="utf-8")
+            for suite_name, testcase_count in suite_counts.items():
+                xml_path = (
+                    build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
+                )
+                xml_path.parent.mkdir(parents=True, exist_ok=True)
+                cases = "".join(f'<testcase name="t{i}"/>' for i in range(testcase_count))
+                xml = (
+                    f'<testsuite tests="{testcase_count}" '
+                    f'skipped="{xml_attrs["skipped"]}" '
+                    f'errors="{xml_attrs["errors"]}" '
+                    f'failures="{xml_attrs["failures"]}">{cases}</testsuite>'
+                )
+                xml_path.write_text(xml, encoding="utf-8")
             for variant in check.TYPES:
                 apk = build / "outputs/apk" / surface / variant.lower() / f"app-{surface}-{variant.lower()}.apk"
                 apk.parent.mkdir(parents=True, exist_ok=True)
@@ -173,7 +178,20 @@ class CompileAndRunTest(unittest.TestCase):
     def test_run_apps_rejects_incomplete_testcase_count(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
-            build, clients = self._prepare_app_build(root, testcase_count=check.EXPECTED_HOST_TESTS - 1)
+            counts = dict(check.EXPECTED_HOST_SUITES)
+            counts["UpgradeTest"] -= 1
+            build, clients = self._prepare_app_build(root, suite_counts=counts)
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            with patch("check.project", return_value=build):
+                with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
+                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+
+    def test_run_apps_rejects_incomplete_recreation_tracker_suite(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            counts = dict(check.EXPECTED_HOST_SUITES)
+            counts["RecreationTrackerTest"] -= 1
+            build, clients = self._prepare_app_build(root, suite_counts=counts)
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
                 with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
@@ -308,8 +326,9 @@ class DeviceTest(unittest.TestCase):
             device.verify("emulator-5554", Path("core.apk"), "core", 21)
         self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
 
+    @patch("device.prepare_device")
     @patch("device.verify")
-    def test_check_bundle_verifies_all_twelve_apks(self, verify):
+    def test_check_bundle_verifies_all_twelve_apks(self, verify, prepare_device):
         with tempfile.TemporaryDirectory() as scratch:
             bundle = Path(scratch)
             results = {}
@@ -323,10 +342,12 @@ class DeviceTest(unittest.TestCase):
                         results[phase][key] = {"sha256": check.digest(apk)}
             (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
             device.check_bundle(bundle, "emulator-5554", 35)
+            prepare_device.assert_called_once_with("emulator-5554", 35)
             self.assertEqual(verify.call_count, 12)
 
+    @patch("device.prepare_device")
     @patch("device.verify")
-    def test_check_bundle_rejects_digest_mismatch(self, verify):
+    def test_check_bundle_rejects_digest_mismatch(self, verify, prepare_device):
         with tempfile.TemporaryDirectory() as scratch:
             bundle = Path(scratch)
             results = {}
@@ -342,4 +363,280 @@ class DeviceTest(unittest.TestCase):
             (bundle / "binary-bridgeRelease.apk").write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "Unexpected digest"):
                 device.check_bundle(bundle, "emulator-5554", 35)
+            prepare_device.assert_called_once_with("emulator-5554", 35)
             self.assertEqual(verify.call_count, 7)
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_prepare_device_uses_keycode_menu_below_api_26_and_dismiss_keyguard_from_api_26(
+        self, run, which
+    ):
+        for sdk in (21, 23):
+            run.reset_mock()
+            run.return_value = device.subprocess.CompletedProcess([], 0, "")
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_device("emulator-5554", sdk)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(
+                commands,
+                [
+                    ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
+                    ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_MENU"],
+                    ["adb", "-s", "emulator-5554", "shell", "svc", "power", "stayon", "true"],
+                ],
+            )
+        for sdk in (26, 35, 37):
+            run.reset_mock()
+            run.return_value = device.subprocess.CompletedProcess([], 0, "")
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_device("emulator-5554", sdk)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(
+                commands,
+                [
+                    ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
+                    ["adb", "-s", "emulator-5554", "shell", "wm", "dismiss-keyguard"],
+                    ["adb", "-s", "emulator-5554", "shell", "svc", "power", "stayon", "true"],
+                ],
+            )
+
+    @patch("device.shutil.which", return_value="adb")
+    @patch("device.subprocess.run")
+    def test_prepare_device_ignores_non_zero_exit_and_logs(self, run, which):
+        run.side_effect = [
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 0, ""),
+            device.subprocess.CompletedProcess([], 1, "stayon unsupported"),
+        ]
+        captured = io.StringIO()
+        with patch("sys.stdout", captured):
+            device.prepare_device("emulator-5554", 23)
+        self.assertIn("Ignored non-zero exit (1)", captured.getvalue())
+        self.assertIn("stayon unsupported", captured.getvalue())
+
+    def test_parse_megabytes_handles_all_units_and_invalid_values(self):
+        self.assertEqual(device._parse_megabytes("4096"), 4096)
+        self.assertEqual(device._parse_megabytes("4096M"), 4096)
+        self.assertEqual(device._parse_megabytes("512m"), 512)
+        self.assertEqual(device._parse_megabytes("512MB"), 512)
+        self.assertEqual(device._parse_megabytes("2G"), 2048)
+        self.assertEqual(device._parse_megabytes("2GB"), 2048)
+        self.assertEqual(device._parse_megabytes("2097152K"), 2048)
+        self.assertEqual(device._parse_megabytes("512KB"), 0)
+        self.assertEqual(device._parse_megabytes("4096B"), 0)
+        self.assertEqual(device._parse_megabytes("4194304b"), 4)
+        self.assertIsNone(device._parse_megabytes(""))
+        self.assertIsNone(device._parse_megabytes("invalid"))
+        self.assertIsNone(device._parse_megabytes("-512M"))
+        self.assertIsNone(device._parse_megabytes("512T"))
+
+    def test_resolve_avd_base_precedence_and_explicit_paths(self):
+        with patch.dict(
+            os.environ,
+            {
+                "ANDROID_AVD_HOME": "/custom/avds",
+                "ANDROID_EMULATOR_HOME": "/emu/home",
+                "ANDROID_USER_HOME": "/user/home",
+                "ANDROID_SDK_HOME": "/sdk/home",
+            },
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/custom/avds/test"))
+            self.assertEqual(device.resolve_avd_base("/explicit/path/test"), Path("/explicit/path/test"))
+        with patch.dict(
+            os.environ,
+            {
+                "ANDROID_AVD_HOME": "  ",
+                "ANDROID_EMULATOR_HOME": "/emu/home",
+                "ANDROID_USER_HOME": "/user/home",
+                "ANDROID_SDK_HOME": "/sdk/home",
+            },
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/emu/home/avd/test"))
+        with patch.dict(
+            os.environ,
+            {
+                "ANDROID_USER_HOME": "/user/home",
+                "ANDROID_SDK_HOME": "/sdk/home",
+            },
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/user/home/avd/test"))
+        with patch.dict(
+            os.environ,
+            {"ANDROID_AVD_HOME": "  ", "ANDROID_SDK_HOME": "/sdk/home"},
+            clear=True,
+        ):
+            self.assertEqual(device.resolve_avd_base("test"), Path("/sdk/home/.android/avd/test"))
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(device.resolve_avd_base("test"), Path.home() / ".android" / "avd" / "test")
+        for blank in ("", "   "):
+            with self.assertRaises(ValueError):
+                device.resolve_avd_base(blank)
+
+    def test_prepare_avd_repairs_broken_target_and_enforces_ram_and_heap_floors(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(
+                f"avd.ini.encoding = UTF-8\npath = {avd_dir}\ntarget = android-0\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                "# emulator config\n"
+                "abi.type = x86_64\n"
+                "hw.ramSize = 2G\n"
+                "hw.ramSize = 1536M\n"
+                "vm.heapSize = 32M\n"
+                "target = android-0\n"
+                "hw.lcd.width = 1080\n"
+                "image.sysdir.1 = system-images/android-37.0/google_apis/x86_64/\n",
+                encoding="utf-8",
+            )
+            captured = io.StringIO()
+            with patch.dict(os.environ, {"ANDROID_AVD_HOME": str(avd_home)}, clear=False):
+                with patch("sys.stdout", captured):
+                    device.main(
+                        [
+                            "--prepare-avd",
+                            "test",
+                            "--image",
+                            "37.0",
+                            "--min-ram-mb",
+                            "4096",
+                            "--min-heap-mb",
+                            "576",
+                        ]
+                    )
+            ini_text = ini_path.read_text(encoding="utf-8")
+            config_lines = config_path.read_text(encoding="utf-8").splitlines()
+            self.assertIn("target=android-37.0\n", ini_text)
+            self.assertNotIn("android-0", ini_text)
+            self.assertEqual(device._ini_values(config_lines, "hw.ramSize"), ["4096"])
+            self.assertEqual(device._ini_values(config_lines, "vm.heapSize"), ["576"])
+            self.assertEqual(device._ini_values(config_lines, "target"), ["android-37.0"])
+            self.assertIn("hw.lcd.width=1080", captured.getvalue())
+            self.assertIn("Prepared AVD", captured.getvalue())
+
+    def test_prepare_avd_preserves_valid_short_target_deduplicates_and_does_not_insert_config_target(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(
+                f"path={avd_dir}\ntarget = android-37\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                "hw.ramSize = 2G\n"
+                "hw.ramSize = 8G\n"
+                "vm.heapSize = 256M\n"
+                "vm.heapSize = 1024M\n",
+                encoding="utf-8",
+            )
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_avd(avd_base, "37.0", min_ram_mb=4096, min_heap_mb=576)
+            # Valid android-37 preserved verbatim for 37.0 image.
+            self.assertEqual(
+                ini_path.read_text(encoding="utf-8"),
+                f"path={avd_dir}\ntarget = android-37\n",
+            )
+            config_lines = config_path.read_text(encoding="utf-8").splitlines()
+            # config.ini without target= must not gain one; duplicate keys deduplicated keeping last valid value.
+            self.assertEqual(device._ini_values(config_lines, "target"), [])
+            self.assertEqual(device._ini_values(config_lines, "hw.ramSize"), ["8G"])
+            self.assertEqual(device._ini_values(config_lines, "vm.heapSize"), ["1024M"])
+
+    def test_prepare_avd_deduplicates_valid_targets_and_replaces_byte_ram_below_floor(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(
+                f"path={avd_dir}\ntarget=android-0\ntarget = android-37\n",
+                encoding="utf-8",
+            )
+            config_path.write_text(
+                "target=android-0\n"
+                "target = android-37\n"
+                "hw.ramSize=4096B\n"
+                "vm.heapSize=4096B\n",
+                encoding="utf-8",
+            )
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_avd(avd_base, "37.0", min_ram_mb=4096, min_heap_mb=576)
+            self.assertEqual(
+                device._ini_values(ini_path.read_text(encoding="utf-8").splitlines(), "target"),
+                ["android-37"],
+            )
+            config_lines = config_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(device._ini_values(config_lines, "target"), ["android-37"])
+            self.assertEqual(device._ini_values(config_lines, "hw.ramSize"), ["4096"])
+            self.assertEqual(device._ini_values(config_lines, "vm.heapSize"), ["576"])
+
+    def test_prepare_avd_leaves_config_untouched_when_floors_are_zero_and_adds_missing_ini_target(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            ini_path = avd_home / "test.ini"
+            avd_dir = avd_home / "test.avd"
+            avd_dir.mkdir()
+            config_path = avd_dir / "config.ini"
+            ini_path.write_text(f"path={avd_dir}\n", encoding="utf-8")
+            original_config = "hw.ramSize = 1024M\nvm.heapSize = 256M\n"
+            config_path.write_text(original_config, encoding="utf-8")
+            with patch("sys.stdout", io.StringIO()):
+                device.prepare_avd(avd_base, "21", min_ram_mb=0, min_heap_mb=0)
+            self.assertEqual(
+                device._ini_values(ini_path.read_text(encoding="utf-8").splitlines(), "target"),
+                ["android-21"],
+            )
+            self.assertEqual(config_path.read_text(encoding="utf-8"), original_config)
+
+    def test_prepare_avd_rejects_missing_files_and_invalid_arguments(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            avd_home = Path(scratch)
+            avd_base = avd_home / "test"
+            with self.assertRaises(FileNotFoundError):
+                device.prepare_avd(avd_base, "37.0")
+            (avd_home / "test.ini").write_text("target=android-37.0\n", encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                device.prepare_avd(avd_base, "37.0")
+            for bad_image in ("", "37.0-bad", "abc", "37..0"):
+                with self.assertRaises(ValueError):
+                    device.prepare_avd(avd_base, bad_image)
+            with self.assertRaises(ValueError):
+                device.prepare_avd(avd_base, "37.0", min_ram_mb=-1)
+            with self.assertRaises(ValueError):
+                device.prepare_avd(avd_base, "37.0", min_heap_mb=-1)
+
+    def test_device_cli_parser_errors(self):
+        for argv in (
+            ["--prepare-avd", "", "--image", "37.0"],
+            ["--prepare-avd", "   ", "--image", "37.0"],
+            ["--prepare-avd", "test"],
+            ["--prepare-avd", "test", "--image", "bad-image"],
+            ["--prepare-avd", "test", "--image", "37.0", "--min-ram-mb", "-1"],
+            ["--prepare-avd", "test", "--image", "37.0", "--min-heap-mb", "-1"],
+            [],
+            ["bundle-dir"],
+            ["bundle-dir", "--serial", "emulator-5554"],
+        ):
+            with patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    device.main(argv)
+            self.assertEqual(ctx.exception.code, 2)

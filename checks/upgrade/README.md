@@ -82,11 +82,14 @@ compile dependencies on the `core` flavor:
     `MaskedCarouselView`, `SectionScrubber`, and `RecyclerParallaxView` on `bridge`) under
     Debug and R8-minified, resource-shrunk Release.
 
-Robolectric runs the debug client on API 24, 35 and 37 (6 host tests per surface).
-The device runner uses framework instrumentation (and `UiAutomation` for accessibility
-focus) so API 21 does not depend on the minimum SDK of a test framework. Each device
-runs six debug and six R8-minified, resource-shrunk APKs. All APKs are disposable test
-applications signed with a debug key.
+Robolectric runs the debug client and recreation tracker suites on API 24, 35 and 37
+(48 host tests per surface: 6 in `UpgradeTest` and 42 in `RecreationTrackerTest`).
+The device runner uses framework instrumentation (`Application.ActivityLifecycleCallbacks`
+for recreation tracking so API 21/23 `callActivityOnDestroy` monitor notifications do not
+capture the dying activity, and `UiAutomation` for accessibility focus) so API 21 does not
+depend on the minimum SDK of a test framework. Each device runs six debug and six
+R8-minified, resource-shrunk APKs. All APKs are disposable test applications signed with a
+debug key.
 
 ## Consumer R8 / ProGuard rules
 
@@ -124,9 +127,12 @@ python3 -B checks/upgrade/device.py build/upgrade-apks --serial emulator-5554 --
 ```
 
 [Consumer upgrade](../../.github/workflows/upgrade.yml) shares those APKs across API
-21, 23, 35 and 37 emulators with animations disabled, screen wakeup, and guarded
-keyguard/stayon setup for API 21 compatibility. It runs on relevant pull requests and
-manual dispatch. The release workflow requires the same checks before hardening.
+21, 23, 35 and 37 emulators with animations disabled, upgraded `cmdline-tools` for API
+37's `37.0` AVD metadata, `device.py --prepare-avd` normalization of AVD target, RAM, and
+VM heap floors before boot, and `device.py` screen wakeup, API-gated keyguard dismissal
+(`wm dismiss-keyguard` on API 26+, `KEYCODE_MENU` on API 21–25), and stay-awake setup. It
+runs on relevant pull requests and manual dispatch. The release workflow requires the same
+checks before hardening.
 
 These are representative compatibility tests. They do not exhaust the supported
 API or measure rendering speed. Keep the signature review, signed publication
