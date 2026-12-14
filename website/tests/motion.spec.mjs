@@ -16,23 +16,23 @@ const expectedDemos = [
         label: "Carousel",
         title: "A peek at the next print",
         sample: "coastal-carousel",
+        stableGuide: "masked-photo-carousels",
         nextGuide: "masked-photo-carousels",
-        preview: true,
     },
     {
         id: "stretch",
         label: "Edge stretch",
         title: "Feel the end of the grid",
         sample: "motion-and-edges",
+        stableGuide: "finite-edges-and-fling-friction",
         nextGuide: "finite-edges-and-fling-friction",
-        preview: true,
     },
     {
         id: "loop",
         label: "Loop",
         title: "A strip with no last stop",
         sample: "circular-scroll",
-        stableGuide: "xml-attributes",
+        stableGuide: "snapping",
         nextGuide: "snapping",
     },
     {
@@ -72,8 +72,8 @@ const expectedDemos = [
         label: "Headers",
         title: "Keep the chapter in sight",
         sample: "pinned-gallery-titles",
+        stableGuide: "pin-a-section-heading",
         nextGuide: "pin-a-section-heading",
-        preview: true,
     },
     {
         id: "scenes",
@@ -113,7 +113,7 @@ test("the selected demo plays, pauses off screen and remembers a manual pause", 
         .toBeLessThan(0.02);
     await page.getByRole("button", { name: "Next demo" }).click();
     await expect(film).toHaveJSProperty("paused", true);
-    await expect(page.getByRole("tabpanel")).toContainText(availabilityLabel(true));
+    await expect(page.getByRole("tabpanel")).toContainText(availabilityLabel(false));
     expect([...media]).toEqual(["/motion/depth.mp4"]);
     await page.getByRole("button", { name: "Play demo" }).click();
     await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
@@ -149,7 +149,7 @@ test("every demo decodes and links to a matching Android example and looping GIF
         await expect(film).toHaveAttribute("src", "/motion/" + demo.id + ".mp4");
         await expect.poll(() => film.evaluate((v) => v.videoWidth)).toBeGreaterThan(0);
     }
-    expect(stableCount).toBe(7);
+    expect(stableCount).toBe(10);
     const download = page.waitForEvent("download");
     await page.getByText("Download GIF", { exact: false }).filter({ visible: true }).click();
     expect((await download).suggestedFilename()).toBe("parchment-scenes.gif");
@@ -1936,7 +1936,7 @@ test("manual pause and selected demo survive guide visits via Back and reset cle
 
     const countBeforeGuide = media.length;
     await page.getByRole("tabpanel").getByText("Read the guide").click();
-    await expect(page).toHaveURL(/\/guides\/xml-attributes\/$/);
+    await expect(page).toHaveURL(/\/guides\/snapping\/$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/#demo-loop$/);
     await expect(selected).toHaveText("Loop");
@@ -2026,7 +2026,7 @@ test("version switches preserve selected demo and manual pause in both direction
     // Guide visit + Back after version switch still stays paused (hydrated history.state)
     const countBeforeGuide = media.length;
     await page.getByRole("tabpanel").getByText("Read the guide").click();
-    await expect(page).toHaveURL(/\/next\/guides\/masked-photo-carousels\/$/);
+    await expect(page).toHaveURL(/\/guides\/masked-photo-carousels\/$/);
     await page.goBack();
     await expect(page).toHaveURL(/^http:\/\/[^/]+\/#demo-carousel$/);
     await expect(selected).toHaveText("Carousel");
@@ -2161,7 +2161,7 @@ test("version handoff ignores modified clicks, preserves pause on keyboard Enter
     await expect(film).toHaveJSProperty("paused", false);
     expect(await page.evaluate(() => history.state?.demoPaused)).toBe(false);
     await page.getByRole("tabpanel").getByText("Read the guide").click();
-    await expect(page).toHaveURL(/\/next\/guides\/masked-photo-carousels\/$/);
+    await expect(page).toHaveURL(/\/guides\/masked-photo-carousels\/$/);
     await page.goBack();
     await expect(page).toHaveURL(/^http:\/\/[^/]+\/#demo-carousel$/);
     await expect(selected).toHaveText("Carousel");

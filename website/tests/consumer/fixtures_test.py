@@ -54,11 +54,11 @@ class CasesKindEnforcementTest(unittest.TestCase):
 
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
-        self.assertEqual(35, len(stable.blocks))
+        self.assertEqual(62, len(stable.blocks))
         self.assertEqual(55, len(preview.blocks))
-        self.assertEqual(2, len(stable.keys_of_kind("command")))
+        self.assertEqual(3, len(stable.keys_of_kind("command")))
         self.assertEqual(5, len(preview.keys_of_kind("command")))
-        self.assertEqual(3, len(stable.keys_of_kind("declaration")))
+        self.assertEqual(4, len(stable.keys_of_kind("declaration")))
         self.assertEqual(3, len(preview.keys_of_kind("declaration")))
         manifest = check.load_manifest()
         self.assertEqual(manifest["stable"]["version"], meta["stable"]["version"])
@@ -186,35 +186,42 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
 
     def test_java_templates_expand_cleanly_without_wildcards_or_suppressions(self):
         stable, preview, _ = fixtures.guide_cases()
-        guide_java = fixtures.fill_template(
-            "GuideFragments",
-            stable,
-            {"listener": ("listener_type", "listener_bind", "listView.setOnScrollListener(")},
-        )
-        preview_java = fixtures.fill_template(
-            "PreviewFragments",
-            preview,
-            {
-                "layouts": ("layouts_type", "layouts_bind", "gallery.setSectionLayoutLookup("),
-                "scrub": ("scrub_type", "scrub_bind", "scrubber.setOnSectionScrubListener("),
-                "tail": ("tail_follow", "tail_clear", "// When the reader turns off following:"),
-            },
-        )
-        bridge_java = fixtures.fill_template(
-            "BridgeFragments",
+        for track, blocks in (("stable", stable), ("next", preview)):
+            guide_java = fixtures.fill_template(
+                "GuideFragments",
+                blocks,
+                {"listener": ("listener_type", "listener_bind", "listView.setOnScrollListener(")},
+            )
+            preview_java = fixtures.fill_template(
+                "PreviewFragments",
+                blocks,
+                {
+                    "layouts": ("layouts_type", "layouts_bind", "gallery.setSectionLayoutLookup("),
+                    "scrub": ("scrub_type", "scrub_bind", "scrubber.setOnSectionScrubListener("),
+                    "tail": ("tail_follow", "tail_clear", "// When the reader turns off following:"),
+                },
+            )
+            bridge_java = fixtures.fill_template("BridgeFragments", blocks, {})
+            for name, rendered in (
+                (f"{track}/GuideFragments", guide_java),
+                (f"{track}/PreviewFragments", preview_java),
+                (f"{track}/BridgeFragments", bridge_java),
+            ):
+                self.assertTrue(rendered.startswith("// SPDX-License-Identifier: Apache-2.0\n"), name)
+                self.assertNotIn("import mobi.parchment.widget.adapterview.*;", rendered, name)
+                self.assertNotIn(".*", rendered, name)
+                self.assertNotIn("@Suppress", rendered, name)
+                self.assertNotIn("{{", rendered, name)
+
+        manager_java = fixtures.fill_template(
+            "NextBridgeManager",
             preview,
             {"manager": ("manager_imports", "manager_body", "GridPatternGroupDefinition group =")},
         )
-        for name, rendered in (
-            ("GuideFragments", guide_java),
-            ("PreviewFragments", preview_java),
-            ("BridgeFragments", bridge_java),
-        ):
-            self.assertTrue(rendered.startswith("// SPDX-License-Identifier: Apache-2.0\n"), name)
-            self.assertNotIn("import mobi.parchment.widget.adapterview.*;", rendered, name)
-            self.assertNotIn(".*", rendered, name)
-            self.assertNotIn("@Suppress", rendered, name)
-            self.assertNotIn("{{", rendered, name)
+        self.assertTrue(manager_java.startswith("// SPDX-License-Identifier: Apache-2.0\n"))
+        self.assertNotIn(".*", manager_java)
+        self.assertNotIn("@Suppress", manager_java)
+        self.assertNotIn("{{", manager_java)
 
     def test_manifest_xml_registers_all_activities_as_valid_xml(self):
         xml_text = check.manifest_xml("MainActivity", check.app_activities(preview=True))

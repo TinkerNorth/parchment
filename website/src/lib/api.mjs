@@ -63,6 +63,8 @@ const examples = {
         "AndroidXNestedFling",
     ],
     "androidx-foreground": ["RecyclerParallaxView"],
+    "seeking-an-item-by-id": ["StableIdLookup"],
+    "loading-an-empty-result-and-retry": ["OnItemGestureListener"],
 };
 
 const versioned = {
@@ -72,11 +74,6 @@ const versioned = {
     GridPatternGroupDefinition: ["grid", "grid"],
     AsyncListAdapter: ["adapters", "update-data"],
     IncrementalAdapter: ["adapters", "update-data"],
-    StableIdLookup: ["update-data", "seeking-an-item-by-id"],
-    OnItemGestureListener: [
-        "the-inherited-adapterview-surface",
-        "loading-an-empty-result-and-retry",
-    ],
 };
 
 const guides = new Map(

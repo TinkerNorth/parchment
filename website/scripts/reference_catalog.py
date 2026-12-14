@@ -57,7 +57,7 @@ FORECAST = "Observe upcoming stable items and their target sizes. Close the subs
 
 CATALOG = {
     "ListView": Entry(
-        LAYOUT, "Arrange adapter rows in a horizontal shelf or vertical list.",
+        LAYOUT, "Build a list or shelf and optionally follow new rows near the end.",
         {
             "ListView": None,
             "ListView(Context)": "Start with a vertical list. Use the XML orientation attribute for a horizontal shelf.",
@@ -68,10 +68,9 @@ CATALOG = {
             "clearFollowTailThreshold": "Stop automatically following appended items.",
         },
         stable=True,
-        next_blurb="Build a list or shelf and optionally follow new rows near the end.",
     ),
     "GridView": Entry(
-        LAYOUT, "Arrange items into columns for vertical scrolling or rows for horizontal scrolling.",
+        LAYOUT, "Use a fixed or adaptive lane count and let individual items span multiple lanes.",
         {
             "GridView": None,
             "GridView(Context)": "Start with one lane. A vertical grid uses columns and a horizontal grid uses rows.",
@@ -86,7 +85,6 @@ CATALOG = {
             "getResolvedLaneCount": "Read the most recently measured count. Adaptive grids report one before the first measurement.",
         },
         stable=True,
-        next_blurb="Use a fixed or adaptive lane count and let individual items span multiple lanes.",
     ),
     "GridPatternView": Entry(
         LAYOUT, "Repeat groups of differently sized tiles across a collection.",
@@ -122,6 +120,13 @@ CATALOG = {
             "smoothScrollToPosition(int, ScrollCompletion)": "Return true on acceptance. Each accepted request reports one outcome on the main thread.",
             "setMultiSelectEnabled": "Enable checked rows for an adapter with unique stable IDs. Activating a row toggles its checked state.",
             "getCheckedItemIds": "Read a snapshot of checked IDs in selection order.",
+            "isCheckedItemRestoreRequired":
+                "Check on the main thread whether hierarchy restoration exceeded the saved-state budget "
+                "and needs checked IDs supplied from the application’s model.",
+            "restoreCheckedItemIds":
+                "Restore application-owned checked IDs in selection order on the main thread, enable "
+                "multi-selection, and clear any pending restore request. Rejects null or an adapter "
+                "without stable IDs with IllegalArgumentException.",
             "isItemChecked": "Check membership by the current adapter position.",
             "setItemChecked": "Change the checked state of an enabled row while multi-selection is active.",
             "clearChoices": "Clear checked IDs and any pending range.",
@@ -172,7 +177,7 @@ CATALOG = {
             "getSpanSize":
                 "Return a value from one through the current lane count without binding a view. "
                 "Out-of-range values cause the grid to throw IllegalArgumentException.",
-        },
+        }, stable=True,
     ),
     "MasonryGridView": Entry(
         LAYOUT, "Place the next photo in the shortest column of a vertical gallery.",
@@ -181,7 +186,7 @@ CATALOG = {
             "setFixedLaneCount":
                 "Set a positive fixed column count. The gallery reflows at the next measurement. "
                 "Values <= 0 throw IllegalArgumentException.",
-        },
+        }, stable=True,
     ),
     "JustifiedGridView": Entry(
         LAYOUT, "Fit neighboring photos to a common row height using their aspect ratios.",
@@ -191,16 +196,18 @@ CATALOG = {
             "setTargetRowHeight":
                 "Set a positive target height in pixels. Actual heights can change to fill the available width. "
                 "Values <= 0 throw IllegalArgumentException.",
-        },
+        }, stable=True,
     ),
     "ItemAspectRatios": Entry(
         LAYOUT, "Supply photo width divided by height without binding a view.",
         {"getItemAspectRatio": "Return a finite positive width-to-height ratio. Notify the adapter when it changes. The default is one."},
+        stable=True,
     ),
     "MasonryItemAspectRatios": Entry(
         LAYOUT,
         "Supply masonry photo width divided by height before views are bound. Extends ItemAspectRatios without adding new methods.",
         {},
+        stable=True,
     ),
     "MaskedCarouselView": Entry(
         LAYOUT, "Show a horizontal strip with clipped previews that open as you scroll.",
@@ -213,12 +220,13 @@ CATALOG = {
             "setPreferredCardWidth":
                 "Set a positive width in pixels to determine how many large multi-browse cards fit. "
                 "Values <= 0 throw IllegalArgumentException.",
-        },
+        }, stable=True,
     ),
     "MaskedCarouselView.Preset": Entry(
         LAYOUT, "Choose a single hero card or a wider multi-card arrangement.",
         {"HERO": "Emphasize one card with a clipped preview beside it.",
          "MULTI_BROWSE": "Fit several large cards across wider viewports."},
+        stable=True,
     ),
     "SectionAdapter": Entry(
         SECTIONS, "Combine child adapters while controlling how stable IDs and view types are shared.",
@@ -266,18 +274,19 @@ CATALOG = {
             "withHeader": "Reserve the first item as a full-breadth heading that scrolls with the body.",
             "withFooter": "Reserve the last item as a full-breadth footer with a fixed size in pixels.",
             "withDecoration": "Add background and overlay drawing to this section.",
-        },
+        }, stable=True,
     ),
     "SectionLayoutLookup": Entry(
         SECTIONS, "Select a layout for each immediate child adapter.",
         {"layoutFor": "Choose the layout for the supplied child. Returning null uses the host’s fallback pattern."},
+        stable=True,
     ),
     "SectionDecoration": Entry(
         SECTIONS, "Draw a background or overlay across the occupied area of a section.",
         {
             "drawBackground": "Paint behind the section’s visible content, including any unfilled grid cells.",
             "drawOverlay": "Paint above the body. The active pinned heading is excluded from the overlay.",
-        },
+        }, stable=True,
     ),
     "SectionDrawBounds": Entry(
         SECTIONS, "Read the visible rectangle in host pixels and the section’s range in content pixels.",
@@ -292,7 +301,7 @@ CATALOG = {
             "getTop": "Inclusive top edge in host pixels.",
             "getRight": "Exclusive right edge in host pixels.",
             "getBottom": "Exclusive bottom edge in host pixels.",
-        },
+        }, stable=True,
     ),
     "SectionScrubber": Entry(
         SECTIONS, "Navigate named chapters by dragging a thumb or using the keyboard.",
@@ -303,7 +312,7 @@ CATALOG = {
             "setOnSectionScrubListener": "Handle the selected chapter and navigate to its current opening item.",
             "showPosition": "Follow manual scrolling without requesting another jump. During a drag, touch controls the thumb.",
             "scrubToKey": "Request a chapter by its latest position. Returns false when unavailable or disabled.",
-        },
+        }, stable=True,
     ),
     "SectionScrubber.Section": Entry(
         SECTIONS, "Associate a chapter key and label with its first adapter position.",
@@ -311,11 +320,12 @@ CATALOG = {
             "Section": "Pass a stable key, a nonblank label and the first adapter position. Use −1 for an empty chapter.",
             "getKey": None, "getLabel": None,
             "getFirstPosition": "Read the first global adapter position or −1 for an empty chapter.",
-        },
+        }, stable=True,
     ),
     "SectionScrubber.OnSectionScrubListener": Entry(
         SECTIONS, "Handle a request to navigate to a selected chapter.",
         {"onScrubTo": "Use the current position of the selected key, including edits made during a drag."},
+        stable=True,
     ),
     "ShelfStateStore": Entry(
         SECTIONS, "Remember and restore the reading position, selection and focus of each nested shelf.",
@@ -325,7 +335,7 @@ CATALOG = {
             "saveState": "Include the returned Bundle in the screen’s saved instance state.",
             "restoreState": "Restore saved history for the screen, including any shelves already bound.",
             "forget": "Discard the saved state for a shelf key.",
-        },
+        }, stable=True,
     ),
     "ParallaxView": Entry(
         PARALLAX, "Let one native foreground collection drive a decorative background collection.",
@@ -480,11 +490,12 @@ CATALOG = {
                 "A row can be reused by a host with the same context instance.",
             "clear": "Release the currently pooled rows while leaving the pool available for later offers.",
             "close": "Release current rows and reject future offers when the screen ends.",
-        },
+        }, stable=True,
     ),
     "SharedRowPoolProvider": Entry(
         ADAPTERS, "Choose a shared pool for an adapter view type.",
         {"getSharedRowPool": "Return the same pool for interchangeable rows, or null to keep the type private."},
+        stable=True,
     ),
     "FixedItemExtentProvider": Entry(
         ADAPTERS, "Supply a uniform row extent for direct list positioning.",
@@ -509,7 +520,7 @@ CATALOG = {
             "SnapAlignment(double, double, int)":
                 "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL. "
                 "Fractions outside [0, 1], NaN and infinity throw IllegalArgumentException.",
-        },
+        }, stable=True,
     ),
     "OnItemGestureListener": Entry(
         MOTION, "Control which items can be dragged or swiped and handle the resulting action.",
@@ -526,10 +537,12 @@ CATALOG = {
     "AbstractAdapterView.OnCheckedItemsChangedListener": Entry(
         MOTION, "Receive changes to the collection’s checked items.",
         {"onCheckedItemsChanged": "Read the new membership from the supplied view using getCheckedItemIds()."},
+        stable=True,
     ),
     "CollectionEdgeEffectFactory": Entry(
         MOTION, "Create Android edge feedback for a collection.",
         {"createEdgeEffect": "Create a separate effect for each physical edge using Gravity.TOP, BOTTOM, LEFT or RIGHT, independent of adapter order."},
+        stable=True,
     ),
     "NestedFlingConnection": Entry(
         MOTION, "Share the non-touch frames of a user fling with a parent. Set the connection on the "
@@ -573,11 +586,12 @@ CATALOG = {
             "getTargetPosition": "Read the accepted or provisional destination, or −1 when no destination is known.",
             "getSettledPosition": "Read the previous resting item during motion, or −1 before the collection first comes to rest.",
             "getScrollState": None,
-        },
+        }, stable=True,
     ),
     "ScrollCompletion": Entry(
         MOTION, "Receive the terminal outcome of an accepted animated scroll request.",
         {"onFinished": "Called once on the main thread for each accepted request. A callback may issue a new request."},
+        stable=True,
     ),
     "ScrollCompletion.Outcome": Entry(
         MOTION, "Distinguish a completed seek from interruption, replacement or target removal.",
@@ -586,11 +600,12 @@ CATALOG = {
             "INTERRUPTED": "Motion stopped before arrival, including when the layout could no longer advance.",
             "REPLACED": "The host accepted a newer scroll command.",
             "TARGET_REMOVED": "The accepted target disappeared during the seek.",
-        },
+        }, stable=True,
     ),
     "OnViewportChangedListener": Entry(
         MOTION, "Observe viewport changes caused by scrolling, resizing or layout.",
         {"onViewportChanged": "Read the new snapshot from the callback, including changes that occur while idle."},
+        stable=True,
     ),
     "ViewportState": Entry(
         MOTION, "Inspect visible positions, viewport size, offset and motion in one snapshot.",
@@ -604,14 +619,14 @@ CATALOG = {
             "getHeightPixels": "Read the viewport height inside padding.",
             "getScrollOffsetPixels": VIEWPORT["getScrollOffsetPixels"],
             "isVertical": None, "getScrollState": None,
-        },
+        }, stable=True,
     ),
     "OnTileExposureListener": Entry(
         MEDIA, "Handle tiles entering and leaving the configured visibility and dwell conditions.",
         {
             "onTileEntered": "The tile met the visible fraction for the full dwell interval.",
             "onTileExited": "The previously reported tile no longer meets the visibility condition.",
-        },
+        }, stable=True,
     ),
     "TileExposure": Entry(
         MEDIA, "Read a visible tile’s position, stable ID, clipped bounds and visible fraction.",
@@ -620,18 +635,19 @@ CATALOG = {
             "getStableId": "Read the stable model ID, or null for a positional adapter. Every signed long is a valid ID.",
             "getVisibleBounds": "Read a copy of the clipped bounds. A tile that has left the collection has empty bounds.",
             "getVisibleFraction": "Read the visible share of the tile’s area on a scale from zero to one.",
-        },
+        }, stable=True,
     ),
     "TileExposureSubscription": Entry(
         MEDIA, "Manage a tile visibility observation.",
         {"close": "Stop observing when the consuming component ends."},
+        stable=True,
     ),
     "OnUpcomingMediaListener": Entry(
         MEDIA, "Request media for upcoming tiles and cancel work that no longer applies.",
         {
             "onMediaRequested": "Start speculative work for this item and target size. The listener owns the request.",
             "onMediaCancelled": "Cancel work matching the prior request for this item and size.",
-        },
+        }, stable=True,
     ),
     "MediaTarget": Entry(
         MEDIA, "Inspect the item ID, adapter position and target image size for a media request.",
@@ -641,11 +657,12 @@ CATALOG = {
             "getPosition": "Read the global adapter position at the time of the request.",
             "getWidthPixels": "Read the target width in physical pixels.",
             "getHeightPixels": "Read the target height in physical pixels.",
-        },
+        }, stable=True,
     ),
     "MediaForecastSubscription": Entry(
         MEDIA, "Manage upcoming media work for a collection.",
         {"close": "Stop forecasting and cancel outstanding requests when the owner finishes."},
+        stable=True,
     ),
     "PatternLayoutManager": Entry(
         BRIDGE, "Arrange AndroidX RecyclerView holders in repeating tile groups.",
@@ -677,15 +694,17 @@ CATALOG = {
             "RecyclerParallaxView": None,
             "setPlanes": "Supply the native background first and RecyclerView foreground second. Keep the axes aligned. Null removes a plane.",
             **MODE,
-        },
+        }, stable=True,
     ),
     "RecyclerTileExposure": Entry(
         BRIDGE, "Observe the visible fraction and dwell time of attached RecyclerView tiles.",
         {"observe": OBSERVE},
+        stable=True,
     ),
     "RecyclerUpcomingMedia": Entry(
         BRIDGE, "Forecast media for upcoming stable items in a patterned RecyclerView.",
         {"observe": FORECAST},
+        stable=True,
     ),
     "AndroidXNestedFling": Entry(
         BRIDGE, "Connect a native Parchment collection to an AndroidX nested scrolling parent.",

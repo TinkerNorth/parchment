@@ -122,19 +122,11 @@ const others =
             </div>
             {kind === "samples" && (
                 <div class="deviceHolder">
-                    {next ? (
-                        <img
-                            class="device"
-                            src={to("screens/gallery.png")}
-                            alt="Android sample gallery with three illustrated shortcuts and the topic index"
-                        />
-                    ) : (
-                        <img
-                            class="overview"
-                            src={to("screens/sample-overview.webp")}
-                            alt={"Parchment " + stable + " sample menu, configuration and preview"}
-                        />
-                    )}
+                    <img
+                        class="device"
+                        src={to("screens/gallery.png")}
+                        alt="Android sample gallery with three illustrated shortcuts and the topic index"
+                    />
                     <div class="device-links">
                         <a class="inline" href={to(prefix + "guides/exploring-the-sample-app/")}>
                             Sample walkthrough <Icon name="arrow" />
@@ -432,8 +424,8 @@ const others =
                                 <strong>
                                     {p.group} → {p.title}
                                 </strong>{" "}
-                                in the matching sample app.{" "}
-                                {next && "You can also search for this title in the gallery."}
+                                in the matching sample app. You can also search for this title in
+                                the gallery.
                             </p>
                             <div class="related">
                                 {demo && (

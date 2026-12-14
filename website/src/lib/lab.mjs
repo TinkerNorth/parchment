@@ -212,7 +212,7 @@ export const LAB_SECTIONS = [
         shortLabel: "Adaptive 415 ↔ 416 dp",
         title: "Adaptive reflow across 415 dp and 416 dp",
         group: "Responsive layouts",
-        previewOnly: true,
+        previewOnly: false,
         aliases: ["415 dp", "416 dp", "415 416 dp", "adaptive reflow", "adaptive threshold"],
         terms: "GridView setMinLaneSize parchment_minLaneSize getResolvedLaneCount 2 lanes 3 lanes column width anchor preservation resize",
     },
@@ -221,7 +221,7 @@ export const LAB_SECTIONS = [
         shortLabel: "Masonry vs Justified",
         title: "Matched Masonry vs Justified gallery",
         group: "Paired comparisons",
-        previewOnly: true,
+        previewOnly: false,
         aliases: [
             "masonry vs justified",
             "justified vs masonry",
@@ -250,7 +250,7 @@ export const LAB_SECTIONS = [
         shortLabel: "Nested Shelves",
         title: "Independent nested shelves retaining scroll position",
         group: "Sections and shelves",
-        previewOnly: true,
+        previewOnly: false,
         aliases: [
             "nested shelves",
             "independent shelves",
@@ -264,7 +264,7 @@ export const LAB_SECTIONS = [
         shortLabel: "Chapter Scrubber & ID Jump",
         title: "Chapter scrubber and stable-ID jump",
         group: "Navigation and indexing",
-        previewOnly: true,
+        previewOnly: false,
         aliases: [
             "chapter scrubber",
             "section scrubber",

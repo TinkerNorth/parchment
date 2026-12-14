@@ -23,7 +23,7 @@ function htmlFilesUnder(prefix) {
 test("consumer inputs are the exact blocks on every rendered guide", () => {
     const inventory = classify(guides);
     const { escapeHtml } = new MarkdownIt().utils;
-    assert.equal(Object.keys(inventory.stable).length, 35);
+    assert.equal(Object.keys(inventory.stable).length, 62);
     assert.equal(Object.keys(inventory.next).length, 55);
 
     const diskGuideHtml = [...htmlFilesUnder("guides"), ...htmlFilesUnder("next/guides")].sort();
@@ -101,12 +101,18 @@ test("new, missing, relabeled, and misclassified snippets fail classification", 
     );
 });
 
-test("preview inventory classifies Next grid examples, adaptive XML, commands, and declarations", () => {
+test("inventory classifies stable and Next grid examples, adaptive XML, commands, and declarations", () => {
     const { stable, next } = classify(guides);
-    assert.equal(stable.adaptive, undefined);
+    assert.equal(stable.adaptive.kind, "example");
+    assert.match(stable.adaptive.source, /parchment_minLaneSize="120dp"/);
+    assert.equal(stable.adaptive.source, stable.threshold.source);
     assert.equal(stable.repositories.kind, "declaration");
     assert.equal(stable.core.kind, "declaration");
     assert.equal(stable.bridge.kind, "declaration");
+    assert.equal(stable.espresso.kind, "declaration");
+    assert.match(stable.espresso.source, /androidTestImplementation/);
+    assert.equal(stable.composable.kind, "fragment");
+    assert.equal(stable.compose_test.kind, "command");
     assert.equal(stable.fixed_kotlin.kind, "fragment");
     assert.equal(stable.kotlin_activity.kind, "example");
 

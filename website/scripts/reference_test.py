@@ -39,7 +39,7 @@ from reference import (
     verify_xml,
     xml_attributes,
 )
-from reference_catalog import XML_CONTRACTS
+from reference_catalog import CATALOG, Entry, XML_CONTRACTS
 
 
 class _BytesResponse:
@@ -608,28 +608,27 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertIn(parent, types, (channel, item["name"], parent))
 
     def test_dynamic_supertypes_cover_adapters_views_and_subinterfaces(self):
-        stable = {entry["name"]: entry for entry in self.api["stable"]}
-        candidate = {entry["name"]: entry for entry in self.api["next"]}
-
-        self.assertEqual(stable["AsyncListAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
-        self.assertEqual(candidate["AsyncListAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
-        self.assertEqual(stable["SectionAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
-        self.assertEqual(
-            candidate["SectionAdapter"]["supertypes"],
-            ["IncrementalAdapter", "StableIdLookup", "FixedItemExtentProvider", "ItemExtentProvider"],
-        )
-        self.assertEqual(stable["PooledRowLayout"]["supertypes"], ["RowLifecycle"])
-        self.assertEqual(candidate["PooledRowLayout"]["supertypes"], ["RowLifecycle"])
-        self.assertEqual(stable["AndroidXNestedFling"]["supertypes"], ["NestedFlingConnection"])
-        self.assertEqual(candidate["AndroidXNestedFling"]["supertypes"], ["NestedFlingConnection"])
-        self.assertNotIn("MasonryItemAspectRatios", stable)
-        self.assertEqual(candidate["MasonryItemAspectRatios"]["members"], [])
-        self.assertEqual(candidate["MasonryItemAspectRatios"]["supertypes"], ["ItemAspectRatios"])
-        for view in ("ListView", "GridView", "GridPatternView"):
-            self.assertEqual(stable[view]["supertypes"], ["AbstractAdapterView"])
-            self.assertEqual(candidate[view]["supertypes"], ["AbstractAdapterView"])
-        for view in ("MasonryGridView", "JustifiedGridView", "MaskedCarouselView"):
-            self.assertEqual(candidate[view]["supertypes"], ["AbstractAdapterView"])
+        for channel in ("stable", "next"):
+            types = {entry["name"]: entry for entry in self.api[channel]}
+            with self.subTest(channel=channel):
+                self.assertEqual(types["AsyncListAdapter"]["supertypes"], ["IncrementalAdapter", "StableIdLookup"])
+                self.assertEqual(
+                    types["SectionAdapter"]["supertypes"],
+                    ["IncrementalAdapter", "StableIdLookup", "FixedItemExtentProvider", "ItemExtentProvider"],
+                )
+                self.assertEqual(types["PooledRowLayout"]["supertypes"], ["RowLifecycle"])
+                self.assertEqual(types["AndroidXNestedFling"]["supertypes"], ["NestedFlingConnection"])
+                self.assertEqual(types["MasonryItemAspectRatios"]["members"], [])
+                self.assertEqual(types["MasonryItemAspectRatios"]["supertypes"], ["ItemAspectRatios"])
+                for view in (
+                    "ListView",
+                    "GridView",
+                    "GridPatternView",
+                    "MasonryGridView",
+                    "JustifiedGridView",
+                    "MaskedCarouselView",
+                ):
+                    self.assertEqual(types[view]["supertypes"], ["AbstractAdapterView"])
 
     def test_attributes_and_shared_attributes_match_the_channel(self):
         for channel, cards in self.api.items():
@@ -648,93 +647,118 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertEqual(attributes[name]["owner"], owner)
                     self.assertNotEqual(owner, card_entry["name"])
                     self.assertNotIn(name, card_entry.get("attributes", {}))
-            self.assertEqual(len(attributes), 15 if channel == "stable" else 23)
-            self.assertEqual("parchment_minLaneSize" in attributes, channel == "next")
-            if channel == "next":
-                self.assertEqual(set(attributes), {"parchment_" + key for key in XML_CONTRACTS})
-                self.assertEqual(
-                    types["MasonryGridView"]["sharedAttributes"],
-                    {
-                        "parchment_cellSpacing": "ListView",
-                        "parchment_numberOfViewsPerCell": "GridView",
-                    },
-                )
-                self.assertEqual(
-                    types["JustifiedGridView"]["sharedAttributes"],
-                    {"parchment_cellSpacing": "ListView"},
-                )
-                self.assertEqual(
-                    types["MaskedCarouselView"]["sharedAttributes"],
-                    {"parchment_cellSpacing": "ListView"},
-                )
-                self.assertEqual(len(types["ListView"]["sharedAttributes"]), 4)
-                self.assertEqual(len(types["GridView"]["sharedAttributes"]), 16)
-                self.assertEqual(len(types["GridPatternView"]["sharedAttributes"]), 16)
-            else:
-                self.assertNotIn("sharedAttributes", types["ListView"])
-                self.assertEqual(len(types["GridView"]["sharedAttributes"]), 12)
-                self.assertEqual(len(types["GridPatternView"]["sharedAttributes"]), 12)
+            self.assertEqual(len(attributes), 23)
+            self.assertEqual(set(attributes), {"parchment_" + key for key in XML_CONTRACTS})
+            self.assertEqual(
+                types["MasonryGridView"]["sharedAttributes"],
+                {
+                    "parchment_cellSpacing": "ListView",
+                    "parchment_numberOfViewsPerCell": "GridView",
+                },
+            )
+            self.assertEqual(
+                types["JustifiedGridView"]["sharedAttributes"],
+                {"parchment_cellSpacing": "ListView"},
+            )
+            self.assertEqual(
+                types["MaskedCarouselView"]["sharedAttributes"],
+                {"parchment_cellSpacing": "ListView"},
+            )
+            self.assertEqual(len(types["ListView"]["sharedAttributes"]), 4)
+            self.assertEqual(len(types["GridView"]["sharedAttributes"]), 16)
+            self.assertEqual(len(types["GridPatternView"]["sharedAttributes"]), 16)
 
     def test_edge_case_exception_default_and_threading_contracts(self):
-        candidate = {entry["name"]: entry for entry in self.api["next"]}
+        for channel in ("stable", "next"):
+            types = {entry["name"]: entry for entry in self.api[channel]}
+            with self.subTest(channel=channel):
+                follow = types["ListView"]["methodDescriptions"]["public void setFollowTailThreshold(int)"]
+                self.assertIn("IllegalArgumentException", follow)
+                self.assertIn("pixels", follow)
 
-        follow = candidate["ListView"]["methodDescriptions"]["public void setFollowTailThreshold(int)"]
-        self.assertIn("IllegalArgumentException", follow)
-        self.assertIn("pixels", follow)
+                min_lane = types["GridView"]["methodDescriptions"]["public void setMinLaneSize(int)"]
+                self.assertIn("IllegalArgumentException", min_lane)
+                self.assertIn("<= 0", min_lane)
 
-        min_lane = candidate["GridView"]["methodDescriptions"]["public void setMinLaneSize(int)"]
-        self.assertIn("IllegalArgumentException", min_lane)
-        self.assertIn("<= 0", min_lane)
+                fixed_lane = types["GridView"]["methodDescriptions"]["public void setFixedLaneCount(int)"]
+                self.assertIn("IllegalArgumentException", fixed_lane)
+                self.assertIn("<= 0", fixed_lane)
 
-        fixed_lane = candidate["GridView"]["methodDescriptions"]["public void setFixedLaneCount(int)"]
-        self.assertIn("IllegalArgumentException", fixed_lane)
-        self.assertIn("<= 0", fixed_lane)
+                friction = types["AbstractAdapterView"]["methodDescriptions"]["public void setFlingFriction(float)"]
+                self.assertIn("ViewConfiguration.getScrollFriction()", friction)
+                self.assertIn("IllegalArgumentException", friction)
 
-        friction = candidate["AbstractAdapterView"]["methodDescriptions"]["public void setFlingFriction(float)"]
-        self.assertIn("ViewConfiguration.getScrollFriction()", friction)
-        self.assertIn("IllegalArgumentException", friction)
+                restore_required = types["AbstractAdapterView"]["methodDescriptions"][
+                    "public boolean isCheckedItemRestoreRequired()"
+                ]
+                self.assertIn("main thread", restore_required)
 
-        scrolled = candidate["OnScrollListener"]["methodDescriptions"][
-            "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)"
-        ]
-        self.assertIn("UI thread", scrolled)
-        self.assertIn("ScrollState.idle", scrolled)
+                restore_ids = types["AbstractAdapterView"]["methodDescriptions"][
+                    "public void restoreCheckedItemIds(long[])"
+                ]
+                self.assertIn("main thread", restore_ids)
+                self.assertIn("IllegalArgumentException", restore_ids)
 
-        state_changed = candidate["OnScrollListener"]["methodDescriptions"][
-            "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)"
-        ]
-        self.assertIn("UI thread", state_changed)
-        self.assertIn("displacement", state_changed)
+                scrolled = types["OnScrollListener"]["methodDescriptions"][
+                    "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)"
+                ]
+                self.assertIn("UI thread", scrolled)
+                self.assertIn("ScrollState.idle", scrolled)
 
-        pool = candidate["SharedRowPool"]["methodDescriptions"]["public SharedRowPool(int)"]
-        self.assertIn("IllegalArgumentException", pool)
+                state_changed = types["OnScrollListener"]["methodDescriptions"][
+                    "public abstract void onScrollStateChanged(AbstractAdapterView<?, ?>, ScrollState)"
+                ]
+                self.assertIn("UI thread", state_changed)
+                self.assertIn("displacement", state_changed)
 
-        span = candidate["GridSpanSizeLookup"]["methodDescriptions"][
-            "public abstract int getSpanSize(int, int)"
-        ]
-        self.assertIn("IllegalArgumentException", span)
+                pool = types["SharedRowPool"]["methodDescriptions"]["public SharedRowPool(int)"]
+                self.assertIn("IllegalArgumentException", pool)
 
-    def test_candidate_features_are_not_offered_to_stable_consumers(self):
+                span = types["GridSpanSizeLookup"]["methodDescriptions"][
+                    "public abstract int getSpanSize(int, int)"
+                ]
+                self.assertIn("IllegalArgumentException", span)
+
+    def test_shipped_3_0_0_features_and_unreleased_channel_boundary(self):
         def index(channel):
             return {item["name"]: item for item in self.api[channel]}
 
         stable, candidate = index("stable"), index("next")
         self.assertRegex(NEXT, r"^[a-f0-9]{40}$")
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
-        self.assertIn("ParallaxView", stable)
-        self.assertNotIn("RecyclerParallaxView", stable)
-        self.assertIn("RecyclerParallaxView", candidate)
-        adaptive = "public void setMinLaneSize(int)"
-        self.assertNotIn(adaptive, stable["GridView"]["members"])
-        self.assertIn("pixel", candidate["GridView"]["methodDescriptions"][adaptive])
-        self.assertNotIn("LayoutManager", candidate)
-        self.assertNotIn("PatternLayoutManager.CommittedScenes", candidate)
+        for types in (stable, candidate):
+            self.assertIn("ParallaxView", types)
+            self.assertIn("RecyclerParallaxView", types)
+            adaptive = "public void setMinLaneSize(int)"
+            self.assertIn(adaptive, types["GridView"]["members"])
+            self.assertIn("pixel", types["GridView"]["methodDescriptions"][adaptive])
+            self.assertIn(
+                "public boolean isCheckedItemRestoreRequired()",
+                types["AbstractAdapterView"]["members"],
+            )
+            self.assertIn(
+                "public void restoreCheckedItemIds(long[])",
+                types["AbstractAdapterView"]["members"],
+            )
+            self.assertNotIn("LayoutManager", types)
+            self.assertNotIn("PatternLayoutManager.CommittedScenes", types)
+
+        # Regression boundary: a feature added with stable=False is only expected on Next.
+        preview_catalog = {
+            **CATALOG,
+            "FutureWidget": Entry("Layouts", "Preview-only type.", {}, stable=False),
+        }
+        stable_expected = {label for label, spec in preview_catalog.items() if spec.stable}
+        next_expected = set(preview_catalog)
+        self.assertNotIn("FutureWidget", stable_expected)
+        self.assertIn("FutureWidget", next_expected)
 
     def test_snap_alignment_overloads_have_distinct_parameter_contracts(self):
-        snap = next(e for e in self.api["next"] if e["name"] == "SnapAlignment")
-        docs = snap["methodDescriptions"]
-        self.assertIn("viewport", docs["public SnapAlignment(double, double)"])
-        self.assertIn("offset", docs["public SnapAlignment(double, double, int)"])
+        for channel in ("stable", "next"):
+            snap = next(e for e in self.api[channel] if e["name"] == "SnapAlignment")
+            docs = snap["methodDescriptions"]
+            self.assertIn("viewport", docs["public SnapAlignment(double, double)"])
+            self.assertIn("offset", docs["public SnapAlignment(double, double, int)"])
 
     def test_versions_and_artifacts_come_from_the_unified_manifest(self):
         manifest = json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))

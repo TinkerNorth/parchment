@@ -2,15 +2,13 @@
 import { statSync } from "node:fs";
 import { artwork } from "../lib/artwork.mjs";
 import { CHAPTERS, GALLERY_PRINTS, LAB_SECTIONS, NESTED_SHELVES, PRINTS } from "../lib/lab.mjs";
-import { eyebrowLabel, stable, to, trackLabel, trackName } from "../lib/paths.mjs";
+import { eyebrowLabel, stable, to } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
 import "../styles/demos.css";
 
 const { page } = Astro.props;
 const { next, prefix } = page;
 const gifMb = (id) => (statSync("public/gifs/" + id + ".gif").size / 1000000).toFixed(1);
-const nextPrefix = "next/";
-const nextName = trackName(true);
 
 const snapPagingXml = `<!-- Nearest-card center snap -->
 <mobi.parchment.widget.adapterview.listview.ListView
@@ -162,7 +160,6 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             <h2 id="heading-snap-paging">1. Paired Snap vs Paging</h2>
             <div class="lab-badges">
                 <span class="lab-badge">Available in {stable}</span>
-                <span class="lab-badge preview">Custom SnapAlignment in {nextName}</span>
                 <span class="lab-badge model">Interactive web model</span>
             </div>
         </div>
@@ -584,7 +581,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         <div class="lab-card-head">
             <h2 id="heading-adaptive">4. Adaptive Reflow Crossing 415 dp ↔ 416 dp</h2>
             <div class="lab-badges">
-                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge">Available in {stable}</span>
                 <span class="lab-badge model">Interactive web model</span>
             </div>
         </div>
@@ -658,14 +655,14 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         </div>
         <div class="lab-footer">
             <div class="lab-links">
-                <a href={to(nextPrefix + "guides/adaptive/")}>
-                    Adaptive grid guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/adaptive/")}>
+                    Adaptive grid guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "samples/adaptive-grid/")}>
-                    Adaptive grid sample ({nextName}) <Icon name="phone" />
+                <a href={to(prefix + "samples/adaptive-grid/")}>
+                    Adaptive grid sample <Icon name="phone" />
                 </a>
-                <a href={to(nextPrefix + "api/GridView/")}>
-                    <Icon name="code" /> GridView.setMinLaneSize ({nextName})
+                <a href={to(prefix + "api/GridView/")}>
+                    <Icon name="code" /> GridView.setMinLaneSize
                 </a>
             </div>
             <details class="lab-snippet">
@@ -692,7 +689,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         <div class="lab-card-head">
             <h2 id="heading-masonry-justified">5. Matched Masonry vs Justified Gallery</h2>
             <div class="lab-badges">
-                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge">Available in {stable}</span>
                 <span class="lab-badge model">Interactive web model</span>
             </div>
         </div>
@@ -772,19 +769,19 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         </div>
         <div class="lab-footer">
             <div class="lab-links">
-                <a href={to(nextPrefix + "guides/masonry-photo-grids/")}>
-                    Masonry guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/masonry-photo-grids/")}>
+                    Masonry guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "guides/justified-photo-rows/")}>
-                    Justified guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/justified-photo-rows/")}>
+                    Justified guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "samples/masonry-prints/")}>
+                <a href={to(prefix + "samples/masonry-prints/")}>
                     Masonry prints sample <Icon name="phone" />
                 </a>
-                <a href={to(nextPrefix + "samples/justified-prints/")}>
+                <a href={to(prefix + "samples/justified-prints/")}>
                     Justified prints sample <Icon name="phone" />
                 </a>
-                <a href={to(nextPrefix + "api/ItemAspectRatios/")}>
+                <a href={to(prefix + "api/ItemAspectRatios/")}>
                     <Icon name="code" /> ItemAspectRatios
                 </a>
             </div>
@@ -808,8 +805,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         <div class="lab-card-head">
             <h2 id="heading-gestures-undo">6. Reorder, Swipe-to-Dismiss &amp; Undo</h2>
             <div class="lab-badges">
-                <span class="lab-badge">Core gestures in {stable}</span>
-                <span class="lab-badge preview">Drag handles &amp; drop target in {nextName}</span>
+                <span class="lab-badge">Available in {stable}</span>
                 <span class="lab-badge model">Interactive web model</span>
             </div>
         </div>
@@ -869,17 +865,11 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                 <a href={to(prefix + "api/IncrementalAdapter/")}>
                     <Icon name="code" /> IncrementalAdapter
                 </a>
-                <a
-                    href={to(
-                        next
-                            ? "next/guides/loading-an-empty-result-and-retry/#row-gestures"
-                            : "guides/the-inherited-adapterview-surface/#row-gestures",
-                    )}
-                >
+                <a href={to(prefix + "guides/loading-an-empty-result-and-retry/#row-gestures")}>
                     Row gestures guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "samples/archive-prints/")}>
-                    Archive prints sample ({nextName}) <Icon name="phone" />
+                <a href={to(prefix + "samples/archive-prints/")}>
+                    Archive prints sample <Icon name="phone" />
                 </a>
             </div>
             <details class="lab-snippet">
@@ -904,7 +894,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                 7. Independent Nested Shelves Retaining Scroll Position
             </h2>
             <div class="lab-badges">
-                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge">Available in {stable}</span>
                 <span class="lab-badge model">Interactive web model</span>
             </div>
         </div>
@@ -961,17 +951,17 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         </div>
         <div class="lab-footer">
             <div class="lab-links">
-                <a href={to(nextPrefix + "guides/remember-an-independently-scrolling-shelf/")}>
-                    Shelf state guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/remember-an-independently-scrolling-shelf/")}>
+                    Shelf state guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "samples/coastal-shelves/")}>
-                    Coastal shelves sample ({nextName}) <Icon name="phone" />
+                <a href={to(prefix + "samples/coastal-shelves/")}>
+                    Coastal shelves sample <Icon name="phone" />
                 </a>
-                <a href={to(nextPrefix + "api/ShelfStateStore/")}>
-                    <Icon name="code" /> ShelfStateStore ({nextName})
+                <a href={to(prefix + "api/ShelfStateStore/")}>
+                    <Icon name="code" /> ShelfStateStore
                 </a>
-                <a href={to(nextPrefix + "api/SharedRowPool/")}>
-                    <Icon name="code" /> SharedRowPool ({nextName})
+                <a href={to(prefix + "api/SharedRowPool/")}>
+                    <Icon name="code" /> SharedRowPool
                 </a>
             </div>
             <details class="lab-snippet">
@@ -994,7 +984,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         <div class="lab-card-head">
             <h2 id="heading-chapter-scrubber">8. Chapter Scrubber &amp; Stable-ID Jump</h2>
             <div class="lab-badges">
-                <span class="lab-badge preview">{trackLabel(true)}</span>
+                <span class="lab-badge">Available in {stable}</span>
                 <span class="lab-badge model">Interactive web model</span>
             </div>
         </div>
@@ -1090,19 +1080,19 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         </p>
         <div class="lab-footer">
             <div class="lab-links">
-                <a href={to(nextPrefix + "guides/scrub-to-a-named-chapter/")}>
-                    Chapter scrubber guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/scrub-to-a-named-chapter/")}>
+                    Chapter scrubber guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "guides/seeking-an-item-by-id/")}>
-                    Seek by stable ID guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/seeking-an-item-by-id/")}>
+                    Seek by stable ID guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "samples/chapter-mosaics/")}>
-                    Chapter mosaics sample ({nextName}) <Icon name="phone" />
+                <a href={to(prefix + "samples/chapter-mosaics/")}>
+                    Chapter mosaics sample <Icon name="phone" />
                 </a>
-                <a href={to(nextPrefix + "api/SectionScrubber/")}>
+                <a href={to(prefix + "api/SectionScrubber/")}>
                     <Icon name="code" /> SectionScrubber
                 </a>
-                <a href={to(nextPrefix + "api/StableIdLookup/")}>
+                <a href={to(prefix + "api/StableIdLookup/")}>
                     <Icon name="code" /> StableIdLookup
                 </a>
             </div>
@@ -1128,9 +1118,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                 Android Edge Stretch, Fling Friction &amp; Spring Evaluation
             </h2>
             <div class="lab-badges">
-                <span class="lab-badge preview">
-                    Edge stretch, factory &amp; friction in {nextName}
-                </span>
+                <span class="lab-badge">Available in {stable}</span>
                 <span class="lab-badge">Engineering evaluation</span>
             </div>
         </div>
@@ -1143,15 +1131,15 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             <div class="eval-box">
                 <h3>What Parchment implements on Android</h3>
                 <p>
-                    <strong>Native platform EdgeEffect (API 21+ / Stretch on API 31+):</strong> In{" "}
-                    {nextName}, finite Parchment collections delegate edge drag, fling absorption,
-                    and release to <code>android.widget.EdgeEffect</code>, controlled by{" "}
+                    <strong>Native platform EdgeEffect (API 21+ / Stretch on API 31+):</strong>{" "}
+                    Finite Parchment collections delegate edge drag, fling absorption, and release
+                    to <code>android.widget.EdgeEffect</code>, controlled by{" "}
                     <code>android:overScrollMode</code> / <code>setOverScrollMode</code>. On Android
                     12+ (API 31+), the system renders Android’s native elastic stretch and release
                     rebound while respecting system animation scale and nested-scrolling parents.
                 </p>
                 <p>
-                    <strong>Custom edge hooks &amp; fling deceleration:</strong> In {nextName},{" "}
+                    <strong>Custom edge hooks &amp; fling deceleration:</strong>{" "}
                     <code>setEdgeEffectFactory(CollectionEdgeEffectFactory)</code> lets an app
                     supply its own <code>EdgeEffect</code> per physical <code>Gravity</code> edge,
                     and <code>setFlingFriction(float)</code> tunes the platform{" "}
@@ -1194,7 +1182,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                             Platform <code>android.widget.EdgeEffect</code> (elastic stretch on API
                             31+, classic glow on API 21–30)
                         </td>
-                        <td>{trackLabel(true)}</td>
+                        <td>Available in {stable}</td>
                     </tr>
                     <tr>
                         <td>Fling deceleration &amp; snap timing</td>
@@ -1203,9 +1191,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                             <code>DecelerateInterpolator</code>; tunable via{" "}
                             <code>setFlingFriction(float)</code>
                         </td>
-                        <td>
-                            Scroller in {stable}; friction API in {nextName}
-                        </td>
+                        <td>Available in {stable}</td>
                     </tr>
                     <tr>
                         <td>Custom edge rendering / pull hook</td>
@@ -1213,7 +1199,7 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                             <code>setEdgeEffectFactory(CollectionEdgeEffectFactory)</code> per
                             physical <code>Gravity</code> edge
                         </td>
-                        <td>{trackLabel(true)}</td>
+                        <td>Available in {stable}</td>
                     </tr>
                     <tr>
                         <td>
@@ -1230,13 +1216,13 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         </div>
         <div class="lab-footer">
             <div class="lab-links">
-                <a href={to(nextPrefix + "guides/finite-edges-and-fling-friction/")}>
-                    Finite edges &amp; fling friction guide ({nextName}) <Icon name="arrow" />
+                <a href={to(prefix + "guides/finite-edges-and-fling-friction/")}>
+                    Finite edges &amp; fling friction guide <Icon name="arrow" />
                 </a>
-                <a href={to(nextPrefix + "samples/motion-and-edges/")}>
-                    Motion and edges sample ({nextName}) <Icon name="phone" />
+                <a href={to(prefix + "samples/motion-and-edges/")}>
+                    Motion and edges sample <Icon name="phone" />
                 </a>
-                <a href={to(nextPrefix + "api/CollectionEdgeEffectFactory/")}>
+                <a href={to(prefix + "api/CollectionEdgeEffectFactory/")}>
                     <Icon name="code" /> CollectionEdgeEffectFactory
                 </a>
                 <a href={to("gifs/stretch.gif")} download="parchment-stretch.gif">

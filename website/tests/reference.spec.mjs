@@ -32,33 +32,42 @@ test("the published parallax builder leads to all eight option enums without scr
     await page.close();
 });
 
-test("XML search opens the declaring host with a clear preview boundary and target highlight", async ({
+test("XML search opens the declaring host on the active track with target highlight", async ({
     page,
 }) => {
     await page.setViewportSize({ width: 320, height: 680 });
-    await page.goto("/api/GridView/");
-    await expect(page.locator("#attr-parchment_minLaneSize")).toHaveCount(0);
-    await page.locator("#find").click();
-    await page.locator("#search").fill("app:parchment_minLaneSize");
-    const hit = page.locator("#hits a").first();
-    await expect(hit).toHaveAttribute("href", "/next/api/GridView/#attr-parchment_minLaneSize");
-    await expect(hit).toContainText("XML");
-    await expect(hit).toContainText("Next");
-    await hit.click();
-    await expect(page).toHaveURL(/\/next\/api\/GridView\/#attr-parchment_minLaneSize$/);
-    const target = page.locator(":target");
-    await expect(target).toContainText("positive minimum lane dimension");
-    await expect(target.locator("> div > a")).toBeInViewport();
-    const targetBg = await target.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const siblingBg = await page
-        .locator("#attr-parchment_gravity")
-        .evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(targetBg).not.toBe(siblingBg);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-    );
-    await page.getByRole("link", { name: "See examples by layout" }).click();
-    await expect(page).toHaveURL(/\/next\/guides\/xml-attributes\/$/);
+    for (const [prefix, trackWord] of [
+        ["/", "Stable"],
+        ["/next/", "Next"],
+    ]) {
+        await page.goto(prefix + "api/ListView/");
+        await page.locator("#find").click();
+        await page.locator("#search").fill("app:parchment_minLaneSize");
+        const hit = page.locator("#hits a").first();
+        await expect(hit).toHaveAttribute(
+            "href",
+            prefix + "api/GridView/#attr-parchment_minLaneSize",
+        );
+        await expect(hit).toContainText("XML");
+        await expect(hit).toContainText(trackWord);
+        await hit.click();
+        await expect(page).toHaveURL(
+            new RegExp(prefix + "api/GridView/#attr-parchment_minLaneSize$"),
+        );
+        const target = page.locator(":target");
+        await expect(target).toContainText("positive minimum lane dimension");
+        await expect(target.locator("> div > a")).toBeInViewport();
+        const targetBg = await target.evaluate((el) => getComputedStyle(el).backgroundColor);
+        const siblingBg = await page
+            .locator("#attr-parchment_gravity")
+            .evaluate((el) => getComputedStyle(el).backgroundColor);
+        expect(targetBg).not.toBe(siblingBg);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+            true,
+        );
+        await page.getByRole("link", { name: "See examples by layout" }).click();
+        await expect(page).toHaveURL(new RegExp(prefix + "guides/xml-attributes/$"));
+    }
 });
 
 test("the nested fling declaration and parent callbacks link to their matching guide", async ({
@@ -79,74 +88,85 @@ test("the nested fling declaration and parent callbacks link to their matching g
     }
 });
 
-test("MasonryGridView shows shared XML attributes linking to canonical declaring owners", async ({
+test("MasonryGridView shows shared XML attributes linking to canonical declaring owners on both tracks", async ({
     page,
 }) => {
-    await page.goto("/next/api/MasonryGridView/");
-    await expect(
-        page.locator(".article").getByRole("heading", { name: "Shared XML attributes" }),
-    ).toBeVisible();
-    const spacing = page
-        .locator(".article")
-        .getByRole("link", { name: "app:parchment_cellSpacing", exact: true });
-    const lanes = page
-        .locator(".article")
-        .getByRole("link", { name: "app:parchment_numberOfViewsPerCell", exact: true });
-    await expect(spacing).toHaveAttribute("href", "/next/api/ListView/#attr-parchment_cellSpacing");
-    await expect(lanes).toHaveAttribute(
-        "href",
-        "/next/api/GridView/#attr-parchment_numberOfViewsPerCell",
-    );
-    await lanes.click();
-    await expect(page).toHaveURL(/\/next\/api\/GridView\/#attr-parchment_numberOfViewsPerCell$/);
-    await expect(page.locator(":target")).toContainText("number of columns");
-    await expect(page.locator(":target > div > a")).toBeInViewport();
+    for (const prefix of ["/", "/next/"]) {
+        await page.goto(prefix + "api/MasonryGridView/");
+        await expect(
+            page.locator(".article").getByRole("heading", { name: "Shared XML attributes" }),
+        ).toBeVisible();
+        const spacing = page
+            .locator(".article")
+            .getByRole("link", { name: "app:parchment_cellSpacing", exact: true });
+        const lanes = page
+            .locator(".article")
+            .getByRole("link", { name: "app:parchment_numberOfViewsPerCell", exact: true });
+        await expect(spacing).toHaveAttribute(
+            "href",
+            prefix + "api/ListView/#attr-parchment_cellSpacing",
+        );
+        await expect(lanes).toHaveAttribute(
+            "href",
+            prefix + "api/GridView/#attr-parchment_numberOfViewsPerCell",
+        );
+        await lanes.click();
+        await expect(page).toHaveURL(
+            new RegExp(prefix + "api/GridView/#attr-parchment_numberOfViewsPerCell$"),
+        );
+        await expect(page.locator(":target")).toContainText("number of columns");
+        await expect(page.locator(":target > div > a")).toBeInViewport();
+    }
 });
 
-test("AsyncListAdapter, SectionAdapter, and MasonryItemAspectRatios render dynamic Inherited API sections", async ({
+test("AsyncListAdapter, SectionAdapter, and MasonryItemAspectRatios render dynamic Inherited API sections on both tracks", async ({
     page,
 }) => {
-    await page.goto("/next/api/AsyncListAdapter/");
-    await expect(
-        page.locator(".article").getByRole("heading", { name: "Inherited API" }),
-    ).toBeVisible();
-    await expect(
-        page.locator(".article").getByRole("link", { name: "IncrementalAdapter", exact: true }),
-    ).toHaveAttribute("href", "/next/api/IncrementalAdapter/");
-    await expect(
-        page.locator(".article").getByRole("link", { name: "StableIdLookup", exact: true }),
-    ).toHaveAttribute("href", "/next/api/StableIdLookup/");
-
-    await page.goto("/next/api/SectionAdapter/");
-    await expect(
-        page.locator(".article").getByRole("heading", { name: "Inherited API" }),
-    ).toBeVisible();
-    for (const parent of [
-        "IncrementalAdapter",
-        "StableIdLookup",
-        "FixedItemExtentProvider",
-        "ItemExtentProvider",
-    ]) {
+    for (const prefix of ["/", "/next/"]) {
+        await page.goto(prefix + "api/AsyncListAdapter/");
         await expect(
-            page.locator(".article").getByRole("link", { name: parent, exact: true }),
-        ).toHaveAttribute("href", "/next/api/" + parent + "/");
-    }
+            page.locator(".article").getByRole("heading", { name: "Inherited API" }),
+        ).toBeVisible();
+        await expect(
+            page.locator(".article").getByRole("link", { name: "IncrementalAdapter", exact: true }),
+        ).toHaveAttribute("href", prefix + "api/IncrementalAdapter/");
+        await expect(
+            page.locator(".article").getByRole("link", { name: "StableIdLookup", exact: true }),
+        ).toHaveAttribute("href", prefix + "api/StableIdLookup/");
 
-    await page.goto("/next/api/MasonryItemAspectRatios/");
-    await expect(
-        page.locator(".article").getByRole("heading", { name: "Inherited API" }),
-    ).toBeVisible();
-    await expect(
-        page.locator(".article").getByRole("link", { name: "ItemAspectRatios", exact: true }),
-    ).toHaveAttribute("href", "/next/api/ItemAspectRatios/");
-    const inheritedMethod = page
-        .locator(".member-types a")
-        .filter({ hasText: "getItemAspectRatio(int)" });
-    await expect(inheritedMethod).toHaveAttribute(
-        "href",
-        "/next/api/ItemAspectRatios/#member-getItemAspectRatio-int",
-    );
-    await inheritedMethod.click();
-    await expect(page).toHaveURL(/\/next\/api\/ItemAspectRatios\/#member-getItemAspectRatio-int$/);
-    await expect(page.locator(":target")).toContainText("width-to-height ratio");
+        await page.goto(prefix + "api/SectionAdapter/");
+        await expect(
+            page.locator(".article").getByRole("heading", { name: "Inherited API" }),
+        ).toBeVisible();
+        for (const parent of [
+            "IncrementalAdapter",
+            "StableIdLookup",
+            "FixedItemExtentProvider",
+            "ItemExtentProvider",
+        ]) {
+            await expect(
+                page.locator(".article").getByRole("link", { name: parent, exact: true }),
+            ).toHaveAttribute("href", prefix + "api/" + parent + "/");
+        }
+
+        await page.goto(prefix + "api/MasonryItemAspectRatios/");
+        await expect(
+            page.locator(".article").getByRole("heading", { name: "Inherited API" }),
+        ).toBeVisible();
+        await expect(
+            page.locator(".article").getByRole("link", { name: "ItemAspectRatios", exact: true }),
+        ).toHaveAttribute("href", prefix + "api/ItemAspectRatios/");
+        const inheritedMethod = page
+            .locator(".member-types a")
+            .filter({ hasText: "getItemAspectRatio(int)" });
+        await expect(inheritedMethod).toHaveAttribute(
+            "href",
+            prefix + "api/ItemAspectRatios/#member-getItemAspectRatio-int",
+        );
+        await inheritedMethod.click();
+        await expect(page).toHaveURL(
+            new RegExp(prefix + "api/ItemAspectRatios/#member-getItemAspectRatio-int$"),
+        );
+        await expect(page.locator(":target")).toContainText("width-to-height ratio");
+    }
 });

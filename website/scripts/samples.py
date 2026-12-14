@@ -23,17 +23,6 @@ BLOB = "https://github.com/TinkerNorth/parchment/blob"
 APP = "sample/src/main"
 PRESET = "playground/Preset"
 
-STABLE_TERMS = {
-    "listView": "ListView horizontal",
-    "gridView": "GridView vertical columns",
-    "gridPatternView": "GridPatternView mosaic",
-    "viewPager": "ViewPager page interval",
-    "snapping": "snap center",
-    "circularScroll": "loop wrap horizontal",
-    "dividers": "divider spacing border",
-    "selection": "snap selectWhileScrolling",
-    "scrollListener": "OnScrollListener movement",
-}
 PRESET_TERMS = {
     "listView": "orientation start snap",
     "gridView": "GridView vertical two columns",
@@ -220,7 +209,7 @@ class Gallery:
 
     def demo(self, topic, key, terms):
         preset = self.presets[key]
-        if self.ref == NEXT and key in DEMO_FILES:
+        if key in DEMO_FILES:
             path = java(DEMO_FILES[key])
         else:
             path = declaration(self.ref, PRESET, key)
@@ -231,22 +220,6 @@ class Gallery:
         path = java("AtlasFieldLog") if key == "FIELD_LOG" else f"{APP}/res/layout/{walk.layout}.xml"
         keywords = f"Tidal atlas ParallaxView {WALK_TERMS[key]} {terms}"
         self.add(topic, walk.title, WALK_DETAIL[key], keywords, path)
-
-    def release(self):
-        for key, preset in self.presets.items():
-            self.demo(self.labels["menu_" + preset.group], key, STABLE_TERMS[key])
-        self.add(
-            self.labels["menu_views"], "menu_custom_setup", self.labels["menu_custom_description"],
-            "playground designer XML parallax", java("PlaygroundActivity"),
-        )
-        gallery = self.labels["atlas_gallery"]
-        self.add(
-            gallery, "atlas_name", "Choose a walk to compare four paired foreground and background layouts.",
-            "ParallaxView paired scenes", java("ParallaxGalleryActivity"),
-        )
-        for key in self.walks:
-            self.walk(gallery, key, "foreground background")
-        return self.checked([4, 6, 5])
 
     def catalog(self):
         topics = definitions(self.ref, "Topic")
@@ -306,7 +279,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Fail on drift without rewriting JSON")
     args = parser.parse_args()
     try:
-        data = {"next": Gallery(NEXT).catalog(), "stable": Gallery(STABLE).release()}
+        data = {"next": Gallery(NEXT).catalog(), "stable": Gallery(STABLE).catalog()}
     except (KeyError, ValueError, ET.ParseError) as error:
         parser.error(f"Cannot build sample index. {error}")
     content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"

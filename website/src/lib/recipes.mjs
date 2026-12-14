@@ -51,23 +51,17 @@ const studies = {
         apis: ["ListView", "AbstractAdapterView"],
         highlights: [
             'parchment_isCircularScroll="true"',
-            'parchment_orientation="horizontal"',
-            'parchment_cellSpacing="8dp"',
-        ],
-        nextHighlights: [
-            'parchment_isCircularScroll="true"',
             'parchment_alignCircularItems="true"',
             'parchment_orientation="horizontal"',
             'parchment_cellSpacing="8dp"',
         ],
         intro: "Move forward past the sixth card. Cove follows Pier across the seam without jumping back or duplicating the adapter data.",
-        check: 'Circular scrolling wraps inside the layout engine without leaking wrapped coordinates: getFirstVisiblePosition(), getLastVisiblePosition(), item IDs, and accessibility row indices always report real finite adapter positions, so across the seam the first visible index can exceed the last. Supply enough items to fill the viewport because a small dataset can leave trailing space or have nowhere to wrap; use a finite list whenever readers need a clear end. On Parchment Next, add parchment_alignCircularItems="true" with snapping to align cards on a chosen reading line across the seam.',
+        check: 'Circular scrolling wraps inside the layout engine without leaking wrapped coordinates: getFirstVisiblePosition(), getLastVisiblePosition(), item IDs, and accessibility row indices always report real finite adapter positions, so across the seam the first visible index can exceed the last. Supply enough items to fill the viewport because a small dataset can leave trailing space or have nowhere to wrap; use a finite list whenever readers need a clear end. Add parchment_alignCircularItems="true" with snapping to align cards on a chosen reading line across the seam.',
     },
     snap: {
         rows: ["card"],
         paired: false,
-        apis: ["ListView", "AbstractAdapterView"],
-        nextApis: ["ListView", "AbstractAdapterView", "SnapAlignment"],
+        apis: ["ListView", "AbstractAdapterView", "SnapAlignment"],
         highlights: [
             'parchment_snapToPosition="true"',
             'parchment_snapPosition="center"',

@@ -15,7 +15,7 @@ import {
     trimDescription,
 } from "./guides.mjs";
 import { demos, motionGuide } from "./motion.mjs";
-import { repo, stable, nextRef, slug, to, trackName } from "./paths.mjs";
+import { repo, stable, releaseRef, nextRef, slug, to, trackName } from "./paths.mjs";
 import { renderTutorial } from "./tutorials.mjs";
 
 const read = (name) => readFileSync("src/" + name, "utf8");
@@ -36,7 +36,6 @@ const documentGuides = new Map([
     ["examples/compose/README.md", "compose"],
     ["docs/TESTING.md", "testing"],
 ]);
-const nextOnlyDocumentGuides = new Set(["examples/compose/README.md", "docs/TESTING.md"]);
 const gitTypes = new Map();
 function gitType(ref, path) {
     const clean = path.replace(/\/$/, "");
@@ -61,9 +60,10 @@ function guideLink(url, file, ref) {
     const prefix = ref === stable ? "" : "next/";
     if (path === "docs/USAGE.md") return to(prefix + "guides/" + (anchor ? anchor + "/" : ""));
     const topic = documentGuides.get(path);
-    if (topic && (ref !== stable || !nextOnlyDocumentGuides.has(path)))
-        return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
+    if (topic) return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
     if (path === "CHANGELOG.md") return to(prefix + "releases/");
+    if (path === "benchmark/README.md")
+        return repo + "/tree/" + ref + "/benchmark" + (anchor ? "#" + anchor : "");
     if (gitType(ref, path) === "tree") return repo + "/tree/" + ref + "/" + path.replace(/\/$/, "");
     return target.href;
 }
@@ -220,46 +220,42 @@ function guides(next, ref) {
     else for (const key of ["start", "grid", "bridge", "adapters"]) full(key, "Add to your app");
     const file = "docs/USAGE.md";
     const usage = source(ref, file);
+    put(
+        "adaptive",
+        "Build an adaptive grid",
+        "Layouts",
+        extractAdaptiveSection(usage),
+        file,
+        "#xml-attributes",
+    );
     if (next) {
-        put(
-            "adaptive",
-            "Build an adaptive grid",
-            "Layouts",
-            extractAdaptiveSection(usage),
-            file,
-            "#xml-attributes",
-        );
         full("grid", "Layouts");
     }
+    const prefix = next ? "next/" : "";
     const headings = [...usage.matchAll(/^#{2,4} (.+)$/gm)];
     headings.forEach(({ index, 0: mark, 1: text }, i) => {
         const key = heading(text),
             group = groups.find(([, ids]) => ids.includes(key))?.[0];
         if (!group) throw Error("Unclassified guide " + key);
         let body = usage.slice(index + mark.length, headings[i + 1]?.index).trim();
-        if (next && key === "paging")
-            body +=
-                " \n\n[Page through cells](/next/guides/paging-through-adapter-cells/) or [use fragment pages](/next/guides/fragment-pages-and-tabs/).";
-        if (
-            (next && key === "loading-an-empty-result-and-retry") ||
-            (!next && key === "the-inherited-adapterview-surface")
-        )
+        if (key === "paging")
+            body += ` \n\n[Page through cells](/${prefix}guides/paging-through-adapter-cells/) or [use fragment pages](/${prefix}guides/fragment-pages-and-tabs/).`;
+        if (key === "loading-an-empty-result-and-retry")
             body = body.replace(/\n\*\*Row gestures\.\*\*\s+/, "\n## Row gestures\n\n");
-        if (next && key === "xml-attributes")
+        if (key === "xml-attributes")
             body = body.replace(/\n\*\*Per-item spans\.\*\*\s+/, "\n## Per-item spans\n\n");
-        if (next)
-            body = body
-                .replaceAll("All three views", "The collection views")
-                .replaceAll("on all three views", "on the collection views")
-                .replace("The three views extend", "The collection views extend");
+        body = body
+            .replaceAll("All three views", "The collection views")
+            .replaceAll("on all three views", "on the collection views")
+            .replace("The three views extend", "The collection views extend");
         put(key, topicNames[key] || textOf(text), group, body, file, "#" + key);
     });
     full("update-data", "Data and interaction", "docs/ADAPTER_UPDATES.md");
     if (next) {
         full("bridge", "Integrations", "recyclerview/README.md");
-        full("compose", "Integrations", "examples/compose/README.md");
-        full("testing", "Integrations", "docs/TESTING.md");
     }
+    full("compose", "Integrations", "examples/compose/README.md");
+    full("testing", "Integrations", "docs/TESTING.md");
     const order = [
         "Add to your app",
         "Getting started",
@@ -321,7 +317,7 @@ function pagesFor(key) {
                 description: sample.detail,
                 terms: sample.terms,
                 source: sample.source,
-                photo: next ? shots[sample.title] : null,
+                photo: shots[sample.title] || null,
                 guide: topic,
                 guideAnchor: anchor,
             }),
@@ -408,8 +404,10 @@ function pagesFor(key) {
             }),
         );
     }
-    const changelog = source(nextRef, "CHANGELOG.md");
-    const notes = extractChangelogSection(changelog, next);
+    const notes =
+        next && nextRef === releaseRef
+            ? `- No unreleased library changes yet since \`${stable}\`.`
+            : extractChangelogSection(source(ref, "CHANGELOG.md"), next);
     pages.push(
         page("releases", "", next ? "Upcoming changes" : "Parchment " + stable, {
             ...render(notes, "CHANGELOG.md", ref),
@@ -449,6 +447,6 @@ export const summaryFor = (p) =>
         releases: "What changed in Parchment for Android.",
         donate: "Support Tinker North’s work on Parchment, a free open-source Android library.",
     }[p.kind] ||
-    "Use Parchment to add snapping lists, fixed grids, mosaics and paired scrolling to an Android app.";
+    "Use Parchment to add snapping lists, adaptive grids, mosaics, photo galleries, carousels, and paired scrolling to an Android app.";
 export const descriptionFor = (p) =>
     trimDescription((p.next ? `Parchment ${trackName(true)} preview. ` : "") + summaryFor(p));

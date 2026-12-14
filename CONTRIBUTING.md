@@ -352,7 +352,7 @@ verify the release tag commit, refresh the sample catalog
 ### Rollback, abort, and promotion boundary
 
 - **Promotion boundary.** Keep the current published Maven Central release
-  (`2.4.0`) live and default on the documentation site and in `README.md` and
+  (`3.0.0`) live and default on the documentation site and in `README.md` and
   `recyclerview/README.md` until explicit maintainer promotion approval and both
   public coordinates (`mobi.parchment:parchment` and
   `mobi.parchment:parchment-recyclerview`) resolve cleanly from Maven Central.

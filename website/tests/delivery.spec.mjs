@@ -145,55 +145,58 @@ test.describe("cold phone visits", () => {
         );
     }
 
-    test("/next/guides/adaptive/ stays within the 350 KB cold phone budget with adaptive crops", async ({
-        page,
-    }) => {
-        const tracker = trackResponses(page);
-        await page.goto("/next/guides/adaptive/");
-        const tiles = page.locator("#tiles img");
-        await expect(tiles).toHaveCount(6);
-        await expect
-            .poll(() =>
-                tiles.evaluateAll((imgs) =>
-                    imgs.every((img) => img.complete && img.naturalWidth > 0),
-                ),
-            )
-            .toBe(true);
-        await page.evaluate(() => document.fonts.ready);
-        await page.waitForLoadState("networkidle");
-        const { entries, paths, bytes } = await tracker.finish();
+    for (const route of ["/guides/adaptive/", "/next/guides/adaptive/"]) {
+        test(
+            route + " stays within the 350 KB cold phone budget with adaptive crops",
+            async ({ page }) => {
+                const tracker = trackResponses(page);
+                await page.goto(route);
+                const tiles = page.locator("#tiles img");
+                await expect(tiles).toHaveCount(6);
+                await expect
+                    .poll(() =>
+                        tiles.evaluateAll((imgs) =>
+                            imgs.every((img) => img.complete && img.naturalWidth > 0),
+                        ),
+                    )
+                    .toBe(true);
+                await page.evaluate(() => document.fonts.ready);
+                await page.waitForLoadState("networkidle");
+                const { entries, paths, bytes } = await tracker.finish();
 
-        expectHealthyResponses(entries, "/next/guides/adaptive/");
-        expect(paths.filter((url) => /\.(ttf|mp4|gif)$|\/motion\//.test(url))).toEqual([]);
-        expect(
-            paths.filter((url) =>
-                /^\/assets\/(inter-regular|inter-semibold|roboto-mono-semibold)-[0-9a-f]{12}\.woff2$/.test(
-                    url,
-                ),
-            ),
-        ).toHaveLength(3);
-        const tileUrls = paths.filter((url) =>
-            /^\/assets\/[a-z]+-adaptive-(96|144|192|256)-[0-9a-f]{12}\.webp$/.test(url),
+                expectHealthyResponses(entries, route);
+                expect(paths.filter((url) => /\.(ttf|mp4|gif)$|\/motion\//.test(url))).toEqual([]);
+                expect(
+                    paths.filter((url) =>
+                        /^\/assets\/(inter-regular|inter-semibold|roboto-mono-semibold)-[0-9a-f]{12}\.woff2$/.test(
+                            url,
+                        ),
+                    ),
+                ).toHaveLength(3);
+                const tileUrls = paths.filter((url) =>
+                    /^\/assets\/[a-z]+-adaptive-(96|144|192|256)-[0-9a-f]{12}\.webp$/.test(url),
+                );
+                expect(tileUrls).toHaveLength(6);
+
+                const attrs = await tiles.evaluateAll((imgs) =>
+                    imgs.map((img) => ({
+                        loading: img.getAttribute("loading"),
+                        sizes: img.getAttribute("sizes"),
+                        w: Number(img.getAttribute("width")),
+                        h: Number(img.getAttribute("height")),
+                    })),
+                );
+                for (const item of attrs) {
+                    expect(item.loading).toBe("lazy");
+                    expect(item.sizes).toMatch(/^auto, /);
+                    expect(item.w).toBeGreaterThan(item.h);
+                }
+
+                expect(bytes, `${route} cold bytes (${bytes})`).toBeGreaterThan(0);
+                expect(bytes, `${route} cold bytes (${bytes})`).toBeLessThanOrEqual(350_000);
+            },
         );
-        expect(tileUrls).toHaveLength(6);
-
-        const attrs = await tiles.evaluateAll((imgs) =>
-            imgs.map((img) => ({
-                loading: img.getAttribute("loading"),
-                sizes: img.getAttribute("sizes"),
-                w: Number(img.getAttribute("width")),
-                h: Number(img.getAttribute("height")),
-            })),
-        );
-        for (const item of attrs) {
-            expect(item.loading).toBe("lazy");
-            expect(item.sizes).toMatch(/^auto, /);
-            expect(item.w).toBeGreaterThan(item.h);
-        }
-
-        expect(bytes, `/next/guides/adaptive/ cold bytes (${bytes})`).toBeGreaterThan(0);
-        expect(bytes, `/next/guides/adaptive/ cold bytes (${bytes})`).toBeLessThanOrEqual(350_000);
-    });
+    }
 
     test("/guides/start/ stays within the 100 KB cold phone budget with zero artwork or video", async ({
         page,

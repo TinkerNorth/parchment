@@ -143,7 +143,11 @@ test("the main routes exist on both tracks", () => {
             "demos/",
             "guides/",
             "guides/start/",
+            "guides/grid/",
+            "guides/adaptive/",
             "guides/bridge/",
+            "guides/compose/",
+            "guides/testing/",
             "api/",
             "samples/",
             "releases/",
@@ -151,7 +155,7 @@ test("the main routes exist on both tracks", () => {
             assert.ok(pages.has(prefix + path), `Missing /${prefix}${path}`);
         }
     }
-    for (const path of ["donate/", "guides/grid/", "guides/adapters/", "next/guides/adaptive/"]) {
+    for (const path of ["donate/", "guides/adapters/"]) {
         assert.ok(pages.has(path), `Missing /${path}`);
     }
 });
@@ -316,91 +320,92 @@ test("API guide links, shared XML attributes, and dynamic inherited APIs point t
             "next/api/NestedFlingConnection/",
             "next/guides/bridge/#using-an-androidx-parent-with-a-parchment-child",
         ],
-        ["next/api/ParallaxOptions.Curve/", "next/guides/paired-parallax/"],
-        ["api/SectionAdapter.ViewTypeMode/", "guides/update-data/#combining-adapters"],
-        ["next/api/ScrollCompletion.Outcome/", "next/guides/completion-for-an-animated-request/"],
-        ["next/api/OnTileExposureListener/", "next/guides/tile-visibility-and-dwell/"],
-        ["next/api/RecyclerUpcomingMedia/", "next/guides/upcoming-media/"],
-        ["next/api/MaskedCarouselView.Preset/", "next/guides/masked-photo-carousels/"],
-        ["next/api/ItemAspectRatios/", "next/guides/justified-photo-rows/"],
-        ["next/api/MasonryItemAspectRatios/", "next/guides/masonry-photo-grids/"],
-        ["api/OnItemGestureListener/", "guides/the-inherited-adapterview-surface/#row-gestures"],
-        [
-            "next/api/OnItemGestureListener/",
-            "next/guides/loading-an-empty-result-and-retry/#row-gestures",
-        ],
-        ["next/api/GridSpanSizeLookup/", "next/guides/xml-attributes/#per-item-spans"],
-        [
-            "next/api/SharedRowPool/",
-            "next/guides/update-data/#share-compatible-rows-between-shelves",
-        ],
-        [
-            "next/api/SharedRowPoolProvider/",
-            "next/guides/update-data/#share-compatible-rows-between-shelves",
-        ],
     ]) {
         assert.ok(pages.get(type).links.has(site.pathname + guide), `${type} → ${guide}`);
     }
 
-    const masonry = pages.get("next/api/MasonryGridView/");
-    assert.ok(masonry.html.includes("Shared XML attributes"));
-    assert.ok(masonry.links.has(site.pathname + "next/api/ListView/#attr-parchment_cellSpacing"));
-    assert.ok(
-        masonry.links.has(site.pathname + "next/api/GridView/#attr-parchment_numberOfViewsPerCell"),
-    );
+    for (const prefix of ["", "next/"]) {
+        for (const [type, guide] of [
+            ["ParallaxOptions.Curve", "paired-parallax/"],
+            ["SectionAdapter.ViewTypeMode", "update-data/#combining-adapters"],
+            ["ScrollCompletion.Outcome", "completion-for-an-animated-request/"],
+            ["OnTileExposureListener", "tile-visibility-and-dwell/"],
+            ["RecyclerUpcomingMedia", "upcoming-media/"],
+            ["MaskedCarouselView.Preset", "masked-photo-carousels/"],
+            ["ItemAspectRatios", "justified-photo-rows/"],
+            ["MasonryItemAspectRatios", "masonry-photo-grids/"],
+            ["OnItemGestureListener", "loading-an-empty-result-and-retry/#row-gestures"],
+            ["GridSpanSizeLookup", "xml-attributes/#per-item-spans"],
+            ["SharedRowPool", "update-data/#share-compatible-rows-between-shelves"],
+            ["SharedRowPoolProvider", "update-data/#share-compatible-rows-between-shelves"],
+        ]) {
+            assert.ok(
+                pages
+                    .get(prefix + "api/" + type + "/")
+                    .links.has(site.pathname + prefix + "guides/" + guide),
+                `${prefix}api/${type}/ → ${prefix}guides/${guide}`,
+            );
+        }
 
-    const nextListCellSpacing = pages
-        .get("next/api/ListView/")
-        .html.match(/<section id="attr-parchment_cellSpacing"[\s\S]*?<\/section>/)?.[0];
-    assert.ok(nextListCellSpacing, "Missing #attr-parchment_cellSpacing on /next/api/ListView/");
-    for (const consumer of [
-        "GridPatternView",
-        "GridView",
-        "JustifiedGridView",
-        "MaskedCarouselView",
-        "MasonryGridView",
-    ]) {
+        const masonry = pages.get(prefix + "api/MasonryGridView/");
+        assert.ok(masonry.html.includes("Shared XML attributes"));
         assert.ok(
-            nextListCellSpacing.includes(`href="${site.pathname}next/api/${consumer}/"`),
-            `/next/api/ListView/#attr-parchment_cellSpacing must link consumer ${consumer}`,
+            masonry.links.has(site.pathname + prefix + "api/ListView/#attr-parchment_cellSpacing"),
+        );
+        assert.ok(
+            masonry.links.has(
+                site.pathname + prefix + "api/GridView/#attr-parchment_numberOfViewsPerCell",
+            ),
+        );
+
+        const listCellSpacing = pages
+            .get(prefix + "api/ListView/")
+            .html.match(/<section id="attr-parchment_cellSpacing"[\s\S]*?<\/section>/)?.[0];
+        assert.ok(
+            listCellSpacing,
+            `Missing #attr-parchment_cellSpacing on /${prefix}api/ListView/`,
+        );
+        for (const consumer of [
+            "GridPatternView",
+            "GridView",
+            "JustifiedGridView",
+            "MaskedCarouselView",
+            "MasonryGridView",
+        ]) {
+            assert.ok(
+                listCellSpacing.includes(`href="${site.pathname}${prefix}api/${consumer}/"`),
+                `/${prefix}api/ListView/#attr-parchment_cellSpacing must link consumer ${consumer}`,
+            );
+        }
+
+        const asyncAdapter = pages.get(prefix + "api/AsyncListAdapter/");
+        assert.ok(asyncAdapter.html.includes("Inherited API"));
+        assert.ok(asyncAdapter.links.has(site.pathname + prefix + "api/IncrementalAdapter/"));
+        assert.ok(asyncAdapter.links.has(site.pathname + prefix + "api/StableIdLookup/"));
+
+        const sectionAdapter = pages.get(prefix + "api/SectionAdapter/");
+        assert.ok(sectionAdapter.html.includes("Inherited API"));
+        for (const parent of [
+            "IncrementalAdapter",
+            "StableIdLookup",
+            "FixedItemExtentProvider",
+            "ItemExtentProvider",
+        ]) {
+            assert.ok(
+                sectionAdapter.links.has(site.pathname + prefix + "api/" + parent + "/"),
+                `${prefix}${parent}`,
+            );
+        }
+
+        const masonryRatios = pages.get(prefix + "api/MasonryItemAspectRatios/");
+        assert.ok(masonryRatios.html.includes("Inherited API"));
+        assert.ok(masonryRatios.links.has(site.pathname + prefix + "api/ItemAspectRatios/"));
+        assert.ok(
+            masonryRatios.links.has(
+                site.pathname + prefix + "api/ItemAspectRatios/#member-getItemAspectRatio-int",
+            ),
         );
     }
-
-    const stableListCellSpacing = pages
-        .get("api/ListView/")
-        .html.match(/<section id="attr-parchment_cellSpacing"[\s\S]*?<\/section>/)?.[0];
-    assert.ok(stableListCellSpacing, "Missing #attr-parchment_cellSpacing on /api/ListView/");
-    for (const consumer of ["GridPatternView", "GridView"]) {
-        assert.ok(
-            stableListCellSpacing.includes(`href="${site.pathname}api/${consumer}/"`),
-            `/api/ListView/#attr-parchment_cellSpacing must link consumer ${consumer}`,
-        );
-    }
-
-    const asyncAdapter = pages.get("next/api/AsyncListAdapter/");
-    assert.ok(asyncAdapter.html.includes("Inherited API"));
-    assert.ok(asyncAdapter.links.has(site.pathname + "next/api/IncrementalAdapter/"));
-    assert.ok(asyncAdapter.links.has(site.pathname + "next/api/StableIdLookup/"));
-
-    const sectionAdapter = pages.get("next/api/SectionAdapter/");
-    assert.ok(sectionAdapter.html.includes("Inherited API"));
-    for (const parent of [
-        "IncrementalAdapter",
-        "StableIdLookup",
-        "FixedItemExtentProvider",
-        "ItemExtentProvider",
-    ]) {
-        assert.ok(sectionAdapter.links.has(site.pathname + "next/api/" + parent + "/"), parent);
-    }
-
-    const masonryRatios = pages.get("next/api/MasonryItemAspectRatios/");
-    assert.ok(masonryRatios.html.includes("Inherited API"));
-    assert.ok(masonryRatios.links.has(site.pathname + "next/api/ItemAspectRatios/"));
-    assert.ok(
-        masonryRatios.links.has(
-            site.pathname + "next/api/ItemAspectRatios/#member-getItemAspectRatio-int",
-        ),
-    );
 });
 
 test("every built HTML page has unique id attributes", () => {
@@ -718,7 +723,7 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
             assert.ok(page.html.includes("gifs/" + id + ".gif"), sample);
         }
     }
-    assert.equal(samplePagesChecked, 17, "Expected 7 stable + 10 Next motion sample pages");
+    assert.equal(samplePagesChecked, 20, "Expected 10 stable + 10 Next motion sample pages");
 
     const motionManifestPath = new URL("../.astro/motion.json", import.meta.url);
     assert.ok(existsSync(motionManifestPath), "Missing .astro/motion.json manifest");
@@ -934,7 +939,7 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
         {
             sample: "circular-scroll",
             name: "Loop",
-            guide: "xml-attributes",
+            guide: "snapping",
             nextGuide: "snapping",
             rows: ["card"],
             apis: ["ListView", "AbstractAdapterView"],
@@ -960,8 +965,7 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             guide: "snapping",
             nextGuide: "snapping",
             rows: ["card"],
-            apis: ["ListView", "AbstractAdapterView"],
-            nextApis: ["ListView", "AbstractAdapterView", "SnapAlignment"],
+            apis: ["ListView", "AbstractAdapterView", "SnapAlignment"],
             terms: ["parchment_snapPosition", "parchment_scrollWithinContent"],
         },
         {
@@ -979,7 +983,6 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             guide: "masked-photo-carousels",
             nextGuide: "masked-photo-carousels",
             rows: ["card"],
-            previewOnly: true,
             apis: ["MaskedCarouselView", "MaskedCarouselView.Preset"],
             terms: ["parchment_carouselPreset", "accessibility bounds", "center"],
         },
@@ -989,7 +992,6 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             guide: "finite-edges-and-fling-friction",
             nextGuide: "finite-edges-and-fling-friction",
             rows: ["tile"],
-            previewOnly: true,
             apis: ["GridView", "AbstractAdapterView", "CollectionEdgeEffectFactory"],
             terms: ["overScrollMode", "ifContentScrolls", "nested", "not iOS"],
         },
@@ -999,7 +1001,6 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             guide: "pin-a-section-heading",
             nextGuide: "pin-a-section-heading",
             rows: ["heading", "tile"],
-            previewOnly: true,
             apis: ["GridPatternView", "SectionAdapter", "SectionLayout", "SectionLayoutLookup"],
             terms: ["withPinnedHeader", "Next chapter", "Previous chapter", "inserted"],
         },
@@ -1130,44 +1131,32 @@ test("Next grid guide is self-contained and paired parallax samples expose verif
     const pairedSamples = [
         {
             sample: "tide-pool-descent",
-            expected: (prefix) => [
-                [
-                    "ParallaxGalleryActivity.java",
-                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
-                ],
+            expected: () => [
+                ["ParallaxGalleryActivity.java", /private void installNativeWalk\(/],
                 ["AtlasWalk.java", /^    SOUNDINGS\(/],
                 ["AtlasAdapter.java", /public int getItemExtent\(/],
             ],
         },
         {
             sample: "headland-passage",
-            expected: (prefix) => [
-                [
-                    "ParallaxGalleryActivity.java",
-                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
-                ],
+            expected: () => [
+                ["ParallaxGalleryActivity.java", /private void installNativeWalk\(/],
                 ["AtlasWalk.java", /^    PASSAGE\(/],
                 ["AtlasAdapter.java", /public int getItemExtent\(/],
             ],
         },
         {
             sample: "contact-sheets",
-            expected: (prefix) => [
-                [
-                    "ParallaxGalleryActivity.java",
-                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
-                ],
+            expected: () => [
+                ["ParallaxGalleryActivity.java", /private void installNativeWalk\(/],
                 ["AtlasWalk.java", /^    CONTACT_SHEETS\(/],
                 ["AtlasAdapter.java", /public int getItemExtent\(/],
             ],
         },
         {
             sample: "collectors-notes",
-            expected: (prefix) => [
-                [
-                    "ParallaxGalleryActivity.java",
-                    prefix ? /private void installNativeWalk\(/ : /private void showWalk\(/,
-                ],
+            expected: () => [
+                ["ParallaxGalleryActivity.java", /private void installNativeWalk\(/],
                 ["AtlasWalk.java", /^    FIELD_CARDS\(/],
                 ["AtlasAdapter.java", /public int getItemExtent\(/],
                 ["FieldNotesPattern.java", /static void addTo\(/],
@@ -1280,71 +1269,59 @@ test("no page leaks non-endnote Markdown links and all GitHub blob/tree links ma
 });
 
 test("every sample route links Read the guide before Open the code to an explicit task destination", () => {
-    const expected = {
-        // Stable (15 routes)
-        "samples/linear-list/": "start/",
-        "samples/column-grid/": "grid/",
-        "samples/pattern-grid/": "grid/",
-        "samples/paging/": "paging/",
-        "samples/center-snap/": "snapping/",
-        "samples/circular-scroll/": "xml-attributes/",
-        "samples/dividers/": "dividers/",
-        "samples/live-selection/": "xml-attributes/",
-        "samples/scroll-listener/": "scroll-listener/",
-        "samples/custom-setup/": "exploring-the-sample-app/",
-        "samples/tidal-atlas/": "paired-parallax/",
-        "samples/headland-passage/": "paired-parallax/",
-        "samples/collectors-notes/": "paired-parallax/",
-        "samples/contact-sheets/": "paired-parallax/",
-        "samples/tide-pool-descent/": "paired-parallax/",
-
-        // Next (45 routes)
-        "next/samples/configure-a-grid/": "adaptive/",
-        "next/samples/design-a-mosaic/": "grid/",
-        "next/samples/linear-list/": "xml/",
-        "next/samples/column-grid/": "grid/",
-        "next/samples/adaptive-grid/": "adaptive/",
-        "next/samples/featured-prints/": "xml-attributes/#per-item-spans",
-        "next/samples/pattern-grid/": "grid/",
-        "next/samples/masonry-prints/": "masonry-photo-grids/",
-        "next/samples/justified-prints/": "justified-photo-rows/",
-        "next/samples/coastal-carousel/": "masked-photo-carousels/",
-        "next/samples/dividers/": "dividers/",
-        "next/samples/custom-setup/": "exploring-the-sample-app/",
-        "next/samples/gallery-sections/": "different-layouts-in-one-collection/",
-        "next/samples/chapter-mosaics/": "scrub-to-a-named-chapter/",
-        "next/samples/pinned-gallery-titles/": "pin-a-section-heading/",
-        "next/samples/chapter-field-guide/": "give-a-chapter-a-header-footer-and-background/",
-        "next/samples/coastal-shelves/": "remember-an-independently-scrolling-shelf/",
-        "next/samples/paired-layout/": "paired-parallax/",
-        "next/samples/headland-passage/": "paired-parallax/",
-        "next/samples/collectors-notes/": "paired-parallax/",
-        "next/samples/contact-sheets/": "paired-parallax/",
-        "next/samples/tide-pool-descent/": "paired-parallax/",
-        "next/samples/shoreline-field-log/": "androidx-foreground/",
-        "next/samples/configure-paging/": "paging-through-adapter-cells/",
-        "next/samples/order-direction/": "horizontal-reading-direction/",
-        "next/samples/center-snap/": "snapping/",
-        "next/samples/paging/": "paging/",
-        "next/samples/circular-scroll/": "snapping/",
-        "next/samples/pixel-controls/": "pixel-movement-and-exact-offsets/",
-        "next/samples/scroll-listener/": "scroll-listener/",
-        "next/samples/motion-and-edges/": "finite-edges-and-fling-friction/",
-        "next/samples/configure-selection/": "xml-attributes/",
-        "next/samples/live-selection/": "xml-attributes/",
-        "next/samples/archive-prints/": "loading-an-empty-result-and-retry/#row-gestures",
-        "next/samples/editable-field-notes/": "update-data/#keep-editable-rows-by-field-id",
-        "next/samples/print-selection/": "check-multiple-rows/",
-        "next/samples/collection-load-states/": "loading-an-empty-result-and-retry/",
-        "next/samples/coastal-dispatches/": "update-data/#follow-a-message-feed",
-        "next/samples/row-recycling/": "row-resources/",
-        "next/samples/survey-index/": "update-data/#combining-adapters",
-        "next/samples/compose-shelves/": "compose/",
-        "next/samples/paging-and-placeholders/": "bridge/#page-remote-data-with-placeholders",
-        "next/samples/fragment-pages-and-tabs/": "fragment-pages-and-tabs/",
-        "next/samples/espresso-actions/": "testing/",
-        "next/samples/build-and-install/": "start/",
+    const catalogGuides = {
+        "configure-a-grid": "adaptive/",
+        "design-a-mosaic": "grid/",
+        "linear-list": "start/",
+        "column-grid": "grid/",
+        "adaptive-grid": "adaptive/",
+        "featured-prints": "xml-attributes/#per-item-spans",
+        "pattern-grid": "grid/",
+        "masonry-prints": "masonry-photo-grids/",
+        "justified-prints": "justified-photo-rows/",
+        "coastal-carousel": "masked-photo-carousels/",
+        dividers: "dividers/",
+        "custom-setup": "exploring-the-sample-app/",
+        "gallery-sections": "different-layouts-in-one-collection/",
+        "chapter-mosaics": "scrub-to-a-named-chapter/",
+        "pinned-gallery-titles": "pin-a-section-heading/",
+        "chapter-field-guide": "give-a-chapter-a-header-footer-and-background/",
+        "coastal-shelves": "remember-an-independently-scrolling-shelf/",
+        "paired-layout": "paired-parallax/",
+        "headland-passage": "paired-parallax/",
+        "collectors-notes": "paired-parallax/",
+        "contact-sheets": "paired-parallax/",
+        "tide-pool-descent": "paired-parallax/",
+        "shoreline-field-log": "androidx-foreground/",
+        "configure-paging": "paging-through-adapter-cells/",
+        "order-direction": "horizontal-reading-direction/",
+        "center-snap": "snapping/",
+        paging: "paging/",
+        "circular-scroll": "snapping/",
+        "pixel-controls": "pixel-movement-and-exact-offsets/",
+        "scroll-listener": "scroll-listener/",
+        "motion-and-edges": "finite-edges-and-fling-friction/",
+        "configure-selection": "xml-attributes/",
+        "live-selection": "xml-attributes/",
+        "archive-prints": "loading-an-empty-result-and-retry/#row-gestures",
+        "editable-field-notes": "update-data/#keep-editable-rows-by-field-id",
+        "print-selection": "check-multiple-rows/",
+        "collection-load-states": "loading-an-empty-result-and-retry/",
+        "coastal-dispatches": "update-data/#follow-a-message-feed",
+        "row-recycling": "row-resources/",
+        "survey-index": "update-data/#combining-adapters",
+        "compose-shelves": "compose/",
+        "paging-and-placeholders": "bridge/#page-remote-data-with-placeholders",
+        "fragment-pages-and-tabs": "fragment-pages-and-tabs/",
+        "espresso-actions": "testing/",
+        "build-and-install": "start/",
     };
+    const expected = {};
+    for (const [sampleSlug, guide] of Object.entries(catalogGuides)) {
+        expected["samples/" + sampleSlug + "/"] = guide;
+        expected["next/samples/" + sampleSlug + "/"] =
+            sampleSlug === "linear-list" ? "xml/" : guide;
+    }
 
     const actualSampleRoutes = [...pages.keys()]
         .filter((path) => /^(next\/)?samples\/[^/]+\/$/.test(path))
@@ -1352,25 +1329,25 @@ test("every sample route links Read the guide before Open the code to an explici
     assert.deepEqual(
         actualSampleRoutes,
         Object.keys(expected).sort(),
-        "Expected sample route list must match all 60 built sample pages",
+        "Expected sample route list must match all 90 built sample pages",
     );
-    assert.equal(actualSampleRoutes.length, 60);
+    assert.equal(actualSampleRoutes.length, 90);
 
     const codeGuideSources = {
-        "next/samples/compose-shelves/": {
+        "compose-shelves": {
             file: "examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt",
         },
-        "next/samples/paging-and-placeholders/": {
+        "paging-and-placeholders": {
             file: "recyclerview/src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java",
         },
-        "next/samples/fragment-pages-and-tabs/": {
+        "fragment-pages-and-tabs": {
             file: "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
             symbol: /protected Parcelable onSaveInstanceState\(\)/,
         },
-        "next/samples/espresso-actions/": {
+        "espresso-actions": {
             file: "library/src/androidTest/java/mobi/parchment/testing/ParchmentActions.java",
         },
-        "next/samples/build-and-install/": {
+        "build-and-install": {
             file: "sample/build.gradle.kts",
         },
     };
@@ -1379,6 +1356,7 @@ test("every sample route links Read the guide before Open the code to an explici
         const { html } = pages.get(route);
         const prefix = route.startsWith("next/") ? "next/" : "";
         const ref = prefix ? nextRef : stable;
+        const sampleSlug = route.slice((prefix + "samples/").length, -1);
         const relatedMatch = html.match(/<div class="related">([\s\S]*?)<\/div>/);
         assert.ok(relatedMatch, `Missing .related links on /${route}`);
         const related = relatedMatch[1];
@@ -1414,9 +1392,9 @@ test("every sample route links Read the guide before Open the code to an explici
             /\.md(#|$)/i,
             `/${route} "Open the code" must target code, not Markdown: ${codeLink.href}`,
         );
-        if (codeGuideSources[route]) {
-            const { file, symbol } = codeGuideSources[route];
-            const expectedBase = `${repo}/blob/${nextRef}/${file}`;
+        if (codeGuideSources[sampleSlug]) {
+            const { file, symbol } = codeGuideSources[sampleSlug];
+            const expectedBase = `${repo}/blob/${ref}/${file}`;
             if (symbol) {
                 assert.ok(
                     codeLink.href.startsWith(expectedBase + "#L"),
@@ -1427,12 +1405,12 @@ test("every sample route links Read the guide before Open the code to an explici
                     Number.isInteger(lineNumber) && lineNumber > 0,
                     `Invalid line anchor in ${codeLink.href}`,
                 );
-                const lines = execFileSync("git", ["show", `${nextRef}:${file}`], {
+                const lines = execFileSync("git", ["show", `${ref}:${file}`], {
                     encoding: "utf8",
                 }).split("\n");
                 assert.ok(
                     lineNumber <= lines.length,
-                    `Out-of-range #L${lineNumber} in ${nextRef}:${file}`,
+                    `Out-of-range #L${lineNumber} in ${ref}:${file}`,
                 );
                 assert.match(
                     lines[lineNumber - 1],
@@ -1555,7 +1533,7 @@ test("every page has unique titles, clean non-code descriptions, and verified so
         }
     }
 
-    assert.equal(demoCardCount, 17, "Expected 7 stable + 10 Next static demo sample OG cards");
+    assert.equal(demoCardCount, 20, "Expected 10 stable + 10 Next static demo sample OG cards");
 });
 
 test("interactive motion lab builds cleanly on both tracks without bloating homepage assets", () => {
@@ -1666,27 +1644,26 @@ test("interactive motion lab builds cleanly on both tracks without bloating home
     const contextualChecks = [
         ["guides/snapping/", "demos/#compare-snap-paging"],
         ["guides/paired-parallax/", "demos/#compare-parallax"],
-        ["next/guides/adaptive/", "next/demos/#lab-adaptive"],
-        ["next/guides/masonry-photo-grids/", "next/demos/#compare-masonry-justified"],
-        ["next/guides/justified-photo-rows/", "next/demos/#compare-masonry-justified"],
-        [
-            "next/guides/remember-an-independently-scrolling-shelf/",
-            "next/demos/#lab-nested-shelves",
-        ],
-        ["next/guides/scrub-to-a-named-chapter/", "next/demos/#lab-chapter-scrubber"],
-        ["next/guides/finite-edges-and-fling-friction/", "next/demos/#android-spring-evaluation"],
+        ["guides/adaptive/", "demos/#lab-adaptive"],
+        ["guides/masonry-photo-grids/", "demos/#compare-masonry-justified"],
+        ["guides/justified-photo-rows/", "demos/#compare-masonry-justified"],
+        ["guides/remember-an-independently-scrolling-shelf/", "demos/#lab-nested-shelves"],
+        ["guides/scrub-to-a-named-chapter/", "demos/#lab-chapter-scrubber"],
+        ["guides/finite-edges-and-fling-friction/", "demos/#android-spring-evaluation"],
     ];
-    for (const [guideRoute, expectedTarget] of contextualChecks) {
-        const guidePage = pages.get(guideRoute);
-        assert.ok(guidePage, `Missing /${guideRoute}`);
-        assert.ok(
-            guidePage.links.has(site.pathname + expectedTarget),
-            `/${guideRoute} must link to /${expectedTarget}`,
-        );
+    for (const prefix of ["", "next/"]) {
+        for (const [guideRoute, expectedTarget] of contextualChecks) {
+            const guidePage = pages.get(prefix + guideRoute);
+            assert.ok(guidePage, `Missing /${prefix}${guideRoute}`);
+            assert.ok(
+                guidePage.links.has(site.pathname + prefix + expectedTarget),
+                `/${prefix}${guideRoute} must link to /${prefix}${expectedTarget}`,
+            );
+        }
     }
 
     const rowGestureDestinations = [
-        ["demos/", "guides/the-inherited-adapterview-surface/", "row-gestures"],
+        ["demos/", "guides/loading-an-empty-result-and-retry/", "row-gestures"],
         ["next/demos/", "next/guides/loading-an-empty-result-and-retry/", "row-gestures"],
     ];
     for (const [labRoute, targetRoute, fragment] of rowGestureDestinations) {

@@ -25,7 +25,7 @@ The check downloads both published AARs and their source archives from Maven Cen
 
 Use Python 3.11 or later and put a JDK with `javap` on your path. No Python packages are required. The generator reads local artifacts and runs offline.
 
-1. Set `STABLE_DIR` to a directory containing the published core and bridge AARs and matching sources JARs for `stable.version` in [versions.json](../versions.json). Keep Maven Central’s `<artifact>-<version>.aar` and `<artifact>-<version>-sources.jar` filenames matching `artifacts.core` and `artifacts.bridge` (for example, `parchment-2.4.0.aar` and `parchment-recyclerview-2.4.0.aar`).
+1. Set `STABLE_DIR` to a directory containing the published core and bridge AARs and matching sources JARs for `stable.version` in [versions.json](../versions.json). Keep Maven Central’s `<artifact>-<version>.aar` and `<artifact>-<version>-sources.jar` filenames matching `artifacts.core` and `artifacts.bridge` (for example, `parchment-3.0.0.aar` and `parchment-recyclerview-3.0.0.aar`).
 2. Set `NEXT_DIR` to a checkout of the full commit in `next.commit` from [versions.json](../versions.json). Build its two release AARs or use matching CI outputs. Verify the revision before generating links. Source links for a nested type point to the file containing the outer declaration.
 
 ## Generate and verify
