@@ -93,6 +93,12 @@ function render(raw, file, ref) {
     });
     return {
         html: md.renderer.render(parsed, md.options, {}),
+        snippets: parsed
+            .filter((token) => token.type === "fence" || token.type === "code_block")
+            .map((token) => ({
+                language: token.info.trim(),
+                source: token.content.trimEnd(),
+            })),
         outline,
         terms: textOf(raw).replace(/\s+/g, " "),
     };

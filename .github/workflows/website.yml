@@ -127,12 +127,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: website/.nvmrc
-      - name: Compile published examples and exercise layouts
-        run: python3 website/tests/consumer/check.py
-      - name: Stage the pinned source and run preview examples
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Load the guide renderer and both pinned revisions
+        working-directory: website
         run: |
-          node website/scripts/sources.mjs
-          node website/tests/consumer/preview.mjs
+          npm ci --ignore-scripts
+          npm run sources
+      - name: Verify consumer block fixtures and shell checks
+        run: python3 -B -m unittest discover -s website/tests/consumer -p '*_test.py'
+      - name: Compile published examples and exercise layouts
+        run: python3 -B website/tests/consumer/check.py
+      - name: Stage the pinned source and run preview examples
+        run: node website/tests/consumer/preview.mjs
 
   deploy:
     name: Publish documentation

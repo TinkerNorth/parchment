@@ -5,32 +5,33 @@
 
 import argparse
 import io
-import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from textwrap import indent
 import zipfile
 
-HERE = Path(__file__).resolve().parent
-WEBSITE = HERE.parents[1]
-ROOT = HERE.parents[2]
-TUTORIALS = WEBSITE / "scripts/tutorial.mjs"
-PREVIEW_REPO_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
+from fixtures import (
+    DEV_MAVEN_PLACEHOLDER,
+    HERE,
+    ROOT,
+    fragments,
+    guide_cases,
+    load_manifest,
+    preview_bridge_coordinate,
+    put,
+    tutorial,
+)
 
-def load_manifest():
-    return json.loads((WEBSITE / "versions.json").read_text(encoding="utf-8"))
-
-
-def tutorial(track, page):
-    output = subprocess.check_output(["node", str(TUTORIALS), track, page], encoding="utf-8")
-    if not output.strip():
-        raise ValueError(f"Empty tutorial output for {track}/{page}")
-    return output
+PREVIEW_REPO_PLACEHOLDER = DEV_MAVEN_PLACEHOLDER
 
 
 def blocks_from(source, language):
@@ -39,11 +40,6 @@ def blocks_from(source, language):
 
 def blocks(page, language, track="stable"):
     return blocks_from(tutorial(track, page), language)
-
-
-def put(file, content):
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(content + "\n", encoding="utf-8")
 
 
 def aar_needs_annotation_stubs(repository, version, artifacts=None):
@@ -71,6 +67,32 @@ def aar_needs_annotation_stubs(repository, version, artifacts=None):
         )
 
 
+def local_maven_uri(repository):
+    return repository.resolve(strict=True).as_uri()
+
+
+def configure_repositories(settings, repository, preview, artifacts=None):
+    if preview:
+        if repository is None:
+            raise ValueError("--preview requires --repository")
+        if PREVIEW_REPO_PLACEHOLDER not in settings:
+            raise ValueError(
+                f"Expected {PREVIEW_REPO_PLACEHOLDER!r} placeholder in next/guides/start/ repositories block"
+            )
+        return settings.replace(PREVIEW_REPO_PLACEHOLDER, local_maven_uri(repository), 1)
+    if repository:
+        if artifacts is None:
+            artifacts = load_manifest()["artifacts"]
+        group = artifacts["group"]
+        local = (
+            'maven { url = uri("'
+            + local_maven_uri(repository)
+            + f'"); content {{ includeGroup("{group}") }} }}'
+        )
+        return settings.replace("repositories {", "repositories {\n        " + local, 1)
+    return settings
+
+
 def configure_preview(app, bridge, preview_guide, repository, manifest):
     artifacts = manifest["artifacts"]
     group = artifacts["group"]
@@ -84,7 +106,7 @@ def configure_preview(app, bridge, preview_guide, repository, manifest):
         raise ValueError(
             f"Expected local repository URI placeholder {PREVIEW_REPO_PLACEHOLDER} in next/start.md settings block"
         )
-    repo_uri = repository.resolve(strict=True).as_uri()
+    repo_uri = local_maven_uri(repository)
     configured_settings = preview_settings.replace(PREVIEW_REPO_PLACEHOLDER, repo_uri, 1)
 
     core_pattern = re.compile(rf'implementation\("({re.escape(core_coord)}:[^"]+)"\)')
@@ -102,7 +124,9 @@ def configure_preview(app, bridge, preview_guide, repository, manifest):
     bridge_pattern = re.compile(rf"`({re.escape(bridge_coord)}:{re.escape(version)})`")
     bridge_match = bridge_pattern.search(preview_guide)
     if not bridge_match:
-        raise ValueError(f"Missing preview bridge coordinate {bridge_coord}:{version} in next/start.md")
+        raise ValueError(
+            f"Missing preview bridge coordinate {bridge_coord}:{version} in next/start.md"
+        )
     preview_bridge = bridge_match[1]
 
     if "\ndependencies {" not in app:
@@ -110,48 +134,161 @@ def configure_preview(app, bridge, preview_guide, repository, manifest):
     android, _ = app.split("\ndependencies {", 1)
     updated_app = android + "\n" + preview_app
 
-    updated_bridge, bridge_count = re.subn(rf'{re.escape(bridge_coord)}:[^"]+', preview_bridge, bridge)
+    updated_bridge, bridge_count = re.subn(
+        rf'{re.escape(bridge_coord)}:[^"]+', preview_bridge, bridge
+    )
     if bridge_count != 1:
-        raise ValueError(f"Expected one {bridge_coord} dependency in stable/bridge.md, updated {bridge_count}")
+        raise ValueError(
+            f"Expected one {bridge_coord} dependency in stable/bridge.md, updated {bridge_count}"
+        )
     return configured_settings, updated_app, updated_bridge
 
 
-def project(root, repository=None, preview=False):
-    manifest = load_manifest()
-    settings, app, _ = blocks("start", "kotlin")
-    bridge, _ = blocks("bridge", "kotlin")
-    needs_annotation_stubs = not preview
+def manifest_xml(launcher, activities):
+    entries = [
+        f"""        <activity
+            android:name=".{launcher}"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>"""
+    ]
+    for activity in activities:
+        if activity == launcher:
+            continue
+        entries.append(
+            f'        <activity android:name=".{activity}" android:exported="false" />'
+        )
+    joined = "\n".join(entries)
+    return f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+{joined}
+    </application>
+</manifest>"""
+
+
+def app_activities(preview):
+    activities = [
+        "MainActivity",
+        "JavaMainActivity",
+        "GridActivity",
+        "JavaGridActivity",
+        "PatternActivity",
+        "JavaPatternActivity",
+        "GuideFragments",
+    ]
+    media = ["Depth", "Parallax", "Scenes", "Loop", "Snap", "Paging", "Mosaic"]
     if preview:
-        if repository is None:
-            raise ValueError("--preview requires --repository")
-        settings, app, bridge = configure_preview(
-            app, bridge, tutorial("next", "start"), repository, manifest
+        media.extend(["Carousel", "Stretch", "Pinned"])
+    for item in media:
+        activities.extend([item + "Activity", item + "JavaActivity"])
+    if preview:
+        activities.extend(
+            [
+                "NextGridActivity",
+                "NextGridJavaActivity",
+                "NextPatternActivity",
+                "NextPatternJavaActivity",
+                "PreviewFragments",
+            ]
+        )
+    return activities
+
+
+def bridge_activities(preview):
+    activities = ["BridgeActivity", "JavaGalleryBridgeActivity"]
+    if preview:
+        activities.extend(["PreviewBridgeActivity", "BridgeFragments"])
+    return activities
+
+
+def project(root, repository=None, preview=False, stable=None, blocks=None, meta=None):
+    if preview and repository is None:
+        raise ValueError("--preview requires --repository")
+    manifest = load_manifest()
+    artifacts = manifest["artifacts"]
+    core_coord = f"{artifacts['group']}:{artifacts['core']}"
+    bridge_coord = f"{artifacts['group']}:{artifacts['bridge']}"
+    if stable is None or blocks is None or meta is None:
+        loaded_stable, loaded_preview, loaded_meta = guide_cases()
+        if stable is None:
+            stable = loaded_stable
+        if meta is None:
+            meta = loaded_meta
+        if blocks is None:
+            blocks = loaded_preview if preview else loaded_stable
+
+    if (
+        meta["stable"]["version"] != manifest["stable"]["version"]
+        or meta["next"]["version"] != manifest["next"]["localVersion"]
+        or meta["artifacts"] != artifacts
+    ):
+        raise ValueError("Guide inventory metadata does not match website/versions.json")
+
+    settings = configure_repositories(
+        blocks.declaration("repositories"), repository, preview, artifacts=artifacts
+    )
+    needs_annotation_stubs = not preview
+    extra = ""
+    if preview:
+        stable_core = stable.declaration("core")
+        if "\ndependencies {" not in stable_core:
+            raise ValueError("Expected dependencies block in stable/start.md")
+        android, _ = stable_core.split("\ndependencies {", 1)
+        version = manifest["next"]["localVersion"]
+        next_core = blocks.declaration("core")
+        expected_core = f'implementation("{core_coord}:{version}")'
+        if expected_core not in next_core:
+            raise ValueError(f"Expected {expected_core} in next/guides/start/ core block")
+        app = android + "\n" + next_core
+        bridge_coordinate = preview_bridge_coordinate(version, artifacts=artifacts)
+        bridge = (
+            f'dependencies {{\n    implementation("{bridge_coordinate}")\n'
+            f"    implementation(libs.paging.runtime)\n}}\n"
+            + blocks.declaration("espresso")
         )
         # Pinned pre-hygiene preview AARs (0ef32355) still expose compileOnly @RequiresApi and
         # ViewportObservers.Source (@RestrictTo(Scope.LIBRARY_GROUP)) on AbstractAdapterView;
         # post-hygiene AARs remove both and need no annotation stubs on the consumer classpath.
-        needs_annotation_stubs = aar_needs_annotation_stubs(
-            repository, manifest["next"]["localVersion"], manifest["artifacts"]
-        )
-    elif repository:
-        group = manifest["artifacts"]["group"]
-        local = (
-            'maven { url = uri("'
-            + repository.resolve(strict=True).as_uri()
-            + f'"); content {{ includeGroup("{group}") }} }}'
-        )
-        settings = settings.replace("repositories {", "repositories {\n        " + local, 1)
-    put(root / "settings.gradle.kts", f"""pluginManagement {{
+        needs_annotation_stubs = aar_needs_annotation_stubs(repository, version, artifacts)
+        extra = """
+dependencyResolutionManagement {
+    versionCatalogs { create("ui") { from(files("gradle/compose.versions.toml")) } }
+}
+include(":compose")"""
+    else:
+        stable_version = manifest["stable"]["version"]
+        app = blocks.declaration("core")
+        if "\ndependencies {" not in app:
+            raise ValueError("Expected dependencies block in stable/start.md")
+        android, _ = app.split("\ndependencies {", 1)
+        expected_core = f'implementation("{core_coord}:{stable_version}")'
+        if expected_core not in app:
+            raise ValueError(f"Expected {expected_core} in guides/start/ core block")
+        bridge = blocks.declaration("bridge")
+        expected_bridge = f'implementation("{bridge_coord}:{stable_version}")'
+        if expected_bridge not in bridge:
+            raise ValueError(f"Expected {expected_bridge} in guides/bridge/ bridge block")
+
+    put(
+        root / "settings.gradle.kts",
+        f"""pluginManagement {{
     repositories {{ google(); mavenCentral(); gradlePluginPortal() }}
 }}
 {settings}
 rootProject.name = "parchment-guide-checks"
-include(":app", ":bridge")""")
+include(":app", ":bridge"){extra}""",
+    )
     put(root / "gradle.properties", "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g")
     (root / "gradle").mkdir()
     shutil.copy(ROOT / "gradle/libs.versions.toml", root / "gradle")
-    android, _ = app.split("\ndependencies {")
-    for name, instructions in (("app", app), ("bridge", android + "\n" + bridge)):
+
+    for name, instructions, launcher, activities in (
+        ("app", app, "MainActivity", app_activities(preview)),
+        ("bridge", android + "\n" + bridge, "BridgeActivity", bridge_activities(preview)),
+    ):
         module = root / name
         # Immutable 2.4.0 and pre-hygiene 0ef32355 AARs retain compileOnly androidx.annotation
         # classfile metadata; supply compileOnly stubs only for those AARs so -Xlint:all -Werror
@@ -161,13 +298,19 @@ include(":app", ":bridge")""")
             if name == "app" and needs_annotation_stubs
             else ""
         )
-        put(module / "build.gradle.kts", f"""plugins {{ alias(libs.plugins.android.application) }}
+        put(
+            module / "build.gradle.kts",
+            f"""plugins {{ alias(libs.plugins.android.application) }}
 {instructions}
 android {{
     namespace = "com.example.coast"
     compileOptions {{
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }}
+    buildTypes.getByName("release") {{
+        isMinifyEnabled = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
     }}
     testOptions.unitTests.isIncludeAndroidResources = true
 }}
@@ -184,12 +327,14 @@ tasks.withType<JavaCompile>().configureEach {{
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
 }}
 tasks.withType<Test>().configureEach {{
+    maxParallelForks = 1
     testLogging {{
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }}
-}}""")
-        put(module / "src/main/AndroidManifest.xml", "<manifest><application /></manifest>")
+}}""",
+        )
+        put(module / "src/main/AndroidManifest.xml", manifest_xml(launcher, activities))
 
 
 def grid_activity(example, language, screen, body, imports):
@@ -212,7 +357,9 @@ def rewrite_next_grid_layouts(source, layouts):
     return rewritten
 
 
-def motion_examples(root, preview):
+def motion_examples(root, preview=False, blocks=None):
+    if preview and blocks is None:
+        _, blocks, _ = guide_cases()
     source = HERE.parents[1] / "recipes"
     app = root / "app/src"
     package = app / "main/java/com/example/coast"
@@ -228,66 +375,261 @@ def motion_examples(root, preview):
             continue
         shutil.copy(layout, app / "main/res/layout" / layout.name)
     tests = app / "test/java/com/example/coast"
+    tests.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "MotionTest.kt", tests)
     if preview:
-        next_tile, next_grid, next_pattern = blocks("grid", "xml", track="next")
-        for name, layout in (
-            ("next_place", next_tile),
-            ("next_coast_grid", next_grid),
-            ("next_coast_pattern", next_pattern),
+        for name, block_key in (
+            ("next_place", "place"),
+            ("next_coast_grid", "coast_grid"),
+            ("next_coast_pattern", "coast_pattern"),
         ):
-            put(app / f"main/res/layout/{name}.xml", layout)
-        next_grid_kt, next_pattern_kt = blocks("grid", "kotlin", track="next")
-        next_grid_java, next_pattern_java = blocks("grid", "java", track="next")
+            put(app / f"main/res/layout/{name}.xml", blocks.example(block_key, "xml"))
         grid_layouts = (("coast_grid", "next_coast_grid"), ("place", "next_place"))
         pattern_layouts = (("coast_pattern", "next_coast_pattern"), ("place", "next_place"))
-        put(package / "NextGridActivity.kt", rewrite_next_grid_layouts(next_grid_kt, grid_layouts))
+        put(
+            package / "NextGridActivity.kt",
+            rewrite_next_grid_layouts(blocks.example("next_grid_kotlin", "kotlin"), grid_layouts),
+        )
         put(
             package / "NextPatternActivity.kt",
-            rewrite_next_grid_layouts(next_pattern_kt, pattern_layouts),
+            rewrite_next_grid_layouts(
+                blocks.example("next_pattern_kotlin", "kotlin"), pattern_layouts
+            ),
         )
         put(
             package / "NextGridJavaActivity.java",
-            rewrite_next_grid_layouts(next_grid_java, grid_layouts),
+            rewrite_next_grid_layouts(blocks.example("next_grid_java", "java"), grid_layouts),
         )
         put(
             package / "NextPatternJavaActivity.java",
-            rewrite_next_grid_layouts(next_pattern_java, pattern_layouts),
+            rewrite_next_grid_layouts(blocks.example("next_pattern_java", "java"), pattern_layouts),
         )
         shutil.copy(HERE / "PreviewMotionTest.kt", tests)
+        bridge_tests = root / "bridge/src/test/java/com/example/coast"
+        bridge_tests.mkdir(parents=True, exist_ok=True)
+        shutil.copy(HERE / "PreviewBridgeTest.kt", bridge_tests)
 
 
-def examples(root):
+def bridge_host_activities(bridge, preview):
+    package = bridge / "java/com/example/coast"
+    put(
+        package / "BridgeActivity.kt",
+        """// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast
+
+import android.app.Activity
+import android.os.Bundle
+import androidx.recyclerview.widget.RecyclerView
+import installGallery
+
+class BridgeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.gallery)
+        val gallery = findViewById<RecyclerView>(R.id.gallery)
+        installGallery(gallery)
+    }
+}""",
+    )
+    put(
+        package / "JavaGalleryBridgeActivity.kt",
+        """// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast
+
+import GalleryLayout
+import android.app.Activity
+import android.os.Bundle
+import androidx.recyclerview.widget.RecyclerView
+
+class JavaGalleryBridgeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.gallery)
+        val gallery = findViewById<RecyclerView>(R.id.gallery)
+        GalleryLayout.install(gallery)
+    }
+}""",
+    )
+    if preview:
+        put(
+            package / "PreviewBridgeActivity.kt",
+            """// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import mobi.parchment.widget.adapterview.RecyclerParallaxView
+
+class PreviewBridgeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val stage = RecyclerParallaxView(this)
+        val gallery = RecyclerView(this)
+        BridgeFragments.configure(gallery, SimpleAdapter())
+        stage.setPlanes(null, gallery)
+        setContentView(stage)
+    }
+
+    private class SimpleAdapter : RecyclerView.Adapter<SimpleHolder>() {
+        override fun getItemCount(): Int = 3
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SimpleHolder =
+            SimpleHolder(TextView(parent.context))
+
+        override fun onBindViewHolder(holder: SimpleHolder, position: Int) {
+            holder.label.text = "Tile $position"
+        }
+    }
+
+    private class SimpleHolder(val label: TextView) : RecyclerView.ViewHolder(label)
+}""",
+        )
+
+
+def examples(root, preview=False, stable=None, blocks=None):
+    if stable is None or (not preview and blocks is None):
+        loaded_stable, _, _ = guide_cases()
+        if stable is None:
+            stable = loaded_stable
+        if not preview and blocks is None:
+            blocks = stable
     app = root / "app/src/main"
     bridge = root / "bridge/src/main"
     package = app / "java/com/example/coast"
-    coast, = blocks("start", "xml")
-    tile, grid, pattern = blocks("grid", "xml")
-    gallery, = blocks("bridge", "xml")
-    for name, layout in (("coast", coast), ("place", tile), ("coast_grid", grid),
-                         ("coast_pattern", pattern)):
-        put(app / f"res/layout/{name}.xml", layout)
-    put(bridge / "res/layout/gallery.xml", gallery)
+    stable_grid = stable if preview else blocks
+    put(app / "res/layout/coast.xml", stable_grid.example("coast", "xml"))
+    put(bridge / "res/layout/gallery.xml", stable_grid.example("gallery", "xml"))
+    for name in ("place", "coast_grid", "coast_pattern"):
+        put(app / f"res/layout/{name}.xml", stable_grid.example(name, "xml"))
     for language, extension, prefix in (("java", "java", "Java"), ("kotlin", "kt", "")):
-        example = blocks("start", language)[-1]
-        fixed, mosaic = blocks("grid", language)
-        put(package / f"{prefix}MainActivity.{extension}",
-            example.replace("MainActivity", prefix + "MainActivity"))
+        example = stable_grid.example(language + "_activity", language)
+        fixed = stable_grid.fragment("fixed_" + language, language)
+        mosaic = stable_grid.fragment("pattern_" + language, language)
+        put(
+            package / f"{prefix}MainActivity.{extension}",
+            example.replace("MainActivity", prefix + "MainActivity"),
+        )
         base = "mobi.parchment.widget.adapterview."
-        imports = [base + "gridpatternview.GridPatternView",
-                   base + "gridpatternview.GridPatternItemDefinition"]
+        imports = [
+            base + "gridpatternview.GridPatternView",
+            base + "gridpatternview.GridPatternItemDefinition",
+        ]
         if language == "java":
             imports.append("java.util.Arrays")
-        for screen, body, names in (("Grid", fixed, [base + "gridview.GridView"]),
-                                    ("Pattern", mosaic, imports)):
+        for screen, body, names in (
+            ("Grid", fixed, [base + "gridview.GridView"]),
+            ("Pattern", mosaic, imports),
+        ):
             name = prefix + screen + "Activity"
-            put(package / f"{name}.{extension}", grid_activity(example, language, name, body, names))
-        put(bridge / f"java/GalleryLayout.{extension}", blocks("bridge", language)[-1])
-    put(package / "Tasks.kt", "package com.example.coast\n\n" + "\n\n".join(blocks("adapters", "kotlin")))
+            put(
+                package / f"{name}.{extension}",
+                grid_activity(example, language, name, body, names),
+            )
+        put(
+            bridge / f"java/GalleryLayout.{extension}",
+            stable_grid.example(language + "_setup", language),
+        )
+    bridge_host_activities(bridge, preview)
+    tasks = [stable_grid.fragment(key, "kotlin") for key in ("tasks", "editable", "snapshot")]
+    put(
+        package / "Tasks.kt",
+        "// SPDX-License-Identifier: Apache-2.0\n"
+        "// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.\n\n"
+        "package com.example.coast\n\n"
+        + "\n\n".join(tasks),
+    )
     for module, test in (("app", "GuideTest.kt"), ("bridge", "BridgeTest.kt")):
         tests = root / module / "src/test/java/com/example/coast"
-        tests.mkdir(parents=True)
+        tests.mkdir(parents=True, exist_ok=True)
         shutil.copy(HERE / test, tests)
+
+
+def verify_r8_mapping(mapping_text, kept_exact, retained_any, module_name):
+    normalized = mapping_text.replace("\r\n", "\n")
+    for symbol in kept_exact:
+        pattern = rf"^{re.escape(symbol)} -> {re.escape(symbol)}:$"
+        if not re.search(pattern, normalized, re.MULTILINE):
+            raise ValueError(
+                f"R8 failed to keep {symbol} un-obfuscated in :{module_name} mapping.txt"
+            )
+    for symbol in retained_any:
+        pattern = rf"^{re.escape(symbol)} -> [^\s:]+:$"
+        if not re.search(pattern, normalized, re.MULTILINE):
+            raise ValueError(
+                f"R8 stripped expected class {symbol} from :{module_name} mapping.txt"
+            )
+
+
+def verify_release_outputs(root, preview):
+    app_kept = [
+        "com.example.coast.MainActivity",
+        "com.example.coast.JavaMainActivity",
+        "com.example.coast.GridActivity",
+        "com.example.coast.PatternActivity",
+        "com.example.coast.DepthActivity",
+        "com.example.coast.MosaicActivity",
+        "mobi.parchment.widget.adapterview.listview.ListView",
+        "mobi.parchment.widget.adapterview.gridview.GridView",
+        "mobi.parchment.widget.adapterview.gridpatternview.GridPatternView",
+        "mobi.parchment.widget.adapterview.ParallaxView",
+    ]
+    if preview:
+        app_kept.extend(
+            [
+                "com.example.coast.CarouselActivity",
+                "com.example.coast.PinnedActivity",
+                "com.example.coast.NextGridActivity",
+                "com.example.coast.NextPatternActivity",
+                "mobi.parchment.widget.adapterview.MaskedCarouselView",
+            ]
+        )
+    app_mapping = (root / "app/build/outputs/mapping/release/mapping.txt").read_text(encoding="utf-8")
+    verify_r8_mapping(app_mapping, app_kept, [], "app")
+
+    bridge_kept = [
+        "com.example.coast.BridgeActivity",
+        "com.example.coast.JavaGalleryBridgeActivity",
+    ]
+    bridge_retained = [
+        "mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager",
+        "mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper",
+    ]
+    if preview:
+        bridge_kept.extend(
+            [
+                "com.example.coast.PreviewBridgeActivity",
+                "com.example.coast.BridgeFragments",
+                "mobi.parchment.widget.adapterview.RecyclerParallaxView",
+            ]
+        )
+    bridge_mapping = (root / "bridge/build/outputs/mapping/release/mapping.txt").read_text(
+        encoding="utf-8"
+    )
+    verify_r8_mapping(bridge_mapping, bridge_kept, bridge_retained, "bridge")
+
+    if preview:
+        aar = root / "compose/build/outputs/aar/compose-release.aar"
+        if not aar.is_file():
+            raise ValueError(f"Expected release AAR {aar} from :compose:assembleRelease")
+        with zipfile.ZipFile(aar) as bundle:
+            classes_bytes = bundle.read("classes.jar")
+        with zipfile.ZipFile(io.BytesIO(classes_bytes)) as classes:
+            names = set(classes.namelist())
+        for entry in (
+            "mobi/parchment/compose/PrintShelfKt.class",
+            "mobi/parchment/compose/ParchmentShelfKt.class",
+        ):
+            if entry not in names:
+                raise ValueError(f"Missing compiled Compose class {entry} in {aar}")
 
 
 def main():
@@ -301,9 +643,20 @@ def main():
     wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     with tempfile.TemporaryDirectory(prefix="parchment-guides-") as directory:
         root = Path(directory)
-        project(root, args.repository, args.preview)
-        examples(root)
-        motion_examples(root, args.preview)
+        stable, preview, meta = guide_cases()
+        active = preview if args.preview else stable
+        project(
+            root,
+            repository=args.repository,
+            preview=args.preview,
+            stable=stable,
+            blocks=active,
+            meta=meta,
+        )
+        examples(root, preview=args.preview, stable=stable, blocks=active)
+        motion_examples(root, preview=args.preview, blocks=active)
+        fragments(root, active, args.preview, meta)
+        active.check()
         command = [
             wrapper,
             "--no-daemon",
@@ -312,10 +665,20 @@ def main():
             root,
             "assembleDebug",
             "testDebugUnitTest",
+            ":app:assembleRelease",
+            ":bridge:assembleRelease",
         ]
+        if args.preview:
+            command.extend(
+                [
+                    ":bridge:compileDebugAndroidTestJavaWithJavac",
+                    ":compose:assembleRelease",
+                ]
+            )
         if args.offline:
             command.append("--offline")
         subprocess.run(command, cwd=root, check=True)
+        verify_release_outputs(root, args.preview)
 
 
 if __name__ == "__main__":
