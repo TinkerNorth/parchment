@@ -17,18 +17,38 @@ import mobi.parchment.widget.adapterview.MasonryLayoutManager;
 /**
  * A finite, vertically scrolling collection that places each item in the shortest column. Adapters
  * may implement {@link MasonryItemAspectRatios} to specify photo dimensions.
+ *
+ * @param <A> adapter type bound to this view
  */
 public class MasonryGridView<A extends Adapter> extends AbstractAdapterView<A, View> {
     private static final int DEFAULT_LANES = 2;
 
+    /**
+     * Creates a masonry grid view.
+     *
+     * @param context view context
+     */
     public MasonryGridView(final Context context) {
         super(context);
     }
 
+    /**
+     * Creates a masonry grid view from XML attributes.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     */
     public MasonryGridView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
     }
 
+    /**
+     * Creates a masonry grid view with a default style attribute.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     * @param defStyle default style attribute resource ID
+     */
     public MasonryGridView(final Context context, final AttributeSet attrs, final int defStyle) {
         super(context, attrs, defStyle);
     }
@@ -57,12 +77,20 @@ public class MasonryGridView<A extends Adapter> extends AbstractAdapterView<A, V
         return createAdapterViewInitializer(context, false, recycler, manager, true, null, 0);
     }
 
-    /** Returns the configured number of columns. */
+    /**
+     * Returns the configured number of columns.
+     *
+     * @return column count
+     */
     public int getLaneCount() {
         return ((MasonryLayoutManager) sceneLayout()).getLaneCount();
     }
 
-    /** Sets a positive fixed column count and reflows the collection at the next measure. */
+    /**
+     * Sets a positive fixed column count and reflows the collection at the next measure.
+     *
+     * @param count positive number of columns
+     */
     public void setFixedLaneCount(final int count) {
         ((MasonryLayoutManager) sceneLayout()).setFixedLaneCount(count);
     }

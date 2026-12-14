@@ -5,10 +5,19 @@ package mobi.parchment.widget.adapterview.snapposition;
 
 import mobi.parchment.widget.adapterview.SnapPosition;
 
+/** Selects a {@link SnapPositionInterface} for a {@link SnapPosition} mode and edge policy. */
 public final class SnapPositionSelector {
 
     private SnapPositionSelector() {}
 
+    /**
+     * Returns the snap strategy for the requested alignment and finite-edge policy.
+     *
+     * @param <Cell> layout cell type managed by the host
+     * @param snapPosition requested alignment mode
+     * @param scrollWithinContent {@code true} to clamp snap targets within finite content edges
+     * @return configured snap strategy
+     */
     public static <Cell> SnapPositionInterface<Cell> getSnapPositionInterface(
             final SnapPosition snapPosition, final boolean scrollWithinContent) {
         if (needsTheContentBound(snapPosition, scrollWithinContent)) {

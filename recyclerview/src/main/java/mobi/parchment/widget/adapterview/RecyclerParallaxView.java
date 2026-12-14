@@ -27,14 +27,32 @@ public final class RecyclerParallaxView extends ParallaxStage {
     private Installation mInstallation = new Installation();
     private boolean mDetached;
 
+    /**
+     * Creates a parallax stage for a RecyclerView foreground and Parchment background.
+     *
+     * @param context view context
+     */
     public RecyclerParallaxView(final Context context) {
         super(context);
     }
 
+    /**
+     * Creates a parallax stage from XML attributes.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     */
     public RecyclerParallaxView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
     }
 
+    /**
+     * Creates a parallax stage with a default style attribute.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     * @param style default style attribute resource ID
+     */
     public RecyclerParallaxView(final Context context, final AttributeSet attrs, final int style) {
         super(context, attrs, style);
     }
@@ -43,6 +61,9 @@ public final class RecyclerParallaxView extends ParallaxStage {
      * Installs either or both planes. Passing null removes the corresponding plane. Install a
      * PatternLayoutManager with the same physical scroll axis as the background. A later manager
      * replacement suspends projection until a compatible manager commits its layout.
+     *
+     * @param background Parchment collection plane rendered behind the foreground, or {@code null}
+     * @param foreground RecyclerView plane driving parallax motion, or {@code null}
      */
     @MainThread
     public void setPlanes(

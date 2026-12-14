@@ -65,6 +65,10 @@ public final class SectionAdapter extends IncrementalAdapter
     /**
      * Reserves the maximum number of active row types. In shared-ID mode, all sections must supply
      * stable IDs that are unique across the entire composite.
+     *
+     * @param viewTypeCapacity positive maximum number of distinct view types
+     * @param sharedStableIds {@code true} for {@link StableIdMode#SHARED}, {@code false} for {@link
+     *     StableIdMode#NONE}
      */
     public SectionAdapter(final int viewTypeCapacity, final boolean sharedStableIds) {
         this(
@@ -76,6 +80,10 @@ public final class SectionAdapter extends IncrementalAdapter
     /**
      * Reserves a fixed number of row types. Isolated types require the sum of the installed child
      * type counts. Shared types require the largest child type count.
+     *
+     * @param viewTypeCapacity positive view-type capacity
+     * @param stableIdMode policy mapping child item IDs into the composite
+     * @param viewTypeMode policy governing view-type isolation or sharing across sections
      */
     public SectionAdapter(
             final int viewTypeCapacity,
@@ -87,23 +95,42 @@ public final class SectionAdapter extends IncrementalAdapter
         mViewTypeMode = Objects.requireNonNull(viewTypeMode);
     }
 
-    /** Returns the number of immediate child adapters, including empty children. */
+    /**
+     * Returns the number of immediate child adapters, including empty children.
+     *
+     * @return immediate section count
+     */
     public int getSectionCount() {
         return mSections.size();
     }
 
-    /** Returns the immediate child adapter at its current section index. */
+    /**
+     * Returns the immediate child adapter at its current section index.
+     *
+     * @param index zero-based section index
+     * @return immediate child adapter
+     */
     public Adapter getSectionAdapter(final int index) {
         return mSections.get(index).mAdapter;
     }
 
-    /** Returns the persistent key for this immediate child, or {@link #NO_SECTION_KEY}. */
+    /**
+     * Returns the persistent key for this immediate child, or {@link #NO_SECTION_KEY}.
+     *
+     * @param child immediate child adapter
+     * @return persistent section key, or {@link #NO_SECTION_KEY}
+     */
     public int getSectionKey(final Adapter child) {
         final Section section = mNamedChildren.get(child);
         return section == null ? NO_SECTION_KEY : section.mKey;
     }
 
-    /** Installs an unkeyed section in NONE or SHARED stable-ID mode. */
+    /**
+     * Installs an unkeyed section in NONE or SHARED stable-ID mode.
+     *
+     * @param index insertion index among immediate sections
+     * @param adapter child adapter to insert
+     */
     @MainThread
     public void insertSection(final int index, final Adapter adapter) {
         if (mStableIdMode == StableIdMode.ISOLATED)
@@ -114,6 +141,10 @@ public final class SectionAdapter extends IncrementalAdapter
     /**
      * Installs a named section in any stable-ID mode. Keep the nonnegative key unique across
      * installed sections and stable for this logical section across removal and recreation.
+     *
+     * @param index insertion index among immediate sections
+     * @param adapter child adapter to insert
+     * @param sectionKey nonnegative persistent key unique across installed sections
      */
     @MainThread
     public void insertSection(final int index, final Adapter adapter, final int sectionKey) {
@@ -156,6 +187,11 @@ public final class SectionAdapter extends IncrementalAdapter
         notifyItemRangeInserted(offsetOf(section), adapter.getCount());
     }
 
+    /**
+     * Removes the immediate section adapter at {@code index} and notifies observers.
+     *
+     * @param index zero-based section index to remove
+     */
     @MainThread
     public void removeSection(final int index) {
         final Section section = mSections.get(index);

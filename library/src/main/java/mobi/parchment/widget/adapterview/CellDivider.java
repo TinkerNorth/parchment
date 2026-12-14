@@ -10,8 +10,10 @@ import android.view.View;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 
+/** Draws dividers in the gaps between adjacent laid-out collection cells. */
 public final class CellDivider {
 
+    /** Sentinel indicating the divider's intrinsic drawable size should be used. */
     protected static final int INTRINSIC_SIZE = -1;
 
     private static final int NO_DIVIDER_SIZE = 0;
@@ -27,6 +29,13 @@ public final class CellDivider {
     private final Drawable mDivider;
     private final int mDividerSize;
 
+    /**
+     * Creates a cell divider renderer.
+     *
+     * @param divider drawable to paint in gaps, or {@code null} to disable dividers
+     * @param dividerSize explicit divider thickness in pixels, or {@link #INTRINSIC_SIZE}
+     * @param scrollDirectionManager orientation helper mapping logical edges to canvas bounds
+     */
     public CellDivider(
             final Drawable divider,
             final int dividerSize,
@@ -61,6 +70,14 @@ public final class CellDivider {
         return Math.max(intrinsicSize, NO_DIVIDER_SIZE);
     }
 
+    /**
+     * Computes the centered start coordinate of a divider inside a gap.
+     *
+     * @param gapStart start of the gap in pixels
+     * @param gapEnd end of the gap in pixels
+     * @param dividerSize thickness of the divider in pixels
+     * @return divider start coordinate in pixels
+     */
     protected static int getDividerStart(
             final int gapStart, final int gapEnd, final int dividerSize) {
         final int gapSize = gapEnd - gapStart;
@@ -71,12 +88,25 @@ public final class CellDivider {
         return dividerStart;
     }
 
+    /**
+     * Returns the index of the next cell to inspect when finding neighbouring edges.
+     *
+     * @param cellIndex current cell index
+     * @param cellCount total drawn cell count
+     * @return clamped neighbour cell index
+     */
     protected static int getLastCandidateCellIndex(final int cellIndex, final int cellCount) {
         final int nextCellIndex = cellIndex + ONE_CELL;
         final int lastCellIndex = cellCount - ONE_CELL;
         return Math.min(nextCellIndex, lastCellIndex);
     }
 
+    /**
+     * Draws all visible divider segments between cells laid out by {@code layoutManager}.
+     *
+     * @param canvas target canvas
+     * @param layoutManager active layout manager supplying drawn cells
+     */
     public void draw(final Canvas canvas, final LayoutManager<?> layoutManager) {
         if (mDividerSize == NO_DIVIDER_SIZE) return;
 

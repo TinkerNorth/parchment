@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+/** Coordinates adapter observation, child view binding, caching, prefetching, and recycling. */
 public class AdapterViewManager {
 
     private static final int MAX_SCRAP_PER_TYPE = 5;
@@ -40,6 +41,7 @@ public class AdapterViewManager {
     private int mSceneBindingDepth;
     private final boolean mExactItemDimensions;
 
+    /** Creates a view recycler using standard child layout-parameter measurement. */
     public AdapterViewManager() {
         this(false);
     }
@@ -48,7 +50,11 @@ public class AdapterViewManager {
         mExactItemDimensions = exactItemDimensions;
     }
 
-    /** Creates a recycler for layouts that assign both dimensions of each item. */
+    /**
+     * Creates a recycler for layouts that assign both dimensions of each item.
+     *
+     * @return new view manager measuring children with exact specs
+     */
     public static AdapterViewManager withExactItemDimensions() {
         return new AdapterViewManager(true);
     }
@@ -158,6 +164,11 @@ public class AdapterViewManager {
         release(row);
     }
 
+    /**
+     * Returns a detached child view to the scrap pool or releases it when unrecyclable.
+     *
+     * @param removedView detached child view
+     */
     public void recycle(final View removedView) {
         final Entry entry = mAttached.remove(removedView);
         if (entry != null) addToScrap(entry);
@@ -189,6 +200,11 @@ public class AdapterViewManager {
         }
     }
 
+    /**
+     * Sets the maximum number of bound off-screen views retained for rapid reattachment.
+     *
+     * @param size nonnegative cache capacity
+     */
     public void setItemViewCacheSize(final int size) {
         if (size < 0)
             throw new IllegalArgumentException("Item view cache size must be nonnegative");
@@ -196,6 +212,11 @@ public class AdapterViewManager {
         trimBoundViews(capacity());
     }
 
+    /**
+     * Enables or disables adjacent-item prefetching.
+     *
+     * @param enabled {@code true} to prefetch one adjacent item within frame deadlines
+     */
     public void setItemPrefetchEnabled(final boolean enabled) {
         setPrefetchCount(enabled ? 1 : 0);
     }
@@ -650,6 +671,15 @@ public class AdapterViewManager {
         return System.nanoTime();
     }
 
+    /**
+     * Obtains, binds if needed, and measures the child view for {@code position}.
+     *
+     * @param viewGroup host collection view
+     * @param position adapter position to bind
+     * @param widthMeasureSpec width measure specification for the child
+     * @param heightMeasureSpec height measure specification for the child
+     * @return bound and measured child view
+     */
     public View getView(
             final ViewGroup viewGroup,
             final int position,
@@ -806,6 +836,14 @@ public class AdapterViewManager {
         return view;
     }
 
+    /**
+     * Measures a child view under the supplied host specifications and records the measurement.
+     *
+     * @param view child view to measure
+     * @param widthMeasureSpec width measure specification
+     * @param heightMeasureSpec height measure specification
+     * @return layout parameters attached to {@code view}
+     */
     public LayoutParams measureView(
             final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
         LayoutParams layoutParams = view.getLayoutParams();
@@ -834,15 +872,30 @@ public class AdapterViewManager {
         return layoutParams;
     }
 
+    /**
+     * Returns the current item count reported by the installed adapter.
+     *
+     * @return adapter item count, or {@code 0} when no adapter is installed
+     */
     public int getAdapterCount() {
         if (mAdapter == null) return 0;
         return mAdapter.getCount();
     }
 
+    /**
+     * Returns whether the installed adapter has no items.
+     *
+     * @return {@code true} when item count is zero
+     */
     public boolean isEmpty() {
         return getAdapterCount() == 0;
     }
 
+    /**
+     * Replaces the active adapter, clearing recycled pools and reattaching data-set observers.
+     *
+     * @param adapter new adapter, or {@code null}
+     */
     public void setAdapter(final Adapter adapter) {
         advanceBindingGeneration();
         cancelPreparedContent();
@@ -859,6 +912,7 @@ public class AdapterViewManager {
         for (int index = 0; index < typeCount; index++) mScrap.add(new Pool());
     }
 
+    /** Releases all cached, prefetched, and scrap views held by this manager. */
     public void clearRecycledViews() {
         advanceBindingGeneration();
         finishUpdateLayout();
@@ -889,10 +943,20 @@ public class AdapterViewManager {
         for (final View row : retiring) release(row);
     }
 
+    /**
+     * Registers an observer to receive data-set notifications across adapter replacements.
+     *
+     * @param dataSetObserver observer to register
+     */
     public void registerDataSetObserver(final DataSetObserver dataSetObserver) {
         mDataSetObserverManager.registerDataSetObserver(dataSetObserver);
     }
 
+    /**
+     * Unregisters a previously registered data-set observer.
+     *
+     * @param dataSetObserver observer to unregister
+     */
     public void unregisterDataSetObserver(final DataSetObserver dataSetObserver) {
         mDataSetObserverManager.unregisterDataSetObserver(dataSetObserver);
     }

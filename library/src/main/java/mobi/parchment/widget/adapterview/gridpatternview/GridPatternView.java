@@ -21,6 +21,12 @@ import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
+/**
+ * Patterned mosaic collection supporting repeating tile templates, chapter restarts, and
+ * per-section layouts.
+ *
+ * @param <ADAPTER> adapter type bound to this view
+ */
 public class GridPatternView<ADAPTER extends Adapter>
         extends AbstractAdapterView<ADAPTER, GridPatternGroup>
         implements OnLongClickListener, OnClickListener, OnSelectedListener, AdapterViewHandler {
@@ -86,14 +92,32 @@ public class GridPatternView<ADAPTER extends Adapter>
         super.onDetachedFromWindow();
     }
 
+    /**
+     * Creates a grid pattern view.
+     *
+     * @param context view context
+     */
     public GridPatternView(Context context) {
         super(context);
     }
 
+    /**
+     * Creates a grid pattern view from XML attributes.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     */
     public GridPatternView(Context context, AttributeSet attributeSet) {
         super(context, attributeSet);
     }
 
+    /**
+     * Creates a grid pattern view with a default style attribute.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     * @param defStyle default style attribute resource ID
+     */
     public GridPatternView(Context context, AttributeSet attributeSet, int defStyle) {
         super(context, attributeSet, defStyle);
     }
@@ -101,22 +125,36 @@ public class GridPatternView<ADAPTER extends Adapter>
     /**
      * Installs a cell reading line. Circular collections use it when {@code
      * parchment_alignCircularItems} is enabled. Pass null to restore the configured snap rule.
+     *
+     * @param alignment reading-line alignment, or {@code null} to restore the default snap rule
      */
     public final void setSnapAlignment(final SnapAlignment alignment) {
         setCellSnapAlignment(alignment);
     }
 
-    /** Uses the host's layout direction for horizontal content and reading lines. */
+    /**
+     * Uses the host's layout direction for horizontal content and reading lines.
+     *
+     * @param enabled {@code true} to mirror horizontal progression in RTL layouts
+     */
     public final void setUseLogicalDirection(final boolean enabled) {
         setLogicalCellDirection(enabled);
     }
 
-    /** Reverses the physical scroll axis while keeping adapter positions and identities. */
+    /**
+     * Reverses the physical scroll axis while keeping adapter positions and identities.
+     *
+     * @param reverse {@code true} to lay out items in reverse physical order
+     */
     public final void setReverseLayout(final boolean reverse) {
         setCellOrderReversed(reverse);
     }
 
-    /** Starts a fresh viewport at the final adapter cell when enabled. */
+    /**
+     * Starts a fresh viewport at the final adapter cell when enabled.
+     *
+     * @param enabled {@code true} to anchor content at the end of the viewport
+     */
     public final void setStackFromEnd(final boolean enabled) {
         setCellStackFromEnd(enabled);
     }
@@ -124,12 +162,23 @@ public class GridPatternView<ADAPTER extends Adapter>
     /**
      * Animates to an existing stable item ID using the supplied reading line for this request. Pass
      * null to use the configured snap rule. Returns true when the request is accepted.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment reading-line alignment for this scroll, or {@code null}
+     * @return {@code true} if the scroll request was accepted
      */
     public final boolean smoothScrollToItemId(final long itemId, final SnapAlignment alignment) {
         return seekStableItem(itemId, alignment);
     }
 
-    /** Reports one outcome for the accepted stable-ID seek. */
+    /**
+     * Reports one outcome for the accepted stable-ID seek.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment reading-line alignment for this scroll, or {@code null}
+     * @param completion optional callback invoked with the terminal scroll outcome
+     * @return {@code true} if the scroll request was accepted
+     */
     public final boolean smoothScrollToItemId(
             final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
         return seekStableItem(itemId, alignment, completion);
@@ -185,6 +234,11 @@ public class GridPatternView<ADAPTER extends Adapter>
         return adapterViewAdapterInitializer;
     }
 
+    /**
+     * Appends a repeating pattern group defined by the supplied tile placements.
+     *
+     * @param gridPatternItemDefinitions tile placements forming one pattern group
+     */
     public void addGridPatternGroupDefinition(
             final List<GridPatternItemDefinition> gridPatternItemDefinitions) {
         final GridPatternGroupDefinition gridPatternGroupDefinition =
@@ -192,9 +246,11 @@ public class GridPatternView<ADAPTER extends Adapter>
         mGridPatternLayoutManager.addGridPatternGroupDefinition(gridPatternGroupDefinition);
     }
 
-    // ===================
-    // Added By Tom Yu
-    // ===================
+    /**
+     * Alias for {@link #addGridPatternGroupDefinition(List)}.
+     *
+     * @param gridPatternItemDefinitions tile placements forming one pattern group
+     */
     public void add(final List<GridPatternItemDefinition> gridPatternItemDefinitions) {
         addGridPatternGroupDefinition(gridPatternItemDefinitions);
     }
@@ -204,6 +260,8 @@ public class GridPatternView<ADAPTER extends Adapter>
      * implicit. Positions must be nonnegative and strictly increasing. Replace these positions with
      * your adapter data when edits move a chapter. Passing no positions restores the global
      * sequence.
+     *
+     * @param starts increasing nonnegative adapter positions where chapters restart
      */
     public void setPatternChapterStarts(final int... starts) {
         mGridPatternLayoutManager.setPatternChapterStarts(starts);
@@ -214,11 +272,14 @@ public class GridPatternView<ADAPTER extends Adapter>
      * ordinary adapter. A null result uses this view's configured pattern. Section boundaries
      * follow child counts while a lookup is installed. Set the lookup again to refresh its
      * selections, or pass null to resume the configured pattern and manual chapter starts.
+     *
+     * @param lookup section layout provider, or {@code null} to restore default pattern sequencing
      */
     public void setSectionLayoutLookup(final SectionLayoutLookup<? super Adapter> lookup) {
         mGridPatternLayoutManager.setSectionLayoutLookup(lookup);
     }
 
+    /** Clears all configured pattern group definitions. */
     public void clear() {
         mGridPatternLayoutManager.clearGridPatternGroupDefinition();
     }

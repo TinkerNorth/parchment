@@ -7,10 +7,16 @@ import android.graphics.Rect;
 import android.view.View;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 
+/** Projects divider bounds across the breadth axis perpendicular to scrolling. */
 public final class BreadthDividerAxis implements DividerAxisInterface {
 
     private final ScrollDirectionManager mScrollDirectionManager;
 
+    /**
+     * Creates a breadth-axis divider projector.
+     *
+     * @param scrollDirectionManager orientation helper used to read and map view bounds
+     */
     public BreadthDividerAxis(final ScrollDirectionManager scrollDirectionManager) {
         mScrollDirectionManager = scrollDirectionManager;
     }

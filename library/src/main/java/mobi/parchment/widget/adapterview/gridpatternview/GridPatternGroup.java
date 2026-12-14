@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
+/** One laid-out pattern cell holding bound tile views in {@link GridPatternView}. */
 public class GridPatternGroup {
 
     private final GridPatternGroupDefinition mGridPatternGroupDefinition;
@@ -32,6 +33,15 @@ public class GridPatternGroup {
 
     private final List<View> mViews = new ArrayList<View>();
 
+    /**
+     * Creates a pattern group backed by the supplied group definition.
+     *
+     * @param gridPatternGroupDefinition tile template definition
+     * @param viewGroup host collection view
+     * @param isVerticalScroll {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param stretchRatio height-to-width ratio of one grid unit
+     * @param cellSpacing spacing between tiles in pixels
+     */
     public GridPatternGroup(
             final GridPatternGroupDefinition gridPatternGroupDefinition,
             final ViewGroup viewGroup,
@@ -97,14 +107,30 @@ public class GridPatternGroup {
         mViews.remove(childIndex);
     }
 
+    /**
+     * Returns the number of logical items represented by this group.
+     *
+     * @return logical item count
+     */
     public int getLogicalItemCount() {
         return mFirstPosition < 0 ? mViews.size() : mLogicalCount;
     }
 
+    /**
+     * Returns a key identifying the resolved pixel geometry of this group.
+     *
+     * @return geometry cache key
+     */
     public Object getGeometryKey() {
         return geometry();
     }
 
+    /**
+     * Writes group-local pixel bounds for the given tile index.
+     *
+     * @param tileIndex zero-based tile index within this group
+     * @param bounds rectangle populated with local tile coordinates
+     */
     public void getTileBounds(final int tileIndex, final Rect bounds) {
         final PatternGeometry.Tile tile = geometry().tile(tileIndex);
         bounds.set(tile.mLeft, tile.mTop, tile.mLeft + tile.mWidth, tile.mTop + tile.mHeight);
@@ -114,10 +140,20 @@ public class GridPatternGroup {
         return mGridPatternGroupDefinition.geometry(mViewGroup, mCellSpacing, mStretchRatio);
     }
 
+    /**
+     * Sets the leading coordinate of this group along the scroll axis.
+     *
+     * @param startOffset leading offset in host pixels
+     */
     public void setStartOffset(final int startOffset) {
         mStartOffset = startOffset;
     }
 
+    /**
+     * Returns the top edge of this group in host coordinates.
+     *
+     * @return top coordinate in pixels
+     */
     public int getTop() {
         if (mIsVerticalScroll) {
             return mStartOffset;
@@ -126,10 +162,20 @@ public class GridPatternGroup {
         return mViewGroup.getPaddingTop();
     }
 
+    /**
+     * Returns the template definition governing this group's tiles.
+     *
+     * @return group definition
+     */
     public GridPatternGroupDefinition getGridPatternGroupDefinition() {
         return mGridPatternGroupDefinition;
     }
 
+    /**
+     * Returns the bottom edge of this group in host coordinates.
+     *
+     * @return bottom coordinate in pixels
+     */
     public int getBottom() {
         if (mIsVerticalScroll) {
             final int top = getTop();
@@ -142,6 +188,11 @@ public class GridPatternGroup {
         return viewGroupHeight - mViewGroup.getPaddingBottom();
     }
 
+    /**
+     * Returns the left edge of this group in host coordinates.
+     *
+     * @return left coordinate in pixels
+     */
     public int getLeft() {
         if (!mIsVerticalScroll) {
             return mStartOffset;
@@ -155,6 +206,11 @@ public class GridPatternGroup {
         return left;
     }
 
+    /**
+     * Returns the right edge of this group in host coordinates.
+     *
+     * @return right coordinate in pixels
+     */
     public int getRight() {
         final int left = getLeft();
         final int width = getWidth();
@@ -162,12 +218,22 @@ public class GridPatternGroup {
         return right;
     }
 
+    /**
+     * Returns the bound view at the trailing tile position of this group.
+     *
+     * @return trailing child view, or {@code null} when not bound
+     */
     public View getLastView() {
         final int lastGridGroupPosition =
                 mGridPatternGroupDefinition.getLastGridGroupPosition(getLogicalItemCount());
         return viewForTile(lastGridGroupPosition);
     }
 
+    /**
+     * Returns the bound view at the leading tile position of this group.
+     *
+     * @return leading child view, or {@code null} when not bound
+     */
     public View getFirstView() {
         final int firstGridGroupPosition =
                 mGridPatternGroupDefinition.getFirstGridGroupPosition(getLogicalItemCount());
@@ -179,18 +245,34 @@ public class GridPatternGroup {
         return index < 0 || index >= mViews.size() ? null : mViews.get(index);
     }
 
+    /** Removes all bound views from this group. */
     public void clear() {
         mViews.clear();
     }
 
+    /**
+     * Returns the number of currently bound views in this group.
+     *
+     * @return bound view count
+     */
     public int getNumberOfItems() {
         return mViews.size();
     }
 
+    /**
+     * Appends a bound view to this group.
+     *
+     * @param view bound tile view
+     */
     public void addView(final View view) {
         mViews.add(view);
     }
 
+    /**
+     * Returns the group's extent perpendicular to the scroll axis.
+     *
+     * @return breadth in pixels
+     */
     public int getBreadth() {
         if (!mIsVerticalScroll) {
             return mGridPatternGroupDefinition.getGroupHeight(
@@ -200,24 +282,50 @@ public class GridPatternGroup {
         return mGridPatternGroupDefinition.getGroupWidth(mViewGroup, mCellSpacing, mStretchRatio);
     }
 
+    /**
+     * Returns whether this group holds no bound views.
+     *
+     * @return {@code true} when empty
+     */
     public boolean isEmpty() {
         return mViews.isEmpty();
     }
 
+    /**
+     * Returns the list of bound views in this group.
+     *
+     * @return bound child views
+     */
     public List<View> getViews() {
         return mViews;
     }
 
+    /**
+     * Returns the bound view at the given list index.
+     *
+     * @param index zero-based bound view index
+     * @return bound child view
+     */
     public View getView(final int index) {
         return mViews.get(index);
     }
 
+    /**
+     * Returns the occupied width of this group in pixels.
+     *
+     * @return occupied width in pixels
+     */
     public int getWidth() {
         final int count = getLogicalItemCount();
         if (count == 0) return 0;
         return geometry().tile(count - 1).mOccupiedWidth;
     }
 
+    /**
+     * Returns the occupied height of this group in pixels.
+     *
+     * @return occupied height in pixels
+     */
     public int getHeight() {
         final int count = getLogicalItemCount();
         if (count == 0) return 0;

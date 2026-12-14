@@ -8,6 +8,9 @@ public interface ItemAspectRatios {
     /**
      * Returns the item's width divided by its height, as a positive finite number. Report a data
      * change when the ratio changes. The default aspect ratio is one.
+     *
+     * @param position adapter item position
+     * @return positive finite width-to-height ratio
      */
     float getItemAspectRatio(int position);
 }

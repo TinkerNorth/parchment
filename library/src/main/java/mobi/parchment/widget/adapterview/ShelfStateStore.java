@@ -18,9 +18,17 @@ public final class ShelfStateStore {
     private final LongSparseArray<Entry> mEntries = new LongSparseArray<>();
     private Long mFocusedKey;
 
+    /** Creates an empty shelf state store. */
+    public ShelfStateStore() {}
+
     /**
      * Binds a recycled inner view to the shelf's adapter. Repeating the same binding preserves its
      * live rows. A detached holder takes ownership when it attaches to the window.
+     *
+     * @param <A> adapter type bound to the shelf
+     * @param key stable key identifying the shelf across reuse and recreation
+     * @param shelf nested collection view to bind
+     * @param adapter adapter supplying items for the shelf
      */
     public <A extends Adapter> void bind(
             final long key, final AbstractAdapterView<A, ?> shelf, final A adapter) {
@@ -46,7 +54,11 @@ public final class ShelfStateStore {
         }
     }
 
-    /** Returns an independent snapshot suitable for the screen's saved-instance-state Bundle. */
+    /**
+     * Returns an independent snapshot suitable for the screen's saved-instance-state Bundle.
+     *
+     * @return bundle containing saved shelf states and focus ownership
+     */
     public Bundle saveState() {
         final LongSparseArray<Entry> live = mEntries.clone();
         for (int i = 0; i < live.size(); i++) {
@@ -66,7 +78,11 @@ public final class ShelfStateStore {
         return snapshot.toBundle(mFocusedKey);
     }
 
-    /** Restores an earlier snapshot, including shelves already bound to this screen. */
+    /**
+     * Restores an earlier snapshot, including shelves already bound to this screen.
+     *
+     * @param source bundle previously produced by {@link #saveState()}, or {@code null}
+     */
     public void restoreState(final Bundle source) {
         final ShelfStateSnapshot snapshot = ShelfStateSnapshot.fromBundle(source);
         if (snapshot == null) return;
@@ -85,7 +101,11 @@ public final class ShelfStateStore {
         }
     }
 
-    /** Discards a removed shelf's history, including any holder waiting to detach or attach. */
+    /**
+     * Discards a removed shelf's history, including any holder waiting to detach or attach.
+     *
+     * @param key stable shelf key to remove
+     */
     public void forget(final long key) {
         mEntries.remove(key);
         if (mFocusedKey != null && mFocusedKey == key) mFocusedKey = null;

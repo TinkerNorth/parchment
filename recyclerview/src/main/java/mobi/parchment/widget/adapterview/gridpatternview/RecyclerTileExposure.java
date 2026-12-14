@@ -12,6 +12,15 @@ import mobi.parchment.widget.adapterview.TileExposureSubscription;
 public final class RecyclerTileExposure {
     private RecyclerTileExposure() {}
 
+    /**
+     * Observes continuous visible exposure of attached RecyclerView holders.
+     *
+     * @param host RecyclerView to observe
+     * @param minimumFraction minimum visible area fraction in {@code (0, 1]}
+     * @param dwellMillis minimum continuous exposure duration in milliseconds
+     * @param listener callback notified when a tile meets the exposure threshold
+     * @return subscription handle used to stop observation
+     */
     public static TileExposureSubscription observe(
             final RecyclerView host,
             final double minimumFraction,

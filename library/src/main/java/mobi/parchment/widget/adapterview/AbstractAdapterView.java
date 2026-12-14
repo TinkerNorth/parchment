@@ -33,6 +33,13 @@ import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import mobi.parchment.R;
 
+/**
+ * Base native scrolling collection view supporting recycling, snapping, paging, circular layouts,
+ * gestures, accessibility, and multi-selection.
+ *
+ * @param <ADAPTER> adapter type supplying data and child views
+ * @param <Cell> layout cell type managed by the subclass's {@link LayoutManager}
+ */
 public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         extends android.widget.AdapterView<ADAPTER>
         implements OnLongClickListener,
@@ -93,16 +100,34 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private final DataSetObserver mDataSetObserver = new AdapterDataSetObserver(this);
 
+    /**
+     * Creates a collection view.
+     *
+     * @param context view context
+     */
     public AbstractAdapterView(Context context) {
         super(context);
         initialize(context, null);
     }
 
+    /**
+     * Creates a collection view from XML attributes.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     */
     public AbstractAdapterView(Context context, AttributeSet attributeSet) {
         super(context, attributeSet);
         initialize(context, attributeSet);
     }
 
+    /**
+     * Creates a collection view with a default style attribute.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     * @param defStyle default style attribute resource ID
+     */
     public AbstractAdapterView(Context context, AttributeSet attributeSet, int defStyle) {
         super(context, attributeSet, defStyle);
         initialize(context, attributeSet);
@@ -148,6 +173,19 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    /**
+     * Assembles the standard gesture detector, touch listener, and cell divider around a subclass's
+     * layout manager and view manager.
+     *
+     * @param context view context
+     * @param isViewPager {@code true} for pager fling mode
+     * @param adapterViewManager view binding and recycling coordinator
+     * @param layoutManager subclass layout manager
+     * @param isVerticalScroll {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param divider optional divider drawable, or {@code null}
+     * @param dividerSize divider thickness in pixels, or {@link CellDivider#INTRINSIC_SIZE}
+     * @return wired collection initializer
+     */
     protected AdapterViewInitializer<Cell> createAdapterViewInitializer(
             final Context context,
             final boolean isViewPager,
@@ -185,6 +223,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 cellDivider);
     }
 
+    /**
+     * Creates the subclass-specific layout manager, recycler, gesture controller, and divider
+     * collaborators from XML attributes.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     * @return wired collection initializer
+     */
     protected abstract AdapterViewInitializer<Cell> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet);
 
@@ -213,6 +259,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /**
      * Aligns the actual keyboard-focused descendant on the padded scroll axis. Null clears the
      * line.
+     *
+     * @param alignment reading-line alignment for focused descendants, or {@code null} to disable
      */
     public void setFocusAlignment(final SnapAlignment alignment) {
         if (mFocusKeyline != null) mFocusKeyline.cancel();
@@ -285,6 +333,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return super.requestFocus(direction, previous);
     }
 
+    /**
+     * Configures the tail-follow distance threshold on the layout manager.
+     *
+     * @param distancePx pixel threshold from the trailing edge, or {@code -1} to disable
+     */
     protected final void configureTailFollow(final int distancePx) {
         sceneLayout().configureTailFollow(distancePx);
     }
@@ -324,6 +377,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return false;
     }
 
+    /**
+     * Returns this collection's active layout manager.
+     *
+     * @return layout manager instance
+     */
     protected final LayoutManager<Cell> sceneLayout() {
         return mAdapterViewInitializer.getLayoutManager();
     }
@@ -431,7 +489,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
     }
 
-    /** Observe continuous visibility of actual bound adapter tiles on the main thread. */
+    /**
+     * Observe continuous visibility of actual bound adapter tiles on the main thread.
+     *
+     * @param minimumFraction minimum visible area fraction in {@code [0, 1]}
+     * @param dwellMillis nonnegative continuous exposure duration in milliseconds
+     * @param listener callback notified when tiles enter or exit exposure
+     * @return closeable exposure subscription
+     */
     public TileExposureSubscription observeTileExposure(
             final double minimumFraction,
             final long dwellMillis,
@@ -501,7 +566,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return adapter.getItemId(selectedPosition);
     }
 
-    /** Requests and cancels upcoming stable media as the physical viewport moves. */
+    /**
+     * Requests and cancels upcoming stable media as the physical viewport moves.
+     *
+     * @param listener callback owning speculative media requests
+     * @return closeable forecast subscription
+     */
     public MediaForecastSubscription observeUpcomingMedia(final OnUpcomingMediaListener listener) {
         return MediaForecastSubscription.observe(this, new NativeMedia(this), listener);
     }
@@ -590,12 +660,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mViewportState;
     }
 
+    /**
+     * Registers a listener notified when the committed viewport snapshot changes.
+     *
+     * @param listener viewport observer to add
+     */
     public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (listener == null) return;
         if (mViewportObservers == null) mViewportObservers = new ViewportObservers(this);
         mViewportObservers.add(this, listener);
     }
 
+    /**
+     * Unregisters a previously registered viewport observer.
+     *
+     * @param listener viewport observer to remove
+     */
     public void removeOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (mViewportObservers != null) mViewportObservers.remove(listener);
     }
@@ -604,7 +684,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mViewportObservers != null) mViewportObservers.changed(this);
     }
 
-    /** Returns the viewport item, active motion target and last item committed at rest. */
+    /**
+     * Returns the viewport item, active motion target and last item committed at rest.
+     *
+     * @return immutable scroll-item snapshot
+     */
     public ScrollItemState getScrollItemState() {
         if (!mHasScrollLayout || mPassive) return ScrollItemState.EMPTY;
         final LayoutManager<Cell> layout = sceneLayout();
@@ -633,18 +717,38 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mHasScrollLayout = false;
     }
 
+    /**
+     * Enables or disables RTL logical horizontal progression on the layout manager.
+     *
+     * @param enabled {@code true} to mirror horizontal progression in RTL layouts
+     */
     protected final void setLogicalCellDirection(final boolean enabled) {
         sceneLayout().setUseLogicalDirection(enabled);
     }
 
+    /**
+     * Reverses physical cell ordering along the scroll axis on the layout manager.
+     *
+     * @param reverse {@code true} to lay out items in reverse physical order
+     */
     protected final void setCellOrderReversed(final boolean reverse) {
         sceneLayout().setReverseLayout(reverse);
     }
 
+    /**
+     * Configures end-anchored initial placement on the layout manager.
+     *
+     * @param enabled {@code true} to anchor fresh viewports at the trailing end
+     */
     protected final void setCellStackFromEnd(final boolean enabled) {
         sceneLayout().setStackFromEnd(enabled);
     }
 
+    /**
+     * Installs or clears a custom cell reading line on the layout manager.
+     *
+     * @param alignment reading-line alignment, or {@code null} to restore default snap alignment
+     */
     protected final void setCellSnapAlignment(final SnapAlignment alignment) {
         if (sceneLayout().setCellSnapAlignment(alignment)) requestLayout();
     }
@@ -654,6 +758,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * item stays put. A clipped item moves to the nearest padded edge, and an offscreen item starts
      * at the padded leading edge subject to the collection's bounds. Finite collections clamp the
      * position and circular collections wrap it. An empty or passive collection ignores it.
+     *
+     * @param position target adapter position
      */
     public void scrollToPosition(final int position) {
         reveal(position, null);
@@ -662,6 +768,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /**
      * Places an item's leading edge at the given signed pixel offset from the padded start on the
      * next layout. Finite content bounds constrain the result. Selection remains independent.
+     *
+     * @param position target adapter position
+     * @param edgeFromPadding signed offset in pixels from the padded leading edge
      */
     public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
         reveal(position, edgeFromPadding);
@@ -680,12 +789,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         else requestLayout();
     }
 
-    /** Identifies the latest viewport placement request or cancellation. */
+    /**
+     * Identifies the latest viewport placement request or cancellation.
+     *
+     * @return monotonic request generation counter
+     */
     protected final long viewportRequestGeneration() {
         return sceneLayout().viewportRequest();
     }
 
-    /** Physical scroll-axis coordinate of the committed viewport, or UNKNOWN_SCROLL_OFFSET. */
+    /**
+     * Physical scroll-axis coordinate of the committed viewport, or UNKNOWN_SCROLL_OFFSET.
+     *
+     * @return exact scroll offset in pixels, or {@link #UNKNOWN_SCROLL_OFFSET}
+     */
     public long getScrollOffsetPixels() {
         if (mPassive
                 || !isAttachedToWindow()
@@ -698,6 +815,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /**
      * Scrolls immediately along the active axis and returns the signed pixels consumed. Positive
      * distances reveal content farther down or to the right. A zero delta leaves motion alone.
+     *
+     * @param distance signed pixel distance to scroll
+     * @return signed pixels actually consumed
      */
     public int scrollByPixels(final int distance) {
         return isLaidOut() ? moveViewportByPixels(distance) : 0;
@@ -744,10 +864,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mScrollListenerDispatcher.dispatchItems(this);
     }
 
+    /**
+     * Animates to an existing stable item ID using an optional reading line.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment reading-line alignment for this scroll, or {@code null}
+     * @return {@code true} if the scroll request was accepted
+     */
     protected final boolean seekStableItem(final long itemId, final SnapAlignment alignment) {
         return seekStableItem(itemId, alignment, null);
     }
 
+    /**
+     * Animates to an existing stable item ID and reports its terminal outcome.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment reading-line alignment for this scroll, or {@code null}
+     * @param completion optional callback invoked with the terminal scroll outcome
+     * @return {@code true} if the scroll request was accepted
+     */
     protected final boolean seekStableItem(
             final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
         if (mPassive) return false;
@@ -761,11 +896,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return accepted;
     }
 
+    /**
+     * Starts an animated scroll toward {@code position}.
+     *
+     * @param position target adapter position
+     */
     public void smoothScrollToPosition(final int position) {
         smoothScrollToPosition(position, null);
     }
 
-    /** Starts an animated seek and reports once on the main looper for each accepted request. */
+    /**
+     * Starts an animated seek and reports once on the main looper for each accepted request.
+     *
+     * @param position target adapter position
+     * @param completion optional callback invoked with the terminal scroll outcome
+     * @return {@code true} if the scroll request was accepted
+     */
     public boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
         if (mPassive) return false;
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
@@ -801,7 +947,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    /** Returns a snapshot of the checked model IDs in selection order. */
+    /**
+     * Returns a snapshot of the checked model IDs in selection order.
+     *
+     * @return array of checked stable item IDs
+     */
     public long[] getCheckedItemIds() {
         return mCheckedItems == null ? new long[0] : mCheckedItems.ids();
     }
@@ -854,12 +1004,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mCheckedItems = checkedItems;
     }
 
-    /** Returns whether the row at the current adapter position is checked. */
+    /**
+     * Returns whether the row at the current adapter position is checked.
+     *
+     * @param position adapter item position
+     * @return {@code true} if the item is currently checked
+     */
     public boolean isItemChecked(final int position) {
         return mCheckedItems != null && mCheckedItems.checked(position);
     }
 
-    /** Changes the checked state of an enabled row in multi-selection mode. */
+    /**
+     * Changes the checked state of an enabled row in multi-selection mode.
+     *
+     * @param position adapter item position
+     * @param checked {@code true} to check the row, {@code false} to uncheck it
+     */
     public void setItemChecked(final int position, final boolean checked) {
         if (mCheckedItems != null) mCheckedItems.set(position, checked);
     }
@@ -874,9 +1034,19 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     /** Receives membership changes after touch, keyboard, service actions, or removal. */
     public interface OnCheckedItemsChangedListener {
+        /**
+         * Called when the host's checked item set changes.
+         *
+         * @param host collection whose checked set changed
+         */
         void onCheckedItemsChanged(AbstractAdapterView<?, ?> host);
     }
 
+    /**
+     * Registers a listener notified when checked multi-selection items change.
+     *
+     * @param listener checked-items observer, or {@code null} to clear
+     */
     public void setOnCheckedItemsChangedListener(final OnCheckedItemsChangedListener listener) {
         mCheckedListener = listener;
     }
@@ -885,7 +1055,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mCheckedListener != null) mCheckedListener.onCheckedItemsChanged(this);
     }
 
-    /** Returns whether this host owns a checked set. */
+    /**
+     * Returns whether this host owns a checked set.
+     *
+     * @return {@code true} when multi-selection mode is enabled
+     */
     public boolean isMultiSelectEnabled() {
         return mCheckedItems != null;
     }
@@ -955,6 +1129,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         postOnAnimation(mAnimationFrameRunnable);
     }
 
+    /** Advances one scheduled scroll animation frame and lays out visible cells. */
     protected void onAnimationFrame() {
         if (mPassive) return;
         mAnimationFrameRequested = false;
@@ -963,14 +1138,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         invalidate();
     }
 
-    /** Installs a factory for finite edges. Pass null to use the platform effect. */
+    /**
+     * Installs a factory for finite edges. Pass null to use the platform effect.
+     *
+     * @param factory edge effect factory, or {@code null} for default platform edge effects
+     */
     public void setEdgeEffectFactory(final CollectionEdgeEffectFactory factory) {
         mEdges.finish();
         mEdges = new CollectionEdges(this, sceneLayout().isVerticalScroll(), factory);
         invalidate();
     }
 
-    /** Sets the positive platform friction coefficient for subsequent user flings. */
+    /**
+     * Sets the positive platform friction coefficient for subsequent user flings.
+     *
+     * @param friction positive finite fling friction coefficient
+     */
     public void setFlingFriction(final float friction) {
         mAdapterViewInitializer.getChildTouchListener().setFlingFriction(friction);
     }
@@ -989,12 +1172,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mEdges;
     }
 
-    /** Retains up to this many detached, still-bound rows for immediate reuse on a reversal. */
+    /**
+     * Retains up to this many detached, still-bound rows for immediate reuse on a reversal.
+     *
+     * @param size nonnegative view cache size
+     */
     public void setItemViewCacheSize(final int size) {
         mAdapterViewInitializer.getAdapterViewManager().setItemViewCacheSize(size);
     }
 
-    /** Allows the UI thread to prepare the next row when a frame has sufficient time remaining. */
+    /**
+     * Allows the UI thread to prepare the next row when a frame has sufficient time remaining.
+     *
+     * @param enabled {@code true} to prefetch one adjacent item
+     */
     public void setItemPrefetchEnabled(final boolean enabled) {
         setItemPrefetchCount(enabled ? 1 : 0);
     }
@@ -1002,6 +1193,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /**
      * Sets the maximum number of adjacent items to prepare after a frame (0, 1 or 2). A second item
      * is considered only by the built-in patterned viewport and uses the same cache budget.
+     *
+     * @param count number of adjacent items to prefetch ({@code 0}, {@code 1}, or {@code 2})
      */
     public void setItemPrefetchCount(final int count) {
         mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(count);
@@ -1012,7 +1205,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         : AdjacentPrefetch.create(this, mAdapterViewInitializer.getLayoutManager());
     }
 
-    /** Installs a parent connection for finger-up fling frames. Passing null removes it. */
+    /**
+     * Installs a parent connection for finger-up fling frames. Passing null removes it.
+     *
+     * @param connection nested fling bridge, or {@code null} to disconnect
+     */
     public void setNestedFlingConnection(final NestedFlingConnection connection) {
         mNestedDrag.setFlingConnection(connection);
     }
@@ -1176,7 +1373,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         setMeasuredDimension(measuredWidth, measuredHeight);
     }
 
-    /** Enables long-press reorder and cross-axis swipes. Pass null to disable both. */
+    /**
+     * Enables long-press reorder and cross-axis swipes. Pass null to disable both.
+     *
+     * @param listener item gesture handler, or {@code null} to disable
+     */
     public void setOnItemGestureListener(final OnItemGestureListener listener) {
         if (mItemGestures != null) mItemGestures.cancel();
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
@@ -1184,7 +1385,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
     }
 
-    /** Animates visible row changes from granular adapter notifications. Disabled by default. */
+    /**
+     * Animates visible row changes from granular adapter notifications. Disabled by default.
+     *
+     * @param enabled {@code true} to animate granular item updates
+     */
     public void setItemAnimationsEnabled(final boolean enabled) {
         if (enabled == (mItemTransitions != null)) return;
         if (mItemTransitions != null) mItemTransitions.cancel();
@@ -1227,6 +1432,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemTransitions != null) mItemTransitions.cancel();
     }
 
+    /**
+     * Replaces the primary scroll listener while preserving additive scroll listeners.
+     *
+     * @param onScrollListener primary scroll listener, or {@code null} to clear
+     */
     public void setOnScrollListener(final OnScrollListener onScrollListener) {
         mScrollListenerDispatcher.setOnScrollListener(onScrollListener);
         final ChildTouchGestureListener childTouchListener =
@@ -1234,13 +1444,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         childTouchListener.requestFrameForUndispatchedScrollState();
     }
 
-    /** Registers an independent scroll listener. Repeated registration is idempotent. */
+    /**
+     * Registers an independent scroll listener. Repeated registration is idempotent.
+     *
+     * @param listener scroll listener to add
+     */
     public void addOnScrollListener(final OnScrollListener listener) {
         mScrollListenerDispatcher.add(listener);
         mAdapterViewInitializer.getChildTouchListener().requestFrameForUndispatchedScrollState();
     }
 
-    /** Removes the independent registration for this listener. */
+    /**
+     * Removes the independent registration for this listener.
+     *
+     * @param listener scroll listener to remove
+     */
     public void removeOnScrollListener(final OnScrollListener listener) {
         mScrollListenerDispatcher.remove(listener);
     }

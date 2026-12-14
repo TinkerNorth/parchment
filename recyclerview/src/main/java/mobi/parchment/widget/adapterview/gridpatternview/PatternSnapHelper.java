@@ -19,6 +19,9 @@ public final class PatternSnapHelper extends SnapHelper {
     private int mCorrection = RecyclerView.NO_POSITION;
     private final Changes mChanges = new Changes(this);
 
+    /** Creates a snap helper that aligns pattern group starts to the padded viewport start. */
+    public PatternSnapHelper() {}
+
     @Override
     public void attachToRecyclerView(final RecyclerView host) {
         if (mHost == host) return;
@@ -40,7 +43,11 @@ public final class PatternSnapHelper extends SnapHelper {
         rememberRest();
     }
 
-    /** Reads the installed pattern's viewport and any accepted scrolling destination. */
+    /**
+     * Reads the installed pattern's viewport and any accepted scrolling destination.
+     *
+     * @return immutable snapshot of the current, target, and last settled item positions
+     */
     public ScrollItemState getScrollItemState() {
         final PatternLayoutManager layout = activeLayout();
         if (layout == null) return ScrollItemState.EMPTY;

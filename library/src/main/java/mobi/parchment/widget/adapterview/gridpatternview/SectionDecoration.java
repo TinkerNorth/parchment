@@ -12,9 +12,19 @@ import android.graphics.Canvas;
  * decorations when cell spacing is nonnegative.
  */
 public interface SectionDecoration {
-    /** Draws underneath the section's real adapter items. */
+    /**
+     * Draws underneath the section's real adapter items.
+     *
+     * @param canvas host canvas in view coordinates
+     * @param bounds visible geometry of the decorated section
+     */
     default void drawBackground(Canvas canvas, SectionDrawBounds bounds) {}
 
-    /** Draws above the items, clipped outside the active pinned heading. */
+    /**
+     * Draws above the items, clipped outside the active pinned heading.
+     *
+     * @param canvas host canvas in view coordinates
+     * @param bounds visible geometry of the decorated section
+     */
     default void drawOverlay(Canvas canvas, SectionDrawBounds bounds) {}
 }

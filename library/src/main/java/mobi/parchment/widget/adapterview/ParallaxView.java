@@ -12,14 +12,32 @@ import android.util.AttributeSet;
  * A logical scene is a list item, a regular grid band, or a patterned group on its own plane.
  */
 public final class ParallaxView extends ParallaxStage {
+    /**
+     * Creates a parallax stage for two native Parchment collections.
+     *
+     * @param context view context
+     */
     public ParallaxView(final Context context) {
         super(context);
     }
 
+    /**
+     * Creates a parallax stage from XML attributes.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     */
     public ParallaxView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
     }
 
+    /**
+     * Creates a parallax stage with a default style attribute.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     * @param defStyle default style attribute resource ID
+     */
     public ParallaxView(final Context context, final AttributeSet attrs, final int defStyle) {
         super(context, attrs, defStyle);
     }

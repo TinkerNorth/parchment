@@ -11,25 +11,49 @@ import android.widget.Adapter;
 import java.util.Objects;
 import mobi.parchment.R;
 
-/** A finite horizontal carousel whose previews crop full-size adapter content at their centers. */
+/**
+ * A finite horizontal carousel whose previews crop full-size adapter content at their centers.
+ *
+ * @param <A> adapter type bound to this carousel
+ */
 public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A, View> {
     private static final int PREFERRED_WIDTH_DP = 180;
     private static final int MAX_PREVIEW_DP = 48;
 
     /** A hero uses one large card. Multi-browse fits several large cards at the preferred width. */
     public enum Preset {
+        /** Displays one dominant hero card alongside cropped preview cards. */
         HERO,
+        /** Displays multiple large cards sized near the preferred card width with previews. */
         MULTI_BROWSE
     }
 
+    /**
+     * Creates a masked carousel view.
+     *
+     * @param context view context
+     */
     public MaskedCarouselView(final Context context) {
         super(context);
     }
 
+    /**
+     * Creates a masked carousel view from XML attributes.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     */
     public MaskedCarouselView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
     }
 
+    /**
+     * Creates a masked carousel view with a default style attribute.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     * @param defStyle default style attribute resource ID
+     */
     public MaskedCarouselView(final Context context, final AttributeSet attrs, final int defStyle) {
         super(context, attrs, defStyle);
     }
@@ -69,22 +93,38 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
         return createAdapterViewInitializer(context, false, recycler, manager, false, null, 0);
     }
 
-    /** Returns the current arrangement. The default is HERO. */
+    /**
+     * Returns the current arrangement. The default is HERO.
+     *
+     * @return active carousel preset
+     */
     public Preset getPreset() {
         return ((MaskedCarouselLayout) sceneLayout()).mPreset;
     }
 
-    /** Changes the arrangement at the next layout. */
+    /**
+     * Changes the arrangement at the next layout.
+     *
+     * @param preset non-null carousel preset
+     */
     public void setPreset(final Preset preset) {
         ((MaskedCarouselLayout) sceneLayout()).setPreset(Objects.requireNonNull(preset));
     }
 
-    /** Returns the multi-browse preferred width in pixels. The default is 180dp. */
+    /**
+     * Returns the multi-browse preferred width in pixels. The default is 180dp.
+     *
+     * @return preferred large-card width in pixels
+     */
     public int getPreferredCardWidth() {
         return ((MaskedCarouselLayout) sceneLayout()).mPreferred;
     }
 
-    /** Sets the positive width used to determine how many large multi-browse cards fit. */
+    /**
+     * Sets the positive width used to determine how many large multi-browse cards fit.
+     *
+     * @param pixels positive preferred width in pixels
+     */
     public void setPreferredCardWidth(final int pixels) {
         ((MaskedCarouselLayout) sceneLayout()).setPreferred(pixels);
     }

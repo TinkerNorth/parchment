@@ -20,8 +20,15 @@ import mobi.parchment.widget.adapterview.pageinterval.PageIntervalSelector;
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionSelector;
 
+/**
+ * Abstract cell-based layout engine powering native Parchment collection views.
+ *
+ * @param <Cell> layout cell type managed by subclasses
+ */
 public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
+    /** Sentinel indicating no valid adapter or cell position. */
     public static final int INVALID_POSITION = -1;
+
     private static final int NO_BREADTH = 0;
     private static final int NOT_WRAPPING = -1;
 
@@ -43,8 +50,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private long mRevealRequest;
     private boolean mHoldingReveal;
     private boolean mDetached;
+
+    /** Cumulative scroll-axis extent of the currently laid-out cells in pixels. */
     public float mLayoutSize;
+
+    /** Number of currently laid-out cells tracked for scrollbar estimation. */
     public float mLayoutCellCount;
+
     private final int MAX = Integer.MAX_VALUE / 2;
     private int mAnimationId = -1;
     private boolean mAnimationIsAGesture;
@@ -53,20 +65,32 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mStartCellPosition;
     private int mNextCellOffset;
     private int mDrawnSelection = INVALID_POSITION;
+
+    /** Precomputed forward pager jump distance in pixels. */
     protected int mViewPageDistanceForward;
+
+    /** Precomputed backward pager jump distance in pixels. */
     protected int mViewPageDistanceBack;
+
     private int mAnimationDisplacement;
     private int mFrameDisplacement;
     private Cell mHeldCell;
     private AdapterViewHandler mCellHost;
+
+    /** Host collection view group receiving measured and laid-out children. */
     protected final ViewGroup mViewGroup;
+
     private final ScrollDirectionManager mScrollDirectionManager;
 
+    /** Coordinator tracking the selected adapter position and callback delivery. */
     protected final SelectedPositionManager mSelectedPositionManager;
+
     private AnimationStoppedListener mAnimationStoppedListener;
     private final LayoutManagerAttributes mLayoutManagerAttributes;
 
+    /** Ordered list of currently laid-out cells visible in the viewport. */
     protected final List<Cell> mCells = new ArrayList<Cell>();
+
     private SnapPositionInterface<Cell> mSnapPositionInterface;
     private SnapAlignment mAlignment;
     private SnapPositionInterface<Cell> mSeekLine;
@@ -93,6 +117,14 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mMeasuredContentBreadth = NOT_WRAPPING;
     private final RequestLayoutRunnable mRequestLayoutRunnable;
 
+    /**
+     * Creates a cell layout manager wired to a host collection and view manager.
+     *
+     * @param viewGroup host collection view
+     * @param onSelectedListener callback notified when the selected child view changes
+     * @param adapterViewManager view binding and recycling coordinator
+     * @param layoutManagerAttributes immutable layout configuration
+     */
     public LayoutManager(
             final ViewGroup viewGroup,
             final OnSelectedListener onSelectedListener,
@@ -154,39 +186,88 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mAlignment != null || !mLayoutManagerAttributes.isSnapPositionOnScreen();
     }
 
+    /**
+     * Returns the currently selected adapter position, or {@link #INVALID_POSITION}.
+     *
+     * @return selected adapter position
+     */
     public int getSelectedPosition() {
         return mSelectedPositionManager.getSelectedPosition();
     }
 
+    /**
+     * Returns the width measure specification from the latest {@link #measure} pass.
+     *
+     * @return width measure specification
+     */
     public int getWidthMeasureSpec() {
         return mWidthMeasureSpec;
     }
 
+    /**
+     * Returns the height measure specification from the latest {@link #measure} pass.
+     *
+     * @return height measure specification
+     */
     public int getHeightMeasureSpec() {
         return mHeightMeasureSpec;
     }
 
+    /**
+     * Returns the spacing between adjacent cells in pixels.
+     *
+     * @return cell spacing in pixels
+     */
     public int getCellSpacing() {
         final int cellSpacing = mLayoutManagerAttributes.getCellSpacing();
         return cellSpacing;
     }
 
+    /**
+     * Returns the host collection view group.
+     *
+     * @return host view group
+     */
     protected ViewGroup getViewGroup() {
         return mViewGroup;
     }
 
+    /**
+     * Returns a child view's leading coordinate along the scroll axis.
+     *
+     * @param view laid-out child view
+     * @return leading coordinate in pixels
+     */
     protected int getViewStart(final View view) {
         return mScrollDirectionManager.getViewStart(view);
     }
 
+    /**
+     * Returns a child view's trailing coordinate along the scroll axis.
+     *
+     * @param view laid-out child view
+     * @return trailing coordinate in pixels
+     */
     protected int getViewEnd(final View view) {
         return mScrollDirectionManager.getViewEnd(view);
     }
 
+    /**
+     * Returns a child view's measured extent along the scroll axis.
+     *
+     * @param view measured child view
+     * @return measured extent in pixels
+     */
     protected int getViewSize(final View view) {
         return mScrollDirectionManager.getViewSize(view);
     }
 
+    /**
+     * Returns a child view's measured extent perpendicular to the scroll axis.
+     *
+     * @param view measured child view
+     * @return measured breadth in pixels
+     */
     protected int getViewBreadth(final View view) {
         return mScrollDirectionManager.getViewBreadth(view);
     }
@@ -217,6 +298,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         remapUpdateTargets(null);
     }
 
+    /**
+     * Replaces the active adapter and resets layout state for the new data set.
+     *
+     * @param adapter new adapter, or {@code null}
+     */
     public void replaceAdapter(final Adapter adapter) {
         cancelReveal();
         invalidatePixelIndex();
@@ -273,10 +359,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 || (mAlignment == null && getEffectiveSnapPosition() == SnapPosition.onScreen);
     }
 
+    /**
+     * Returns a generation token for external scene-extent metadata provided by the adapter.
+     *
+     * @return metadata generation counter
+     */
     protected long sceneHintGeneration() {
         return 0;
     }
 
+    /**
+     * Returns the current binding generation from the adapter view manager.
+     *
+     * @return binding generation counter
+     */
     protected final int bindingGeneration() {
         return mAdapterViewManager.bindingGeneration();
     }
@@ -300,6 +396,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return extent;
     }
 
+    /**
+     * Returns whether this collection is currently driven passively as a parallax background.
+     *
+     * @return {@code true} when driven by a parallax host
+     */
     protected final boolean isPassive() {
         return mPassiveWindow != null;
     }
@@ -376,6 +477,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewGroup.invalidate();
     }
 
+    /**
+     * Returns the scroll-axis clip start coordinate used for isolated parallax scenes.
+     *
+     * @return clip start coordinate in pixels
+     */
     protected final int sceneClipStart() {
         return mViewGroup.getClipToPadding() ? getStartSizePadding() : 0;
     }
@@ -444,6 +550,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mLayoutCellCount = size;
     }
 
+    /**
+     * Returns the placed leading coordinate of {@code cell} for parallax scene projection.
+     *
+     * @param cell laid-out cell
+     * @return placed leading coordinate in pixels
+     */
     protected int getPlacedSceneStart(final Cell cell) {
         return getCellStart(cell);
     }
@@ -530,10 +642,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    /**
+     * Returns the first adapter position represented by the leading drawn cell.
+     *
+     * @return first drawn adapter position
+     */
     protected final int getFirstDrawnAdapterPosition() {
         return getFirstAdapterPositionInCell(mStartCellPosition);
     }
 
+    /**
+     * Releases all drawn and recycled views and rebuilds layout starting at {@code
+     * adapterPosition}.
+     *
+     * @param adapterPosition anchor adapter position for the rebuilt viewport
+     */
     protected final void rebuildCellsAt(final int adapterPosition) {
         releaseDrawnCells();
         mAdapterViewManager.clearRecycledViews();
@@ -541,15 +664,25 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewGroup.requestLayout();
     }
 
+    /**
+     * Returns whether saved instance state should store an item position instead of a cell ordinal.
+     *
+     * @return {@code true} to save item position anchors
+     */
     protected boolean savesItemPositionAnchor() {
         return false;
     }
 
-    /** Whether adapter content changes can move an item to another cell. */
+    /**
+     * Whether adapter content changes can move an item to another cell.
+     *
+     * @return {@code true} if cell membership can change without structural item count changes
+     */
     protected boolean hasVariableCellMembership() {
         return false;
     }
 
+    /** Captures anchor and focus targets and releases drawn cells before a grid reflow. */
     protected final void beginGridReflow() {
         if (mCells.isEmpty()) {
             if (mCellHost == null || !mAStopIsOwedToAJump || isPassive()) return;
@@ -607,10 +740,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mHeldCell = null;
     }
 
+    /** Completes a grid reflow using the previously captured anchor. */
     protected final void endGridReflow() {
         endGridReflow(false);
     }
 
+    /**
+     * Completes a grid reflow and optionally recomputes anchor placement for a new layout policy.
+     *
+     * @param newPolicy {@code true} when a section layout policy changed during reflow
+     */
     protected final void endGridReflow(final boolean newPolicy) {
         final RuntimeLayoutAnchor anchor = mRuntimeAnchor;
         if (newPolicy && anchor != null && anchor.mItem.getPosition() >= 0) {
@@ -642,19 +781,46 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
     }
 
+    /**
+     * Computes the leading coordinate for a cell revealed at {@code position}.
+     *
+     * @param position target adapter position
+     * @return cell start coordinate in pixels
+     */
     protected int revealCellStart(final int position) {
         return policyCellStart(position, 0);
     }
 
+    /**
+     * Computes the clamped cell start coordinate placing {@code position} at {@code
+     * edgeFromPadding}.
+     *
+     * @param position target adapter position
+     * @param edgeFromPadding signed offset from padded viewport start in pixels
+     * @return cell start coordinate in pixels
+     */
     protected int policyCellStart(final int position, final int edgeFromPadding) {
         return drawingCoordinate(cellStartForEdge(position, edgeFromPadding));
     }
 
+    /**
+     * Computes the unclamped cell start coordinate placing {@code position} at {@code
+     * edgeFromPadding}.
+     *
+     * @param position target adapter position
+     * @param edgeFromPadding signed offset from padded viewport start in pixels
+     * @return unclamped cell start coordinate in pixels
+     */
     protected long cellStartForEdge(final int position, final int edgeFromPadding) {
         return (long) getStartSizePadding() + edgeFromPadding;
     }
 
-    /** Logical trailing edge of the real target inside its cell, before the cell is placed. */
+    /**
+     * Logical trailing edge of the real target inside its cell, before the cell is placed.
+     *
+     * @param position adapter item position
+     * @return trailing edge offset inside its cell in pixels
+     */
     protected int itemEndInCell(final int position) {
         final int ordinal = getCellPosition(position);
         final int first = getFirstAdapterPositionInCell(ordinal);
@@ -671,6 +837,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return end;
     }
 
+    /**
+     * Returns the cell-local trailing edge of the member at {@code index}.
+     *
+     * @param cell laid-out or probed cell
+     * @param index member index within {@code cell}
+     * @return trailing edge offset in pixels
+     */
     protected int memberEnd(final Cell cell, final int index) {
         return getViewSize(getCellView(cell, index));
     }
@@ -679,11 +852,26 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
+    /**
+     * Returns whether a section heading retains its edge when anchoring on {@code body}.
+     *
+     * @param heading heading adapter position
+     * @param edge previous heading edge offset in pixels
+     * @param body body adapter position
+     * @param bodyStart candidate body cell start coordinate in pixels
+     * @return {@code true} if the heading stays anchored without shifting
+     */
     protected boolean headingKeepsEdge(
             final int heading, final int edge, final int body, final int bodyStart) {
         return false;
     }
 
+    /**
+     * Returns whether {@code view} or any descendant currently holds accessibility focus.
+     *
+     * @param view root view to inspect
+     * @return {@code true} if accessibility focus resides inside {@code view}
+     */
     protected static boolean hasAccessibilityFocus(final View view) {
         return RuntimeLayoutAnchor.focusedDescendant(view) != null;
     }
@@ -745,6 +933,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 && top < mViewGroup.getHeight() - (padded ? mViewGroup.getPaddingBottom() : 0);
     }
 
+    /**
+     * Records host measure specifications and re-measures drawn cells.
+     *
+     * @param viewGroup host collection view
+     * @param widthMeasureSpec host width measure specification
+     * @param heightMeasureSpec host height measure specification
+     */
     public void measure(
             final ViewGroup viewGroup, final int widthMeasureSpec, final int heightMeasureSpec) {
         resolveLogicalDirection();
@@ -760,6 +955,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    /**
+     * Resolves the host's breadth dimension for {@code WRAP_CONTENT} or exact measurement.
+     *
+     * @param viewGroup host collection view
+     * @param breadthMeasureSpec breadth-axis measure specification
+     * @return resolved breadth in pixels
+     */
     public int measureBreadth(final ViewGroup viewGroup, final int breadthMeasureSpec) {
         final int mode = View.MeasureSpec.getMode(breadthMeasureSpec);
         final int specBreadth = View.MeasureSpec.getSize(breadthMeasureSpec);
@@ -878,51 +1080,149 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    /**
+     * Returns the child view at the trailing edge of {@code cell}.
+     *
+     * @param cell layout cell
+     * @return trailing child view, or {@code null}
+     */
     public abstract View getLastView(final Cell cell);
 
+    /**
+     * Returns the representative child view of {@code cell}.
+     *
+     * @param cell layout cell
+     * @return representative child view, or {@code null}
+     */
     public abstract View getView(final Cell cell);
 
+    /**
+     * Returns the child view at the leading edge of {@code cell}.
+     *
+     * @param cell layout cell
+     * @return leading child view, or {@code null}
+     */
     public abstract View getFirstView(final Cell cell);
 
+    /**
+     * Returns the leading edge coordinate of {@code cell} along the scroll axis.
+     *
+     * @param cell laid-out cell
+     * @return leading coordinate in pixels
+     */
     public abstract int getCellStart(final Cell cell);
 
+    /**
+     * Returns the trailing edge coordinate of {@code cell} along the scroll axis.
+     *
+     * @param cell laid-out cell
+     * @return trailing coordinate in pixels
+     */
     public abstract int getCellEnd(final Cell cell);
 
+    /**
+     * Returns the measured extent of {@code cell} along the scroll axis.
+     *
+     * @param cell layout cell
+     * @return cell size in pixels
+     */
     public abstract int getCellSize(final Cell cell);
 
+    /**
+     * Returns the measured extent of {@code cell} perpendicular to the scroll axis.
+     *
+     * @param cell layout cell
+     * @return cell breadth in pixels
+     */
     public abstract int getCellBreadth(final Cell cell);
 
+    /**
+     * Returns all child views currently owned by {@code cell}.
+     *
+     * @param cell layout cell
+     * @return list of child views
+     */
     public abstract List<View> getViews(final Cell cell);
 
+    /**
+     * Returns the number of child views currently owned by {@code cell}.
+     *
+     * @param cell layout cell
+     * @return child view count
+     */
     public abstract int getCellViewCount(final Cell cell);
 
+    /**
+     * Returns the child view at {@code viewIndex} within {@code cell}.
+     *
+     * @param cell layout cell
+     * @param viewIndex zero-based child index inside {@code cell}
+     * @return child view
+     */
     public abstract View getCellView(final Cell cell, final int viewIndex);
 
+    /**
+     * Builds and binds a cell starting at {@code adapterPosition}.
+     *
+     * @param adapterPosition first adapter position in the cell
+     * @return newly created cell
+     */
     protected abstract Cell getCell(final int adapterPosition);
 
-    /** Builds the logical cell used by fill, which may start without attached children. */
+    /**
+     * Builds the logical cell used by fill, which may start without attached children.
+     *
+     * @param firstPosition first adapter position in the cell
+     * @return logical layout cell
+     */
     protected Cell getLayoutCell(final int firstPosition) {
         return getCell(firstPosition);
     }
 
+    /**
+     * Returns whether this layout materializes individual intersecting tiles on demand.
+     *
+     * @return {@code true} when viewport tile virtualization is active
+     */
     protected boolean usesViewportTiles() {
         return false;
     }
 
-    /** Materializes any visible children that are represented by logical geometry. */
+    /**
+     * Materializes any visible children that are represented by logical geometry.
+     *
+     * @param viewportEnd exclusive trailing viewport coordinate in pixels
+     */
     protected void synchronizeViewportChildren(final int viewportEnd) {}
 
+    /**
+     * Attaches a materialized viewport child view and records its adapter position.
+     *
+     * @param view bound child view
+     * @param position adapter item position
+     * @param index child insertion index in the host, or {@code -1} to append
+     */
     protected final void attachViewportView(final View view, final int position, final int index) {
         mCellHost.addViewInAdapterView(view, index, view.getLayoutParams());
         mPositions.put(view, position);
     }
 
+    /**
+     * Detaches a viewport child view and returns it to the detached recycle pool.
+     *
+     * @param view attached child view
+     */
     protected final void detachViewportView(final View view) {
         mCellHost.removeViewInAdapterView(view);
         mPositions.remove(view);
         mAdapterViewManager.recycleDetached(view);
     }
 
+    /**
+     * Detaches an outgoing viewport child view and releases it into outgoing recycling.
+     *
+     * @param view attached outgoing child view
+     */
     protected final void releaseViewportView(final View view) {
         mCellHost.removeViewInAdapterView(view);
         mPositions.remove(view);
@@ -932,47 +1232,108 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     /** Drops exact size metadata when the lifetime or contents of the adapter change. */
     protected void invalidatePixelIndex() {}
 
-    /** Discards affected geometry and reports whether drawn cells need to be regrouped. */
+    /**
+     * Discards affected geometry and reports whether drawn cells need to be regrouped.
+     *
+     * @param firstPosition first affected adapter position
+     * @param endPosition exclusive end of the affected adapter range
+     * @param structureChanged {@code true} if item positions shifted structurally
+     * @return {@code true} if existing drawn cells must be regrouped
+     */
     protected boolean invalidateItemGeometry(
             final int firstPosition, final int endPosition, final boolean structureChanged) {
         invalidatePixelIndex();
         return false;
     }
 
-    /** Prepares an exact pixel index when all cell sizes are known for this frame. */
+    /**
+     * Prepares an exact pixel index when all cell sizes are known for this frame.
+     *
+     * @return {@code true} when an exact pixel index is ready
+     */
     protected boolean preparePixelIndex() {
         return false;
     }
 
-    /** Exact content coordinate of a cell, including the exclusive end of the final cell step. */
+    /**
+     * Exact content coordinate of a cell, including the exclusive end of the final cell step.
+     *
+     * @param cellPosition cell ordinal in {@code [0, getCellCount()]}
+     * @return exact start pixel coordinate, or {@code -1} when unavailable
+     */
     protected long getIndexedCellStart(final int cellPosition) {
         return -1;
     }
 
+    /**
+     * Returns the lowest adapter position bound inside a drawn {@code cell}.
+     *
+     * @param cell drawn cell
+     * @return first adapter position in {@code cell}
+     */
     public int getFirstPositionInDrawnCell(final Cell cell) {
         return getPosition(getFirstAdapterPositionView(cell));
     }
 
+    /**
+     * Returns the highest adapter position bound inside a drawn {@code cell}.
+     *
+     * @param cell drawn cell
+     * @return last adapter position in {@code cell}
+     */
     public int getLastPositionInDrawnCell(final Cell cell) {
         return getPosition(getLastAdapterPositionView(cell));
     }
 
+    /**
+     * Returns the representative adapter position for selection and state queries in {@code cell}.
+     *
+     * @param cell drawn cell
+     * @return representative adapter position
+     */
     protected int getRepresentativePosition(final Cell cell) {
         return getPosition(getView(cell));
     }
 
+    /**
+     * Returns the stable ID used to anchor {@code cell} across data updates, if available.
+     *
+     * @param cell drawn cell
+     * @return stable anchor ID, or {@code null}
+     */
     protected Long getAnchorId(final Cell cell) {
         return mAdapterViewManager.getBoundId(getFirstAdapterPositionView(cell));
     }
 
+    /**
+     * Returns the adapter position awaiting focus restoration after a data update or reflow.
+     *
+     * @return target adapter position, or {@link #INVALID_POSITION}
+     */
     protected final int getFocusPositionToRestore() {
         return mFocusTarget == null ? INVALID_POSITION : mFocusTarget.getPosition();
     }
 
+    /**
+     * Returns the stable adapter ID at {@code position}, or {@code null} without stable IDs.
+     *
+     * @param position adapter item position
+     * @return stable item ID, or {@code null}
+     */
     protected final Long stableIdAt(final int position) {
         return mAdapterViewManager.stableIdAt(position);
     }
 
+    /**
+     * Positions all child views of {@code cell} within the given scroll-axis interval.
+     *
+     * @param cell cell to lay out
+     * @param cellStart leading coordinate along the scroll axis in pixels
+     * @param cellEnd trailing coordinate along the scroll axis in pixels
+     * @param firstAdapterPositionInCell first adapter position represented by {@code cell}
+     * @param breadth available breadth perpendicular to the scroll axis in pixels
+     * @param cellSpacing inter-item spacing in pixels
+     */
     public abstract void layoutCell(
             final Cell cell,
             final int cellStart,
@@ -981,28 +1342,102 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int breadth,
             final int cellSpacing);
 
+    /**
+     * Measures all child views inside {@code cell}.
+     *
+     * @param cell cell to measure
+     * @param viewGroup host collection view
+     */
     public abstract void measure(final Cell cell, final ViewGroup viewGroup);
 
+    /**
+     * Returns the child view with the highest adapter position in {@code cell}.
+     *
+     * @param cell layout cell
+     * @return last-position child view
+     */
     public abstract View getLastAdapterPositionView(final Cell cell);
 
+    /**
+     * Returns the child view with the lowest adapter position in {@code cell}.
+     *
+     * @param cell layout cell
+     * @return first-position child view
+     */
     public abstract View getFirstAdapterPositionView(final Cell cell);
 
+    /**
+     * Returns the total number of logical cells covering the current adapter.
+     *
+     * @return total cell count
+     */
     protected abstract int getCellCount();
 
+    /**
+     * Returns the height measure spec size for the child at {@code position}.
+     *
+     * @param position adapter item position
+     * @return height size in pixels
+     */
     protected abstract int getChildHeightMeasureSpecSize(final int position);
 
+    /**
+     * Returns the width measure spec size for the child at {@code position}.
+     *
+     * @param position adapter item position
+     * @return width size in pixels
+     */
     protected abstract int getChildWidthMeasureSpecSize(final int position);
 
+    /**
+     * Maps an adapter item position to the ordinal of its containing cell.
+     *
+     * @param adapterPosition adapter item position
+     * @return containing cell ordinal
+     */
     protected abstract int getCellPosition(final int adapterPosition);
 
+    /**
+     * Returns the first adapter position placed inside the cell at {@code cellPosition}.
+     *
+     * @param cellPosition cell ordinal
+     * @return first adapter position in the cell
+     */
     protected abstract int getFirstAdapterPositionInCell(final int cellPosition);
 
+    /**
+     * Returns the child insertion index for a cell added at {@code drawCellPosition}.
+     *
+     * @param cells currently laid-out cells
+     * @param drawCellPosition target index in {@code cells}
+     * @return host view insertion index
+     */
     protected abstract int getDrawPosition(final List<Cell> cells, final int drawCellPosition);
 
+    /**
+     * Returns the {@link android.view.View.MeasureSpec} mode for child width measurement.
+     *
+     * @return width measure spec mode
+     */
     protected abstract int getChildWidthMeasureSpecMode();
 
+    /**
+     * Returns the {@link android.view.View.MeasureSpec} mode for child height measurement.
+     *
+     * @return height measure spec mode
+     */
     protected abstract int getChildHeightMeasureSpecMode();
 
+    /**
+     * Performs a full layout pass of visible cells for the given host bounds and animation frame.
+     *
+     * @param adapterViewHandler host callback for attaching and detaching child views
+     * @param animation animation frame descriptor carrying scroll displacement
+     * @param left host left bound in parent pixels
+     * @param top host top bound in parent pixels
+     * @param right host right bound in parent pixels
+     * @param bottom host bottom bound in parent pixels
+     */
     public void layout(
             final AdapterViewHandler adapterViewHandler,
             final Animation animation,
@@ -1028,7 +1463,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    /** Built-in layouts can translate retained cells and append children in adapter order. */
+    /**
+     * Built-in layouts can translate retained cells and append children in adapter order.
+     *
+     * @return {@code true} when incremental translation layout is supported
+     */
     protected boolean usesStandardCellLayout() {
         return false;
     }
@@ -1234,10 +1673,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mSelectedPositionManager.onViewsDrawn(mPositions);
     }
 
+    /**
+     * Returns the host padding at the logical leading edge of the scroll axis.
+     *
+     * @return leading scroll-axis padding in pixels
+     */
     public int getStartSizePadding() {
         return scrollPadding(!mScrollDirectionManager.reversed());
     }
 
+    /**
+     * Returns the host padding at the logical trailing edge of the scroll axis.
+     *
+     * @return trailing scroll-axis padding in pixels
+     */
     public int getEndSizePadding() {
         return scrollPadding(mScrollDirectionManager.reversed());
     }
@@ -1248,6 +1697,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return leading ? mViewGroup.getPaddingLeft() : mViewGroup.getPaddingRight();
     }
 
+    /**
+     * Returns the host padding at the start edge perpendicular to the scroll axis.
+     *
+     * @return leading breadth-axis padding in pixels
+     */
     public int getStartBreadthPadding() {
         if (isVerticalScroll()) {
             return mViewGroup.getPaddingLeft();
@@ -1255,6 +1709,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mViewGroup.getPaddingTop();
     }
 
+    /**
+     * Returns the host padding at the end edge perpendicular to the scroll axis.
+     *
+     * @return trailing breadth-axis padding in pixels
+     */
     public int getEndBreadthPadding() {
         if (isVerticalScroll()) {
             return mViewGroup.getPaddingRight();
@@ -1426,6 +1885,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAnimationDisplacement = displacement;
     }
 
+    /**
+     * Initializes pager fling state for a new animation sequence before computing page distance.
+     *
+     * @param animation animation sequence initiating the page fling
+     */
     protected final void preparePageFling(final Animation animation) {
         if (mCells.isEmpty()) return;
         final boolean alreadyLaidOut = animation.getId() == mAnimationId;
@@ -1434,6 +1898,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         startAnimation(animation, size, 0);
     }
 
+    /**
+     * Computes forward and backward page jump distances from the cell closest to the snap target.
+     *
+     * @param size padded viewport size in pixels
+     */
     protected void setViewPageDistances(final int size) {
         final boolean isViewPager = mLayoutManagerAttributes.isViewPager();
         if (!isViewPager) return;
@@ -1459,10 +1928,24 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewPageDistanceBack = anchorSnappedStart - backCellStart;
     }
 
+    /**
+     * Computes the unbounded snap translation for {@code cell}.
+     *
+     * @param size padded viewport size in pixels
+     * @param cell target cell
+     * @return signed translation in pixels
+     */
     protected int getSnapDisplacement(final int size, final Cell cell) {
         return mSnapPositionInterface.getUnboundedSnapToPixelDistance(this, size, cell);
     }
 
+    /**
+     * Returns the leading coordinate of the drawn cell at {@code cellIndex}, extrapolating when
+     * {@code cellIndex} falls outside the currently drawn window.
+     *
+     * @param cellIndex cell index relative to {@link #mCells}
+     * @return leading coordinate in pixels
+     */
     public int getCellStartAtIndex(final long cellIndex) {
         final int lastCellIndex = mCells.size() - 1;
 
@@ -1475,6 +1958,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCellStart(mCells.get((int) cellIndex));
     }
 
+    /**
+     * Extrapolates a cell start coordinate before the leading drawn cell.
+     *
+     * @param cellIndex negative cell index relative to {@link #mCells}
+     * @return extrapolated leading coordinate in pixels
+     */
     protected int getCellStartExtrapolatedBeforeFirst(final long cellIndex) {
         final int cellSpacing = getCellSpacing();
         final Cell firstCell = mCells.get(0);
@@ -1484,6 +1973,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getDrawableCellStart(cellStart);
     }
 
+    /**
+     * Extrapolates a cell start coordinate beyond the trailing drawn cell.
+     *
+     * @param cellIndex cell index past the end of {@link #mCells}
+     * @return extrapolated leading coordinate in pixels
+     */
     protected int getCellStartExtrapolatedAfterLast(final long cellIndex) {
         final int cellSpacing = getCellSpacing();
         final int lastCellIndex = mCells.size() - 1;
@@ -1687,6 +2182,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         && !mLayoutManagerAttributes.isSnapPositionOnScreen());
     }
 
+    /**
+     * Resolves the active {@link SnapPosition} after accounting for circularity and reversed order.
+     *
+     * @return effective snap position
+     */
     protected final SnapPosition getEffectiveSnapPosition() {
         if (isCircular() && !(mAlignCircularItems && isSnapToPosition()))
             return SnapPosition.onScreen;
@@ -1698,6 +2198,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return requested;
     }
 
+    /**
+     * Returns the combined scroll-axis extent of all currently drawn cells, including spacing.
+     *
+     * @return total drawn cell size in pixels
+     */
     public int getCellSizeTotal() {
         int viewSizeTotal = 0;
         for (final Cell cell : mCells) viewSizeTotal += getCellSize(cell);
@@ -1794,10 +2299,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return nearestCell;
     }
 
+    /**
+     * Returns the orientation helper mapping logical scroll coordinates to physical view bounds.
+     *
+     * @return scroll direction manager
+     */
     protected final ScrollDirectionManager getScrollDirectionManager() {
         return mScrollDirectionManager;
     }
 
+    /**
+     * Returns the signed pixel displacement applied during the most recent layout frame.
+     *
+     * @return frame displacement in pixels
+     */
     protected final int getFrameDisplacement() {
         return mFrameDisplacement;
     }
@@ -1833,28 +2348,68 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCellEnd(first) < limit;
     }
 
+    /**
+     * Returns the number of breadth units spanned by the cell at {@code cell}.
+     *
+     * @param cell cell ordinal
+     * @return breadth unit count
+     */
     protected int getCellBreadthUnits(final int cell) {
         return getCollectionBreadth();
     }
 
+    /**
+     * Draws section background or overlay decorations onto {@code canvas}.
+     *
+     * @param canvas target host canvas
+     * @param overlay {@code true} for overlay pass, {@code false} for background pass
+     */
     protected void drawSectionDecorations(final Canvas canvas, final boolean overlay) {}
 
+    /**
+     * Returns the currently pinned section heading view, if any.
+     *
+     * @return pinned heading view, or {@code null}
+     */
     protected View getPinnedHeading() {
         return null;
     }
 
+    /**
+     * Returns whether the item at {@code position} represents a section heading for accessibility.
+     *
+     * @param position adapter item position
+     * @return {@code true} when {@code position} is a heading
+     */
     protected boolean isCollectionHeading(final int position) {
         return false;
     }
 
+    /**
+     * Returns the total column or row lane count reported in accessibility collection info.
+     *
+     * @return collection breadth in lanes
+     */
     protected int getCollectionBreadth() {
         return 1;
     }
 
+    /**
+     * Returns the accessibility line index (row or column) for {@code cell}.
+     *
+     * @param cell cell ordinal
+     * @return line index along the scroll axis
+     */
     protected long getCollectionLine(final int cell) {
         return cell;
     }
 
+    /**
+     * Writes the accessibility grid bounds of {@code position} within its cell into {@code bounds}.
+     *
+     * @param position adapter item position
+     * @param bounds rectangle populated with cell-local lane and line span
+     */
     protected void getItemBoundsInCell(final int position, final Rect bounds) {
         final int cell = getCellPosition(position);
         final int lane = position - getFirstAdapterPositionInCell(cell);
@@ -1869,10 +2424,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mOffset = getStartSizePadding();
     }
 
+    /**
+     * Returns the number of cells currently laid out in {@link #mCells}.
+     *
+     * @return drawn cell count
+     */
     protected final int getDrawnCellCount() {
         return mCells.size();
     }
 
+    /**
+     * Returns the first adapter position currently intersecting the padded viewport.
+     *
+     * @return first visible adapter position, or {@link #INVALID_POSITION}
+     */
     protected final int getFirstVisibleAdapterPosition() {
         final View heading = getPinnedHeading();
         if (heading != null && heading.getParent() == mViewGroup) return getPosition(heading);
@@ -1888,6 +2453,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return INVALID_POSITION;
     }
 
+    /**
+     * Returns the last adapter position currently intersecting the padded viewport.
+     *
+     * @return last visible adapter position, or {@link #INVALID_POSITION}
+     */
     protected final int getLastVisibleAdapterPosition() {
         final int lastCellIndex = mCells.size() - 1;
         for (int cellIndex = lastCellIndex; cellIndex >= 0; cellIndex--) {
@@ -1912,26 +2482,57 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return endsAfterTheStartEdge && startsBeforeTheEndEdge;
     }
 
+    /**
+     * Returns the number of child views inside the drawn cell at {@code cellIndex}.
+     *
+     * @param cellIndex index into {@link #mCells}
+     * @return child view count
+     */
     protected final int getDrawnCellViewCount(final int cellIndex) {
         final Cell cell = mCells.get(cellIndex);
         return getCellViewCount(cell);
     }
 
+    /**
+     * Returns a child view inside the drawn cell at {@code cellIndex}.
+     *
+     * @param cellIndex index into {@link #mCells}
+     * @param viewIndex child index within the cell
+     * @return child view
+     */
     protected final View getDrawnCellView(final int cellIndex, final int viewIndex) {
         final Cell cell = mCells.get(cellIndex);
         return getCellView(cell, viewIndex);
     }
 
+    /**
+     * Returns the leading coordinate of the drawn cell at {@code cellIndex}.
+     *
+     * @param cellIndex index into {@link #mCells}
+     * @return leading coordinate in pixels
+     */
     protected final int getDrawnCellStart(final int cellIndex) {
         final Cell cell = mCells.get(cellIndex);
         return getCellStart(cell);
     }
 
+    /**
+     * Returns the trailing coordinate of the drawn cell at {@code cellIndex}.
+     *
+     * @param cellIndex index into {@link #mCells}
+     * @return trailing coordinate in pixels
+     */
     protected final int getDrawnCellEnd(final int cellIndex) {
         final Cell cell = mCells.get(cellIndex);
         return getCellEnd(cell);
     }
 
+    /**
+     * Returns the midpoint coordinate of {@code cell} along the scroll axis.
+     *
+     * @param cell laid-out cell
+     * @return center coordinate in pixels
+     */
     public int getCellCenter(final Cell cell) {
         return (getCellStart(cell) + getCellEnd(cell)) / 2;
     }
@@ -1944,6 +2545,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mSnapPositionInterface.getSnapToPixelDistance(this, mCells, size, cell);
     }
 
+    /**
+     * Computes the signed translation required to snap the cell containing {@code view}.
+     *
+     * @param size padded viewport size in pixels
+     * @param view drawn child view
+     * @return signed snap translation in pixels, or {@code 0} if {@code view} is not drawn
+     */
     public int getSnapToPixelDistanceForView(final int size, final View view) {
         final Cell cell = getCellContainingView(view);
         if (cell == null) return 0;
@@ -1961,10 +2569,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return null;
     }
 
+    /**
+     * Returns the current item count of the installed adapter.
+     *
+     * @return adapter item count
+     */
     public int getAdapterCount() {
         return mAdapterViewManager.getAdapterCount();
     }
 
+    /**
+     * Selects the anchor cell whose leading edge should remain fixed when earlier rows resize.
+     *
+     * @param viewportEnd exclusive trailing viewport coordinate in pixels
+     * @return anchor cell, or {@code null} to keep the window start unchanged
+     */
     protected Cell readingRow(final int viewportEnd) {
         return null;
     }
@@ -2017,6 +2636,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         fillViewport(viewportEnd, breadth);
     }
 
+    /**
+     * Translates all child views in {@code cell} by {@code displacement} pixels along the scroll
+     * axis.
+     *
+     * @param cell cell to translate
+     * @param displacement signed logical displacement in pixels
+     */
     protected void offsetCell(final Cell cell, final int displacement) {
         final int count = getCellViewCount(cell);
         for (int index = 0; index < count; index++) {
@@ -2057,10 +2683,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return true;
     }
 
+    /**
+     * Returns whether the pixel index remains valid after querying cell start coordinates.
+     *
+     * @return {@code true} when indexed measurements are still consistent
+     */
     protected boolean measuredIndexIsValid() {
         return true;
     }
 
+    /**
+     * Binary-searches the prepared pixel index for the first cell whose end reaches {@code
+     * minimumNextStart}.
+     *
+     * @param minimumNextStart target cumulative pixel coordinate
+     * @param count total number of indexed cells
+     * @return matching cell ordinal
+     */
     protected int findIndexedCell(final long minimumNextStart, final int count) {
         int low = 0;
         int high = count - 1;
@@ -2107,19 +2746,39 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    /**
+     * Retains any focused descendants owned by {@code leaving} before the cell is removed.
+     *
+     * @param leaving cell exiting the visible window
+     */
     protected void keepFocusedChildren(final Cell leaving) {}
 
+    /**
+     * Returns whether this layout currently holds pinned off-window child views.
+     *
+     * @return {@code true} when pinned children exist
+     */
     protected boolean hasPinnedChildren() {
         return false;
     }
 
+    /** Detaches and recycles any pinned off-window child views. */
     protected void releasePinnedChildren() {}
 
+    /**
+     * Re-evaluates pinned children during a row-regrouping update.
+     *
+     * @param retained currently focused or preserved view, or {@code null}
+     */
     protected void regroupPinnedChildren(final View retained) {
         releasePinnedChildren();
     }
 
-    /** Transfers a retained row to the same update scrap as the viewport rows. */
+    /**
+     * Transfers a retained row to the same update scrap as the viewport rows.
+     *
+     * @return pinned child view transferred to update scrap, or {@code null}
+     */
     protected View takePinnedChildForUpdate() {
         return null;
     }
@@ -2199,10 +2858,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return !mViewGroup.isLayoutRequested();
     }
 
+    /**
+     * Returns the default physical scroll direction used for initial media forecasting.
+     *
+     * @return signed direction ({@code 1} or {@code -1})
+     */
     protected int initialMediaDirection() {
         return axisDelta(1);
     }
 
+    /**
+     * Selects the next upcoming adapter position for media forecasting.
+     *
+     * @param displacement signed scroll direction
+     * @param end exclusive trailing viewport coordinate in pixels
+     * @param previous previously forecast position, or {@link #INVALID_POSITION}
+     * @return next forecast adapter position, or {@link #INVALID_POSITION}
+     */
     protected int upcomingPosition(final int displacement, final int end, final int previous) {
         if (usesViewportTiles()) {
             return previous == INVALID_POSITION
@@ -2220,6 +2892,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 : getFirstAdapterPositionInCell(next);
     }
 
+    /**
+     * Returns the known target width or height in pixels for a forecast media position.
+     *
+     * @param position adapter item position
+     * @param width {@code true} for width, {@code false} for height
+     * @return known pixel dimension, or {@link MediaTarget#UNKNOWN_SIZE}
+     */
     protected int mediaDimension(final int position, final boolean width) {
         return MediaTarget.UNKNOWN_SIZE;
     }
@@ -2232,11 +2911,30 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return findAdjacentPosition(displacement, viewportEnd, eviction);
     }
 
+    /**
+     * Selects the primary adjacent adapter position to prefetch along {@code displacement}.
+     *
+     * @param displacement signed scroll displacement
+     * @param viewportEnd exclusive trailing viewport coordinate in pixels
+     * @param eviction adapter position currently scheduled for cache eviction, or {@link
+     *     #INVALID_POSITION}
+     * @return candidate adapter position, or {@link #INVALID_POSITION}
+     */
     protected int findAdjacentPosition(
             final int displacement, final int viewportEnd, final int eviction) {
         return adjacentCellPosition(displacement);
     }
 
+    /**
+     * Selects a second adjacent adapter position to prefetch when prefetch count is two.
+     *
+     * @param displacement signed scroll displacement
+     * @param viewportEnd exclusive trailing viewport coordinate in pixels
+     * @param eviction adapter position currently scheduled for cache eviction, or {@link
+     *     #INVALID_POSITION}
+     * @param first first prefetch candidate position
+     * @return second candidate adapter position, or {@link #INVALID_POSITION}
+     */
     protected int findSecondAdjacentPosition(
             final int displacement, final int viewportEnd, final int eviction, final int first) {
         return INVALID_POSITION;
@@ -2360,6 +3058,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mDrawnSelection = selection;
     }
 
+    /**
+     * Returns the last adapter position placed inside the cell at {@code cellPosition}.
+     *
+     * @param cellPosition cell ordinal
+     * @return last adapter position in the cell
+     */
     protected abstract int getLastAdapterPositionInCell(final int cellPosition);
 
     private int incrementCellPosition(int endCellPosition) {
@@ -2402,17 +3106,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return position;
     }
 
+    /**
+     * Returns whether {@code position} is currently selected in an active collection.
+     *
+     * @param position adapter item position
+     * @return {@code true} when selected
+     */
     protected boolean isViewSelected(final int position) {
         final boolean isSelected =
                 !isPassive() && position == mSelectedPositionManager.getSelectedPosition();
         return isSelected;
     }
 
+    /**
+     * Returns the adapter position bound to {@code view}, or {@link #INVALID_POSITION}.
+     *
+     * @param view attached child view
+     * @return bound adapter position, or {@link #INVALID_POSITION}
+     */
     public int getPosition(final View view) {
         if (mPositions.containsKey(view)) return mPositions.get(view);
         return INVALID_POSITION;
     }
 
+    /**
+     * Computes the signed pager jump distance for the requested fling direction.
+     *
+     * @param move pager fling direction
+     * @return signed translation in pixels
+     */
     public int getViewPagerScrollDistance(final Move move) {
         if (mCells.isEmpty()) return 0;
         switch (move) {
@@ -2435,6 +3157,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return isSnapToPosition() && hasConfiguredReadingLine() && !mCells.isEmpty();
     }
 
+    /**
+     * Computes the signed snap correction added to a projected fling displacement.
+     *
+     * @param viewGroup host collection view
+     * @param displacement proposed fling displacement in logical axis pixels
+     * @return signed snap adjustment in pixels
+     */
     public int getFlingSnapAdjustment(final ViewGroup viewGroup, final int displacement) {
         if (!hasFlingSnapPosition()) return 0;
         return projectedSnap(viewGroup, displacement, false);
@@ -2514,18 +3243,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCellCount() - 1 - lastCellPosition;
     }
 
+    /**
+     * Returns whether the adapter is non-empty and at least one cell is currently drawn.
+     *
+     * @return {@code true} when scrolling can target a drawn item
+     */
     public boolean hasAScrollTarget() {
         final boolean adapterHasCells = getAdapterCount() > 0;
         final boolean cellsAreDrawn = !mCells.isEmpty();
         return adapterHasCells && cellsAreDrawn;
     }
 
+    /**
+     * Clamps {@code position} into {@code [0, getAdapterCount() - 1]}.
+     *
+     * @param position requested adapter position
+     * @return clamped adapter position
+     */
     public int clampToAdapter(final int position) {
         final int lastPosition = getAdapterCount() - 1;
         final int atMostTheLast = Math.min(position, lastPosition);
         return Math.max(atMostTheLast, 0);
     }
 
+    /**
+     * Returns whether the cell containing {@code position} is currently in {@link #mCells}.
+     *
+     * @param position adapter item position
+     * @return {@code true} if drawn
+     */
     public boolean isPositionDrawn(final int position) {
         if (mCells.isEmpty()) return false;
         final int cellPosition = getCellPosition(position);
@@ -2539,6 +3285,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return !isBeforeTheFirstCell && !isAfterTheLastCell;
     }
 
+    /**
+     * Computes the signed scroll distance to reach {@code position}.
+     *
+     * @param viewGroup host collection view
+     * @param position target adapter position
+     * @return signed scroll distance in pixels
+     */
     public int getScrollToPositionDistance(final ViewGroup viewGroup, final int position) {
         final int size = getSizeInsidePadding(viewGroup);
         final int cellPosition = getCellPosition(position);
@@ -2551,6 +3304,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getScrollDistanceToAnUndrawnCell(size, way);
     }
 
+    /**
+     * Computes the maximum single-frame step toward {@code position} during a multi-frame seek.
+     *
+     * @param viewGroup host collection view
+     * @param position target adapter position
+     * @return signed step limit in pixels
+     */
     public int getSeekStepLimit(final ViewGroup viewGroup, final int position) {
         final int size = getSizeInsidePadding(viewGroup);
         final int cellPosition = getCellPosition(position);
@@ -2563,6 +3323,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getSeekStepLimitToAnUndrawnCell(viewGroup, size, way);
     }
 
+    /**
+     * Computes the initial seek distance including runway overshoot toward {@code position}.
+     *
+     * @param viewGroup host collection view
+     * @param position target adapter position
+     * @return signed seek distance in pixels
+     */
     public int getSeekDistance(final ViewGroup viewGroup, final int position) {
         final int distance = getScrollToPositionDistance(viewGroup, position);
         final int direction = Integer.signum(distance);
@@ -2571,6 +3338,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return distance + overshoot;
     }
 
+    /**
+     * Returns the viewport-sized seek runway used to sustain smooth multi-frame seeks.
+     *
+     * @param viewGroup host collection view
+     * @return runway extent in pixels
+     */
     public int getSeekRunway(final ViewGroup viewGroup) {
         return getSizeInsidePadding(viewGroup);
     }
@@ -2690,6 +3463,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return Math.floorMod(cellsAhead, cellCount);
     }
 
+    /**
+     * Computes the signed translation to snap the closest cell to the configured reading line.
+     *
+     * @param viewGroup host collection view
+     * @return signed snap translation in pixels
+     */
     public int snapTo(final ViewGroup viewGroup) {
         if (mPendingReveal != null || mHoldingReveal) return 0;
         final boolean isSnapToPosition = isSnapToPosition();
@@ -2753,6 +3532,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return distanceFromTheSnapPosition == 0;
     }
 
+    /** Delivers any pending selection callback once motion settles at rest. */
     public void reportTheSelectionAtRest() {
         mSelectedPositionManager.onViewsDrawn(mPositions);
     }
@@ -2827,7 +3607,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return start;
     }
 
-    /** Lists and regular grids repeat the same geometry at every cell position. */
+    /**
+     * Lists and regular grids repeat the same geometry at every cell position.
+     *
+     * @return {@code true} when surviving drawn cells can shift to new cell ordinals in place
+     */
     protected boolean canShiftDrawnCells() {
         return false;
     }
@@ -3155,12 +3939,24 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return offset;
     }
 
+    /**
+     * Builds the width {@link android.view.View.MeasureSpec} for the child at {@code position}.
+     *
+     * @param position adapter item position
+     * @return child width measure specification
+     */
     public int getChildWidthMeasureSpec(final int position) {
         final int size = getChildWidthMeasureSpecSize(position);
         final int mode = getChildWidthMeasureSpecMode();
         return View.MeasureSpec.makeMeasureSpec(size, mode);
     }
 
+    /**
+     * Builds the height {@link android.view.View.MeasureSpec} for the child at {@code position}.
+     *
+     * @param position adapter item position
+     * @return child height measure specification
+     */
     public int getChildHeightMeasureSpec(final int position) {
         final int size = getChildHeightMeasureSpecSize(position);
         final int mode = getChildHeightMeasureSpecMode();
@@ -3295,6 +4091,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return 0;
     }
 
+    /**
+     * Selects {@code requestedPosition} and jumps the viewport when snap mode is active.
+     *
+     * @param requestedPosition requested adapter position
+     * @param adapterViewHandler host callback for recycling outgoing views during a jump
+     */
     public void setSelected(
             final int requestedPosition, final AdapterViewHandler adapterViewHandler) {
         final int adapterCount = getAdapterCount();
@@ -3338,6 +4140,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return clampToAdapter(requestedPosition);
     }
 
+    /**
+     * Selects the adapter position currently bound to {@code view}.
+     *
+     * @param view drawn child view
+     * @return {@code true} if the selected position changed
+     */
     public boolean setSelected(final View view) {
         cancelReveal();
         final int position = getPosition(view);
@@ -3384,6 +4192,14 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    /**
+     * Computes the leading coordinate for an incoming cell replacing {@code outgoingCell} during a
+     * selection jump.
+     *
+     * @param position target adapter position
+     * @param outgoingCell previously snapped cell
+     * @return incoming cell leading coordinate in pixels
+     */
     protected int getJumpCellOffset(final int position, final Cell outgoingCell) {
         if (hasVariableCellMembership()) return getRegroupedJumpOffset(position, outgoingCell);
         final View outgoing = getView(outgoingCell);
@@ -3427,6 +4243,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPositions.clear();
     }
 
+    /**
+     * Converts a signed displacement into a {@link Move} direction.
+     *
+     * @param displacement signed logical displacement in pixels
+     * @return {@link Move#forward}, {@link Move#back}, or {@link Move#none}
+     */
     protected Move getMove(final int displacement) {
         if (displacement < 0) {
             return Move.back;
@@ -3439,32 +4261,66 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return Move.none;
     }
 
+    /**
+     * Registers the listener notified when layout halts an active scroll animation.
+     *
+     * @param animationStoppedListener stop callback, or {@code null}
+     */
     public void setAnimationStoppedListener(
             final AnimationStoppedListener animationStoppedListener) {
         mAnimationStoppedListener = animationStoppedListener;
     }
 
+    /** Notifies the registered listener that scroll animation has stopped. */
     protected void onAnimationStopped() {
         if (mAnimationStoppedListener != null) mAnimationStoppedListener.onAnimationStopped();
     }
 
+    /**
+     * Returns whether snapping or a custom reading line is active.
+     *
+     * @return {@code true} when cells snap to an alignment line
+     */
     public boolean isSnapToPosition() {
         return mAlignment != null || mLayoutManagerAttributes.isSnapToPosition();
     }
 
+    /**
+     * Returns the measured extent of {@code viewGroup} along the scroll axis.
+     *
+     * @param viewGroup host collection view
+     * @return measured size in pixels
+     */
     public int getViewGroupSize(final ViewGroup viewGroup) {
         return mScrollDirectionManager.getViewGroupSize(viewGroup);
     }
 
+    /**
+     * Returns the measured extent of {@code viewGroup} along the scroll axis excluding padding.
+     *
+     * @param viewGroup host collection view
+     * @return padded viewport size in pixels
+     */
     public int getSizeInsidePadding(final ViewGroup viewGroup) {
         final int size = mScrollDirectionManager.getViewGroupSize(viewGroup);
         return size - getStartSizePadding() - getEndSizePadding();
     }
 
+    /**
+     * Returns whether this layout manager scrolls vertically.
+     *
+     * @return {@code true} for vertical scrolling, {@code false} for horizontal
+     */
     public boolean isVerticalScroll() {
         return mScrollDirectionManager.isVerticalScroll();
     }
 
+    /**
+     * Saves the current viewport anchor, selection, and focus state into a {@link Parcelable}.
+     *
+     * @param parcelable superclass saved state
+     * @return saved layout manager state
+     */
     public Parcelable onSaveInstanceState(final Parcelable parcelable) {
         if (isPassive()) return new LayoutManagerState<>(parcelable, 0, 0);
         if (mPendingRestore != null) return mPendingRestore.withSuperState(parcelable);
@@ -3599,6 +4455,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mShelfFocus.apply(update, mAdapterViewManager, positional);
     }
 
+    /**
+     * Restores previously saved viewport anchor, selection, and focus state.
+     *
+     * @param parcelable saved state previously returned by {@link #onSaveInstanceState}
+     */
     public void onRestoreInstanceState(final Parcelable parcelable) {
         if (isPassive() || !(parcelable instanceof LayoutManagerState)) return;
         final LayoutManagerState<?> state = (LayoutManagerState<?>) parcelable;
@@ -3651,6 +4512,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     /**
      * Handles a click on the bound row at the given adapter position and item ID. The default
      * implementation briefly presses the row before the host delivers its item-click listener.
+     *
+     * @param view clicked child view
+     * @param position adapter position of {@code view}
+     * @param id adapter item ID of {@code view}
      */
     public void onItemClick(final View view, final int position, final long id) {
         if (mPressedView != null) {
@@ -3670,6 +4535,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 ViewConfiguration.getPressedStateDuration());
     }
 
+    /**
+     * Computes the scrollbar thumb extent representing the currently visible portion.
+     *
+     * @return scrollbar extent in scroll units
+     */
     public float getScrollBarExtent() {
         if (mAdapterViewManager.getAdapterCount() == 0 || mCells.isEmpty()) {
             return 0;
@@ -3686,6 +4556,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return MAX * ratio;
     }
 
+    /**
+     * Computes the total scrollbar range across all cells in the collection.
+     *
+     * @return scrollbar range in scroll units
+     */
     public float getScrollBarRange() {
         if (mAdapterViewManager.getAdapterCount() == 0 || mCells.isEmpty()) {
             return 0;
@@ -3698,6 +4573,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return Math.min(averageVisibleCellSize, maxAverageCellSize) * totalCellCount;
     }
 
+    /**
+     * Computes the current scrollbar thumb offset along the scroll range.
+     *
+     * @return scrollbar offset in scroll units
+     */
     public float getScrollBarOffset() {
         if (mAdapterViewManager.getAdapterCount() == 0 || mCells.isEmpty()) {
             return 0;
@@ -3723,6 +4603,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 : logical;
     }
 
+    /**
+     * Returns the currently attached child view bound to {@code position}, if any.
+     *
+     * @param position adapter item position
+     * @return bound child view, or {@code null} when not drawn
+     */
     public View getViewForPosition(final int position) {
         if (!mPositions.containsValue(position)) {
             return null;

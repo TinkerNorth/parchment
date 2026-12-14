@@ -44,6 +44,8 @@ abstract class ParallaxStage extends FrameLayout {
 
     /**
      * Replaces the presentation and scene mapping together, including when the collection is idle.
+     *
+     * @param options immutable parallax options
      */
     public void setOptions(final ParallaxOptions options) {
         if (mOptions == Objects.requireNonNull(options, "options")) return;
@@ -52,7 +54,11 @@ abstract class ParallaxStage extends FrameLayout {
         dataChanged();
     }
 
-    /** Returns the current immutable configuration. */
+    /**
+     * Returns the current immutable configuration.
+     *
+     * @return active parallax options
+     */
     public ParallaxOptions getOptions() {
         return mOptions;
     }
@@ -60,6 +66,8 @@ abstract class ParallaxStage extends FrameLayout {
     /**
      * Disabling motion holds each scene still and cuts at handoff. System motion settings also
      * apply.
+     *
+     * @param enabled {@code true} to enable continuous parallax motion, {@code false} to hold still
      */
     public void setMotionEnabled(final boolean enabled) {
         if (mMotionEnabled == enabled) return;

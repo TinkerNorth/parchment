@@ -19,21 +19,38 @@ public final class TileExposure {
         mFraction = fraction;
     }
 
+    /**
+     * Returns the adapter position of the exposed item.
+     *
+     * @return adapter item position
+     */
     public int getPosition() {
         return mPosition;
     }
 
-    /** Stable item ID, or null for a positional adapter. Every signed long is a valid identity. */
+    /**
+     * Stable item ID, or null for a positional adapter. Every signed long is a valid identity.
+     *
+     * @return stable item ID, or {@code null} when the adapter has no stable IDs
+     */
     public Long getStableId() {
         return mStableId;
     }
 
-    /** Returns a fresh copy. An item which has left the collection has empty bounds. */
+    /**
+     * Returns a fresh copy. An item which has left the collection has empty bounds.
+     *
+     * @return clipped visible bounds in host pixels
+     */
     public Rect getVisibleBounds() {
         return new Rect(mBounds);
     }
 
-    /** Area visible after clipping, divided by the full tile area. */
+    /**
+     * Area visible after clipping, divided by the full tile area.
+     *
+     * @return visible area fraction in {@code [0, 1]}
+     */
     public double getVisibleFraction() {
         return mFraction;
     }

@@ -9,6 +9,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.widget.Scroller;
 
+/** Drives snap, seek, landing, and fling interpolation curves along one scroll axis. */
 public class ScrollAnimator {
     private static final float SNAP_MILLISECONDS_PER_INCH = 100f;
     private static final float SCROLL_TO_POSITION_MILLISECONDS_PER_INCH = 25f;
@@ -30,6 +31,12 @@ public class ScrollAnimator {
     // snap never have to agree on one curve.
     private Scroller mActiveScroller;
 
+    /**
+     * Creates a scroll animator scaled to the display density of {@code context}.
+     *
+     * @param context view context supplying display metrics
+     * @param isVertical {@code true} for vertical scrolling, {@code false} for horizontal
+     */
     public ScrollAnimator(final Context context, final boolean isVertical) {
         mIsVertical = isVertical;
         mDeceleratingScroller = new Scroller(context, new DecelerateInterpolator());
@@ -41,6 +48,11 @@ public class ScrollAnimator {
                 SCROLL_TO_POSITION_MILLISECONDS_PER_INCH / displayMetrics.densityDpi;
     }
 
+    /**
+     * Starts a capped decelerating snap animation across {@code scrollDistance} pixels.
+     *
+     * @param scrollDistance signed distance in pixels
+     */
     public void snapTo(final int scrollDistance) {
         final int duration =
                 Math.min(getSnapDuration(scrollDistance), MAX_SNAP_DURATION_MILLISECONDS);
@@ -58,12 +70,22 @@ public class ScrollAnimator {
         }
     }
 
+    /**
+     * Starts a linear seek animation across {@code scrollDistance} pixels.
+     *
+     * @param scrollDistance signed distance in pixels
+     */
     public void seekBy(final int scrollDistance) {
         final int duration = getSeekDuration(scrollDistance);
         mActiveScroller = mLinearScroller;
         startScroll(scrollDistance, duration);
     }
 
+    /**
+     * Starts a decelerating landing animation matched to the linear seek velocity.
+     *
+     * @param scrollDistance signed landing distance in pixels
+     */
     public void landBy(final int scrollDistance) {
         final int duration = getLandingDuration(scrollDistance);
         mActiveScroller = mDeceleratingScroller;
@@ -95,32 +117,67 @@ public class ScrollAnimator {
         return distance * mScrollToPositionMillisecondsPerPixel;
     }
 
+    /**
+     * Returns the duration of the active scroll animation in milliseconds.
+     *
+     * @return animation duration in milliseconds
+     */
     public int getDuration() {
         return mActiveScroller.getDuration();
     }
 
+    /**
+     * Returns whether the active scroller has completed its animation.
+     *
+     * @return {@code true} when finished
+     */
     public boolean isFinished() {
         return mActiveScroller.isFinished();
     }
 
+    /**
+     * Forces the active scroller into the finished or unfinished state.
+     *
+     * @param finished {@code true} to terminate the active animation immediately
+     */
     public void forceFinished(final boolean finished) {
         mActiveScroller.forceFinished(finished);
     }
 
+    /**
+     * Advances the active scroller to the current frame timestamp.
+     *
+     * @return {@code true} if the animation is still running
+     */
     public boolean computeScrollOffset() {
         return mActiveScroller.computeScrollOffset();
     }
 
+    /**
+     * Returns the current interpolated offset along the active scroll axis.
+     *
+     * @return current offset in pixels
+     */
     public int getCurrrentOffset() {
         if (mIsVertical) return mActiveScroller.getCurrY();
         else return mActiveScroller.getCurrX();
     }
 
+    /**
+     * Returns the target final offset along the active scroll axis.
+     *
+     * @return final offset in pixels
+     */
     public int getFinalOffset() {
         if (mIsVertical) return mActiveScroller.getFinalY();
         else return mActiveScroller.getFinalX();
     }
 
+    /**
+     * Returns the unsigned pixel distance remaining until the final offset.
+     *
+     * @return nonnegative remaining distance in pixels
+     */
     public int getRemainingDistance() {
         final int finalOffset = getFinalOffset();
         final int currentOffset = getCurrrentOffset();
@@ -128,6 +185,11 @@ public class ScrollAnimator {
         return Math.abs(remaining);
     }
 
+    /**
+     * Adjusts the final target offset of the active scroller.
+     *
+     * @param finalOffset new final offset in pixels
+     */
     public void setFinalOffset(final int finalOffset) {
         if (mIsVertical) mActiveScroller.setFinalY(finalOffset);
         else mActiveScroller.setFinalX(finalOffset);
@@ -143,6 +205,12 @@ public class ScrollAnimator {
         return Math.round(mActiveScroller.getCurrVelocity());
     }
 
+    /**
+     * Starts an unbounded decelerating fling along the active scroll axis.
+     *
+     * @param velocityX horizontal velocity in pixels per second
+     * @param velocityY vertical velocity in pixels per second
+     */
     public void flingBy(final float velocityX, final float velocityY) {
         mActiveScroller = mDeceleratingScroller;
         if (mIsVertical)

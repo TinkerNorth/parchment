@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
+/** Defines one repeating tile group template and resolves its pixel geometry. */
 public class GridPatternGroupDefinition {
 
     private enum Edge {
@@ -32,6 +33,12 @@ public class GridPatternGroupDefinition {
     private final List<GridPatternItemDefinition> mGridPatternItemDefinitions =
             new ArrayList<GridPatternItemDefinition>();
 
+    /**
+     * Creates a group definition from the supplied tile placements.
+     *
+     * @param isVerticalScroll {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param gridPatternItemDefinitions ordered list of tile definitions, or {@code null}
+     */
     public GridPatternGroupDefinition(
             final boolean isVerticalScroll,
             final List<GridPatternItemDefinition> gridPatternItemDefinitions) {
@@ -77,6 +84,12 @@ public class GridPatternGroupDefinition {
         else mHeight = lanes;
     }
 
+    /**
+     * Copies tile definitions into an immutable private snapshot for the given scroll axis.
+     *
+     * @param gridPatternGroupDefinition source group definition to copy, or {@code null}
+     * @param isVerticalScroll {@code true} for vertical scrolling, {@code false} for horizontal
+     */
     protected GridPatternGroupDefinition(
             final GridPatternGroupDefinition gridPatternGroupDefinition,
             final boolean isVerticalScroll) {
@@ -119,10 +132,22 @@ public class GridPatternGroupDefinition {
     private int mFirstStart;
     private int mLastEnd;
 
+    /**
+     * Returns the index of the leading tile among the first {@code gridPosition} items.
+     *
+     * @param gridPosition exclusive upper tile count
+     * @return leading tile index, or {@code -1} when none exists
+     */
     public int getFirstGridGroupPosition(final int gridPosition) {
         return firstPositionBelow(mFirstGridGroupPositions, gridPosition);
     }
 
+    /**
+     * Returns the index of the trailing tile among the first {@code gridPosition} items.
+     *
+     * @param gridPosition exclusive upper tile count
+     * @return trailing tile index, or {@code -1} when none exists
+     */
     public int getLastGridGroupPosition(final int gridPosition) {
         return firstPositionBelow(mLastGridGroupPositions, gridPosition);
     }
@@ -135,16 +160,31 @@ public class GridPatternGroupDefinition {
         return NO_POSITION;
     }
 
+    /**
+     * Returns the index of the leading tile across the full group.
+     *
+     * @return leading tile index, or {@code -1} when empty
+     */
     public int getFirstGridGroupPosition() {
         final int count = mGridPatternItemDefinitions.size();
         return firstPositionBelow(mFirstGridGroupPositions, count);
     }
 
+    /**
+     * Returns the index of the trailing tile across the full group.
+     *
+     * @return trailing tile index, or {@code -1} when empty
+     */
     public int getLastGridGroupPosition() {
         final int count = mGridPatternItemDefinitions.size();
         return firstPositionBelow(mLastGridGroupPositions, count);
     }
 
+    /**
+     * Appends a drawable tile definition to this group.
+     *
+     * @param gridPatternItemDefinition tile placement to add; ignored if {@code null} or undrawable
+     */
     public void addGridPatternItemDefinition(
             final GridPatternItemDefinition gridPatternItemDefinition) {
         if (gridPatternItemDefinition == null) return;
@@ -199,6 +239,11 @@ public class GridPatternGroupDefinition {
                 || spansTooManyColumns;
     }
 
+    /**
+     * Returns the number of drawable tile definitions in this group.
+     *
+     * @return tile count
+     */
     public int getNumberOfItems() {
         return mGridPatternItemDefinitions.size();
     }
@@ -207,38 +252,94 @@ public class GridPatternGroupDefinition {
         return mGridPatternItemDefinitions.get(index);
     }
 
+    /**
+     * Returns the backing list of tile definitions for this group.
+     *
+     * @return list of tile definitions
+     */
     public List<GridPatternItemDefinition> getGridPatternItemDefinitions() {
         mPrivateSnapshot = false;
         mGeometry = null;
         return mGridPatternItemDefinitions;
     }
 
+    /**
+     * Returns the total width of this group in grid units.
+     *
+     * @return width in grid units
+     */
     public int getWidth() {
         return mWidth;
     }
 
+    /**
+     * Returns the total height of this group in grid units.
+     *
+     * @return height in grid units
+     */
     public int getHeight() {
         return mHeight;
     }
 
+    /**
+     * Resolves the full pixel height of this group for the given viewport.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @return group height in pixels
+     */
     public int getGroupHeight(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
         if (!mIsVerticalScroll) return availableBreadth(viewGroup);
         return pixelEdge(viewGroup, cellSpacing, ratio, false, mHeight, Edge.END);
     }
 
+    /**
+     * Resolves the full pixel width of this group for the given viewport.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @return group width in pixels
+     */
     public int getGroupWidth(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
         if (mIsVerticalScroll) return availableBreadth(viewGroup);
         return pixelEdge(viewGroup, cellSpacing, ratio, false, mWidth, Edge.END);
     }
 
+    /**
+     * Resolves the height of one grid unit in pixels.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @return single-row height in pixels
+     */
     public int getGridHeight(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
         return pixelEdge(viewGroup, cellSpacing, ratio, !mIsVerticalScroll, ONE_ROW, Edge.END);
     }
 
+    /**
+     * Resolves the width of one grid unit in pixels.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @return single-column width in pixels
+     */
     public int getGridWidth(final ViewGroup viewGroup, final int cellSpacing, final float ratio) {
         return pixelEdge(viewGroup, cellSpacing, ratio, mIsVerticalScroll, ONE_COLUMN, Edge.END);
     }
 
+    /**
+     * Resolves the top offset of a tile in pixels, including cross-axis spacing when horizontal.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @param index tile index in this group
+     * @return top offset in pixels
+     */
     public int getTopOffset(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
         final int top = getItemTop(viewGroup, cellSpacing, ratio, index);
@@ -246,6 +347,15 @@ public class GridPatternGroupDefinition {
         return offsetWithSpacing(top, cellSpacing);
     }
 
+    /**
+     * Resolves the left offset of a tile in pixels, including cross-axis spacing when vertical.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @param index tile index in this group
+     * @return left offset in pixels
+     */
     public int getLeftOffset(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
         final int left = getItemLeft(viewGroup, cellSpacing, ratio, index);
@@ -258,6 +368,15 @@ public class GridPatternGroupDefinition {
         return (int) Math.min(spacedOffset, Integer.MAX_VALUE);
     }
 
+    /**
+     * Resolves the group-local top pixel coordinate of a tile.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @param index tile index in this group
+     * @return top coordinate in pixels
+     */
     protected final int getItemTop(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
         final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
@@ -265,6 +384,15 @@ public class GridPatternGroupDefinition {
         return pixelEdge(viewGroup, cellSpacing, ratio, !mIsVerticalScroll, top, Edge.START);
     }
 
+    /**
+     * Resolves the group-local left pixel coordinate of a tile.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @param index tile index in this group
+     * @return left coordinate in pixels
+     */
     protected final int getItemLeft(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
         final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
@@ -272,6 +400,15 @@ public class GridPatternGroupDefinition {
         return pixelEdge(viewGroup, cellSpacing, ratio, mIsVerticalScroll, left, Edge.START);
     }
 
+    /**
+     * Resolves the pixel width of a tile.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @param index tile index in this group
+     * @return tile width in pixels
+     */
     public int getItemWidth(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
         final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);
@@ -280,6 +417,15 @@ public class GridPatternGroupDefinition {
         return pixelSpan(viewGroup, cellSpacing, ratio, mIsVerticalScroll, left, width);
     }
 
+    /**
+     * Resolves the pixel height of a tile.
+     *
+     * @param viewGroup measured host viewport
+     * @param cellSpacing spacing between tiles in pixels
+     * @param ratio height-to-width unit aspect ratio
+     * @param index tile index in this group
+     * @return tile height in pixels
+     */
     public int getItemHeight(
             final ViewGroup viewGroup, final int cellSpacing, final float ratio, final int index) {
         final GridPatternItemDefinition item = mGridPatternItemDefinitions.get(index);

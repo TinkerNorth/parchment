@@ -13,7 +13,13 @@ import java.util.Arrays;
 /** Shared delivery outside the host's layout and recycling pass. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 public final class ViewportObservers implements Runnable {
+    /** Provider supplying the host's latest committed {@link ViewportState}. */
     public interface Source {
+        /**
+         * Captures the current committed viewport snapshot.
+         *
+         * @return immutable viewport state
+         */
         ViewportState getViewportState();
     }
 
@@ -23,10 +29,22 @@ public final class ViewportObservers implements Runnable {
     private WeakReference<View> mHost = new WeakReference<>(null);
     private boolean mQueued;
 
+    /**
+     * Creates a viewport observer dispatcher backed by {@code source}.
+     *
+     * @param source provider of committed viewport snapshots
+     */
     public ViewportObservers(final Source source) {
         mSource = source;
     }
 
+    /**
+     * Registers a viewport observer and queues an initial notification when attached to {@code
+     * host}.
+     *
+     * @param host current collection host view, or {@code null}
+     * @param observer listener to register
+     */
     public void add(final View host, final OnViewportChangedListener observer) {
         if (observer == null) return;
         for (final Entry entry : mEntries) if (entry.mObserver == observer) return;
@@ -35,6 +53,11 @@ public final class ViewportObservers implements Runnable {
         changed(host);
     }
 
+    /**
+     * Unregisters a previously registered viewport observer.
+     *
+     * @param observer listener to remove
+     */
     public void remove(final OnViewportChangedListener observer) {
         for (int i = 0; i < mEntries.length; i++) {
             final Entry entry = mEntries[i];
@@ -51,6 +74,11 @@ public final class ViewportObservers implements Runnable {
         }
     }
 
+    /**
+     * Schedules asynchronous delivery of the current viewport snapshot on the main looper.
+     *
+     * @param host collection host view whose viewport changed
+     */
     public void changed(final View host) {
         if (mEntries.length == 0 || host == null) return;
         if (mHost.get() != host) {

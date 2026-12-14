@@ -9,6 +9,7 @@ import android.util.AttributeSet;
 import mobi.parchment.R;
 import mobi.parchment.widget.adapterview.Attributes;
 
+/** Parsed XML attributes for {@link GridView}. */
 public class GridAttributes extends Attributes {
 
     private final int mNumberOfViewsPerCell;
@@ -23,6 +24,12 @@ public class GridAttributes extends Attributes {
         private static final int GRAVITY = Gravity.TOP;
     }
 
+    /**
+     * Parses grid attributes from XML.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     */
     public GridAttributes(Context context, AttributeSet attributeSet) {
         super(context, attributeSet);
         if (attributeSet != null) {
@@ -72,22 +79,47 @@ public class GridAttributes extends Attributes {
         mIsBottom = (gravity & Gravity.BOTTOM) != 0x0 && !mIsTop;
     }
 
+    /**
+     * Returns the configured number of views per grid row or column.
+     *
+     * @return positive lane count
+     */
     public int getNumberOfViewsPerCell() {
         return mNumberOfViewsPerCell;
     }
 
+    /**
+     * Returns whether left gravity is enabled.
+     *
+     * @return {@code true} when left-aligned
+     */
     public boolean isLeft() {
         return mIsLeft;
     }
 
+    /**
+     * Returns whether right gravity is enabled.
+     *
+     * @return {@code true} when right-aligned
+     */
     public boolean isRight() {
         return mIsRight;
     }
 
+    /**
+     * Returns whether top gravity is enabled.
+     *
+     * @return {@code true} when top-aligned
+     */
     public boolean isTop() {
         return mIsTop;
     }
 
+    /**
+     * Returns whether bottom gravity is enabled.
+     *
+     * @return {@code true} when bottom-aligned
+     */
     public boolean isBottom() {
         return mIsBottom;
     }

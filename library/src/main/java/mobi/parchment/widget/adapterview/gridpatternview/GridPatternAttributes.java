@@ -9,6 +9,7 @@ import android.util.AttributeSet;
 import mobi.parchment.R;
 import mobi.parchment.widget.adapterview.Attributes;
 
+/** Parsed XML attributes for {@link GridPatternView}. */
 public class GridPatternAttributes extends Attributes {
 
     private final float mRatio;
@@ -17,6 +18,12 @@ public class GridPatternAttributes extends Attributes {
         private static final float RATIO = 1.0f;
     }
 
+    /**
+     * Parses grid-pattern XML attributes.
+     *
+     * @param context view context
+     * @param attributeSet XML attribute set, or {@code null}
+     */
     public GridPatternAttributes(Context context, AttributeSet attributeSet) {
         super(context, attributeSet);
         if (attributeSet != null) {
@@ -37,6 +44,11 @@ public class GridPatternAttributes extends Attributes {
         }
     }
 
+    /**
+     * Returns the tile aspect ratio along the scrolling axis.
+     *
+     * @return positive height-to-width ratio per unit tile
+     */
     public float getRatio() {
         return mRatio;
     }

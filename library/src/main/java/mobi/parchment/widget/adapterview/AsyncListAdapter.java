@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Compares immutable items on the supplied worker executor and publishes the newest list on main.
+ *
+ * @param <T> immutable item model type
  */
 public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements StableIdLookup {
     private static final String DUPLICATE_ID_ERROR =
@@ -29,19 +31,40 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
     private final PendingComparison<T> mPending = new PendingComparison<>();
     private volatile long mGeneration;
 
+    /**
+     * Creates an asynchronous diffing list adapter.
+     *
+     * @param worker background executor running list comparisons and payload creation
+     */
     protected AsyncListAdapter(final Executor worker) {
         mWorker = worker;
     }
 
-    /** The ID must be unique within a snapshot and remain stable for the item's lifetime. */
+    /**
+     * The ID must be unique within a snapshot and remain stable for the item's lifetime.
+     *
+     * @param item list item
+     * @return stable unique ID for {@code item}
+     */
     protected abstract long getStableId(T item);
 
+    /**
+     * Returns whether two versions of the same stable item have identical bound content.
+     *
+     * @param previous previously published item
+     * @param next newly submitted item
+     * @return {@code true} if no rebind is required
+     */
     protected abstract boolean areContentsTheSame(T previous, T next);
 
     /**
      * Returns a partial-bind payload for two versions of the same stable item. The default requests
      * a full bind. Overrides can compare the previously published item with the submitted item on
      * the worker executor.
+     *
+     * @param previous previously published item
+     * @param next newly submitted item
+     * @return change payload for partial rebinding, or {@code null} for a full bind
      */
     protected Object getChangePayload(final T previous, final T next) {
         return null;
@@ -49,6 +72,8 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
 
     /**
      * Takes a shallow snapshot. Item comparisons and payload creation run on the worker executor.
+     *
+     * @param items ordered list of items to diff and publish
      */
     @MainThread
     public final void submitList(final List<? extends T> items) {

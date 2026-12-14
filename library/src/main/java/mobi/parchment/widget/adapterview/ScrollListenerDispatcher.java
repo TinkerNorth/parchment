@@ -6,14 +6,25 @@ package mobi.parchment.widget.adapterview;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 
+/** Dispatches scroll deltas, state transitions, and item snapshots to registered listeners. */
 public final class ScrollListenerDispatcher {
+    /** Zero-pixel scroll delta sentinel. */
     public static final int NO_DISPLACEMENT = 0;
+
     private Registration[] mEntries = {};
     private Registration mPrimary;
     private ScrollState mLastPrimaryState = ScrollState.idle;
     private boolean mDispatching;
     private ArrayDeque<Event> mDeferred;
 
+    /** Creates an empty scroll listener dispatcher. */
+    public ScrollListenerDispatcher() {}
+
+    /**
+     * Replaces the primary scroll listener while preserving additive listeners.
+     *
+     * @param observer primary scroll listener, or {@code null} to clear
+     */
     public void setOnScrollListener(final OnScrollListener observer) {
         if (mPrimary != null && mPrimary.mObserver == observer) return;
         if (mPrimary != null) {
@@ -57,11 +68,25 @@ public final class ScrollListenerDispatcher {
         if (mEntries.length != 0) notify(view, 0, null, null, view.getScrollItemState());
     }
 
+    /**
+     * Returns whether any registered listener has not yet received the given scroll state.
+     *
+     * @param state candidate scroll state
+     * @return {@code true} if at least one listener last saw a different state
+     */
     public boolean hasUndispatchedScrollState(final ScrollState state) {
         for (final Registration entry : mEntries) if (entry.mState != state) return true;
         return false;
     }
 
+    /**
+     * Dispatches a scroll displacement and state transitions to all active listeners.
+     *
+     * @param view collection that produced the motion
+     * @param displacement signed scroll delta in pixels
+     * @param during scroll state active during displacement
+     * @param end scroll state reached at the end of the step
+     */
     public void dispatch(
             final AbstractAdapterView<?, ?> view,
             final int displacement,

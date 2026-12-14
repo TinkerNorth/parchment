@@ -24,6 +24,13 @@ public final class SectionScrubber extends SeekBar {
         private final String mLabel;
         private final int mFirstPosition;
 
+        /**
+         * Creates an immutable chapter descriptor.
+         *
+         * @param key stable chapter key
+         * @param label non-blank human-readable chapter label
+         * @param firstPosition first adapter position of the chapter, or {@code -1} while empty
+         */
         public Section(final long key, final String label, final int firstPosition) {
             if (label == null || label.trim().isEmpty())
                 throw new IllegalArgumentException("A section needs a label");
@@ -33,14 +40,29 @@ public final class SectionScrubber extends SeekBar {
             mFirstPosition = firstPosition;
         }
 
+        /**
+         * Returns the stable chapter key.
+         *
+         * @return stable chapter key
+         */
         public long getKey() {
             return mKey;
         }
 
+        /**
+         * Returns the chapter display label.
+         *
+         * @return non-blank chapter label
+         */
         public String getLabel() {
             return mLabel;
         }
 
+        /**
+         * Returns the first adapter position belonging to this chapter, or {@code -1} when empty.
+         *
+         * @return first adapter position, or {@code -1}
+         */
         public int getFirstPosition() {
             return mFirstPosition;
         }
@@ -48,6 +70,11 @@ public final class SectionScrubber extends SeekBar {
 
     /** Receives the currently available target when the user scrubs or calls scrubToKey. */
     public interface OnSectionScrubListener {
+        /**
+         * Called when the user or caller selects a chapter target.
+         *
+         * @param section target section descriptor
+         */
         void onScrubTo(Section section);
     }
 
@@ -60,14 +87,32 @@ public final class SectionScrubber extends SeekBar {
     private OnSectionScrubListener mListener;
     private OnSeekBarChangeListener mSeekListener;
 
+    /**
+     * Creates a section scrubber view.
+     *
+     * @param context view context
+     */
     public SectionScrubber(final Context context) {
         this(context, null);
     }
 
+    /**
+     * Creates a section scrubber view from XML attributes.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     */
     public SectionScrubber(final Context context, final AttributeSet attrs) {
         this(context, attrs, android.R.attr.seekBarStyle);
     }
 
+    /**
+     * Creates a section scrubber view with a default style attribute.
+     *
+     * @param context view context
+     * @param attrs XML attribute set, or {@code null}
+     * @param style default style attribute resource ID
+     */
     public SectionScrubber(final Context context, final AttributeSet attrs, final int style) {
         super(context, attrs, style);
         mAppEnabled = isEnabled();
@@ -76,7 +121,11 @@ public final class SectionScrubber extends SeekBar {
         showRange();
     }
 
-    /** Replaces the snapshot. Keys must be unique and populated section starts must increase. */
+    /**
+     * Replaces the snapshot. Keys must be unique and populated section starts must increase.
+     *
+     * @param sections ordered list of chapter descriptors
+     */
     public void setSections(final List<Section> sections) {
         final SectionScrubIndex next = new SectionScrubIndex(sections);
         final Section previous = mCurrent;
@@ -101,15 +150,29 @@ public final class SectionScrubber extends SeekBar {
         }
     }
 
+    /**
+     * Returns the currently highlighted chapter, or {@code null} when no section is active.
+     *
+     * @return current section descriptor, or {@code null}
+     */
     public Section getCurrentSection() {
         return mCurrent;
     }
 
+    /**
+     * Installs the callback invoked when scrubbing selects a chapter.
+     *
+     * @param listener scrub callback, or {@code null} to clear
+     */
     public void setOnSectionScrubListener(final OnSectionScrubListener listener) {
         mListener = listener;
     }
 
-    /** Follows manual scrolling without dispatching a jump; touch tracking owns the thumb. */
+    /**
+     * Follows manual scrolling without dispatching a jump; touch tracking owns the thumb.
+     *
+     * @param firstVisiblePosition first visible adapter position in the paired collection
+     */
     public void showPosition(final int firstVisiblePosition) {
         if (firstVisiblePosition < 0) return;
         mVisiblePosition = firstVisiblePosition;
@@ -120,7 +183,12 @@ public final class SectionScrubber extends SeekBar {
         showCurrent();
     }
 
-    /** Requests this key at its latest position. Returns false if unavailable or disabled. */
+    /**
+     * Requests this key at its latest position. Returns false if unavailable or disabled.
+     *
+     * @param key stable chapter key to jump to
+     * @return {@code true} if the target chapter existed and the listener was invoked
+     */
     public boolean scrubToKey(final long key) {
         final Section target = mSections.forKey(key);
         if (target == null || !isEnabled() || mListener == null) return false;
@@ -280,7 +348,9 @@ public final class SectionScrubber extends SeekBar {
 
     /** Saved by Android when the scrubber has a view ID. */
     public static final class SavedState extends BaseSavedState {
+        /** Parcel creator for restoring scrubber state. */
         public static final Parcelable.Creator<SavedState> CREATOR = new StateCreator();
+
         private final Long mKey;
 
         private SavedState(final Parcelable parent, final Long key) {
