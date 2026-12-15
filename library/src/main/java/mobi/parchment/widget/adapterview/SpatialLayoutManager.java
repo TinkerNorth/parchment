@@ -82,6 +82,7 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
 
     @Override
     protected void invalidatePixelIndex() {
+        super.invalidatePixelIndex();
         mIndex = null;
     }
 

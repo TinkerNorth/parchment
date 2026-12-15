@@ -43,6 +43,7 @@ public class AdapterViewManager {
     private BindingGeneration mBindings = new BindingGeneration(0);
     private int mSceneBindingDepth;
     private int mLayoutPassDepth;
+    private int mPassiveLayoutPassDepth;
     private final boolean mExactItemDimensions;
     private AbstractAdapterView<?, ?> mDetachedHost;
 
@@ -89,6 +90,18 @@ public class AdapterViewManager {
         if (mLayoutPassDepth > 0) {
             mLayoutPassDepth--;
         }
+    }
+
+    void beginPassiveLayoutPass() {
+        mLayoutPassDepth++;
+        mPassiveLayoutPassDepth++;
+    }
+
+    void endPassiveLayoutPass() {
+        if (mPassiveLayoutPassDepth > 0) {
+            mPassiveLayoutPassDepth--;
+        }
+        endLayoutPass();
     }
 
     boolean isInLayoutPass() {
@@ -350,13 +363,18 @@ public class AdapterViewManager {
 
     private void addToScrap(final Entry entry) {
         final BindingGeneration generation = mBindings;
-        finalizeDetached(entry.mView);
+        final boolean keepTemporarilyDetached =
+                mPassiveLayoutPassDepth > 0 && canKeepBinding(entry) && entry.mSharedPool == null;
+        if (!keepTemporarilyDetached) {
+            finalizeDetached(entry.mView);
+        }
         if (!generation.mCurrent || !canKeepBinding(entry)) {
             releaseBound(entry.mView);
             return;
         }
         unbind(entry.mView);
         if (!generation.mCurrent) {
+            finalizeDetached(entry.mView);
             release(entry.mView);
             return;
         }
@@ -368,11 +386,28 @@ public class AdapterViewManager {
             return;
         }
         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
-        if (scrap.size() < mScrapLimit && !entry.mView.hasTransientState()) {
-            scrap.addLast(entry);
-        } else {
-            release(entry.mView);
+        if (!entry.mView.hasTransientState()) {
+            if (keepTemporarilyDetached && mScrapLimit > 0) {
+                while (scrap.size() >= mScrapLimit) {
+                    final View evicted = scrap.removeLast().mView;
+                    finalizeDetached(evicted);
+                    release(evicted);
+                    if (!generation.mCurrent || entry.mView.hasTransientState()) {
+                        finalizeDetached(entry.mView);
+                        release(entry.mView);
+                        return;
+                    }
+                }
+                scrap.addFirst(entry);
+                return;
+            }
+            if (scrap.size() < mScrapLimit) {
+                scrap.addLast(entry);
+                return;
+            }
         }
+        finalizeDetached(entry.mView);
+        release(entry.mView);
     }
 
     /**
@@ -555,7 +590,11 @@ public class AdapterViewManager {
         int remaining = budget;
         for (final Pool pool : mScrap) {
             final int limit = Math.min(remaining, MAX_SCRAP_PER_TYPE);
-            while (pool.mViews.size() > limit) release(pool.mViews.removeLast().mView);
+            while (pool.mViews.size() > limit) {
+                final View removed = pool.mViews.removeLast().mView;
+                finalizeDetached(removed);
+                release(removed);
+            }
             remaining -= pool.mViews.size();
         }
     }
@@ -600,6 +639,11 @@ public class AdapterViewManager {
     boolean canKeepBinding(final View view) {
         final Entry entry = mAttached.get(view);
         return entry != null && canKeepBinding(entry);
+    }
+
+    boolean canReuseInPass(final View view) {
+        final Entry entry = mAttached.get(view);
+        return entry != null && canKeepBinding(entry) && entry.mSharedPool == null;
     }
 
     boolean canCacheDetached(final View view) {
@@ -815,6 +859,7 @@ public class AdapterViewManager {
     private Entry takeScrap(final Pool pool, final int type, final BindingGeneration generation) {
         Entry scrap = pool.mViews.pollFirst();
         while (scrap != null && scrap.mView.hasTransientState()) {
+            finalizeDetached(scrap.mView);
             release(scrap.mView);
             if (!generation.mCurrent) return null;
             scrap = pool.mViews.pollFirst();
@@ -1229,7 +1274,10 @@ public class AdapterViewManager {
                 }
             }
         }
-        for (final View row : retiring) release(row);
+        for (final View row : retiring) {
+            finalizeDetached(row);
+            release(row);
+        }
     }
 
     /**

@@ -6,6 +6,12 @@ package mobi.parchment.widget.adapterview;
 /** Resolves a committed physical pose in coordinates local to its first drawn logical cell. */
 final class ParallaxProjection {
     static final long UNKNOWN = Long.MIN_VALUE;
+    private static final double SPLIT = 134217729.0;
+    private static final double SCALE_21 = 2097152.0;
+    private static final double SCALE_42 = 4398046511104.0;
+    private static final long LIMB_MASK = 0x1FFFFFL;
+    private static final long HIGH_BITS_MASK = ~0x3FFFFFL;
+    private static final double MAX_SUBPIXEL_SHIFT = 4611686018427387904.0;
 
     interface Plane {
         int count();
@@ -79,8 +85,114 @@ final class ParallaxProjection {
         long mAligned;
     }
 
+    private static final class DoubleDouble {
+        double mHi;
+        double mLo;
+
+        void set(final double hi, final double lo) {
+            mHi = hi;
+            mLo = lo;
+        }
+
+        void setLong(final long value) {
+            final long hiBits = value & HIGH_BITS_MASK;
+            final long loBits = value - hiBits;
+            final double a = hiBits;
+            final double b = loBits;
+            final double s = a + b;
+            final double v = s - a;
+            mHi = s;
+            mLo = (a - (s - v)) + (b - v);
+        }
+
+        void negate() {
+            mHi = -mHi;
+            mLo = -mLo;
+        }
+
+        void setAdd(final DoubleDouble a, final DoubleDouble b) {
+            final double s1 = a.mHi + b.mHi;
+            final double v1 = s1 - a.mHi;
+            final double s2 = (a.mHi - (s1 - v1)) + (b.mHi - v1);
+            final double t1 = a.mLo + b.mLo;
+            final double v2 = t1 - a.mLo;
+            final double t2 = (a.mLo - (t1 - v2)) + (b.mLo - v2);
+            final double c = s2 + t1;
+            final double vh = s1 + c;
+            final double vl = c - (vh - s1);
+            final double w = t2 + vl;
+            final double hi = vh + w;
+            mHi = hi;
+            mLo = w - (hi - vh);
+        }
+
+        void setAdd(final DoubleDouble a, final double b) {
+            final double s = a.mHi + b;
+            final double v = s - a.mHi;
+            final double e = (a.mHi - (s - v)) + (b - v) + a.mLo;
+            final double hi = s + e;
+            final double vh = hi - s;
+            mHi = hi;
+            mLo = (s - (hi - vh)) + (e - vh);
+        }
+
+        void setMul(final DoubleDouble a, final DoubleDouble b) {
+            final double p = a.mHi * b.mHi;
+            final double ca = SPLIT * a.mHi;
+            final double aHi = ca - (ca - a.mHi);
+            final double aLo = a.mHi - aHi;
+            final double cb = SPLIT * b.mHi;
+            final double bHi = cb - (cb - b.mHi);
+            final double bLo = b.mHi - bHi;
+            final double err =
+                    ((aHi * bHi - p) + aHi * bLo + aLo * bHi)
+                            + aLo * bLo
+                            + a.mHi * b.mLo
+                            + a.mLo * b.mHi;
+            final double hi = p + err;
+            mHi = hi;
+            mLo = err - (hi - p);
+        }
+
+        void setMulDouble(final DoubleDouble a, final double b) {
+            final double p = a.mHi * b;
+            final double ca = SPLIT * a.mHi;
+            final double aHi = ca - (ca - a.mHi);
+            final double aLo = a.mHi - aHi;
+            final double cb = SPLIT * b;
+            final double bHi = cb - (cb - b);
+            final double bLo = b - bHi;
+            final double err = ((aHi * bHi - p) + aHi * bLo + aLo * bHi) + aLo * bLo + a.mLo * b;
+            final double hi = p + err;
+            mHi = hi;
+            mLo = err - (hi - p);
+        }
+
+        void setDiv(final DoubleDouble a, final DoubleDouble b, final DoubleDouble scratch) {
+            final double q1 = a.mHi / b.mHi;
+            scratch.setMulDouble(b, q1);
+            scratch.negate();
+            scratch.setAdd(a, scratch);
+            final double q2 = scratch.mHi / b.mHi;
+            final double rHi = scratch.mHi;
+            final double rLo = scratch.mLo;
+            scratch.setMulDouble(b, q2);
+            final double s1 = rHi - scratch.mHi;
+            final double v = s1 - rHi;
+            final double s2 = (rHi - (s1 - v)) + (-scratch.mHi - v) + rLo - scratch.mLo;
+            final double q3 = (s1 + s2) / b.mHi;
+            final double hi = q1 + q2;
+            final double vq = hi - q1;
+            final double lo = (q1 - (hi - vq)) + (q2 - vq) + q3;
+            final double normHi = hi + lo;
+            mHi = normHi;
+            mLo = lo - (normHi - hi);
+        }
+    }
+
     int mScene;
     long mStart;
+    double mSubpixel;
     boolean mIsolated;
     boolean mWrap;
     int mReadingLine;
@@ -90,6 +202,17 @@ final class ParallaxProjection {
     private final Chapter mAnchor = new Chapter();
     private final Chapter mNeighbor = new Chapter();
     private final Chapter mNext = new Chapter();
+    private final DoubleDouble mDdNum = new DoubleDouble();
+    private final DoubleDouble mDdDen = new DoubleDouble();
+    private final DoubleDouble mDdU = new DoubleDouble();
+    private final DoubleDouble mDdU2 = new DoubleDouble();
+    private final DoubleDouble mDdTmp = new DoubleDouble();
+    private final DoubleDouble mDdT = new DoubleDouble();
+    private final DoubleDouble mDdScratch = new DoubleDouble();
+    private long mWhole;
+    private double mFracHi;
+    private double mFracLo;
+    private double mForegroundSubpixel;
     private Plane mForeground;
     private Plane mBackground;
     private ParallaxOptions mOptions;
@@ -111,6 +234,8 @@ final class ParallaxProjection {
         mForeground = null;
         mBackground = null;
         mOptions = null;
+        mSubpixel = 0.0;
+        mForegroundSubpixel = 0.0;
         clearMap();
     }
 
@@ -131,6 +256,26 @@ final class ParallaxProjection {
             final Plane background,
             final ParallaxOptions options,
             final boolean reducedMotion) {
+        return resolve(
+                foreground,
+                foregroundCell,
+                foregroundStart,
+                0.0,
+                effectiveAlignment,
+                background,
+                options,
+                reducedMotion);
+    }
+
+    boolean resolve(
+            final Plane foreground,
+            final int foregroundCell,
+            final long foregroundStart,
+            final double foregroundSubpixel,
+            final SnapPosition effectiveAlignment,
+            final Plane background,
+            final ParallaxOptions options,
+            final boolean reducedMotion) {
         mForeground = foreground;
         mBackground = background;
         mOptions = options;
@@ -145,6 +290,21 @@ final class ParallaxProjection {
                         : null;
         mReadingLine = (int) -aligned(0, background.viewport(), mAlignment, mCustomAlignment);
         mScene = -1;
+        mSubpixel = 0.0;
+        if (Double.isNaN(foregroundSubpixel) || Double.isInfinite(foregroundSubpixel)) return false;
+        long start = foregroundStart;
+        double subpixel = normalizeZero(foregroundSubpixel);
+        if (subpixel < -0.5 || subpixel > 0.5) {
+            final double rounded = Math.rint(subpixel);
+            if (Math.abs(rounded) >= MAX_SUBPIXEL_SHIFT) return false;
+            final long shift = (long) rounded;
+            if ((shift > 0 && start > Long.MAX_VALUE - shift)
+                    || (shift < 0 && start < Long.MIN_VALUE - shift)) return false;
+            start += shift;
+            subpixel = normalizeZero(subpixel - rounded);
+        }
+        if (start == Long.MIN_VALUE) return false;
+        mForegroundSubpixel = subpixel;
         if (foregroundCell < 0
                 || foregroundCell >= foreground.count()
                 || background.count() <= 0
@@ -153,8 +313,7 @@ final class ParallaxProjection {
         if (!prepareMap()) return false;
         final int first = first(foregroundCell);
         final long fromFirst = distance(foreground, first, foregroundCell);
-        if (fromFirst == UNKNOWN || !chapter(mAnchor, first, foregroundStart - fromFirst, 0))
-            return false;
+        if (fromFirst == UNKNOWN || !chapter(mAnchor, first, start - fromFirst, 0)) return false;
 
         mLower.mPose = null;
         mUpper.mPose = null;
@@ -165,9 +324,13 @@ final class ParallaxProjection {
         if (options.mEdges == ParallaxOptions.Edges.ENDS_TOGETHER
                 && !foreground.circular()
                 && !mIsolated
-                && !offerEndpoints(foregroundCell, foregroundStart, effectiveAlignment))
+                && !offerEndpoints(foregroundCell, start, effectiveAlignment)) return false;
+        if (!place()) return false;
+        if (!mIsolated && !boundStrip()) {
+            mSubpixel = 0.0;
             return false;
-        return place() && (mIsolated || boundStrip());
+        }
+        return true;
     }
 
     private static SnapPosition alignment(
@@ -312,14 +475,22 @@ final class ParallaxProjection {
         offer(chapter, chapter.mExit, Pose.EXIT);
     }
 
+    private boolean isAtOrBeforeOrigin(final long source) {
+        return mForegroundSubpixel > 0.0 ? source < 0 : source <= 0;
+    }
+
+    private boolean isAtOrAfterOrigin(final long source) {
+        return mForegroundSubpixel < 0.0 ? source > 0 : source >= 0;
+    }
+
     private void offer(final Chapter chapter, final long source, final Pose pose) {
-        if (source <= 0
+        if (isAtOrBeforeOrigin(source)
                 && (mLower.mPose == null
                         || source > mLower.mSource
                         || recoversMissing(mLower, source, chapter))) {
             mLower.set(source, chapter.mTarget, chapter.mFirst, chapter.mCycle, pose);
         }
-        if (source >= 0
+        if (isAtOrAfterOrigin(source)
                 && (mUpper.mPose == null
                         || source < mUpper.mSource
                         || recoversMissing(mUpper, source, chapter))) {
@@ -363,8 +534,9 @@ final class ParallaxProjection {
             final Stop bound = forward ? mUpper : mLower;
             final long lastStop = forward ? next.mExit : next.mEntry;
             final boolean coincidentMissing =
-                    bound.mTarget < 0
-                            && lastStop == 0
+                    bound.mPose != null
+                            && bound.mTarget < 0
+                            && lastStop == bound.mSource
                             && (mForeground.spacing() < 0 || next.mExtent == 0);
             if (bound.mPose != null && !coincidentMissing) return true;
             visited += (long) next.mLast - first + 1;
@@ -451,7 +623,7 @@ final class ParallaxProjection {
             final int chapter,
             final Pose pose,
             final boolean first) {
-        final boolean outside = first ? source >= 0 : source <= 0;
+        final boolean outside = first ? isAtOrAfterOrigin(source) : isAtOrBeforeOrigin(source);
         if (outside) {
             mLower.set(source, target, chapter, 0, pose);
             mUpper.set(source, target, chapter, 0, pose);
@@ -481,6 +653,7 @@ final class ParallaxProjection {
         if (offset == UNKNOWN) return false;
         mScene = stop.mTarget;
         mStart = -offset;
+        mSubpixel = 0.0;
         return true;
     }
 
@@ -489,12 +662,27 @@ final class ParallaxProjection {
         if (mUpper.mPose == null || mLower.mSource == mUpper.mSource) return hold(mLower);
         if (mLower.mTarget < 0 || mUpper.mTarget < 0) return false;
         final long span = mUpper.mSource - mLower.mSource;
-        final double fraction = -(double) mLower.mSource / span;
+        final double fraction;
+        final double fractionLo;
+        if (mForegroundSubpixel == 0.0) {
+            fraction = -(double) mLower.mSource / span;
+            fractionLo = 0.0;
+        } else {
+            mDdNum.setLong(-mLower.mSource);
+            mDdNum.setAdd(mDdNum, -mForegroundSubpixel);
+            mDdDen.setLong(span);
+            mDdU.setDiv(mDdNum, mDdDen, mDdScratch);
+            fraction = mDdU.mHi;
+            fractionLo = mDdU.mLo;
+        }
         final boolean seam = mLower.mCycle != mUpper.mCycle;
         final boolean transition = seam || mLower.mChapter != mUpper.mChapter;
         if (transition && (mIsolated || (seam && !mWrap))) {
             final boolean holdAcrossSeam = seam && mOptions.mSeam == ParallaxOptions.Seam.HOLD;
-            final boolean later = !holdAcrossSeam && fraction >= mOptions.mHandoff;
+            final boolean reachedHandoff =
+                    fraction > mOptions.mHandoff
+                            || (fraction == mOptions.mHandoff && fractionLo >= 0.0);
+            final boolean later = !holdAcrossSeam && reachedHandoff;
             return hold(later ? mUpper : mLower);
         }
         return interpolate(fraction, seam);
@@ -522,10 +710,15 @@ final class ParallaxProjection {
         if (span < 0) throw conflict(mLower.mChapter, mUpper.mChapter);
         final boolean smooth = mOptions.mCurve == ParallaxOptions.Curve.SMOOTHSTEP;
         final double t = smooth ? fraction * fraction * (3 - 2 * fraction) : fraction;
-        final long progress =
-                smooth
-                        ? Math.round(t * span)
-                        : roundedTravel(-mLower.mSource, mUpper.mSource - mLower.mSource, span);
+        final long progress;
+        if (span == 0) {
+            mSubpixel = 0.0;
+            progress = 0;
+        } else if (!smooth && mForegroundSubpixel == 0.0) {
+            progress = linearProgress(-mLower.mSource, mUpper.mSource - mLower.mSource, span);
+        } else {
+            progress = fractionalProgress(smooth, span);
+        }
         if (t <= 0.5) {
             mScene = mLower.mTarget;
             mStart = -start - progress;
@@ -536,44 +729,152 @@ final class ParallaxProjection {
         return true;
     }
 
-    private static long roundedTravel(
-            final long numerator, final long denominator, final long travel) {
-        if (travel == 0) return 0;
+    private long linearProgress(final long numerator, final long denominator, final long travel) {
+        if (travel == 0 || numerator == 0) {
+            mSubpixel = 0.0;
+            return 0;
+        }
+        if (numerator == denominator) {
+            mSubpixel = 0.0;
+            return travel;
+        }
+        long whole;
+        long remainder;
         if (numerator <= Long.MAX_VALUE / travel) {
             final long product = numerator * travel;
-            final long remainder = product % denominator;
-            final boolean roundUp = remainder >= denominator - remainder;
-            return product / denominator + (roundUp ? 1 : 0);
-        }
-        // A distant sparse target can exceed double's pixel precision. Divide the product
-        // bit by bit, keeping the remainder smaller than the denominator throughout.
-        long whole = 0;
-        long remainder = 0;
-        for (long bit = Long.highestOneBit(travel); bit != 0; bit >>>= 1) {
-            whole *= 2;
-            if (remainder >= denominator - remainder) {
-                remainder -= denominator - remainder;
-                whole++;
-            } else {
-                remainder += remainder;
-            }
-            if ((travel & bit) != 0) {
-                if (remainder >= denominator - numerator) {
-                    remainder -= denominator - numerator;
+            whole = product / denominator;
+            remainder = product % denominator;
+        } else {
+            // A distant sparse target can exceed double's pixel precision. Divide the product
+            // bit by bit, keeping the remainder smaller than the denominator throughout.
+            whole = 0;
+            remainder = 0;
+            for (long bit = Long.highestOneBit(travel); bit != 0; bit >>>= 1) {
+                whole *= 2;
+                if (remainder >= denominator - remainder) {
+                    remainder -= denominator - remainder;
                     whole++;
                 } else {
-                    remainder += numerator;
+                    remainder += remainder;
+                }
+                if ((travel & bit) != 0) {
+                    if (remainder >= denominator - numerator) {
+                        remainder -= denominator - numerator;
+                        whole++;
+                    } else {
+                        remainder += numerator;
+                    }
                 }
             }
         }
-        return whole + (remainder >= denominator - remainder ? 1 : 0);
+        if (remainder == 0) {
+            mSubpixel = 0.0;
+            return whole;
+        }
+        final long complement = denominator - remainder;
+        if (remainder >= complement) {
+            mSubpixel = (double) complement / denominator;
+            return whole + 1;
+        }
+        mSubpixel = -(double) remainder / denominator;
+        return whole;
+    }
+
+    private long fractionalProgress(final boolean smooth, final long span) {
+        final long lowerDist = -mLower.mSource;
+        final long upperDist = mUpper.mSource;
+        final long denominator = upperDist - mLower.mSource;
+        final boolean complement =
+                lowerDist > upperDist || (lowerDist == upperDist && mForegroundSubpixel < 0.0);
+        if (complement) {
+            mDdNum.setLong(upperDist);
+            if (mForegroundSubpixel != 0.0) mDdNum.setAdd(mDdNum, mForegroundSubpixel);
+        } else {
+            mDdNum.setLong(lowerDist);
+            if (mForegroundSubpixel != 0.0) mDdNum.setAdd(mDdNum, -mForegroundSubpixel);
+        }
+        mDdDen.setLong(denominator);
+        mDdU.setDiv(mDdNum, mDdDen, mDdScratch);
+        if (smooth) {
+            mDdU2.setMul(mDdU, mDdU);
+            mDdTmp.set(-2.0 * mDdU.mHi, -2.0 * mDdU.mLo);
+            mDdTmp.setAdd(mDdTmp, 3.0);
+            mDdT.setMul(mDdU2, mDdTmp);
+        } else {
+            mDdT.set(mDdU.mHi, mDdU.mLo);
+        }
+        return scaleBySpan(mDdT, span, complement);
+    }
+
+    private long scaleBySpan(final DoubleDouble t, final long span, final boolean complement) {
+        final long s0 = span & LIMB_MASK;
+        final long s1 = (span >>> 21) & LIMB_MASK;
+        final long s2 = span >>> 42;
+        mWhole = 0;
+        mFracHi = 0.0;
+        mFracLo = 0.0;
+        accumulateScaled(t.mHi, s2, s1, s0);
+        accumulateScaled(t.mLo, s2, s1, s0);
+        if (complement) {
+            mWhole = span - mWhole;
+            mFracHi = -mFracHi;
+            mFracLo = -mFracLo;
+        }
+        final long wholeFrac = (long) mFracHi;
+        mWhole += wholeFrac;
+        final double remHi = mFracHi - wholeFrac;
+        final double s = remHi + mFracLo;
+        final double v = s - remHi;
+        final double lo = (remHi - (s - v)) + (mFracLo - v);
+        if (s > 0.5 || (s == 0.5 && lo >= 0.0)) {
+            mWhole++;
+            mSubpixel = normalizeZero((1.0 - s) - lo);
+        } else if (s < -0.5 || (s == -0.5 && lo < 0.0)) {
+            mWhole--;
+            mSubpixel = normalizeZero((-1.0 - s) - lo);
+        } else {
+            mSubpixel = normalizeZero(-s);
+        }
+        return mWhole;
+    }
+
+    private void accumulateScaled(final double x, final long s2, final long s1, final long s0) {
+        if (x == 0.0) return;
+        final double c = SPLIT * x;
+        final double xHi = c - (c - x);
+        final double xLo = x - xHi;
+        addExactTerm((xHi * s2) * SCALE_42);
+        addExactTerm((xLo * s2) * SCALE_42);
+        addExactTerm((xHi * s1) * SCALE_21);
+        addExactTerm((xLo * s1) * SCALE_21);
+        addExactTerm(xHi * s0);
+        addExactTerm(xLo * s0);
+    }
+
+    private void addExactTerm(final double term) {
+        final long q = (long) term;
+        final double f = term - q;
+        mWhole += q;
+        final double s = mFracHi + f;
+        final double v = s - mFracHi;
+        final double e = (mFracHi - (s - v)) + (f - v) + mFracLo;
+        final double hi = s + e;
+        final double vh = hi - s;
+        mFracHi = hi;
+        mFracLo = (s - (hi - vh)) + (e - vh);
+    }
+
+    private static double normalizeZero(final double value) {
+        return value == 0.0 ? 0.0 : value;
     }
 
     private boolean boundStrip() {
         final int viewport = mBackground.viewport();
         final long extent = mBackground.extent(mScene);
         if (extent < 0) return false;
-        if (mStart <= 0 && mStart + extent >= viewport) return true;
+        if ((mStart < 0 || (mStart == 0 && mSubpixel <= 0.0))
+                && (mStart + extent > viewport
+                        || (mStart + extent == viewport && mSubpixel >= 0.0))) return true;
         final long gap = mWrap ? mBackground.spacing() : 0;
         final long underfillLimit = Math.max(0, (long) viewport - gap);
         final long prefixLimit = Math.max(0, mStart);
@@ -604,9 +905,17 @@ final class ParallaxProjection {
             }
             mScene = 0;
             mStart = inset;
+            mSubpixel = 0.0;
             mWrap = false;
         } else if (!mWrap && mOptions.mEdges != ParallaxOptions.Edges.GUTTERS) {
-            mStart = Math.min(prefix, Math.max(viewport - suffix, mStart));
+            final long minStart = viewport - suffix;
+            if (mStart < minStart || (mStart == minStart && mSubpixel < 0.0)) {
+                mStart = minStart;
+                mSubpixel = 0.0;
+            } else if (mStart > prefix || (mStart == prefix && mSubpixel > 0.0)) {
+                mStart = prefix;
+                mSubpixel = 0.0;
+            }
         }
         return true;
     }

@@ -147,23 +147,29 @@ final class ItemExtentIndex {
                         && mHeightSpec == layout.getHeightMeasureSpec()
                         && mWidth == mViewport.getMeasuredWidth()
                         && mHeight == mViewport.getMeasuredHeight();
-        final boolean sameEnvironment =
-                mPadding.left == mViewport.getPaddingLeft()
-                        && mPadding.top == mViewport.getPaddingTop()
-                        && mPadding.right == mViewport.getPaddingRight()
-                        && mPadding.bottom == mViewport.getPaddingBottom()
-                        && mLayoutDirection == mViewport.getLayoutDirection()
-                        && mConfiguration.equals(mViewport.getResources().getConfiguration());
-        return sameGeneration && sameDimensions && sameEnvironment;
+        return sameGeneration && sameDimensions && matchesEnvironment();
+    }
+
+    boolean matchesEnvironment() {
+        return mPadding.left == mViewport.getPaddingLeft()
+                && mPadding.top == mViewport.getPaddingTop()
+                && mPadding.right == mViewport.getPaddingRight()
+                && mPadding.bottom == mViewport.getPaddingBottom()
+                && mLayoutDirection == mViewport.getLayoutDirection()
+                && mConfiguration.equals(mViewport.getResources().getConfiguration());
+    }
+
+    void resetFramePatchBudget() {
+        if (!mRetired && mMode != Mode.NONE && !mSeeking) {
+            mPatchCountInFrame = 0;
+        }
     }
 
     void prepareFrame() {
         if (mRetired || mMode == Mode.NONE) {
             return;
         }
-        if (!mSeeking) {
-            mPatchCountInFrame = 0;
-        }
+        resetFramePatchBudget();
         if (mMode == Mode.PREFIX) {
             ensureFreshTotal();
         }

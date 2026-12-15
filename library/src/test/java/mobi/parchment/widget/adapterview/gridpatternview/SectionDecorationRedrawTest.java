@@ -242,26 +242,32 @@ public final class SectionDecorationRedrawTest {
         container.addView(stage, new FrameLayout.LayoutParams(HOST_SIZE, HOST_SIZE));
 
         final int exact = View.MeasureSpec.makeMeasureSpec(HOST_SIZE, View.MeasureSpec.EXACTLY);
+        background.mInvalidates = 0;
         stage.measure(exact, exact);
         stage.layout(0, 0, HOST_SIZE, HOST_SIZE);
 
         final GridPatternLayoutManager manager = background.layoutManager();
         assertThat(manager.hasVisibleSectionDecorations()).isTrue();
-        assertThat(manager.consumeSectionDecorationRedraw()).isTrue();
+        assertThat(background.mInvalidates).isPositive();
+        assertThat(manager.consumeSectionDecorationRedraw()).isFalse();
 
         foreground.setVisibility(View.GONE);
+        background.mInvalidates = 0;
         stage.forceLayout();
         stage.measure(exact, exact);
         stage.layout(0, 0, HOST_SIZE, HOST_SIZE);
         assertThat(manager.hasVisibleSectionDecorations()).isFalse();
-        assertThat(manager.consumeSectionDecorationRedraw()).isTrue();
+        assertThat(background.mInvalidates).isPositive();
+        assertThat(manager.consumeSectionDecorationRedraw()).isFalse();
 
         foreground.setVisibility(View.VISIBLE);
+        background.mInvalidates = 0;
         stage.forceLayout();
         stage.measure(exact, exact);
         stage.layout(0, 0, HOST_SIZE, HOST_SIZE);
         assertThat(manager.hasVisibleSectionDecorations()).isTrue();
-        assertThat(manager.consumeSectionDecorationRedraw()).isTrue();
+        assertThat(background.mInvalidates).isPositive();
+        assertThat(manager.consumeSectionDecorationRedraw()).isFalse();
 
         stage.removeView(background);
         assertThat(manager.hasVisibleSectionDecorations()).isFalse();
@@ -354,8 +360,16 @@ public final class SectionDecorationRedrawTest {
     }
 
     private static final class InspectablePatternView extends GridPatternView<Adapter> {
+        private int mInvalidates;
+
         private InspectablePatternView(final Context context) {
             super(context);
+        }
+
+        @Override
+        public void invalidate() {
+            mInvalidates++;
+            super.invalidate();
         }
 
         GridPatternLayoutManager layoutManager() {

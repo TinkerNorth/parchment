@@ -24,6 +24,10 @@ public class ListLayoutManager extends LayoutManager<View> {
     private long mItemStep;
     private ItemExtentIndex mExtents;
     private MeasuredRows mReplay;
+    private Adapter mLastHintAdapter;
+    private int mLastFixedHint;
+    private long mLastVariableHint;
+    private long mSceneHintToken;
 
     /**
      * Creates a linear list layout manager.
@@ -69,16 +73,47 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    public void destroy() {
+        mLastHintAdapter = null;
+        super.destroy();
+    }
+
+    @Override
+    protected void beginSceneGeometryFrame() {
+        if (mExtents != null) {
+            mExtents.resetFramePatchBudget();
+        }
+    }
+
+    @Override
     protected long sceneHintGeneration() {
-        if (!(mViewGroup instanceof AdapterView)) return 0;
+        if (!(mViewGroup instanceof AdapterView)) return 0L;
         final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
-        if (adapter instanceof ItemExtentProvider)
-            return ((ItemExtentProvider) adapter)
-                    .getItemExtentGeneration(mViewGroup, isVerticalScroll());
-        if (adapter instanceof FixedItemExtentProvider)
-            return ((FixedItemExtentProvider) adapter)
-                    .getFixedItemExtent(mViewGroup, isVerticalScroll());
-        return 0;
+        final int fixedHint =
+                adapter instanceof FixedItemExtentProvider
+                        ? ((FixedItemExtentProvider) adapter)
+                                .getFixedItemExtent(mViewGroup, isVerticalScroll())
+                        : 0;
+        final long variableHint =
+                adapter instanceof ItemExtentProvider
+                        ? ((ItemExtentProvider) adapter)
+                                .getItemExtentGeneration(mViewGroup, isVerticalScroll())
+                        : 0L;
+        final Adapter current = ((AdapterView<?>) mViewGroup).getAdapter();
+        if (current != adapter) {
+            mLastHintAdapter = null;
+            mSceneHintToken++;
+            return mSceneHintToken;
+        }
+        if (adapter != mLastHintAdapter
+                || fixedHint != mLastFixedHint
+                || variableHint != mLastVariableHint) {
+            mLastHintAdapter = adapter;
+            mLastFixedHint = fixedHint;
+            mLastVariableHint = variableHint;
+            mSceneHintToken++;
+        }
+        return mSceneHintToken;
     }
 
     @Override
@@ -236,6 +271,7 @@ public class ListLayoutManager extends LayoutManager<View> {
         if (mReplay == null && mItemStep == 0L && mExtents != null) {
             mExtents.failSeek();
         }
+        invalidateScenePixelIndex();
     }
 
     private void observeDrawnCells(final MeasuredRows measured, final int spacing) {
@@ -269,6 +305,20 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean isScenePixelIndexCurrent() {
+        if (mReplay != null) {
+            return false;
+        }
+        if (mItemStep != 0L) {
+            return getCellSpacing() >= 0 && mItemStep > 0L;
+        }
+        return mExtents != null
+                && mExtents.isKnown()
+                && mExtents.isReadyForSeek()
+                && mExtents.matchesEnvironment();
+    }
+
+    @Override
     protected boolean invalidateItemGeometry(
             final int firstPosition, final int endPosition, final boolean structureChanged) {
         if (structureChanged || mExtents == null || !mExtents.isKnown()) {
@@ -278,6 +328,7 @@ public class ListLayoutManager extends LayoutManager<View> {
         mReplay = null;
         mItemStep = 0L;
         mExtents.onRangeChanged(firstPosition, endPosition);
+        invalidateScenePixelIndex();
         return false;
     }
 
@@ -289,6 +340,7 @@ public class ListLayoutManager extends LayoutManager<View> {
             mExtents.retire();
         }
         mExtents = null;
+        invalidateScenePixelIndex();
     }
 
     @Override
@@ -496,7 +548,22 @@ public class ListLayoutManager extends LayoutManager<View> {
         final View view =
                 adapterViewManager.getView(
                         mViewGroup, adapterPosition, widthMeasureSpec, heightMeasureSpec);
-        if (mExtents != null) mExtents.observe(adapterPosition, getCellSize(view));
+        final int extent = getCellSize(view);
+        if (mItemStep != 0L && (long) extent + getCellSpacing() != mItemStep) {
+            mItemStep = 0L;
+            reportScenePixelIndexDisagreed();
+        } else if (mExtents != null) {
+            final ItemExtentIndex extents = mExtents;
+            final boolean wasKnown = extents.isKnown();
+            if (hasSceneGeometry()) {
+                extents.observeDrawn(adapterPosition, extent);
+            } else {
+                extents.observe(adapterPosition, extent);
+            }
+            if (wasKnown && (mExtents != extents || !extents.isKnown())) {
+                reportScenePixelIndexDisagreed();
+            }
+        }
         return view;
     }
 

@@ -15,10 +15,15 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
     private boolean mIndexDisagreed;
     private boolean mUsingIndex;
     private boolean mIndexChecked;
+    private boolean mLayoutRequested;
     private int mWidth;
     private int mHeight;
-    private int mBreadthPadding;
-    private int mAxisPadding;
+    private int mPaddingLeft;
+    private int mPaddingTop;
+    private int mPaddingRight;
+    private int mPaddingBottom;
+    private int mLayoutDirection;
+    private int mSpacing;
     private long mHintGeneration;
     private long mRevision;
 
@@ -34,34 +39,84 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
 
     void measured() {
         Arrays.fill(mCells, LayoutManager.INVALID_POSITION);
+        mIndexDisagreed = false;
+        mUsingIndex = false;
+        mIndexChecked = false;
         beginFrame();
     }
 
+    void invalidateIndex() {
+        mUsingIndex = false;
+        mIndexChecked = false;
+    }
+
+    void disagreed() {
+        if (mUsingIndex) {
+            mIndexDisagreed = true;
+            mUsingIndex = false;
+            mIndexChecked = true;
+            mRevision++;
+        } else {
+            mUsingIndex = false;
+            mIndexChecked = false;
+        }
+    }
+
+    private boolean revisionChanged(final long expectedRevision) {
+        return mRevision != expectedRevision;
+    }
+
     void beginFrame() {
+        mLayout.beginSceneGeometryFrame();
+        final long revisionBefore = mRevision;
+        final long hints = mLayout.sceneHintGeneration();
+        final boolean reconfiguredDuringCallback = revisionChanged(revisionBefore);
         final int width = mLayout.mViewGroup.getMeasuredWidth();
         final int height = mLayout.mViewGroup.getMeasuredHeight();
-        final int breadthPadding =
-                mLayout.getStartBreadthPadding() + mLayout.getEndBreadthPadding();
-        final int axisPadding = mLayout.getStartSizePadding() + mLayout.getEndSizePadding();
+        final int paddingLeft = mLayout.mViewGroup.getPaddingLeft();
+        final int paddingTop = mLayout.mViewGroup.getPaddingTop();
+        final int paddingRight = mLayout.mViewGroup.getPaddingRight();
+        final int paddingBottom = mLayout.mViewGroup.getPaddingBottom();
+        final int layoutDirection = mLayout.mViewGroup.getLayoutDirection();
+        final int spacing = mLayout.getCellSpacing();
         final int generation = mLayout.mAdapterViewManager.bindingGeneration();
-        final long hints = mLayout.sceneHintGeneration();
-        if (mWidth != width
+        final boolean layoutRequested = mLayout.mViewGroup.isLayoutRequested();
+        if (reconfiguredDuringCallback
+                || mWidth != width
                 || mHeight != height
-                || mBreadthPadding != breadthPadding
-                || mAxisPadding != axisPadding
+                || mPaddingLeft != paddingLeft
+                || mPaddingTop != paddingTop
+                || mPaddingRight != paddingRight
+                || mPaddingBottom != paddingBottom
+                || mLayoutDirection != layoutDirection
+                || mSpacing != spacing
                 || mGeneration != generation
                 || mHintGeneration != hints) {
             Arrays.fill(mCells, LayoutManager.INVALID_POSITION);
             mWidth = width;
             mHeight = height;
-            mAxisPadding = axisPadding;
-            mBreadthPadding = breadthPadding;
+            mPaddingLeft = paddingLeft;
+            mPaddingTop = paddingTop;
+            mPaddingRight = paddingRight;
+            mPaddingBottom = paddingBottom;
+            mLayoutDirection = layoutDirection;
+            mSpacing = spacing;
             mGeneration = generation;
-            mHintGeneration = hints;
+            if (!reconfiguredDuringCallback) mHintGeneration = hints;
+            mLayoutRequested = layoutRequested;
             mIndexDisagreed = false;
+            mUsingIndex = false;
+            mIndexChecked = false;
+            return;
         }
-        mUsingIndex = false;
-        mIndexChecked = false;
+        if (layoutRequested || mLayoutRequested) {
+            mLayoutRequested = layoutRequested;
+            mUsingIndex = false;
+            mIndexChecked = false;
+        } else if (mUsingIndex && !mLayout.isScenePixelIndexCurrent()) {
+            mUsingIndex = false;
+            mIndexChecked = false;
+        }
     }
 
     private void checkGeneration() {
@@ -140,7 +195,20 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
         final Cell drawn = mLayout.drawnScene(cell);
         if (drawn != null) return observe(cell, mLayout.getCellSize(drawn));
         if (mCells[slot] == cell) return mExtents[slot];
-        if (indexed()) return indexedExtent(cell);
+        if (indexed()) {
+            final long extent = indexedExtent(cell);
+            if (mGeneration == mLayout.mAdapterViewManager.bindingGeneration()
+                    && mLayout.isScenePixelIndexCurrent()
+                    && extent >= 0) {
+                return extent;
+            }
+            if (mGeneration != mLayout.mAdapterViewManager.bindingGeneration()) {
+                invalidateIndex();
+                return -1;
+            }
+            disagreed();
+            return -1;
+        }
         final int generation = mGeneration;
         final int size;
         mLayout.mAdapterViewManager.beginSceneBindings();
@@ -157,10 +225,8 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
     }
 
     int observe(final int cell, final int size) {
-        if (mUsingIndex && (!mLayout.measuredIndexIsValid() || indexedExtent(cell) != size)) {
-            mIndexDisagreed = true;
-            mUsingIndex = false;
-            mRevision++;
+        if (mUsingIndex && (!mLayout.isScenePixelIndexCurrent() || indexedExtent(cell) != size)) {
+            disagreed();
         }
         final int slot = cell % CACHE_SIZE;
         mCells[slot] = cell;
@@ -169,21 +235,45 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
     }
 
     private long indexedExtent(final int cell) {
-        return mLayout.getIndexedCellStart(cell + 1)
-                - mLayout.getIndexedCellStart(cell)
-                - spacing();
+        final long start = mLayout.getIndexedCellStart(cell);
+        final long next = mLayout.getIndexedCellStart(cell + 1);
+        if (start < 0 || next < 0) return -1;
+        return next - start - spacing();
     }
 
     boolean indexed() {
         checkGeneration();
         if (mIndexDisagreed) return false;
         if (mIndexChecked) return mUsingIndex;
+        final int generation = mGeneration;
+        final boolean prepared = mLayout.preparePixelIndex();
+        if (generation != mLayout.mAdapterViewManager.bindingGeneration()) {
+            mUsingIndex = false;
+            mIndexChecked = false;
+            return false;
+        }
         mIndexChecked = true;
-        if (!mLayout.preparePixelIndex()) return false;
+        if (!prepared) {
+            mUsingIndex = false;
+            return false;
+        }
         for (int slot = 0; slot < CACHE_SIZE; slot++) {
-            if (mCells[slot] >= 0 && indexedExtent(mCells[slot]) != mExtents[slot]) {
-                mIndexDisagreed = true;
-                return false;
+            if (mCells[slot] >= 0) {
+                final long expected = indexedExtent(mCells[slot]);
+                if (generation != mLayout.mAdapterViewManager.bindingGeneration()) {
+                    mUsingIndex = false;
+                    mIndexChecked = false;
+                    return false;
+                }
+                if (!mLayout.isScenePixelIndexCurrent()) {
+                    mUsingIndex = false;
+                    return false;
+                }
+                if (expected != mExtents[slot]) {
+                    mIndexDisagreed = true;
+                    mUsingIndex = false;
+                    return false;
+                }
             }
         }
         mUsingIndex = true;
@@ -197,8 +287,22 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
             final long extent = extent(first);
             return extent < 0 ? Long.MIN_VALUE : extent + spacing();
         }
-        if (indexed())
-            return mLayout.getIndexedCellStart(last) - mLayout.getIndexedCellStart(first);
+        if (indexed()) {
+            final long end = mLayout.getIndexedCellStart(last);
+            final long start = mLayout.getIndexedCellStart(first);
+            if (mGeneration == mLayout.mAdapterViewManager.bindingGeneration()
+                    && mLayout.isScenePixelIndexCurrent()
+                    && start >= 0
+                    && end >= 0) {
+                return end - start;
+            }
+            if (mGeneration != mLayout.mAdapterViewManager.bindingGeneration()) {
+                invalidateIndex();
+                return Long.MIN_VALUE;
+            }
+            disagreed();
+            return Long.MIN_VALUE;
+        }
         if (!traverse && last - first > CACHE_SIZE) return Long.MIN_VALUE;
         long distance = 0;
         for (int cell = first; cell < last; cell++) {
