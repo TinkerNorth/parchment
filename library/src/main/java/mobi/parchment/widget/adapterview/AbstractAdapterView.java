@@ -1684,6 +1684,35 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return layoutManager.axisDelta(applied);
     }
 
+    final void setChildrenDrawingOrderEnabledForLayout(final boolean enabled) {
+        if (isChildrenDrawingOrderEnabled() != enabled) {
+            setChildrenDrawingOrderEnabled(enabled);
+        }
+    }
+
+    @Override
+    protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
+        if (mAdapterViewInitializer == null) {
+            return drawingPosition;
+        }
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        if (layoutManager == null) {
+            return drawingPosition;
+        }
+        return layoutManager.getChildDrawingOrder(childCount, drawingPosition);
+    }
+
+    final View childInDrawingOrder(final int childCount, final int drawingPosition) {
+        int index =
+                isChildrenDrawingOrderEnabled()
+                        ? getChildDrawingOrder(childCount, drawingPosition)
+                        : drawingPosition;
+        if (index < 0 || index >= childCount) {
+            index = drawingPosition;
+        }
+        return getChildAt(index);
+    }
+
     @Override
     protected void dispatchDraw(final Canvas canvas) {
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();

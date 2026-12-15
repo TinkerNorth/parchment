@@ -153,6 +153,8 @@ public class AdapterViewManager {
         private boolean mMeasured;
         private int mWidthSpec;
         private int mHeightSpec;
+        private int mMeasuredWidth;
+        private int mMeasuredHeight;
         private boolean mFromUpdateScrap;
         private int mViewportSlot = -1;
         private SharedRowPool mSharedPool;
@@ -1145,6 +1147,34 @@ public class AdapterViewManager {
         return view;
     }
 
+    private int childMeasureSpec(final int parentSpec, final int childDimension) {
+        return mExactItemDimensions
+                ? parentSpec
+                : ViewGroup.getChildMeasureSpec(parentSpec, 0, childDimension);
+    }
+
+    private static int defaultLayoutDimension(final int measureSpec) {
+        return View.MeasureSpec.getMode(measureSpec) == View.MeasureSpec.UNSPECIFIED
+                ? LayoutParams.WRAP_CONTENT
+                : LayoutParams.MATCH_PARENT;
+    }
+
+    boolean isMeasuredFor(
+            final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
+        final Entry entry = mAttached.get(view);
+        if (entry == null || !entry.mMeasured || view.isLayoutRequested()) {
+            return false;
+        }
+        final LayoutParams layoutParams = view.getLayoutParams();
+        if (layoutParams == null) {
+            return false;
+        }
+        return entry.mWidthSpec == childMeasureSpec(widthMeasureSpec, layoutParams.width)
+                && entry.mHeightSpec == childMeasureSpec(heightMeasureSpec, layoutParams.height)
+                && entry.mMeasuredWidth == view.getMeasuredWidth()
+                && entry.mMeasuredHeight == view.getMeasuredHeight();
+    }
+
     /**
      * Measures a child view under the supplied host specifications and records the measurement.
      *
@@ -1158,18 +1188,15 @@ public class AdapterViewManager {
         LayoutParams layoutParams = view.getLayoutParams();
 
         if (layoutParams == null) {
-            layoutParams = new LayoutParams(widthMeasureSpec, heightMeasureSpec);
+            layoutParams =
+                    new LayoutParams(
+                            defaultLayoutDimension(widthMeasureSpec),
+                            defaultLayoutDimension(heightMeasureSpec));
             view.setLayoutParams(layoutParams);
         }
 
-        final int childWidthMeasureSpec =
-                mExactItemDimensions
-                        ? widthMeasureSpec
-                        : ViewGroup.getChildMeasureSpec(widthMeasureSpec, 0, layoutParams.width);
-        final int childHeightMeasureSpec =
-                mExactItemDimensions
-                        ? heightMeasureSpec
-                        : ViewGroup.getChildMeasureSpec(heightMeasureSpec, 0, layoutParams.height);
+        final int childWidthMeasureSpec = childMeasureSpec(widthMeasureSpec, layoutParams.width);
+        final int childHeightMeasureSpec = childMeasureSpec(heightMeasureSpec, layoutParams.height);
 
         final Entry entry = mAttached.get(view);
         final boolean alreadyMeasured =
@@ -1177,7 +1204,9 @@ public class AdapterViewManager {
                         && entry.mMeasured
                         && !view.isLayoutRequested()
                         && entry.mWidthSpec == childWidthMeasureSpec
-                        && entry.mHeightSpec == childHeightMeasureSpec;
+                        && entry.mHeightSpec == childHeightMeasureSpec
+                        && entry.mMeasuredWidth == view.getMeasuredWidth()
+                        && entry.mMeasuredHeight == view.getMeasuredHeight();
         if (alreadyMeasured) {
             return layoutParams;
         }
@@ -1188,6 +1217,8 @@ public class AdapterViewManager {
             entry.mMeasured = true;
             entry.mWidthSpec = childWidthMeasureSpec;
             entry.mHeightSpec = childHeightMeasureSpec;
+            entry.mMeasuredWidth = view.getMeasuredWidth();
+            entry.mMeasuredHeight = view.getMeasuredHeight();
         }
         return layoutParams;
     }

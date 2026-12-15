@@ -138,6 +138,16 @@ public class GridPatternGroup {
         return mFirstPosition;
     }
 
+    boolean containsPosition(final int position) {
+        return mFirstPosition >= 0
+                && position >= mFirstPosition
+                && position - mFirstPosition < mLogicalCount;
+    }
+
+    boolean retainsSingleTile(final int tile) {
+        return mViews.size() == 1 && tileIndex(0) == tile;
+    }
+
     int tileIndex(final int childIndex) {
         return mFirstPosition < 0 ? childIndex : mTileIndices.keyAt(childIndex);
     }

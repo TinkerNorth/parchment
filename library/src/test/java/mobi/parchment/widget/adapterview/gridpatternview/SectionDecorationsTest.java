@@ -74,7 +74,7 @@ public final class SectionDecorationsTest {
     }
 
     @Test
-    public void visiblePinnedOverlayClipsHeadingAndReusesPinClipAcrossClearAndRecommit() {
+    public void visibleAxisAlignedAndTranslatedPinnedOverlayClipsWithoutAllocatingPinClip() {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         final FrameLayout host = createHost(activity);
         final View heading = createHeading(activity, View.VISIBLE);
@@ -88,19 +88,70 @@ public final class SectionDecorationsTest {
         final Canvas firstCanvas = new Canvas(firstFrame);
         decorations.draw(firstCanvas, heading, true);
 
-        final Path firstPath = decorations.pinClip();
-        assertNotNull(firstPath);
+        assertNull(decorations.pinClip());
         assertEquals(1, callback.mOverlays);
         assertEquals(Color.TRANSPARENT, firstFrame.getPixel(SAMPLE_X, INSIDE_HEADING_Y));
         assertEquals(Color.BLUE, firstFrame.getPixel(SAMPLE_X, BELOW_HEADING_Y));
+
+        heading.setTranslationY(30f);
+        final Bitmap secondFrame = createSurface();
+        final Canvas secondCanvas = new Canvas(secondFrame);
+        decorations.draw(secondCanvas, heading, true);
+        assertNull(decorations.pinClip());
+        assertEquals(2, callback.mOverlays);
+        assertEquals(Color.BLUE, secondFrame.getPixel(SAMPLE_X, 10));
+        assertEquals(Color.TRANSPARENT, secondFrame.getPixel(SAMPLE_X, 50));
+        assertEquals(Color.BLUE, secondFrame.getPixel(SAMPLE_X, 90));
+
+        decorations.clear();
+        decorations.draw(secondCanvas, heading, true);
+        assertNull(decorations.pinClip());
+        assertEquals(2, callback.mOverlays);
+
+        decorations.commit(host, pixels, true, 0L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
+        final Bitmap thirdFrame = createSurface();
+        final Canvas thirdCanvas = new Canvas(thirdFrame);
+        decorations.draw(thirdCanvas, heading, true);
+        assertNull(decorations.pinClip());
+        assertEquals(3, callback.mOverlays);
+        assertEquals(Color.BLUE, thirdFrame.getPixel(SAMPLE_X, 10));
+        assertEquals(Color.TRANSPARENT, thirdFrame.getPixel(SAMPLE_X, 50));
+        assertEquals(Color.BLUE, thirdFrame.getPixel(SAMPLE_X, 90));
+    }
+
+    @Test
+    public void rotatedPinnedOverlayClipsHeadingAndReusesPinClipAcrossClearAndRecommit() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final FrameLayout host = createHost(activity);
+        final View heading = createHeading(activity, View.VISIBLE);
+        heading.setPivotX(0f);
+        heading.setPivotY(0f);
+        heading.setRotation(30f);
+
+        final SectionDecorations decorations = new SectionDecorations();
+        final RecordingDecoration callback = new RecordingDecoration();
+        final PatternChapterIndex.Pixels pixels = decoratedPixels(callback);
+        decorations.commit(host, pixels, true, 0L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
+
+        final Bitmap firstFrame = createSurface();
+        final Canvas firstCanvas = new Canvas(firstFrame);
+        decorations.draw(firstCanvas, heading, true);
+
+        final Path firstPath = decorations.pinClip();
+        assertNotNull(firstPath);
+        assertEquals(1, callback.mOverlays);
+        assertEquals(Color.TRANSPARENT, firstFrame.getPixel(77, 67));
+        assertEquals(Color.BLUE, firstFrame.getPixel(150, 10));
+        assertEquals(Color.BLUE, firstFrame.getPixel(20, 150));
 
         final Bitmap secondFrame = createSurface();
         final Canvas secondCanvas = new Canvas(secondFrame);
         decorations.draw(secondCanvas, heading, true);
         assertSame(firstPath, decorations.pinClip());
         assertEquals(2, callback.mOverlays);
-        assertEquals(Color.TRANSPARENT, secondFrame.getPixel(SAMPLE_X, INSIDE_HEADING_Y));
-        assertEquals(Color.BLUE, secondFrame.getPixel(SAMPLE_X, BELOW_HEADING_Y));
+        assertEquals(Color.TRANSPARENT, secondFrame.getPixel(77, 67));
+        assertEquals(Color.BLUE, secondFrame.getPixel(150, 10));
+        assertEquals(Color.BLUE, secondFrame.getPixel(20, 150));
 
         decorations.clear();
         decorations.draw(secondCanvas, heading, true);
@@ -113,8 +164,9 @@ public final class SectionDecorationsTest {
         decorations.draw(thirdCanvas, heading, true);
         assertSame(firstPath, decorations.pinClip());
         assertEquals(3, callback.mOverlays);
-        assertEquals(Color.TRANSPARENT, thirdFrame.getPixel(SAMPLE_X, INSIDE_HEADING_Y));
-        assertEquals(Color.BLUE, thirdFrame.getPixel(SAMPLE_X, BELOW_HEADING_Y));
+        assertEquals(Color.TRANSPARENT, thirdFrame.getPixel(77, 67));
+        assertEquals(Color.BLUE, thirdFrame.getPixel(150, 10));
+        assertEquals(Color.BLUE, thirdFrame.getPixel(20, 150));
     }
 
     private static FrameLayout createHost(final Activity activity) {

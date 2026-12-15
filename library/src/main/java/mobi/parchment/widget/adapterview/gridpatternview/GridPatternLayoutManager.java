@@ -14,10 +14,12 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 import mobi.parchment.widget.adapterview.SectionAdapter;
 import mobi.parchment.widget.adapterview.SnapPosition;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
@@ -42,6 +44,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private int mNumberOfGridItemsPerRepetition;
     private final TransformedTiles mTransformedTiles;
     private final List<View> mDrawingOrder = new ArrayList<>();
+    private int[] mChildDrawingIndices;
+    private boolean[] mSeenChildIndices;
+    private int mCustomDrawingOrderCount;
     private SectionDecorations mDecorations;
     private final PinnedHeadingZ mHeadingZ = new PinnedHeadingZ();
     private View mStickyView;
@@ -706,10 +711,17 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    public void destroy() {
+        clearCustomDrawingOrder(false);
+        super.destroy();
+    }
+
+    @Override
     protected void releasePinnedChildren() {
         if (mDecorations != null) mDecorations.clear();
         mHeadingZ.clear();
         mStickyView = null;
+        clearCustomDrawingOrder(false);
         for (int index = 0; index < mPinned.size(); index++) {
             releaseViewportView(mPinned.get(index));
         }
@@ -878,6 +890,20 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return false;
     }
 
+    private boolean isPinnedView(final View view) {
+        for (int index = 0; index < mPinned.size(); index++) {
+            if (mPinned.get(index) == view) return true;
+        }
+        return false;
+    }
+
+    private boolean hasPinnedInRange(final GridPatternGroup group) {
+        for (int index = 0; index < mPinned.size(); index++) {
+            if (group.containsPosition(getPosition(mPinned.get(index)))) return true;
+        }
+        return false;
+    }
+
     @Override
     protected void synchronizeViewportChildren(final int viewportEnd) {
         if (!usesViewportTiles()) return;
@@ -888,6 +914,16 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int clearCount = passiveClearCount();
         if (!passive) mTransformedTiles.beginLayout();
         int childStart = 0;
+        if (!mPinned.isEmpty() && !mCells.isEmpty()) {
+            final int firstCellPosition = mCells.get(0).firstPosition();
+            while (childStart < mViewGroup.getChildCount()) {
+                final View leading = mViewGroup.getChildAt(childStart);
+                if (!isPinnedView(leading) || getPosition(leading) >= firstCellPosition) {
+                    break;
+                }
+                childStart++;
+            }
+        }
         final boolean hadPins = !mPinned.isEmpty();
         final int sticky = passive ? INVALID_POSITION : pinnedHeader();
         final View previousSticky = mStickyView;
@@ -901,13 +937,29 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int selected = passive ? INVALID_POSITION : getSelectedPosition();
             final int restore = passive ? INVALID_POSITION : getFocusPositionToRestore();
             final int localStart = start - clipStart;
-            final boolean ordinaryWindow =
-                    !hadPins && restore == INVALID_POSITION && first != sticky;
-            if (previousSticky != null
-                    && first != sticky
-                    && group.viewForTile(0) == previousSticky) {
-                layoutTile(previousSticky, geometry.tile(0), start, first);
+            final boolean groupHasPinned = hasPinnedInRange(group);
+            final boolean groupHasRestore = group.containsPosition(restore);
+            final boolean groupHasSticky = group.containsPosition(sticky);
+            final boolean groupHasPreviousSticky =
+                    previousSticky != null && group.viewForTile(0) == previousSticky;
+            if (groupHasPreviousSticky && first != sticky) {
+                placeTileFast(
+                        previousSticky, geometry.tile(0), start, first, generation, clearCount);
+                if (!isViewportPassValid(generation, clearCount)) return;
             }
+            if (groupHasSticky
+                    && count == 1
+                    && !groupHasPinned
+                    && !groupHasRestore
+                    && group.retainsSingleTile(0)) {
+                childStart += 1;
+                continue;
+            }
+            final boolean ordinaryWindow =
+                    !groupHasPinned
+                            && !groupHasRestore
+                            && !groupHasSticky
+                            && !groupHasPreviousSticky;
             if (ordinaryWindow
                     && group.retainsVisibleTiles(geometry, localStart, clipLength, selected)) {
                 childStart += group.getNumberOfItems();
@@ -918,8 +970,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             includeRequiredPosition(selected, first, count);
             includeRequiredPosition(restore, first, count);
             includeRequiredPosition(sticky, first, count);
-            for (int pin = 0; pin < mPinned.size(); pin++) {
-                includeRequiredPosition(getPosition(mPinned.get(pin)), first, count);
+            if (groupHasPinned) {
+                for (int pin = 0; pin < mPinned.size(); pin++) {
+                    includeRequiredPosition(getPosition(mPinned.get(pin)), first, count);
+                }
             }
             for (int child = group.getNumberOfItems() - 1; child >= 0; child--) {
                 final int index = group.tileIndex(child);
@@ -944,6 +998,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 if (child == group.getNumberOfItems() || group.tileIndex(child) != index) {
                     final PatternGeometry.Tile tile = geometry.tile(index);
                     final int position = first + index;
+                    final int targetStart = position == sticky ? mStickyStart : start;
                     View view = takePinned(position);
                     if (view == null) {
                         view = obtainTile(position, tile);
@@ -956,15 +1011,12 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                             releaseSupersededViewportView(view);
                             return;
                         }
+                        group.insert(child, index, view);
+                        layoutTile(view, tile, targetStart, position);
                     } else {
-                        getAdapterViewManager()
-                                .measureView(
-                                        view,
-                                        getChildWidthMeasureSpec(position),
-                                        getChildHeightMeasureSpec(position));
+                        group.insert(child, index, view);
+                        placeTileFast(view, tile, targetStart, position, generation, clearCount);
                     }
-                    group.insert(child, index, view);
-                    layoutTile(view, tile, start, position);
                     if (!isViewportPassValid(generation, clearCount)) return;
                 }
                 child++;
@@ -972,18 +1024,26 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             childStart += child;
         }
         if (passive) {
+            clearCustomDrawingOrder(true);
             commitSectionDecorations();
             return;
         }
-        positionPinnedChildren(childStart, sticky, generation);
+        positionPinnedChildren(childStart, sticky, generation, clearCount);
         if (!isViewportPassValid(generation, clearCount)) return;
         mStickyView = sticky == INVALID_POSITION ? null : getViewForPosition(sticky);
         if (mStickyView != null) {
-            getScrollDirectionManager()
-                    .offsetView(mStickyView, mStickyStart - getViewStart(mStickyView));
+            final int delta = mStickyStart - getViewStart(mStickyView);
+            if (delta != 0) getScrollDirectionManager().offsetView(mStickyView, delta);
         }
-        if (hadPins || !mPinned.isEmpty() || previousSticky != null || mStickyView != null)
+        if (mCells.isEmpty()) {
+            clearCustomDrawingOrder(true);
+        } else if (hadPins
+                || !mPinned.isEmpty()
+                || previousSticky != null
+                || mStickyView != null
+                || mCustomDrawingOrderCount != 0) {
             restoreDrawingOrder();
+        }
         mHeadingZ.place(mViewGroup, mStickyView);
         mTransformedTiles.endLayout();
         commitSectionDecorations();
@@ -1069,6 +1129,95 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return index.isHeader(index.groupForPosition(position));
     }
 
+    @Override
+    protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
+        if (drawingPosition < 0 || drawingPosition >= childCount) {
+            return drawingPosition;
+        }
+        if (mCustomDrawingOrderCount == childCount && mChildDrawingIndices != null) {
+            final int mapped = mChildDrawingIndices[drawingPosition];
+            if (mapped >= 0 && mapped < childCount) {
+                return mapped;
+            }
+        }
+        if (mStickyView != null) {
+            final int stickyIndex = mViewGroup.indexOfChild(mStickyView);
+            if (stickyIndex >= 0 && stickyIndex < childCount) {
+                if (drawingPosition == childCount - 1) return stickyIndex;
+                return drawingPosition < stickyIndex ? drawingPosition : drawingPosition + 1;
+            }
+        }
+        return drawingPosition;
+    }
+
+    private void clearCustomDrawingOrder(final boolean invalidateIfActive) {
+        final boolean wasActive = mCustomDrawingOrderCount != 0;
+        mCustomDrawingOrderCount = 0;
+        setHostChildrenDrawingOrderEnabled(false);
+        if (invalidateIfActive && wasActive) {
+            mViewGroup.invalidate();
+        }
+    }
+
+    private void applyCustomDrawingOrder() {
+        final int childCount = mViewGroup.getChildCount();
+        if (childCount <= 1) {
+            clearCustomDrawingOrder(true);
+            return;
+        }
+        final int previousCount = mCustomDrawingOrderCount;
+        if (mChildDrawingIndices == null || mChildDrawingIndices.length < childCount) {
+            mChildDrawingIndices = new int[childCount];
+        }
+        if (mSeenChildIndices == null || mSeenChildIndices.length < childCount) {
+            mSeenChildIndices = new boolean[childCount];
+        } else {
+            Arrays.fill(mSeenChildIndices, 0, childCount, false);
+        }
+        final int stickyIndex =
+                mStickyView != null ? mViewGroup.indexOfChild(mStickyView) : INVALID_POSITION;
+        final boolean hasStickyChild = stickyIndex >= 0 && stickyIndex < childCount;
+        final int nonStickyCount = hasStickyChild ? childCount - 1 : childCount;
+        if (hasStickyChild) {
+            mSeenChildIndices[stickyIndex] = true;
+        }
+        int out = 0;
+        boolean identity = true;
+        boolean changed = previousCount != childCount;
+        for (int index = 0; index < mDrawingOrder.size() && out < nonStickyCount; index++) {
+            final int childIndex = mViewGroup.indexOfChild(mDrawingOrder.get(index));
+            if (childIndex < 0 || childIndex >= childCount || mSeenChildIndices[childIndex]) {
+                continue;
+            }
+            mSeenChildIndices[childIndex] = true;
+            if (childIndex != out) identity = false;
+            if (!changed && mChildDrawingIndices[out] != childIndex) changed = true;
+            mChildDrawingIndices[out++] = childIndex;
+        }
+        if (out < nonStickyCount) {
+            for (int childIndex = 0; childIndex < childCount; childIndex++) {
+                if (mSeenChildIndices[childIndex]) continue;
+                if (childIndex != out) identity = false;
+                if (!changed && mChildDrawingIndices[out] != childIndex) changed = true;
+                mChildDrawingIndices[out++] = childIndex;
+            }
+        }
+        if (hasStickyChild) {
+            if (stickyIndex != out) identity = false;
+            if (!changed && mChildDrawingIndices[out] != stickyIndex) changed = true;
+            mChildDrawingIndices[out] = stickyIndex;
+        }
+        if (identity) {
+            clearCustomDrawingOrder(true);
+            return;
+        }
+        mCustomDrawingOrderCount = childCount;
+        setHostChildrenDrawingOrderEnabled(true);
+        if (changed) {
+            mViewGroup.invalidate();
+        }
+    }
+
     private void restoreDrawingOrder() {
         // A translated tile from an earlier group can overlap a later tile. Preserve their
         // native draw order without detaching a focus owner or interrupting an animation.
@@ -1092,13 +1241,18 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             }
         }
         while (pin < mPinned.size()) mDrawingOrder.add(mPinned.get(pin++));
-        if (mStickyView != null && mDrawingOrder.remove(mStickyView))
-            mDrawingOrder.add(mStickyView);
-        int index = 0;
-        while (index < mDrawingOrder.size()
-                && mViewGroup.getChildAt(index) == mDrawingOrder.get(index)) index++;
-        for (; index < mDrawingOrder.size(); index++)
-            mViewGroup.bringChildToFront(mDrawingOrder.get(index));
+        if (mViewGroup instanceof AbstractAdapterView) {
+            applyCustomDrawingOrder();
+        } else {
+            if (mStickyView != null && mDrawingOrder.remove(mStickyView)) {
+                mDrawingOrder.add(mStickyView);
+            }
+            int index = 0;
+            while (index < mDrawingOrder.size()
+                    && mViewGroup.getChildAt(index) == mDrawingOrder.get(index)) index++;
+            for (; index < mDrawingOrder.size(); index++)
+                mViewGroup.bringChildToFront(mDrawingOrder.get(index));
+        }
         mDrawingOrder.clear();
     }
 
@@ -1111,7 +1265,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return getViewStart(first) < getViewStart(second);
     }
 
-    private void ensurePinned(final int position, final int childCount, final int generation) {
+    private void ensurePinned(
+            final int position, final int childCount, final int generation, final int clearCount) {
         if (position < 0 || getViewForPosition(position) != null) return;
         final View view =
                 getAdapterViewManager()
@@ -1120,22 +1275,26 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                                 position,
                                 getChildWidthMeasureSpec(position),
                                 getChildHeightMeasureSpec(position));
-        if (generation != bindingGeneration()) {
-            mAdapterViewManager.recycle(view);
+        if (!isViewportPassValid(generation, clearCount)) {
+            releaseSupersededViewportView(view);
             return;
         }
         attachViewportView(view, position, childCount + mPinned.size());
+        if (!isViewportPassValid(generation, clearCount)) {
+            releaseSupersededViewportView(view);
+            return;
+        }
         mPinned.add(view);
     }
 
     private void positionPinnedChildren(
-            final int childCount, final int sticky, final int generation) {
+            final int childCount, final int sticky, final int generation, final int clearCount) {
         if (mCells.isEmpty()) return;
         final int restore = getFocusPositionToRestore();
-        ensurePinned(restore, childCount, generation);
-        if (generation != bindingGeneration()) return;
-        ensurePinned(sticky, childCount, generation);
-        if (generation != bindingGeneration()) return;
+        ensurePinned(restore, childCount, generation, clearCount);
+        if (!isViewportPassValid(generation, clearCount)) return;
+        ensurePinned(sticky, childCount, generation, clearCount);
+        if (!isViewportPassValid(generation, clearCount)) return;
         if (mPinned.isEmpty()) return;
         final GridPatternGroup first = mCells.get(0);
         final long origin = getIndexedCellStart(getCellPosition(first.firstPosition()));
@@ -1143,15 +1302,23 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final View view = mPinned.get(index);
             final int position = getPosition(view);
             final int cell = getCellPosition(position);
-            long relative = getIndexedCellStart(cell) - origin;
-            if (mGridPatternLayoutManagerAttributes.isCircularScroll()) {
-                final long cycle = getIndexedCellStart(getCellCount());
-                if (relative > cycle / 2) relative -= cycle;
-                else if (relative < -cycle / 2) relative += cycle;
+            final int cellStart;
+            if (position == sticky) {
+                cellStart = mStickyStart;
+            } else {
+                long relative = getIndexedCellStart(cell) - origin;
+                if (mGridPatternLayoutManagerAttributes.isCircularScroll()) {
+                    final long cycle = getIndexedCellStart(getCellCount());
+                    if (relative > cycle / 2) relative -= cycle;
+                    else if (relative < -cycle / 2) relative += cycle;
+                }
+                final long offset = getCellStart(first) + relative;
+                cellStart =
+                        (int)
+                                Math.max(
+                                        -Integer.MAX_VALUE / 2,
+                                        Math.min(Integer.MAX_VALUE / 2, offset));
             }
-            final long offset = getCellStart(first) + relative;
-            final int drawable =
-                    (int) Math.max(-Integer.MAX_VALUE / 2, Math.min(Integer.MAX_VALUE / 2, offset));
             final GridPatternGroupDefinition definition =
                     getGridPatternGroupDefinitionForCellPosition(cell);
             final PatternGeometry geometry =
@@ -1159,18 +1326,22 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                             mViewGroup,
                             getCellSpacing(),
                             mGridPatternLayoutManagerAttributes.getRatio());
-            layoutTile(
+            placeTileFast(
                     view,
                     geometry.tile(position - getFirstAdapterPositionInCell(cell)),
-                    position == sticky ? mStickyStart : drawable,
-                    position);
+                    cellStart,
+                    position,
+                    generation,
+                    clearCount);
+            if (!isViewportPassValid(generation, clearCount)) return;
             if (position != sticky
                     && position != restore
                     && !view.hasFocus()
                     && !hasAccessibilityFocus(view)
                     && !mTransformedTiles.keep(view, false)) {
-                detachViewportView(view);
                 mPinned.remove(index);
+                detachViewportView(view);
+                if (!isViewportPassValid(generation, clearCount)) return;
             }
         }
     }
@@ -1212,16 +1383,76 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final PatternGeometry.Tile tile,
             final int cellStart,
             final int position) {
+        placeTile(view, tile, cellStart, position, false, 0, 0);
+    }
+
+    private void placeTileFast(
+            final View view,
+            final PatternGeometry.Tile tile,
+            final int cellStart,
+            final int position,
+            final int generation,
+            final int clearCount) {
+        placeTile(view, tile, cellStart, position, true, generation, clearCount);
+    }
+
+    private void placeTile(
+            final View view,
+            final PatternGeometry.Tile tile,
+            final int cellStart,
+            final int position,
+            final boolean allowOffset,
+            final int generation,
+            final int clearCount) {
+        final boolean vertical = isVerticalScroll();
         final int breadthStart = getStartBreadthPadding();
-        final int left = (isVerticalScroll() ? breadthStart : cellStart) + tile.mLeft;
-        final int top = (isVerticalScroll() ? cellStart : breadthStart) + tile.mTop;
-        view.setSelected(isViewSelected(position));
-        if (isVerticalScroll())
-            getScrollDirectionManager()
-                    .layout(view, top, top + tile.mHeight, left, left + tile.mWidth);
-        else
-            getScrollDirectionManager()
-                    .layout(view, left, left + tile.mWidth, top, top + tile.mHeight);
+        final int logicalLeft = (vertical ? breadthStart : cellStart) + tile.mLeft;
+        final int logicalTop = (vertical ? cellStart : breadthStart) + tile.mTop;
+        final ScrollDirectionManager direction = getScrollDirectionManager();
+        final int left;
+        final int top;
+        final int right;
+        final int bottom;
+        if (vertical) {
+            left = logicalLeft;
+            right = logicalLeft + tile.mWidth;
+            top = direction.start(logicalTop, logicalTop + tile.mHeight);
+            bottom = direction.end(logicalTop, logicalTop + tile.mHeight);
+        } else {
+            left = direction.start(logicalLeft, logicalLeft + tile.mWidth);
+            right = direction.end(logicalLeft, logicalLeft + tile.mWidth);
+            top = logicalTop;
+            bottom = logicalTop + tile.mHeight;
+        }
+        final boolean selected = isViewSelected(position);
+        if (view.isSelected() != selected) {
+            view.setSelected(selected);
+            if (allowOffset && !isViewportPassValid(generation, clearCount)) return;
+        }
+        final int width = right - left;
+        final int height = bottom - top;
+        if (allowOffset) {
+            final int widthSpec =
+                    View.MeasureSpec.makeMeasureSpec(width, getChildWidthMeasureSpecMode());
+            final int heightSpec =
+                    View.MeasureSpec.makeMeasureSpec(height, getChildHeightMeasureSpecMode());
+            final boolean measured = isChildMeasuredFor(view, widthSpec, heightSpec);
+            if (measured
+                    && view.isLaidOut()
+                    && view.getWidth() == width
+                    && view.getHeight() == height) {
+                final int dx = left - view.getLeft();
+                final int dy = top - view.getTop();
+                if (dx != 0) view.offsetLeftAndRight(dx);
+                if (dy != 0) view.offsetTopAndBottom(dy);
+                return;
+            }
+            if (!measured) {
+                getAdapterViewManager().measureView(view, widthSpec, heightSpec);
+                if (!isViewportPassValid(generation, clearCount)) return;
+            }
+        }
+        view.layout(left, top, right, bottom);
     }
 
     @Override
