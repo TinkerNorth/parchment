@@ -151,17 +151,17 @@ public class ListLayoutManager extends LayoutManager<View> {
         if (!current.isReadyForSeek()) {
             return false;
         }
-        final int version = current.mutationVersion();
+        final ItemExtentIndex.Mutation mutation = current.mutation();
         for (int index = 0; index < mCells.size() && current.isReadyForSeek(); index++) {
             final View row = mCells.get(index);
             final int position = getPosition(row);
             final int extent = getCellSize(row);
             current.observeDrawn(position, extent);
-            if (current.mutationVersion() != version) {
+            if (!mutation.isCurrent()) {
                 return false;
             }
         }
-        return current.isReadyForSeek() && current.mutationVersion() == version;
+        return current.isReadyForSeek() && mutation.isCurrent();
     }
 
     @Override

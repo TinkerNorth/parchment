@@ -3010,7 +3010,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final boolean invalidTarget =
                 !seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
                         || (requireCells && mCells.isEmpty())
-                        || origin < 0L
                         || destination < 0
                         || destinationStart < 0L
                         || !measuredIndexIsValid();

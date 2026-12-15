@@ -18,16 +18,27 @@ final class ItemExtentIndex {
     private static final long NO_TOTAL = -1L;
     private static final long NO_START = -1L;
     private static final int NO_POSITION = -1;
-    private static final int MODE_NONE = 0;
-    private static final int MODE_PREFIX = 1;
-    private static final int MODE_SCALAR = 2;
+
+    private enum Mode {
+        NONE,
+        PREFIX,
+        SCALAR
+    }
+
+    static final class Mutation {
+        private boolean mCurrent = true;
+
+        boolean isCurrent() {
+            return mCurrent;
+        }
+    }
 
     private final ItemExtentProvider mProvider;
     private final boolean mVertical;
     private final boolean mCircular;
     private long mGeneration;
-    private int mMode = MODE_NONE;
-    private int mMutationVersion;
+    private Mode mMode = Mode.NONE;
+    private Mutation mMutation = new Mutation();
     private long mTotal = NO_TOTAL;
     private boolean mTotalStale;
     private boolean mRetired;
@@ -80,37 +91,35 @@ final class ItemExtentIndex {
     }
 
     void build() {
-        final int version = mMutationVersion;
+        final Mutation mutation = mMutation;
         mGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
-        if (mRetired || mCount <= 0 || mMutationVersion != version) {
+        if (!mutation.mCurrent || mCount <= 0) {
             return;
         }
         final long total = mProvider.getItemExtentPrefix(mCount, mViewport, mVertical);
-        if (mRetired || mMutationVersion != version) {
+        if (!mutation.mCurrent) {
             return;
         }
         if (isTotalInRange(total)) {
             final long startPrefix = mProvider.getItemExtentPrefix(0, mViewport, mVertical);
-            if (mRetired || mMutationVersion != version) {
+            if (!mutation.mCurrent) {
                 return;
             }
             if (startPrefix == 0L) {
                 mTotal = total;
-                mMode = MODE_PREFIX;
+                mMode = Mode.PREFIX;
                 return;
             }
         }
         if (total != NO_TOTAL) {
-            if (!mRetired) {
-                ensureMeasuredRows();
-            }
+            ensureMeasuredRows();
             return;
         }
         if (mCircular && mCount > MAX_MATERIALIZED_ROWS) {
             return;
         }
         mTree = new ExtentSumTree();
-        mMode = MODE_SCALAR;
+        mMode = Mode.SCALAR;
     }
 
     private boolean isTotalInRange(final long total) {
@@ -149,30 +158,37 @@ final class ItemExtentIndex {
     }
 
     void prepareFrame() {
-        if (mRetired || mMode == MODE_NONE) {
+        if (mRetired || mMode == Mode.NONE) {
             return;
         }
         if (!mSeeking) {
             mPatchCountInFrame = 0;
         }
-        if (mMode == MODE_PREFIX) {
+        if (mMode == Mode.PREFIX) {
             ensureFreshTotal();
         }
     }
 
     boolean isReadyForSeek() {
-        return isKnown() && !(mMode == MODE_PREFIX && mTotalStale);
+        return isKnown() && !(mMode == Mode.PREFIX && mTotalStale);
     }
 
-    int mutationVersion() {
-        return mMutationVersion;
+    Mutation mutation() {
+        return mMutation;
+    }
+
+    private Mutation advanceMutation() {
+        mMutation.mCurrent = false;
+        final Mutation next = new Mutation();
+        mMutation = next;
+        return next;
     }
 
     boolean hasFastTotalExtent() {
-        if (mRetired || mMode == MODE_NONE) {
+        if (mRetired || mMode == Mode.NONE) {
             return false;
         }
-        if (mMode == MODE_PREFIX) {
+        if (mMode == Mode.PREFIX) {
             return true;
         }
         return mTree != null && mTree.rowCount() >= mCount;
@@ -193,7 +209,7 @@ final class ItemExtentIndex {
     void failSeek() {
         mSeeking = false;
         mSeekNeedsReseek = false;
-        if (mMode == MODE_PREFIX) {
+        if (mMode == Mode.PREFIX) {
             failPrefixIndex();
         } else {
             invalidateKnownExtents();
@@ -207,7 +223,7 @@ final class ItemExtentIndex {
     }
 
     void onRangeChanged(final int firstPosition, final int endPosition) {
-        if (mRetired || mMode == MODE_NONE) {
+        if (mRetired || mMode == Mode.NONE) {
             return;
         }
         final int start = Math.max(0, firstPosition);
@@ -215,35 +231,36 @@ final class ItemExtentIndex {
         if (start >= end) {
             return;
         }
-        final int version = ++mMutationVersion;
-        if (mMode == MODE_PREFIX) {
+        final Mutation mutation = advanceMutation();
+        if (mMode == Mode.PREFIX) {
             if (mDeltas != null) {
                 mDeltas.clearRange(start, end);
             }
             mTotalStale = true;
             return;
         }
-        if (mTree == null) {
+        final ExtentSumTree tree = mTree;
+        if (tree == null) {
             return;
         }
         clearPendingScalarRange(start, end);
-        final int materialized = mTree.rowCount();
+        final int materialized = tree.rowCount();
         if (start >= materialized) {
             return;
         }
         final int clampedEnd = Math.min(end, materialized);
         final int affected = clampedEnd - start;
         if (start == 0 && clampedEnd == materialized && affected > SMALL_REFRESH_THRESHOLD) {
-            mTree.clear();
+            tree.clear();
             return;
         }
         if (affected > MAX_INCREMENTAL_REFRESH
                 || (clampedEnd == materialized && affected > SMALL_REFRESH_THRESHOLD)) {
-            mTree.truncate(start);
+            tree.truncate(start);
             return;
         }
         final boolean updated =
-                mTree.invalidateRange(
+                tree.invalidateRange(
                         start,
                         clampedEnd,
                         new ExtentSumTree.StepProvider() {
@@ -251,24 +268,20 @@ final class ItemExtentIndex {
                             public long stepAt(final int position) {
                                 final int extent =
                                         mProvider.getItemExtent(position, mViewport, mVertical);
-                                if (mRetired
-                                        || mMode != MODE_SCALAR
-                                        || mTree == null
-                                        || mMutationVersion != version
-                                        || extent <= 0) {
+                                if (!mutation.mCurrent || extent <= 0) {
                                     return NO_START;
                                 }
                                 final long step = (long) extent + mSpacing;
                                 return step > 0L ? step : NO_START;
                             }
                         });
-        if (!updated && !mRetired && mMutationVersion == version) {
+        if (!updated && mutation.mCurrent) {
             invalidateKnownExtents();
         }
     }
 
     void observeDrawn(final int position, final int extent) {
-        if (mRetired || mMeasured != null || mMode != MODE_SCALAR) {
+        if (mRetired || mMeasured != null || mMode != Mode.SCALAR) {
             observe(position, extent);
             return;
         }
@@ -299,7 +312,7 @@ final class ItemExtentIndex {
         }
         final boolean outOfRange = position < 0 || position >= mCount || extent <= 0;
         if (outOfRange) {
-            if (mMode == MODE_PREFIX) {
+            if (mMode == Mode.PREFIX) {
                 failPrefixIndex();
                 recordMeasured(position, extent);
             } else {
@@ -307,26 +320,30 @@ final class ItemExtentIndex {
             }
             return;
         }
-        if (mMode == MODE_PREFIX) {
+        if (mMode == Mode.PREFIX) {
             observePrefix(position, extent);
-        } else if (mMode == MODE_SCALAR) {
+        } else if (mMode == Mode.SCALAR) {
             observeScalar(position, extent);
+        }
+    }
+
+    private void markPrefixReseekIfActive() {
+        if (!mRetired && mMode == Mode.PREFIX && mSeeking) {
+            mSeekNeedsReseek = true;
         }
     }
 
     private void observePrefix(final int position, final int actualExtent) {
         if (!ensureFreshTotal()) {
-            if (!mRetired && mMode == MODE_NONE) {
+            if (!mRetired && mMode == Mode.NONE) {
                 recordMeasured(position, actualExtent);
             }
             return;
         }
-        final int version = mMutationVersion;
+        final Mutation mutation = mMutation;
         final long rawStart = rawPrefixStart(position);
-        if (mRetired || mMode != MODE_PREFIX || mTotalStale || mMutationVersion != version) {
-            if (!mRetired && mMode == MODE_PREFIX && mSeeking) {
-                mSeekNeedsReseek = true;
-            }
+        if (!mutation.mCurrent) {
+            markPrefixReseekIfActive();
             return;
         }
         if (rawStart < 0L) {
@@ -335,10 +352,8 @@ final class ItemExtentIndex {
             return;
         }
         final long rawNext = rawPrefixStart(position + 1);
-        if (mRetired || mMode != MODE_PREFIX || mTotalStale || mMutationVersion != version) {
-            if (!mRetired && mMode == MODE_PREFIX && mSeeking) {
-                mSeekNeedsReseek = true;
-            }
+        if (!mutation.mCurrent) {
+            markPrefixReseekIfActive();
             return;
         }
         if (rawNext < 0L) {
@@ -417,16 +432,17 @@ final class ItemExtentIndex {
 
     private void observeScalarUnmaterialized(
             final int position, final int actualExtent, final boolean activeSeek) {
-        final int version = mMutationVersion;
+        final Mutation mutation = mMutation;
+        final ExtentSumTree tree = mTree;
         final int reported = mProvider.getItemExtent(position, mViewport, mVertical);
-        if (mRetired || mMode != MODE_SCALAR || mTree == null || mMutationVersion != version) {
+        if (!mutation.mCurrent) {
             return;
         }
         if (reported <= 0) {
             invalidateKnownExtents();
             return;
         }
-        if (position < mTree.rowCount()) {
+        if (position < tree.rowCount()) {
             observeScalarMaterialized(position, actualExtent);
             return;
         }
@@ -437,8 +453,8 @@ final class ItemExtentIndex {
         }
         if (reported == actualExtent) {
             removePendingScalarPatch(position);
-            if (position == mTree.rowCount() && position < MAX_MATERIALIZED_ROWS) {
-                if (!mTree.appendRun(1, actualStep)) {
+            if (position == tree.rowCount() && position < MAX_MATERIALIZED_ROWS) {
+                if (!tree.appendRun(1, actualStep)) {
                     invalidateKnownExtents();
                 }
             }
@@ -453,9 +469,9 @@ final class ItemExtentIndex {
             invalidateKnownExtents();
             return;
         }
-        if (position == mTree.rowCount() && position < MAX_MATERIALIZED_ROWS) {
+        if (position == tree.rowCount() && position < MAX_MATERIALIZED_ROWS) {
             removePendingScalarPatch(position);
-            if (!mTree.appendRun(1, actualStep)) {
+            if (!tree.appendRun(1, actualStep)) {
                 invalidateKnownExtents();
                 return;
             }
@@ -574,10 +590,10 @@ final class ItemExtentIndex {
         if (!mTotalStale) {
             return true;
         }
-        final int version = mMutationVersion;
+        final Mutation mutation = mMutation;
         mTotalStale = false;
         final long total = mProvider.getItemExtentPrefix(mCount, mViewport, mVertical);
-        if (mRetired || mMode != MODE_PREFIX || mTotalStale || mMutationVersion != version) {
+        if (!mutation.mCurrent) {
             return false;
         }
         if (!isTotalInRange(total)) {
@@ -585,7 +601,7 @@ final class ItemExtentIndex {
             return false;
         }
         final long startPrefix = mProvider.getItemExtentPrefix(0, mViewport, mVertical);
-        if (mRetired || mMode != MODE_PREFIX || mTotalStale || mMutationVersion != version) {
+        if (!mutation.mCurrent) {
             return false;
         }
         if (startPrefix != 0L) {
@@ -597,29 +613,26 @@ final class ItemExtentIndex {
     }
 
     private boolean ensurePosition(final int targetCount) {
-        if (mRetired || mMode != MODE_SCALAR || mTree == null) {
+        final ExtentSumTree tree = mTree;
+        if (mRetired || mMode != Mode.SCALAR || tree == null) {
             return false;
         }
-        if (targetCount <= mTree.rowCount()) {
+        if (targetCount <= tree.rowCount()) {
             return true;
         }
         if (targetCount > mCount || targetCount > MAX_MATERIALIZED_ROWS) {
             return false;
         }
-        final int version = mMutationVersion;
-        while (mTree.rowCount() < targetCount) {
-            final int position = mTree.rowCount();
+        final Mutation mutation = mMutation;
+        while (tree.rowCount() < targetCount) {
+            final int position = tree.rowCount();
             final long pendingStep = consumePendingScalarStep(position);
             final long step;
             if (pendingStep > 0L) {
                 step = pendingStep;
             } else {
                 final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
-                if (mRetired
-                        || mMode != MODE_SCALAR
-                        || mTree == null
-                        || mMutationVersion != version
-                        || mTree.rowCount() != position) {
+                if (!mutation.mCurrent || tree.rowCount() != position) {
                     return false;
                 }
                 if (extent <= 0) {
@@ -628,22 +641,23 @@ final class ItemExtentIndex {
                 }
                 step = (long) extent + mSpacing;
             }
-            if (step <= 0L || !mTree.appendRun(1, step)) {
+            if (step <= 0L || !tree.appendRun(1, step)) {
                 invalidateKnownExtents();
                 return false;
             }
         }
-        return !mRetired && mMode == MODE_SCALAR && mTree != null && mMutationVersion == version;
+        return true;
     }
 
     private boolean ensureThrough(final long targetPixel) {
-        if (mRetired || mMode != MODE_SCALAR || mTree == null) {
+        final ExtentSumTree tree = mTree;
+        if (mRetired || mMode != Mode.SCALAR || tree == null) {
             return false;
         }
-        final int version = mMutationVersion;
-        while (mTree.rowCount() < mCount
-                && (mTree.rowCount() == 0 || mTree.totalExtent() < targetPixel)) {
-            final int position = mTree.rowCount();
+        final Mutation mutation = mMutation;
+        while (tree.rowCount() < mCount
+                && (tree.rowCount() == 0 || tree.totalExtent() < targetPixel)) {
+            final int position = tree.rowCount();
             if (position >= MAX_MATERIALIZED_ROWS) {
                 return false;
             }
@@ -653,11 +667,7 @@ final class ItemExtentIndex {
                 step = pendingStep;
             } else {
                 final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
-                if (mRetired
-                        || mMode != MODE_SCALAR
-                        || mTree == null
-                        || mMutationVersion != version
-                        || mTree.rowCount() != position) {
+                if (!mutation.mCurrent || tree.rowCount() != position) {
                     return false;
                 }
                 if (extent <= 0) {
@@ -666,21 +676,17 @@ final class ItemExtentIndex {
                 }
                 step = (long) extent + mSpacing;
             }
-            if (step <= 0L || !mTree.appendRun(1, step)) {
+            if (step <= 0L || !tree.appendRun(1, step)) {
                 invalidateKnownExtents();
                 return false;
             }
         }
-        return !mRetired
-                && mMode == MODE_SCALAR
-                && mTree != null
-                && mMutationVersion == version
-                && mTree.rowCount() > 0;
+        return tree.rowCount() > 0;
     }
 
     private void invalidateKnownExtents() {
-        mMutationVersion++;
-        mMode = MODE_NONE;
+        advanceMutation();
+        mMode = Mode.NONE;
         mTotal = NO_TOTAL;
         mTotalStale = false;
         mDeltas = null;
@@ -714,15 +720,15 @@ final class ItemExtentIndex {
     }
 
     boolean isKnown() {
-        return !mRetired && mMode != MODE_NONE;
+        return !mRetired && mMode != Mode.NONE;
     }
 
     long start(final int cell) {
         final boolean outOfRange = cell < 0 || cell > mCount;
-        if (mRetired || outOfRange || mMode == MODE_NONE) {
+        if (mRetired || outOfRange || mMode == Mode.NONE) {
             return NO_START;
         }
-        if (mMode == MODE_SCALAR) {
+        if (mMode == Mode.SCALAR) {
             if (!ensurePosition(cell)) {
                 return NO_START;
             }
@@ -731,9 +737,9 @@ final class ItemExtentIndex {
         if (!ensureFreshTotal()) {
             return NO_START;
         }
-        final int version = mMutationVersion;
+        final Mutation mutation = mMutation;
         final long rawStart = rawPrefixStart(cell);
-        if (mRetired || mMode != MODE_PREFIX || mTotalStale || mMutationVersion != version) {
+        if (!mutation.mCurrent) {
             return NO_START;
         }
         if (rawStart < 0L) {
@@ -754,10 +760,10 @@ final class ItemExtentIndex {
     }
 
     int find(final long minimumNextStart) {
-        if (mRetired || mMode == MODE_NONE || mCount <= 0) {
+        if (mRetired || mMode == Mode.NONE || mCount <= 0) {
             return NO_POSITION;
         }
-        if (mMode == MODE_SCALAR) {
+        if (mMode == Mode.SCALAR) {
             if (!ensureThrough(minimumNextStart)) {
                 return NO_POSITION;
             }
@@ -766,10 +772,10 @@ final class ItemExtentIndex {
         if (!ensureFreshTotal()) {
             return NO_POSITION;
         }
-        final int version = mMutationVersion;
+        final Mutation mutation = mMutation;
         long lowStart = 0L;
         long highEnd = start(mCount);
-        if (highEnd < 0L || !isKnown() || mMutationVersion != version) {
+        if (highEnd < 0L || !mutation.mCurrent) {
             return NO_POSITION;
         }
         int low = 0;
@@ -777,7 +783,7 @@ final class ItemExtentIndex {
         while (low < high) {
             final int mid = (low + high) >>> 1;
             final long midEnd = start(mid + 1);
-            if (midEnd < 0L || !isKnown() || mMutationVersion != version) {
+            if (midEnd < 0L || !mutation.mCurrent) {
                 return NO_POSITION;
             }
             if (midEnd <= lowStart || midEnd >= highEnd) {
