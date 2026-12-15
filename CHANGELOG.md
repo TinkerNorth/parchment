@@ -7,7 +7,13 @@ All notable changes to Parchment, newest first. The format follows
 
 ## [Unreleased]
 
-- No unreleased library changes yet since `3.0.0`.
+### Changed
+
+- Replaced `ListView`'s bounded 65,536-row upfront `ItemExtentIndex` table and full-table invalidation with a lazy run-length and sparse residual-delta B+ SumTree (`ExtentSumTree`). Variable-height lists scale lazily past 1,000,000 rows, update only affected materialized rows on `notifyItemRangeChanged`, and heal sparse stale-extent contradictions in `O(log K)` without triggering full measured replays while retaining exact measured-recovery fallback for structurally unavailable or repeatedly contradictory prefixes.
+- Replaced `PatternGeometry`'s prefix-maximum scan with a static, zero-allocation Edelsbrunner centered interval tree guaranteeing `O(log N + k)` visibility queries even when tall hero tiles span large pattern groups.
+- Added 64-item column checkpoints, lazy coupling termination, and `O(log(N / 64))` Fenwick suffix shifts to `MasonryGridView` (`MasonryIndex`) so in-place aspect-ratio edits converge without repacking unchanged suffixes.
+- Upgraded `JustifiedGridView` (`JustifiedIndex`) from myopic single-row greedy breaking to deterministic fixed-horizon Knuth-Plass dynamic programming to reduce row height deviation while preserving lazy million-item scalability and underfilled final-row target heights.
+- Upgraded `CellDivider` (`DividerGeometry`) from an `O(owners * N^2)` nested scan to a zero-allocation `O(N log N)` band-axis sweep-line with exact fallback for overlapping or degenerate tiles.
 
 ## [3.0.0] - 2026-12-14
 

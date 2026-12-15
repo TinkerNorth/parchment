@@ -88,7 +88,7 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     @Override
     protected boolean invalidateItemGeometry(
             final int firstPosition, final int endPosition, final boolean structureChanged) {
-        if (mIndex != null) mIndex.invalidateFrom(firstPosition);
+        if (mIndex != null) mIndex.invalidateRange(firstPosition, endPosition, structureChanged);
         return true;
     }
 

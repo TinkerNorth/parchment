@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview.listview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import org.junit.Test;
+
+public final class ExtentSumTreeTest {
+    private static final long MEMORY_BUDGET_BYTES = 15L * 1024L;
+
+    @Test
+    public void sparseDeltaEmptyStateUsesZeroBytesAndReturnsZero() {
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        assertThat(deltas.entryCount()).isZero();
+        assertThat(deltas.estimatedBytes()).isZero();
+        assertThat(deltas.deltaAt(0)).isZero();
+        assertThat(deltas.deltaAt(999_999)).isZero();
+        assertThat(deltas.deltaAt(-1)).isZero();
+        assertThat(deltas.prefixSum(0)).isZero();
+        assertThat(deltas.prefixSum(1)).isZero();
+        assertThat(deltas.prefixSum(Integer.MAX_VALUE)).isZero();
+        assertThat(deltas.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void sparseDeltaAddMergeAndCancelToZeroRestoresZeroBytes() {
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        assertThat(deltas.addDelta(0, 0L)).isTrue();
+        assertThat(deltas.addDelta(-1, 5L)).isFalse();
+        assertThat(deltas.entryCount()).isZero();
+        assertThat(deltas.estimatedBytes()).isZero();
+
+        assertThat(deltas.addDelta(0, 17L)).isTrue();
+        assertThat(deltas.addDelta(0, -5L)).isTrue();
+        assertThat(deltas.addDelta(Integer.MAX_VALUE, -42L)).isTrue();
+        assertThat(deltas.entryCount()).isEqualTo(2);
+        assertThat(deltas.deltaAt(0)).isEqualTo(12L);
+        assertThat(deltas.deltaAt(Integer.MAX_VALUE)).isEqualTo(-42L);
+        assertThat(deltas.prefixSum(0)).isZero();
+        assertThat(deltas.prefixSum(1)).isEqualTo(12L);
+        assertThat(deltas.prefixSum(Integer.MAX_VALUE)).isEqualTo(12L);
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        assertThat(deltas.addDelta(0, -12L)).isTrue();
+        assertThat(deltas.entryCount()).isEqualTo(1);
+        assertThat(deltas.deltaAt(0)).isZero();
+        assertThat(deltas.prefixSum(Integer.MAX_VALUE)).isZero();
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        assertThat(deltas.addDelta(Integer.MAX_VALUE, 42L)).isTrue();
+        assertThat(deltas.entryCount()).isZero();
+        assertThat(deltas.estimatedBytes()).isZero();
+        assertThat(deltas.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void sparseDeltaRejectsSigned64BitOverflowAndLongMinValueWithoutMutating() {
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        assertThat(deltas.addDelta(0, Long.MIN_VALUE)).isTrue();
+        assertThat(deltas.addDelta(0, -1L)).isFalse();
+        assertThat(deltas.addDelta(1, -1L)).isFalse();
+        assertThat(deltas.entryCount()).isEqualTo(1);
+        assertThat(deltas.deltaAt(0)).isEqualTo(Long.MIN_VALUE);
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        assertThat(deltas.addDelta(5, Long.MAX_VALUE)).isTrue();
+        assertThat(deltas.addDelta(5, 1L)).isFalse();
+        assertThat(deltas.addDelta(6, 1L)).isFalse();
+        assertThat(deltas.entryCount()).isEqualTo(2);
+        assertThat(deltas.prefixSum(1)).isEqualTo(Long.MIN_VALUE);
+        assertThat(deltas.prefixSum(6)).isEqualTo(-1L);
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        deltas.clearRange(0, 1);
+        assertThat(deltas.addDelta(1, -1L)).isTrue();
+        assertThat(deltas.prefixSum(6)).isEqualTo(Long.MAX_VALUE - 1L);
+        assertThat(deltas.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void sparseDeltaPrefixSumAndClearRangeHandleBoundariesAndMultiLeafTrees() {
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        for (int index = 0; index < 200; index++) {
+            final int position = index * 5_000;
+            final long delta = (index % 2 == 0) ? (index + 1L) : -(index + 1L);
+            assertThat(deltas.addDelta(position, delta)).isTrue();
+        }
+        assertThat(deltas.entryCount()).isEqualTo(200);
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        long expectedSum = 0L;
+        for (int index = 0; index < 200; index++) {
+            final int position = index * 5_000;
+            final long delta = (index % 2 == 0) ? (index + 1L) : -(index + 1L);
+            assertThat(deltas.deltaAt(position)).isEqualTo(delta);
+            assertThat(deltas.prefixSum(position)).isEqualTo(expectedSum);
+            expectedSum += delta;
+            assertThat(deltas.prefixSum(position + 1)).isEqualTo(expectedSum);
+        }
+
+        // Clear a middle range spanning multiple leaves [25 * 5000, 175 * 5000).
+        deltas.clearRange(25 * 5_000, 175 * 5_000);
+        assertThat(deltas.entryCount()).isEqualTo(50);
+        assertThat(deltas.checkInvariants()).isTrue();
+        long remainingSum = 0L;
+        for (int index = 0; index < 200; index++) {
+            final int position = index * 5_000;
+            final long expectedDelta =
+                    (index >= 25 && index < 175)
+                            ? 0L
+                            : ((index % 2 == 0) ? (index + 1L) : -(index + 1L));
+            assertThat(deltas.deltaAt(position)).isEqualTo(expectedDelta);
+            assertThat(deltas.prefixSum(position)).isEqualTo(remainingSum);
+            remainingSum += expectedDelta;
+            assertThat(deltas.prefixSum(position + 1)).isEqualTo(remainingSum);
+        }
+
+        // Clearing everything returns to 0 bytes.
+        deltas.clearRange(0, Integer.MAX_VALUE);
+        assertThat(deltas.entryCount()).isZero();
+        assertThat(deltas.estimatedBytes()).isZero();
+        assertThat(deltas.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void sparseDeltaOneMillionRowSparseMemoryStaysUnder15Kb() {
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final int totalRows = 1_000_000;
+        final int patchedCount = 128;
+        final int stride = totalRows / patchedCount;
+        long totalDelta = 0L;
+        for (int index = 0; index < patchedCount; index++) {
+            final int position = index * stride + 17;
+            final long delta = (index % 3 == 0) ? -13L : 29L;
+            assertThat(deltas.addDelta(position, delta)).isTrue();
+            totalDelta += delta;
+        }
+        assertThat(deltas.entryCount()).isEqualTo(patchedCount);
+        assertThat(deltas.estimatedBytes()).isLessThan(MEMORY_BUDGET_BYTES);
+        assertThat(deltas.prefixSum(totalRows)).isEqualTo(totalDelta);
+        assertThat(deltas.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void sparseDeltaRandomizedFuzzingMatchesFlatReferenceArray() {
+        final int size = 1024;
+        final long[] reference = new long[size];
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final Random random = new Random(0x5EED1337L);
+
+        for (int step = 0; step < 5_000; step++) {
+            final int op = random.nextInt(10);
+            if (op < 6) {
+                final int pos = random.nextInt(size);
+                final long delta =
+                        (op == 5 && reference[pos] != 0L)
+                                ? -reference[pos]
+                                : (random.nextInt(41) - 20);
+                reference[pos] += delta;
+                assertThat(deltas.addDelta(pos, delta)).isTrue();
+            } else if (op < 8) {
+                final int a = random.nextInt(size + 1);
+                final int b = random.nextInt(size + 1);
+                final int start = Math.min(a, b);
+                final int end = Math.max(a, b);
+                for (int index = start; index < end; index++) {
+                    reference[index] = 0L;
+                }
+                deltas.clearRange(start, end);
+            } else {
+                final int pos = random.nextInt(size);
+                assertThat(deltas.deltaAt(pos)).isEqualTo(reference[pos]);
+            }
+
+            if (step % 50 == 0) {
+                assertThat(deltas.checkInvariants()).isTrue();
+                long running = 0L;
+                int nonZero = 0;
+                for (int index = 0; index < size; index++) {
+                    assertThat(deltas.deltaAt(index)).isEqualTo(reference[index]);
+                    assertThat(deltas.prefixSum(index)).isEqualTo(running);
+                    running += reference[index];
+                    if (reference[index] != 0L) {
+                        nonZero++;
+                    }
+                }
+                assertThat(deltas.prefixSum(size)).isEqualTo(running);
+                assertThat(deltas.entryCount()).isEqualTo(nonZero);
+                if (nonZero == 0) {
+                    assertThat(deltas.estimatedBytes()).isZero();
+                }
+            }
+        }
+    }
+
+    @Test
+    public void runTreeEmptyAndBoundaryQueriesAreExact() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        assertThat(tree.rowCount()).isZero();
+        assertThat(tree.runCount()).isZero();
+        assertThat(tree.totalExtent()).isZero();
+        assertThat(tree.estimatedBytes()).isZero();
+        assertThat(tree.start(0)).isZero();
+        assertThat(tree.start(1)).isEqualTo(-1L);
+        assertThat(tree.start(-1)).isEqualTo(-1L);
+        assertThat(tree.stepAt(0)).isEqualTo(-1L);
+        assertThat(tree.find(0L)).isEqualTo(-1);
+        assertThat(tree.find(100L)).isEqualTo(-1);
+        assertThat(tree.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeOneMillionPiecewiseUniformRowsStayUnder15Kb() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        final int sectionCount = 50;
+        final int rowsPerSection = 20_000;
+        final long[] sectionSteps = new long[sectionCount];
+        long expectedTotal = 0L;
+        for (int section = 0; section < sectionCount; section++) {
+            final long step = 32L + (section % 7) * 16L;
+            sectionSteps[section] = step;
+            for (int row = 0; row < rowsPerSection; row++) {
+                assertThat(tree.appendRun(1, step)).isTrue();
+            }
+            expectedTotal += (long) rowsPerSection * step;
+        }
+        assertThat(tree.rowCount()).isEqualTo(1_000_000);
+        assertThat(tree.runCount()).isEqualTo(sectionCount);
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal);
+        assertThat(tree.estimatedBytes()).isLessThan(MEMORY_BUDGET_BYTES);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        long offset = 0L;
+        for (int section = 0; section < sectionCount; section++) {
+            final int firstRow = section * rowsPerSection;
+            final int midRow = firstRow + rowsPerSection / 2;
+            final long step = sectionSteps[section];
+            assertThat(tree.start(firstRow)).isEqualTo(offset);
+            assertThat(tree.start(midRow)).isEqualTo(offset + (long) (rowsPerSection / 2) * step);
+            assertThat(tree.find(offset + 1L)).isEqualTo(firstRow);
+            assertThat(tree.find(offset + step)).isEqualTo(firstRow);
+            assertThat(tree.find(offset + step + 1L)).isEqualTo(firstRow + 1);
+            offset += (long) rowsPerSection * step;
+        }
+        assertThat(tree.start(1_000_000)).isEqualTo(expectedTotal);
+        assertThat(tree.find(expectedTotal)).isEqualTo(999_999);
+        assertThat(tree.find(expectedTotal + 1_000L)).isEqualTo(999_999);
+        assertThat(tree.find(0L)).isZero();
+        assertThat(tree.find(-50L)).isZero();
+
+        // Patch one interior row -> splits 1 run into 3, then restoring coalesces back to 50.
+        final int patchedRow = 500_000 + 7_777;
+        final long originalStep = tree.stepAt(patchedRow);
+        assertThat(tree.setStep(patchedRow, originalStep + 19L)).isTrue();
+        assertThat(tree.runCount()).isEqualTo(sectionCount + 2);
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal + 19L);
+        assertThat(tree.estimatedBytes()).isLessThan(MEMORY_BUDGET_BYTES);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        assertThat(tree.setStep(patchedRow, originalStep)).isTrue();
+        assertThat(tree.runCount()).isEqualTo(sectionCount);
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal);
+        assertThat(tree.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeSetStepCoalescesAcrossLeafBoundaries() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        final int runs = 120;
+        for (int index = 0; index < runs; index++) {
+            final long step = (index % 2 == 0) ? 40L : 80L;
+            assertThat(tree.appendRun(1, step)).isTrue();
+        }
+        assertThat(tree.rowCount()).isEqualTo(runs);
+        assertThat(tree.runCount()).isEqualTo(runs);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // Flip every odd row from 80 to 40 -> entire tree collapses into 1 single run!
+        for (int index = 1; index < runs; index += 2) {
+            assertThat(tree.setStep(index, 40L)).isTrue();
+            assertThat(tree.checkInvariants()).isTrue();
+        }
+        assertThat(tree.runCount()).isEqualTo(1);
+        assertThat(tree.rowCount()).isEqualTo(runs);
+        assertThat(tree.totalExtent()).isEqualTo(runs * 40L);
+        assertThat(tree.start(runs)).isEqualTo(runs * 40L);
+        assertThat(tree.find(runs * 40L)).isEqualTo(runs - 1);
+    }
+
+    @Test
+    public void runTreeInvalidateAndTruncateWorkIncrementally() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        final long[] backing = new long[500];
+        for (int index = 0; index < backing.length; index++) {
+            backing[index] = 30L + (index / 25) * 5L;
+            assertThat(tree.appendRun(1, backing[index])).isTrue();
+        }
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // invalidateRange only queries [start, end).
+        final int[] reads = new int[1];
+        backing[100] = 777L;
+        backing[101] = 777L;
+        assertThat(
+                        tree.invalidateRange(
+                                100,
+                                102,
+                                new ExtentSumTree.StepProvider() {
+                                    @Override
+                                    public long stepAt(final int position) {
+                                        reads[0]++;
+                                        return backing[position];
+                                    }
+                                }))
+                .isTrue();
+        assertThat(reads[0]).isEqualTo(2);
+        assertThat(tree.stepAt(100)).isEqualTo(777L);
+        assertThat(tree.stepAt(101)).isEqualTo(777L);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // Failed StepProvider in invalidateRange leaves tree intact.
+        final long totalBeforeFailure = tree.totalExtent();
+        assertThat(
+                        tree.invalidateRange(
+                                10,
+                                15,
+                                new ExtentSumTree.StepProvider() {
+                                    @Override
+                                    public long stepAt(final int position) {
+                                        return position == 12 ? 0L : 50L;
+                                    }
+                                }))
+                .isFalse();
+        assertThat(tree.totalExtent()).isEqualTo(totalBeforeFailure);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        tree.truncate(50);
+        assertThat(tree.rowCount()).isEqualTo(50);
+        assertThat(tree.totalExtent()).isEqualTo(25L * 30L + 25L * 35L);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        tree.truncate(0);
+        assertThat(tree.rowCount()).isZero();
+        assertThat(tree.estimatedBytes()).isZero();
+        assertThat(tree.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeInvalidateRangeAbortsCleanlyOnReentrantClearOrTruncate() {
+        final ExtentSumTree cleared = new ExtentSumTree();
+        for (int index = 0; index < 80; index++) {
+            assertThat(cleared.appendRun(1, 32L + (index % 3) * 8L)).isTrue();
+        }
+        assertThat(
+                        cleared.invalidateRange(
+                                10,
+                                20,
+                                new ExtentSumTree.StepProvider() {
+                                    @Override
+                                    public long stepAt(final int position) {
+                                        if (position == 15) {
+                                            cleared.clear();
+                                        }
+                                        return 48L;
+                                    }
+                                }))
+                .isFalse();
+        assertThat(cleared.rowCount()).isZero();
+        assertThat(cleared.checkInvariants()).isTrue();
+
+        final ExtentSumTree truncated = new ExtentSumTree();
+        for (int index = 0; index < 80; index++) {
+            assertThat(truncated.appendRun(1, 32L + (index % 3) * 8L)).isTrue();
+        }
+        assertThat(
+                        truncated.invalidateRange(
+                                10,
+                                20,
+                                new ExtentSumTree.StepProvider() {
+                                    @Override
+                                    public long stepAt(final int position) {
+                                        if (position == 15) {
+                                            truncated.truncate(5);
+                                        }
+                                        return 48L;
+                                    }
+                                }))
+                .isFalse();
+        assertThat(truncated.rowCount()).isEqualTo(5);
+        assertThat(truncated.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeSixtyFourBitOverflowSafety() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        final long hugeStep = (long) Integer.MAX_VALUE + 123L;
+        assertThat(tree.appendRun(1_000_000, hugeStep)).isTrue();
+        final long expectedTotal = 1_000_000L * hugeStep;
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal);
+        assertThat(tree.start(500_000)).isEqualTo(500_000L * hugeStep);
+        assertThat(tree.find(500_000L * hugeStep)).isEqualTo(499_999);
+        assertThat(tree.find(500_000L * hugeStep + 1L)).isEqualTo(500_000);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // Overflowing appendRun and setStep are rejected without mutating the tree.
+        assertThat(tree.appendRun(1, Long.MAX_VALUE)).isFalse();
+        assertThat(tree.appendRun(10, Long.MAX_VALUE / 5L)).isFalse();
+        assertThat(tree.appendRun(Integer.MAX_VALUE, 1L)).isFalse();
+        assertThat(tree.setStep(0, Long.MAX_VALUE)).isFalse();
+        assertThat(tree.rowCount()).isEqualTo(1_000_000);
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal);
+        assertThat(tree.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeRandomizedFuzzingMatchesReferenceList() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        final List<Long> reference = new ArrayList<Long>();
+        final Random random = new Random(0xCAFEBABEL);
+        final long[] palette = new long[] {19L, 32L, 48L, 70L, 128L};
+
+        for (int iteration = 0; iteration < 2_500; iteration++) {
+            final int op = random.nextInt(100);
+            if (reference.isEmpty() || (op < 40 && reference.size() < 2_000)) {
+                final int len = 1 + random.nextInt(12);
+                final long step = palette[random.nextInt(palette.length)];
+                assertThat(tree.appendRun(len, step)).isTrue();
+                for (int index = 0; index < len; index++) {
+                    reference.add(step);
+                }
+            } else if (op < 70) {
+                final int pos = random.nextInt(reference.size());
+                final long step = palette[random.nextInt(palette.length)];
+                assertThat(tree.setStep(pos, step)).isTrue();
+                reference.set(pos, step);
+            } else if (op < 90) {
+                final int start = random.nextInt(reference.size());
+                final int len = 1 + random.nextInt(Math.min(20, reference.size() - start));
+                final long[] replacements = new long[len];
+                for (int index = 0; index < len; index++) {
+                    replacements[index] = palette[random.nextInt(palette.length)];
+                    reference.set(start + index, replacements[index]);
+                }
+                assertThat(
+                                tree.invalidateRange(
+                                        start,
+                                        start + len,
+                                        new ExtentSumTree.StepProvider() {
+                                            @Override
+                                            public long stepAt(final int position) {
+                                                return replacements[position - start];
+                                            }
+                                        }))
+                        .isTrue();
+            } else {
+                final int newSize = random.nextInt(reference.size() + 1);
+                tree.truncate(newSize);
+                while (reference.size() > newSize) {
+                    reference.remove(reference.size() - 1);
+                }
+            }
+
+            if (iteration % 25 == 0) {
+                assertMatchesReference(tree, reference);
+            }
+        }
+        assertMatchesReference(tree, reference);
+    }
+
+    private static void assertMatchesReference(
+            final ExtentSumTree tree, final List<Long> reference) {
+        assertThat(tree.checkInvariants()).isTrue();
+        assertThat(tree.rowCount()).isEqualTo(reference.size());
+        long offset = 0L;
+        for (int index = 0; index < reference.size(); index++) {
+            final long step = reference.get(index);
+            assertThat(tree.start(index)).isEqualTo(offset);
+            assertThat(tree.stepAt(index)).isEqualTo(step);
+            assertThat(tree.find(offset + 1L)).isEqualTo(index);
+            assertThat(tree.find(offset + step)).isEqualTo(index);
+            offset += step;
+        }
+        assertThat(tree.start(reference.size())).isEqualTo(offset);
+        assertThat(tree.totalExtent()).isEqualTo(offset);
+        if (reference.isEmpty()) {
+            assertThat(tree.find(0L)).isEqualTo(-1);
+            assertThat(tree.estimatedBytes()).isZero();
+        } else {
+            assertThat(tree.find(-10L)).isZero();
+            assertThat(tree.find(0L)).isZero();
+            assertThat(tree.find(offset + 1L)).isEqualTo(reference.size() - 1);
+            assertThat(tree.find(Long.MAX_VALUE)).isEqualTo(reference.size() - 1);
+        }
+    }
+}
