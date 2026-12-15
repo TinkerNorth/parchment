@@ -218,20 +218,39 @@ public final class ParallaxViewTest {
 
     @Test
     public void foregroundMotionOnlyInvalidatesBackgroundWhenItsPoseChanges() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().visible().get();
+        activity.setContentView(mStage);
         pair(new Rows(1, 320), new Rows(1, 600));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
         mStage.setMotionEnabled(false);
         layout();
         final AbstractAdapterView<?, ?> foreground = mForeground;
         mBackground.mInvalidations = 0;
+        mBackground.mDescendantInvalidations = 0;
         for (int step = 0; step < 48; step++) {
             assertThat(foreground.scrollForInput(-2)).isEqualTo(-2);
         }
         assertThat(mBackground.getChildAt(0).getTop()).isEqualTo(-60);
         assertThat(mBackground.mInvalidations).isZero();
+        assertThat(mBackground.mDescendantInvalidations).isZero();
         mStage.setMotionEnabled(true);
         layout();
+        final int continuousTopBefore = mBackground.getChildAt(0).getTop();
+        mBackground.mInvalidations = 0;
+        mBackground.mDescendantInvalidations = 0;
+        foreground.scrollForInput(-20);
+        assertThat(mBackground.getChildAt(0).getTop()).isLessThan(continuousTopBefore);
+        assertThat(mBackground.mInvalidations).isZero();
+        assertThat(mBackground.mDescendantInvalidations).isPositive();
+        mStage.setOptions(
+                new ParallaxOptions.Builder()
+                        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+                        .build());
+        layout();
+        final int isolatedTopBefore = mBackground.getChildAt(0).getTop();
         mBackground.mInvalidations = 0;
         foreground.scrollForInput(-20);
+        assertThat(mBackground.getChildAt(0).getTop()).isLessThan(isolatedTopBefore);
         assertThat(mBackground.mInvalidations).isPositive();
     }
 
@@ -379,6 +398,7 @@ public final class ParallaxViewTest {
 
     private static final class CountingBackground extends ListView<Rows> {
         private int mInvalidations;
+        private int mDescendantInvalidations;
 
         CountingBackground(final Context context) {
             super(context);
@@ -388,6 +408,12 @@ public final class ParallaxViewTest {
         public void invalidate() {
             mInvalidations++;
             super.invalidate();
+        }
+
+        @Override
+        public void onDescendantInvalidated(final View child, final View target) {
+            mDescendantInvalidations++;
+            super.onDescendantInvalidated(child, target);
         }
     }
 

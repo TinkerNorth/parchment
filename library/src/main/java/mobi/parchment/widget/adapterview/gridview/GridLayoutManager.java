@@ -67,6 +67,7 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected void invalidatePixelIndex() {
+        super.invalidatePixelIndex();
         mSpans = mSpanLookup == null ? null : new GridSpanIndex(mSpanLookup, mLaneCount);
     }
 

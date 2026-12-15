@@ -156,6 +156,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         mRetrySections = false;
         invalidatePixelIndex();
         if (regroup) endGridReflow(newSections);
+        else reconfigureSceneGeometry();
     }
 
     @Override
@@ -250,6 +251,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         cancelSectionRead();
         mChapters = null;
         mChapterPixels = null;
+        super.invalidatePixelIndex();
     }
 
     @Override
@@ -392,6 +394,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         mPixelStarts = null;
         mChapterTemplate = null;
         invalidatePixelIndex();
+        reconfigureSceneGeometry();
     }
 
     private boolean hasNoGridPatternGroupDefinition() {
@@ -882,6 +885,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int clipStart = passive ? sceneClipStart() : 0;
         final int clipLength = viewportEnd - clipStart;
         final int generation = bindingGeneration();
+        final int clearCount = passiveClearCount();
         if (!passive) mTransformedTiles.beginLayout();
         int childStart = 0;
         final boolean hadPins = !mPinned.isEmpty();
@@ -930,7 +934,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 } else {
                     group.remove(child);
                     detachViewportView(view);
-                    if (generation != bindingGeneration()) return;
+                    if (!isViewportPassValid(generation, clearCount)) return;
                 }
             }
             int child = 0;
@@ -943,11 +947,15 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     View view = takePinned(position);
                     if (view == null) {
                         view = obtainTile(position, tile);
-                        if (generation != bindingGeneration()) {
-                            mAdapterViewManager.recycle(view);
+                        if (!isViewportPassValid(generation, clearCount)) {
+                            releaseSupersededViewportView(view);
                             return;
                         }
                         attachViewportView(view, position, childStart + child);
+                        if (!isViewportPassValid(generation, clearCount)) {
+                            releaseSupersededViewportView(view);
+                            return;
+                        }
                     } else {
                         getAdapterViewManager()
                                 .measureView(
@@ -957,6 +965,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     }
                     group.insert(child, index, view);
                     layoutTile(view, tile, start, position);
+                    if (!isViewportPassValid(generation, clearCount)) return;
                 }
                 child++;
             }
@@ -967,7 +976,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             return;
         }
         positionPinnedChildren(childStart, sticky, generation);
-        if (generation != bindingGeneration()) return;
+        if (!isViewportPassValid(generation, clearCount)) return;
         mStickyView = sticky == INVALID_POSITION ? null : getViewForPosition(sticky);
         if (mStickyView != null) {
             getScrollDirectionManager()

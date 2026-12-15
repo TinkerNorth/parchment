@@ -34,6 +34,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private SceneGeometry<Cell> mSceneGeometry;
     private PassiveWindow<Cell> mPassiveWindow;
+    private ArrayList<Cell> mPassiveScratch;
+    private ArrayList<Cell> mPassiveOutgoing;
+    private int mPassiveClearCount;
     private boolean mSceneNeedsLayout;
     private boolean mSceneOrderChanged;
     private boolean mSceneIsolated;
@@ -291,6 +294,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAdapterViewManager.detach();
         finishDetachedViews();
         clearCellContainerPool();
+        mPassiveScratch = null;
+        mPassiveOutgoing = null;
         super.destroy();
         mAStopIsOwedToAJump = false;
         mViewGroup.removeCallbacks(mRequestLayoutRunnable);
@@ -400,6 +405,99 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     /**
+     * Notifies subclasses at the start of a scene-geometry frame before cached extents are read.
+     */
+    protected void beginSceneGeometryFrame() {}
+
+    /**
+     * Returns whether this layout manager currently owns a scene-geometry tracker.
+     *
+     * @return {@code true} when a scene geometry instance has been created
+     */
+    protected final boolean hasSceneGeometry() {
+        return mSceneGeometry != null;
+    }
+
+    /**
+     * Returns whether the pixel index cached by scene geometry remains current for reuse across
+     * frames without re-preparing it.
+     *
+     * @return {@code true} when the active pixel index is still valid
+     */
+    protected boolean isScenePixelIndexCurrent() {
+        return measuredIndexIsValid();
+    }
+
+    /** Notifies any attached scene geometry that the layout's pixel index has been invalidated. */
+    protected final void invalidateScenePixelIndex() {
+        if (mSceneGeometry != null) {
+            mSceneGeometry.invalidateIndex();
+        }
+    }
+
+    /**
+     * Reports to any attached scene geometry that a measured extent disagreed with the pixel index.
+     */
+    protected final void reportScenePixelIndexDisagreed() {
+        if (mSceneGeometry != null) {
+            mSceneGeometry.disagreed();
+        }
+    }
+
+    /** Notifies any attached scene geometry that layout structure or configuration changed. */
+    protected final void reconfigureSceneGeometry() {
+        if (mSceneGeometry != null) {
+            mSceneGeometry.reconfigured();
+        }
+    }
+
+    /**
+     * Returns the monotonic count of passive scene clears performed on this layout manager.
+     *
+     * @return passive scene clear counter
+     */
+    protected final int passiveClearCount() {
+        return mPassiveClearCount;
+    }
+
+    /**
+     * Returns whether an active viewport synchronization pass still matches the original binding
+     * generation, passive clear count, and attached host.
+     *
+     * @param expectedBindingGeneration binding generation captured when the pass started
+     * @param expectedPassiveClearCount passive clear count captured when the pass started
+     * @return {@code true} when the viewport pass remains valid
+     */
+    protected final boolean isViewportPassValid(
+            final int expectedBindingGeneration, final int expectedPassiveClearCount) {
+        return expectedBindingGeneration == bindingGeneration()
+                && expectedPassiveClearCount == mPassiveClearCount
+                && mCellHost != null;
+    }
+
+    /**
+     * Detaches, if still attached to the host, and recycles or discards a viewport child view after
+     * the surrounding pass has been invalidated.
+     *
+     * @param view viewport child view left behind by an aborted pass
+     */
+    protected final void releaseSupersededViewportView(final View view) {
+        if (view.getParent() == mViewGroup) {
+            if (mViewGroup instanceof AdapterViewHandler) {
+                ((AdapterViewHandler) mViewGroup).removeViewInAdapterView(view);
+            } else {
+                mViewGroup.removeViewInLayout(view);
+            }
+        }
+        mAdapterViewManager.clearInViewport(view);
+        if (mDetached) {
+            mAdapterViewManager.discard(view);
+        } else {
+            mAdapterViewManager.recycle(view);
+        }
+    }
+
+    /**
      * Returns the current binding generation from the adapter view manager.
      *
      * @return binding generation counter
@@ -437,6 +535,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mPassiveWindow != null;
     }
 
+    final boolean isPassiveSceneIsolated() {
+        return mSceneIsolated;
+    }
+
     final void setPassive(final boolean passive) {
         cancelReveal();
         clearPendingJump();
@@ -448,14 +550,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mStartCellPosition = 0;
         mOffset = 0;
         mPassiveWindow = passive ? new PassiveWindow<>(this, sceneGeometry()) : null;
+        if (!passive) {
+            mPassiveScratch = null;
+            mPassiveOutgoing = null;
+        }
     }
 
     final void clearScene() {
+        mPassiveClearCount++;
         final boolean hadCells = !mCells.isEmpty();
         releaseDrawnCells();
+        finishDetachedViews();
         mLayoutCellCount = 0;
         mLayoutSize = 0;
-        if (hadCells) mViewGroup.invalidate();
+        invalidatePassiveView(hadCells, false);
+    }
+
+    private boolean isPassivePassValid(
+            final long generation, final int clearCount, final AdapterViewHandler host) {
+        return generation == mSceneGeometry.generation()
+                && clearCount == mPassiveClearCount
+                && mCellHost == host;
+    }
+
+    private void invalidatePassiveView(final boolean force, final boolean moved) {
+        if (mViewGroup instanceof AbstractAdapterView) {
+            ((AbstractAdapterView<?, ?>) mViewGroup).invalidatePassiveScene(force, moved);
+        } else if (force || moved) {
+            mViewGroup.invalidate();
+        }
     }
 
     final void placeScene(
@@ -487,29 +610,51 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 && mCells.size() == mPassiveWindow.size()
                 && mStartCellPosition == mPassiveWindow.first()
                 && mOffset == mPassiveWindow.start()) {
-            if (clipModeChanged) mViewGroup.invalidate();
+            if (clipModeChanged) invalidatePassiveView(true, false);
             return;
         }
         mSceneClipStart = clipStart;
         mSceneClipEnd = clipEnd;
         mCellHost = host;
         mSceneOrderChanged = false;
+        final boolean neededLayout = mSceneNeedsLayout;
+        final int clearCount = mPassiveClearCount;
+        boolean moved = false;
+        boolean completed = false;
+        mAdapterViewManager.beginPassiveLayoutPass();
         mAdapterViewManager.beginSceneBindings();
         try {
-            reconcilePassiveWindow(generation);
-            if (generation == mSceneGeometry.generation()) synchronizeViewportChildren(clipEnd);
+            moved = reconcilePassiveWindow(generation, clearCount, clipStart, clipEnd);
+            if (isPassivePassValid(generation, clearCount, host)) {
+                synchronizeViewportChildren(clipEnd);
+            }
+            completed = true;
         } catch (final IllegalStateException | IndexOutOfBoundsException changed) {
-            if (generation == mSceneGeometry.generation()) throw changed;
+            if (isPassivePassValid(generation, clearCount, host)) throw changed;
+            completed = true;
         } finally {
             mAdapterViewManager.endSceneBindings();
+            mAdapterViewManager.endPassiveLayoutPass();
+            finishDetachedViews();
+            if (!completed && window == mPassiveWindow) {
+                clearScene();
+            }
         }
-        if (generation == mSceneGeometry.generation()) {
+        final boolean passValid = isPassivePassValid(generation, clearCount, host);
+        if (passValid) {
             if (mSceneOrderChanged) restoreSceneOrder();
             mAdapterViewManager.finishUpdateLayout();
+            finishDetachedViews();
             mSceneNeedsLayout = false;
         }
-        if (window == mPassiveWindow && generation != mSceneGeometry.generation()) clearScene();
-        mViewGroup.invalidate();
+        if (window == mPassiveWindow && !passValid) {
+            clearScene();
+            return;
+        }
+        if (window != mPassiveWindow) return;
+        final boolean forceRedraw =
+                clipModeChanged || !sameClip || neededLayout || mSceneOrderChanged;
+        invalidatePassiveView(forceRedraw, moved);
     }
 
     /**
@@ -542,47 +687,163 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mViewGroup.getClipToPadding() ? end - getEndSizePadding() : end;
     }
 
-    private void reconcilePassiveWindow(final long generation) {
+    private ArrayList<Cell> acquirePassiveScratch(final int minSize) {
+        ArrayList<Cell> scratch = mPassiveScratch;
+        if (scratch != null) {
+            mPassiveScratch = null;
+        } else {
+            scratch = new ArrayList<>(minSize);
+        }
+        while (scratch.size() < minSize) {
+            scratch.add(null);
+        }
+        return scratch;
+    }
+
+    private void releasePassiveScratch(final ArrayList<Cell> scratch, final int usedSize) {
+        final int clearLimit = Math.min(usedSize, scratch.size());
+        for (int index = 0; index < clearLimit; index++) {
+            scratch.set(index, null);
+        }
+        if (mPassiveScratch == null && isPassive() && !mDetached) {
+            mPassiveScratch = scratch;
+        }
+    }
+
+    private ArrayList<Cell> acquirePassiveOutgoing() {
+        final ArrayList<Cell> outgoing = mPassiveOutgoing;
+        if (outgoing != null) {
+            mPassiveOutgoing = null;
+            return outgoing;
+        }
+        return new ArrayList<>();
+    }
+
+    private void releasePassiveOutgoing(final ArrayList<Cell> outgoing) {
+        outgoing.clear();
+        if (mPassiveOutgoing == null && isPassive() && !mDetached) {
+            mPassiveOutgoing = outgoing;
+        }
+    }
+
+    private boolean reconcilePassiveWindow(
+            final long generation, final int clearCount, final int clipStart, final int clipEnd) {
         final int count = getCellCount();
         final int first = mPassiveWindow.first();
         final int size = mPassiveWindow.size();
-        for (int index = mCells.size() - 1; index >= 0; index--) {
-            final long distance =
-                    Math.floorMod((long) mStartCellPosition + index - first, (long) count);
-            if (distance >= size) removePassiveCell(index);
-            if (generation != mSceneGeometry.generation()) return;
-        }
-        // All retained cells are still in sequence except when a wrapping window starts on the
-        // opposite side of the seam. Move those existing children into physical paint order.
-        mStartCellPosition = first;
-        mOffset = mPassiveWindow.start();
-        int start = mOffset;
-        int childIndex = 0;
-        int ordinal = first;
-        final int breadth = mScrollDirectionManager.getViewBreadth(mViewGroup);
-        for (int index = 0; index < size; index++) {
-            final int position = getFirstAdapterPositionInCell(ordinal);
-            final int retained = findPassiveCell(index, position);
-            final Cell cell = passiveCellAt(index, retained, position, generation);
-            if (cell == null || generation != mSceneGeometry.generation()) return;
-            final int extent = mSceneGeometry.observe(ordinal, getCellSize(cell));
-            final int end = start + extent;
-            if (retained >= 0 && !mSceneNeedsLayout) {
-                final int displacement = start - getPlacedSceneStart(cell);
-                if (displacement != 0) offsetCell(cell, displacement);
-            } else {
-                layoutCell(cell, start, end, position, breadth, getCellSpacing());
+        final AdapterViewHandler host = mCellHost;
+        final int expectedBindingGen = bindingGeneration();
+        final ArrayList<Cell> scratch = acquirePassiveScratch(size);
+        final ArrayList<Cell> outgoing = acquirePassiveOutgoing();
+        boolean moved = false;
+        try {
+            final int oldCount = mCells.size();
+            int retainedCount = 0;
+            int lastTarget = -1;
+            for (int index = 0; index < oldCount; index++) {
+                final Cell cell = mCells.get(index);
+                final long distance =
+                        Math.floorMod((long) mStartCellPosition + index - first, (long) count);
+                if (distance < size) {
+                    final int target = (int) distance;
+                    if (scratch.get(target) == null) {
+                        if (target < lastTarget) {
+                            mSceneOrderChanged = true;
+                        }
+                        lastTarget = target;
+                        scratch.set(target, cell);
+                        retainedCount++;
+                    } else {
+                        outgoing.add(cell);
+                    }
+                } else {
+                    outgoing.add(cell);
+                }
             }
-            if (!usesViewportTiles()) {
-                childIndex = admitPassiveMembers(cell, position, childIndex);
+            if (!outgoing.isEmpty() || mSceneOrderChanged) {
+                mCells.clear();
+                for (int target = 0; target < size; target++) {
+                    final Cell cell = scratch.get(target);
+                    if (cell != null) {
+                        mCells.add(cell);
+                    }
+                }
             }
-            if (generation != mSceneGeometry.generation()) return;
-            start = end + getCellSpacing();
-            ordinal++;
-            if (ordinal == count) ordinal = 0;
+            final boolean mayReuse = retainedCount < size || usesViewportTiles();
+            while (!outgoing.isEmpty()) {
+                final Cell cell = outgoing.remove(outgoing.size() - 1);
+                removePassiveCell(host, cell, mayReuse, expectedBindingGen);
+                if (!isPassivePassValid(generation, clearCount, host)) return false;
+            }
+            // All retained cells are still in sequence except when a wrapping window starts on the
+            // opposite side of the seam. Move those existing children into physical paint order.
+            mStartCellPosition = first;
+            mOffset = mPassiveWindow.start();
+            int start = mOffset;
+            int childIndex = 0;
+            int ordinal = first;
+            final int breadth = mScrollDirectionManager.getViewBreadth(mViewGroup);
+            final int spacing = getCellSpacing();
+            final boolean virtualTiles = usesViewportTiles();
+            for (int index = 0; index < size; index++) {
+                final int position = getFirstAdapterPositionInCell(ordinal);
+                final Cell retained = scratch.get(index);
+                final Cell cell;
+                if (retained != null) {
+                    cell = retained;
+                } else {
+                    cell = getLayoutCell(position);
+                    if (!isPassivePassValid(generation, clearCount, host)) {
+                        for (int member = getCellViewCount(cell) - 1; member >= 0; member--) {
+                            releaseSupersededViewportView(getCellView(cell, member));
+                        }
+                        retireCell(cell);
+                        return false;
+                    }
+                    mCells.add(index, cell);
+                }
+                final int extent = mSceneGeometry.observe(ordinal, getCellSize(cell));
+                if (!isPassivePassValid(generation, clearCount, host)) return false;
+                final int end = start + extent;
+                if (retained != null && !mSceneNeedsLayout) {
+                    final int displacement = start - getPlacedSceneStart(cell);
+                    if (displacement != 0) {
+                        offsetCell(cell, displacement);
+                        moved = true;
+                    }
+                } else {
+                    layoutCell(cell, start, end, position, breadth, spacing);
+                    moved = true;
+                }
+                if (!isPassivePassValid(generation, clearCount, host)) return false;
+                if (!virtualTiles) {
+                    childIndex =
+                            admitPassiveMembers(
+                                    host,
+                                    cell,
+                                    position,
+                                    childIndex,
+                                    clipStart,
+                                    clipEnd,
+                                    generation,
+                                    clearCount);
+                    if (!isPassivePassValid(generation, clearCount, host)) return false;
+                }
+                start = end + spacing;
+                ordinal++;
+                if (ordinal == count) ordinal = 0;
+            }
+            mNextCellOffset = start;
+            mLayoutCellCount = size;
+            return moved;
+        } finally {
+            while (!outgoing.isEmpty()) {
+                final Cell cell = outgoing.remove(outgoing.size() - 1);
+                removePassiveCell(host, cell, false, expectedBindingGen);
+            }
+            releasePassiveOutgoing(outgoing);
+            releasePassiveScratch(scratch, size);
         }
-        mNextCellOffset = start;
-        mLayoutCellCount = size;
     }
 
     /**
@@ -609,65 +870,58 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private int findPassiveCell(final int index, final int position) {
-        for (int retained = index; retained < mCells.size(); retained++) {
-            if (firstPassivePosition(mCells.get(retained)) == position) return retained;
-        }
-        return INVALID_POSITION;
-    }
-
-    private Cell passiveCellAt(
-            final int index, final int retained, final int position, final long generation) {
-        if (retained >= 0) {
-            final Cell cell = mCells.get(retained);
-            if (retained != index) {
-                mCells.remove(retained);
-                mCells.add(index, cell);
-                mSceneOrderChanged = true;
-            }
-            return cell;
-        }
-        final Cell cell = getLayoutCell(position);
-        if (generation != mSceneGeometry.generation()) {
-            recycleViews(cell);
-            return null;
-        }
-        mCells.add(index, cell);
-        return cell;
-    }
-
-    private int firstPassivePosition(final Cell cell) {
-        if (usesViewportTiles()) return getFirstPositionInDrawnCell(cell);
-        return mAdapterViewManager.boundPosition(getCellView(cell, 0));
-    }
-
-    private int admitPassiveMembers(final Cell cell, final int first, int childIndex) {
+    private int admitPassiveMembers(
+            final AdapterViewHandler host,
+            final Cell cell,
+            final int first,
+            int childIndex,
+            final int clipStart,
+            final int clipEnd,
+            final long generation,
+            final int clearCount) {
         final int count = getCellViewCount(cell);
-        final int clipStart = sceneClipStart();
-        final int clipEnd = sceneClipEnd();
         for (int member = 0; member < count; member++) {
             final View view = getCellView(cell, member);
             final int start = getViewStart(view);
             final int end = getViewEnd(view);
             final boolean visible = start < clipEnd && end > clipStart && end > start;
             if (visible) {
-                if (!mAdapterViewManager.isInViewport(view))
+                if (!mAdapterViewManager.isInViewport(view)) {
                     attachViewportView(view, first + member, childIndex);
+                    if (!isPassivePassValid(generation, clearCount, host)) return childIndex;
+                }
                 childIndex++;
             } else if (mAdapterViewManager.clearInViewport(view)) {
-                mCellHost.removeViewInAdapterView(view);
+                host.removeViewInAdapterView(view);
+                if (!isPassivePassValid(generation, clearCount, host)) return childIndex;
             }
         }
         return childIndex;
     }
 
-    private void removePassiveCell(final int index) {
-        final AdapterViewHandler host = mCellHost;
-        final Cell cell = mCells.remove(index);
+    private void removePassiveCell(
+            final AdapterViewHandler host,
+            final Cell cell,
+            final boolean mayReuse,
+            final int expectedBindingGen) {
         for (int member = getCellViewCount(cell) - 1; member >= 0; member--) {
             final View view = getCellView(cell, member);
-            if (mAdapterViewManager.clearInViewport(view)) host.removeViewInAdapterView(view);
-            mAdapterViewManager.recycleDetached(view);
+            final boolean inViewport = mAdapterViewManager.isInViewport(view);
+            if (inViewport || view.getParent() == mViewGroup) {
+                final boolean keepTemporarily =
+                        inViewport && mayReuse && mAdapterViewManager.canReuseInPass(view);
+                detachOrRemoveOutgoingView(host, view, keepTemporarily);
+            }
+            mAdapterViewManager.clearInViewport(view);
+            if (bindingGeneration() != expectedBindingGen) {
+                if (mDetached) {
+                    mAdapterViewManager.discard(view);
+                } else {
+                    mAdapterViewManager.recycle(view);
+                }
+            } else {
+                mAdapterViewManager.recycleDetached(view);
+            }
         }
         retireCell(cell);
     }
@@ -1297,8 +1551,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @param index child insertion index in the host, or {@code -1} to append
      */
     protected final void attachViewportView(final View view, final int position, final int index) {
-        mCellHost.addViewInAdapterView(view, index, view.getLayoutParams());
-        mAdapterViewManager.markInViewport(view, position);
+        final boolean tracked = mAdapterViewManager.isAttached(view);
+        final int generation = bindingGeneration();
+        final int clearCount = mPassiveClearCount;
+        final AdapterViewHandler host = mCellHost;
+        host.addViewInAdapterView(view, index, view.getLayoutParams());
+        final boolean parentValid =
+                !(host instanceof AbstractAdapterView) || view.getParent() == host;
+        if (parentValid
+                && generation == bindingGeneration()
+                && clearCount == mPassiveClearCount
+                && mCellHost == host
+                && (!tracked || mAdapterViewManager.isAttached(view))) {
+            mAdapterViewManager.markInViewport(view, position);
+        }
     }
 
     /**
@@ -1309,7 +1575,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected final void detachViewportView(final View view) {
         final AdapterViewHandler host = mCellHost;
         final int generation = bindingGeneration();
-        detachOrRemoveOutgoingView(host, view, mAdapterViewManager.canCacheDetached(view));
+        final boolean keepTemporarily =
+                isPassive()
+                        ? mAdapterViewManager.canReuseInPass(view)
+                        : mAdapterViewManager.canCacheDetached(view);
+        detachOrRemoveOutgoingView(host, view, keepTemporarily);
         if (generation == bindingGeneration()) {
             mAdapterViewManager.clearInViewport(view);
             mAdapterViewManager.recycleDetached(view);
@@ -1336,7 +1606,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     /** Drops exact size metadata when the lifetime or contents of the adapter change. */
-    protected void invalidatePixelIndex() {}
+    protected void invalidatePixelIndex() {
+        invalidateScenePixelIndex();
+    }
 
     /**
      * Discards affected geometry and reports whether drawn cells need to be regrouped.
@@ -5040,7 +5312,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAdapterViewManager.finishJump();
         if (isPassive()) {
             releasePinnedChildren();
-            while (!mCells.isEmpty()) removePassiveCell(mCells.size() - 1);
+            final AdapterViewHandler host = mCellHost;
+            final int expectedBindingGen = bindingGeneration();
+            while (!mCells.isEmpty()) {
+                removePassiveCell(
+                        host, mCells.remove(mCells.size() - 1), false, expectedBindingGen);
+            }
         } else {
             recycleCells(mCellHost);
         }

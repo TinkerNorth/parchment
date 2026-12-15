@@ -415,6 +415,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             cancelScrollAccessibilityEvent();
             removeCallbacks(mAnimationFrameRunnable);
             mAnimationFrameRequested = false;
+            mScrollBarAwakenedThisFrame = false;
             sceneLayout().setPassive(passive);
         }
         mSceneHost = host;
@@ -1974,19 +1975,27 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private boolean needsParentRedrawOnMove() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+        return needsParentRedrawOnMove(Build.VERSION.SDK_INT);
+    }
+
+    boolean needsParentRedrawOnMove(final int sdkInt) {
+        if (sdkInt < Build.VERSION_CODES.M
                 || isVerticalFadingEdgeEnabled()
                 || isHorizontalFadingEdgeEnabled()) {
             return true;
         }
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
-        return mPassive
+        return (mPassive && layoutManager.isPassiveSceneIsolated())
                 || cellDivider.hasDivider()
                 || layoutManager.hasVisibleSectionDecorations()
                 || mEdges.isActive()
                 || (mItemGestures != null && mItemGestures.hasActiveDropTarget())
                 || (hasEnabledScrollBar() && !mScrollBarAwakenedThisFrame);
+    }
+
+    final void invalidatePassiveScene(final boolean force, final boolean moved) {
+        invalidateAfterLayoutFrame(force, moved);
     }
 
     private void invalidateAfterLayoutFrame(final boolean force, final boolean moved) {
