@@ -20,16 +20,16 @@ final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
     private boolean mLifted;
 
     void place(final ViewGroup host, final View heading) {
-        if (heading != mHeading) {
+        if (heading != mHeading || host != mHost) {
             clear();
-            if (heading != null) {
+            if (heading != null && host != null) {
                 mHost = host;
                 mHeading = heading;
                 mObserver = host.getViewTreeObserver();
                 mObserver.addOnPreDrawListener(this);
             }
         }
-        if (mHeading != null) update();
+        if (mHeading != null && mHeading.getParent() == mHost) update();
     }
 
     void clear() {
@@ -48,7 +48,7 @@ final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
 
     @Override
     public boolean onPreDraw() {
-        if (mHeading != null) update();
+        if (mHeading != null && mHost != null && mHeading.getParent() == mHost) update();
         return true;
     }
 
@@ -69,19 +69,27 @@ final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
     }
 
     private float overlappingZ(final float natural) {
-        mHeading.getHitRect(mHeadingBounds);
-        final boolean padded = mHost.getClipToPadding();
-        if (!mHeadingBounds.intersect(
-                padded ? mHost.getPaddingLeft() : 0,
-                padded ? mHost.getPaddingTop() : 0,
-                mHost.getWidth() - (padded ? mHost.getPaddingRight() : 0),
-                mHost.getHeight() - (padded ? mHost.getPaddingBottom() : 0))) return natural;
+        final int childCount = mHost.getChildCount();
+        if (childCount <= 1) return natural;
         float highest = natural;
-        for (int i = 0; i < mHost.getChildCount(); i++) {
+        boolean headingRectComputed = false;
+        for (int i = 0; i < childCount; i++) {
             final View child = mHost.getChildAt(i);
+            if (child == mHeading || child.getVisibility() != View.VISIBLE) continue;
             final float z = child.getZ();
-            if (child == mHeading || child.getVisibility() != View.VISIBLE || !(z > highest))
-                continue;
+            if (!(z > highest)) continue;
+            if (!headingRectComputed) {
+                mHeading.getHitRect(mHeadingBounds);
+                final boolean padded = mHost.getClipToPadding();
+                if (!mHeadingBounds.intersect(
+                        padded ? mHost.getPaddingLeft() : 0,
+                        padded ? mHost.getPaddingTop() : 0,
+                        mHost.getWidth() - (padded ? mHost.getPaddingRight() : 0),
+                        mHost.getHeight() - (padded ? mHost.getPaddingBottom() : 0))) {
+                    return natural;
+                }
+                headingRectComputed = true;
+            }
             child.getHitRect(mSiblingBounds);
             if (Rect.intersects(mHeadingBounds, mSiblingBounds)) highest = z;
         }

@@ -237,9 +237,10 @@ final class ItemGestures implements Runnable {
 
     private View hit(final View exclude) {
         if (mX < 0 || mY < 0 || mX >= mView.getWidth() || mY >= mView.getHeight()) return null;
-        for (int index = mView.getChildCount() - 1; index >= 0; index--) {
-            final View child = mView.getChildAt(index);
-            if (child == exclude) continue;
+        final int childCount = mView.getChildCount();
+        for (int index = childCount - 1; index >= 0; index--) {
+            final View child = mView.childInDrawingOrder(childCount, index);
+            if (child == null || child == exclude) continue;
             if (mBounds.contains(child, child, mX, mY)) return child;
         }
         return null;

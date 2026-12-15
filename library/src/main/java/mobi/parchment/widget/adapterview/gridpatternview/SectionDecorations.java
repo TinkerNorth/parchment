@@ -4,18 +4,30 @@
 package mobi.parchment.widget.adapterview.gridpatternview;
 
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
-import java.util.ArrayList;
+import java.util.Arrays;
 
 /** Paints the visible section ranges from the last completed layout. */
 final class SectionDecorations {
-    private final ArrayList<SectionDrawBounds> mVisible = new ArrayList<>();
-    private final ArrayList<SectionDecoration> mCallbacks = new ArrayList<>();
-    private final Rect mNextViewport = new Rect();
+    private static final int INITIAL_CAPACITY = 4;
+
     private final Rect mViewport = new Rect();
+    private final RectF mPinRect = new RectF();
+    private PatternChapterIndex.SectionRange[] mSections;
+    private SectionDecoration[] mCallbacks;
+    private SectionDrawBounds[] mBounds;
+    private long[] mLeadings;
+    private int[] mLefts;
+    private int[] mTops;
+    private int[] mRights;
+    private int[] mBottoms;
+    private int mCount;
     private Path mPinClip;
     private PatternChapterIndex.Pixels mPixels;
     private long mLeading, mCycle;
@@ -24,11 +36,15 @@ final class SectionDecorations {
     private int mExtent, mStart, mEnd;
 
     void clear() {
-        if (!mVisible.isEmpty()) mRedrawNeeded = true;
+        if (mCount > 0) {
+            mRedrawNeeded = true;
+            Arrays.fill(mSections, 0, mCount, null);
+            Arrays.fill(mCallbacks, 0, mCount, null);
+            Arrays.fill(mBounds, 0, mCount, null);
+            mCount = 0;
+        }
         mInterrupted = true;
         mPixels = null;
-        mVisible.clear();
-        mCallbacks.clear();
     }
 
     boolean consumeRedrawNeeded() {
@@ -38,7 +54,7 @@ final class SectionDecorations {
     }
 
     boolean hasVisibleDecorations() {
-        return !mVisible.isEmpty();
+        return mCount > 0;
     }
 
     void commit(
@@ -59,7 +75,6 @@ final class SectionDecorations {
         final int edge = reversed ? extent - physicalEnd : physicalStart;
         final int start = Math.max(firstDrawn, edge);
         final int end = Math.min(lastDrawn, reversed ? extent - physicalStart : physicalEnd);
-        mNextViewport.set(left, top, right, bottom);
         if (mPixels == pixels
                 && mVertical == vertical
                 && mReversed == reversed
@@ -68,8 +83,11 @@ final class SectionDecorations {
                 && mCycle == cycle
                 && mStart == start
                 && mEnd == end
-                && mViewport.equals(mNextViewport)) return;
-        final boolean hadVisible = !mVisible.isEmpty();
+                && mViewport.left == left
+                && mViewport.top == top
+                && mViewport.right == right
+                && mViewport.bottom == bottom) return;
+        final boolean hadVisible = mCount > 0;
         clear();
         mViewport.set(left, top, right, bottom);
         mPixels = pixels;
@@ -98,7 +116,7 @@ final class SectionDecorations {
                 }
             }
         }
-        if (hadVisible || !mVisible.isEmpty()) mRedrawNeeded = true;
+        if (hadVisible || mCount > 0) mRedrawNeeded = true;
     }
 
     private void collect(final long start, final long end, final long leading, final int edge) {
@@ -112,37 +130,63 @@ final class SectionDecorations {
             final int logicalEnd = (int) (edge + (Math.min(end, section.mOccupiedEnd) - leading));
             final int a = mReversed ? mExtent - logicalEnd : logicalStart;
             final int b = mReversed ? mExtent - logicalStart : logicalEnd;
-            mCallbacks.add(section.mLayout.mDecoration);
-            mVisible.add(
-                    new SectionDrawBounds(
-                            section,
-                            mVertical,
-                            leading,
-                            mVertical ? mViewport.left : a,
-                            mVertical ? a : mViewport.top,
-                            mVertical ? mViewport.right : b,
-                            mVertical ? b : mViewport.bottom));
+            final int slot = mCount;
+            ensureCapacity(slot + 1);
+            mSections[slot] = section;
+            mCallbacks[slot] = section.mLayout.mDecoration;
+            mBounds[slot] = null;
+            mLeadings[slot] = leading;
+            mLefts[slot] = mVertical ? mViewport.left : a;
+            mTops[slot] = mVertical ? a : mViewport.top;
+            mRights[slot] = mVertical ? mViewport.right : b;
+            mBottoms[slot] = mVertical ? b : mViewport.bottom;
+            mCount = slot + 1;
         }
     }
 
+    private void ensureCapacity(final int needed) {
+        if (mSections != null && needed <= mSections.length) return;
+        if (mSections == null) {
+            final int capacity = Math.max(INITIAL_CAPACITY, needed);
+            mSections = new PatternChapterIndex.SectionRange[capacity];
+            mCallbacks = new SectionDecoration[capacity];
+            mBounds = new SectionDrawBounds[capacity];
+            mLeadings = new long[capacity];
+            mLefts = new int[capacity];
+            mTops = new int[capacity];
+            mRights = new int[capacity];
+            mBottoms = new int[capacity];
+            return;
+        }
+        final int grown =
+                mSections.length > (Integer.MAX_VALUE >> 1)
+                        ? Integer.MAX_VALUE
+                        : mSections.length << 1;
+        final int capacity = Math.max(needed, grown);
+        mSections = Arrays.copyOf(mSections, capacity);
+        mCallbacks = Arrays.copyOf(mCallbacks, capacity);
+        mBounds = Arrays.copyOf(mBounds, capacity);
+        mLeadings = Arrays.copyOf(mLeadings, capacity);
+        mLefts = Arrays.copyOf(mLefts, capacity);
+        mTops = Arrays.copyOf(mTops, capacity);
+        mRights = Arrays.copyOf(mRights, capacity);
+        mBottoms = Arrays.copyOf(mBottoms, capacity);
+    }
+
     void draw(final Canvas canvas, final View pinned, final boolean overlay) {
-        if (mVisible.isEmpty() || mDrawing) return;
+        if (mCount == 0 || mDrawing) return;
         mInterrupted = false;
         final int pass = canvas.save();
         mDrawing = true;
         try {
             if (overlay && pinned != null && pinned.getVisibility() == View.VISIBLE)
                 excludeHeading(canvas, pinned);
-            for (int i = 0; i < mVisible.size() && !mInterrupted; i++) {
-                final SectionDrawBounds bounds = mVisible.get(i);
+            for (int i = 0; i < mCount && !mInterrupted; i++) {
                 final int save = canvas.save();
                 try {
-                    if (!canvas.clipRect(
-                            bounds.getLeft(),
-                            bounds.getTop(),
-                            bounds.getRight(),
-                            bounds.getBottom())) continue;
-                    final SectionDecoration decoration = mCallbacks.get(i);
+                    if (!canvas.clipRect(mLefts[i], mTops[i], mRights[i], mBottoms[i])) continue;
+                    final SectionDecoration decoration = mCallbacks[i];
+                    final SectionDrawBounds bounds = boundsAt(i);
                     if (overlay) decoration.drawOverlay(canvas, bounds);
                     else decoration.drawBackground(canvas, bounds);
                 } finally {
@@ -155,23 +199,99 @@ final class SectionDecorations {
         }
     }
 
+    private SectionDrawBounds boundsAt(final int index) {
+        SectionDrawBounds bounds = mBounds[index];
+        if (bounds == null) {
+            bounds =
+                    new SectionDrawBounds(
+                            mSections[index],
+                            mVertical,
+                            mLeadings[index],
+                            mLefts[index],
+                            mTops[index],
+                            mRights[index],
+                            mBottoms[index]);
+            mBounds[index] = bounds;
+        }
+        return bounds;
+    }
+
     private void excludeHeading(final Canvas canvas, final View heading) {
+        excludeHeading(canvas, heading, Build.VERSION.SDK_INT);
+    }
+
+    void excludeHeading(final Canvas canvas, final View heading, final int sdkInt) {
+        final int width = heading.getWidth();
+        final int height = heading.getHeight();
+        if (width <= 0 || height <= 0) return;
+        final Matrix matrix = heading.getMatrix();
+        if (sdkInt >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (matrix.isIdentity()) {
+                canvas.clipOutRect(
+                        heading.getLeft(),
+                        heading.getTop(),
+                        heading.getRight(),
+                        heading.getBottom());
+                return;
+            }
+            if (matrix.rectStaysRect()) {
+                mPinRect.set(0f, 0f, width, height);
+                matrix.mapRect(mPinRect);
+                mPinRect.offset(heading.getLeft(), heading.getTop());
+                canvas.clipOutRect(mPinRect);
+                return;
+            }
+            canvas.clipOutPath(pinClipPath(heading, width, height, matrix, false));
+            return;
+        }
+        canvas.clipPath(pinClipPath(heading, width, height, matrix, true));
+    }
+
+    private Path pinClipPath(
+            final View heading,
+            final int width,
+            final int height,
+            final Matrix matrix,
+            final boolean evenOddWithViewport) {
         if (mPinClip == null) mPinClip = new Path();
         mPinClip.reset();
-        mPinClip.addRect(0, 0, heading.getWidth(), heading.getHeight(), Path.Direction.CW);
-        mPinClip.transform(heading.getMatrix());
+        mPinClip.addRect(0f, 0f, width, height, Path.Direction.CW);
+        mPinClip.transform(matrix);
         mPinClip.offset(heading.getLeft(), heading.getTop());
-        mPinClip.addRect(
-                mViewport.left,
-                mViewport.top,
-                mViewport.right,
-                mViewport.bottom,
-                Path.Direction.CW);
-        mPinClip.setFillType(Path.FillType.EVEN_ODD);
-        canvas.clipPath(mPinClip);
+        if (evenOddWithViewport) {
+            mPinClip.addRect(
+                    mViewport.left,
+                    mViewport.top,
+                    mViewport.right,
+                    mViewport.bottom,
+                    Path.Direction.CW);
+            mPinClip.setFillType(Path.FillType.EVEN_ODD);
+        } else {
+            mPinClip.setFillType(Path.FillType.WINDING);
+        }
+        return mPinClip;
     }
 
     Path pinClip() {
         return mPinClip;
+    }
+
+    int visibleCount() {
+        return mCount;
+    }
+
+    SectionDrawBounds cachedBounds(final int index) {
+        return mBounds != null && index >= 0 && index < mBounds.length ? mBounds[index] : null;
+    }
+
+    int retainedReferenceCount() {
+        if (mSections == null) return 0;
+        int retained = 0;
+        for (int i = 0; i < mSections.length; i++) {
+            if (mSections[i] != null) retained++;
+            if (mCallbacks[i] != null) retained++;
+            if (mBounds[i] != null) retained++;
+        }
+        return retained;
     }
 }

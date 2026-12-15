@@ -289,6 +289,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             rememberUpdateTargets(false);
         else clearUpdateTargets();
         releaseDrawnCells();
+        setHostChildrenDrawingOrderEnabled(false);
         mAdapterViewManager.finishUpdateLayout();
         finishDetachedViews();
         mAdapterViewManager.detach();
@@ -544,6 +545,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         clearPendingJump();
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
         releaseDrawnCells();
+        if (passive) {
+            releasePinnedChildren();
+            setHostChildrenDrawingOrderEnabled(false);
+        }
         mAdapterViewManager.finishUpdateLayout();
         finishDetachedViews();
         mIsFirstLayout = true;
@@ -2962,6 +2967,45 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     /**
+     * Returns the child index to draw at {@code drawingPosition} when custom child drawing order is
+     * enabled on the host collection view.
+     *
+     * @param childCount total number of attached host children
+     * @param drawingPosition zero-based paint position in {@code [0, childCount)}
+     * @return index of the child view to draw at {@code drawingPosition}
+     */
+    protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
+        return drawingPosition;
+    }
+
+    /**
+     * Enables or disables custom child drawing order on the host collection view when supported.
+     *
+     * @param enabled {@code true} to route paint and touch order through {@link
+     *     #getChildDrawingOrder(int, int)}, {@code false} to restore default child order
+     */
+    protected final void setHostChildrenDrawingOrderEnabled(final boolean enabled) {
+        if (mViewGroup instanceof AbstractAdapterView) {
+            ((AbstractAdapterView<?, ?>) mViewGroup)
+                    .setChildrenDrawingOrderEnabledForLayout(enabled);
+        }
+    }
+
+    /**
+     * Returns whether {@code view} is currently attached to the view manager, does not request
+     * layout, and has already been measured for the supplied host measure specifications.
+     *
+     * @param view child view to inspect
+     * @param widthMeasureSpec host width measure specification
+     * @param heightMeasureSpec host height measure specification
+     * @return {@code true} when {@code view}'s cached measurement matches the supplied specs
+     */
+    protected final boolean isChildMeasuredFor(
+            final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
+        return mAdapterViewManager.isMeasuredFor(view, widthMeasureSpec, heightMeasureSpec);
+    }
+
+    /**
      * Returns whether the item at {@code position} represents a section heading for accessibility.
      *
      * @param position adapter item position
@@ -4614,9 +4658,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     return false;
                 }
             }
-            regroupPinnedChildren(retained);
-            if (!hasActiveHost(generation)) return false;
         }
+        regroupPinnedChildren(retained);
+        if (!hasActiveHost(generation)) return false;
         for (int cellIndex = mCells.size() - 1; cellIndex >= 0; cellIndex--) {
             if (cellIndex >= mCells.size()) {
                 return false;

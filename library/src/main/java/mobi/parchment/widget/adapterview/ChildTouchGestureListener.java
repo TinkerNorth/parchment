@@ -215,12 +215,24 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
         final int pointerCount = event.getPointerCount();
 
+        final AbstractAdapterView<?, ?> adapterView =
+                viewGroup instanceof AbstractAdapterView
+                        ? (AbstractAdapterView<?, ?>) viewGroup
+                        : null;
+        final int childCount = viewGroup.getChildCount();
+
         for (int p = 0; p < pointerCount; p++) {
             final double touchX = event.getX(p);
             final double touchY = event.getY(p);
 
-            for (int i = viewGroup.getChildCount() - 1; i >= 0; i--) {
-                final View child = viewGroup.getChildAt(i);
+            for (int i = childCount - 1; i >= 0; i--) {
+                final View child =
+                        adapterView != null
+                                ? adapterView.childInDrawingOrder(childCount, i)
+                                : viewGroup.getChildAt(i);
+                if (child == null) {
+                    continue;
+                }
                 final float childLeft = child.getLeft();
                 final float childTop = child.getTop();
                 final float childRight = child.getWidth() + childLeft;
