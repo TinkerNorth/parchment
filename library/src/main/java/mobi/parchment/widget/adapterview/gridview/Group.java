@@ -37,7 +37,7 @@ public class Group {
 
     private final boolean mIsVerticalScroll;
 
-    private final int mFirstPosition;
+    private int mFirstPosition;
 
     /**
      * Creates an empty grid group.
@@ -56,6 +56,15 @@ public class Group {
 
     int firstPosition() {
         return mFirstPosition;
+    }
+
+    void reset(final int firstPosition) {
+        mViews.clear();
+        mFirstPosition = firstPosition;
+    }
+
+    boolean isVerticalScroll() {
+        return mIsVerticalScroll;
     }
 
     /**

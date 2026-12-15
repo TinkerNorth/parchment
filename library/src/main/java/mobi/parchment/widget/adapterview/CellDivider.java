@@ -47,6 +47,10 @@ public final class CellDivider {
         mLiveSegments = mDividerSize > 0 ? new DividerGeometry.Rectangles() : null;
     }
 
+    boolean hasDivider() {
+        return mDividerSize > NO_DIVIDER_SIZE;
+    }
+
     private static int getResolvedDividerSize(
             final Drawable divider,
             final int dividerSize,

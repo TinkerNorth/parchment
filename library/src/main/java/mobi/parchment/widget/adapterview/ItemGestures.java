@@ -184,6 +184,10 @@ final class ItemGestures implements Runnable {
         mView.invalidate();
     }
 
+    boolean hasActiveDropTarget() {
+        return mDropTarget != null;
+    }
+
     void drawDropTarget(final Canvas canvas) {
         final View target = mDropTarget;
         if (target == null || !target.isEnabled() || target != hit(mRow)) return;

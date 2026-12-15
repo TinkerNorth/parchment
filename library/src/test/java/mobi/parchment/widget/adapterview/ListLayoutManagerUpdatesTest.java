@@ -23,10 +23,9 @@ import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.ListIterator;
 import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -424,10 +423,10 @@ public class ListLayoutManagerUpdatesTest {
 
     @Test
     public void contentOnly_bindsOneOfFiveCardsWithNoLayout() {
-        final CountingPositions positions = CountingPositions.install(mList);
+        final CountingViewportEntries entries = CountingViewportEntries.install(mList);
         final View before = mList.getChildAt(2);
         mRows.notifyItemRangeChanged(2, 1, "badge");
-        assertThat(positions.mScans).isZero();
+        assertThat(entries.mScans).isZero();
         assertThat(mRows.mBinds).containsExactly(2);
         assertThat(before.getTag()).isEqualTo("badge");
         assertThat(mList.getChildAt(2)).isSameAs(before);
@@ -443,10 +442,10 @@ public class ListLayoutManagerUpdatesTest {
 
     @Test
     public void offscreenAndEmptyChanges_skipVisibleRows() {
-        final CountingPositions positions = CountingPositions.install(mList);
+        final CountingViewportEntries entries = CountingViewportEntries.install(mList);
         mRows.notifyItemRangeChanged(5, 2, "badge");
         mRows.notifyItemRangeChanged(0, 0, null);
-        assertThat(positions.mScans).isZero();
+        assertThat(entries.mScans).isZero();
         assertThat(mRows.mBinds).isEmpty();
         assertThat(mList.isLayoutRequested()).isFalse();
     }
@@ -466,14 +465,14 @@ public class ListLayoutManagerUpdatesTest {
         final int spec = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
         list.measure(spec, spec);
         list.layout(0, 0, SIZE, SIZE);
-        final CountingPositions positions = CountingPositions.install(list);
+        final CountingViewportEntries entries = CountingViewportEntries.install(list);
         first.mBinds.clear();
 
         second.notifyItemRangeChanged(0, 1, "other section");
         first.notifyItemRangeChanged(6, 1, "past window");
-        assertThat(positions.mScans).isZero();
+        assertThat(entries.mScans).isZero();
         first.notifyItemRangeChanged(1, 1, "visible");
-        assertThat(positions.mScans).isZero();
+        assertThat(entries.mScans).isZero();
         assertThat(first.mBinds).containsExactly(1);
         assertThat(second.mBinds).isEmpty();
     }
@@ -495,36 +494,55 @@ public class ListLayoutManagerUpdatesTest {
         final int first = list.getPositionForView(list.getChildAt(0));
         final int last = list.getPositionForView(list.getChildAt(list.getChildCount() - 1));
         assertThat(first).isGreaterThan(last + 1);
-        final CountingPositions positions = CountingPositions.install(list);
+        final CountingViewportEntries entries = CountingViewportEntries.install(list);
         mRows.mBinds.clear();
 
         mRows.notifyItemRangeChanged(last + 1, first - last - 1, "offscreen");
-        assertThat(positions.mScans).isZero();
+        assertThat(entries.mScans).isZero();
         mRows.notifyItemRangeChanged(first, 1, "tail");
         mRows.notifyItemRangeChanged(last, 1, "head");
-        assertThat(positions.mScans).isZero();
+        assertThat(entries.mScans).isZero();
         assertThat(mRows.mBinds).containsExactly(first, last);
     }
 
-    private static final class CountingPositions extends HashMap<View, Integer> {
+    private static final class CountingViewportEntries extends ArrayList<Object> {
         private static final long serialVersionUID = 1L;
         private int mScans;
 
-        private static CountingPositions install(final AbstractAdapterView<?, ?> host) {
+        private static CountingViewportEntries install(final AbstractAdapterView<?, ?> host) {
             final AdapterViewInitializer<?> initializer =
                     ReflectionHelpers.getField(host, "mAdapterViewInitializer");
-            final LayoutManager<?> layout = initializer.getLayoutManager();
-            final Map<View, Integer> drawn = ReflectionHelpers.getField(layout, "mPositions");
-            final CountingPositions counting = new CountingPositions();
-            counting.putAll(drawn);
-            ReflectionHelpers.setField(layout, "mPositions", counting);
+            final AdapterViewManager recycler = initializer.getAdapterViewManager();
+            final List<?> viewportEntries =
+                    ReflectionHelpers.getField(recycler, "mViewportEntries");
+            final CountingViewportEntries counting = new CountingViewportEntries();
+            counting.addAll(viewportEntries);
+            ReflectionHelpers.setField(recycler, "mViewportEntries", counting);
             return counting;
         }
 
         @Override
-        public Set<Map.Entry<View, Integer>> entrySet() {
+        public Object get(final int index) {
             mScans++;
-            return super.entrySet();
+            return super.get(index);
+        }
+
+        @Override
+        public Iterator<Object> iterator() {
+            mScans++;
+            return super.iterator();
+        }
+
+        @Override
+        public ListIterator<Object> listIterator() {
+            mScans++;
+            return super.listIterator();
+        }
+
+        @Override
+        public ListIterator<Object> listIterator(final int index) {
+            mScans++;
+            return super.listIterator(index);
         }
     }
 

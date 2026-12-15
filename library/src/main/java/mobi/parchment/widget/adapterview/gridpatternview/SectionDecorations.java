@@ -20,13 +20,25 @@ final class SectionDecorations {
     private PatternChapterIndex.Pixels mPixels;
     private long mLeading, mCycle;
     private boolean mVertical, mReversed, mDrawing, mInterrupted;
+    private boolean mRedrawNeeded;
     private int mExtent, mStart, mEnd;
 
     void clear() {
+        if (!mVisible.isEmpty()) mRedrawNeeded = true;
         mInterrupted = true;
         mPixels = null;
         mVisible.clear();
         mCallbacks.clear();
+    }
+
+    boolean consumeRedrawNeeded() {
+        final boolean needed = mRedrawNeeded;
+        mRedrawNeeded = false;
+        return needed;
+    }
+
+    boolean hasVisibleDecorations() {
+        return !mVisible.isEmpty();
     }
 
     void commit(
@@ -57,6 +69,7 @@ final class SectionDecorations {
                 && mStart == start
                 && mEnd == end
                 && mViewport.equals(mNextViewport)) return;
+        final boolean hadVisible = !mVisible.isEmpty();
         clear();
         mViewport.set(left, top, right, bottom);
         mPixels = pixels;
@@ -67,23 +80,25 @@ final class SectionDecorations {
         mExtent = extent;
         mStart = start;
         mEnd = end;
-        if (pixels == null || mViewport.isEmpty() || start >= end) return;
-        final long from = leading + start - edge, to = leading + end - edge;
-        if (cycle <= 0) {
-            collect(from, to, leading, edge);
-            return;
+        if (pixels != null && !mViewport.isEmpty() && start < end) {
+            final long from = leading + start - edge, to = leading + end - edge;
+            if (cycle <= 0) {
+                collect(from, to, leading, edge);
+            } else {
+                // The native circular window holds at most one occurrence of each group. Its drawn
+                // limits choose the correct occurrence even when a full cycle fits inside the host.
+                long origin = from - Math.floorMod(from, cycle);
+                while (origin < to) {
+                    collect(
+                            Math.max(0, from - origin),
+                            Math.min(cycle, to - origin),
+                            leading - origin,
+                            edge);
+                    origin += cycle;
+                }
+            }
         }
-        // The native circular window holds at most one occurrence of each group. Its drawn
-        // limits choose the correct occurrence even when a full cycle fits inside the host.
-        long origin = from - Math.floorMod(from, cycle);
-        while (origin < to) {
-            collect(
-                    Math.max(0, from - origin),
-                    Math.min(cycle, to - origin),
-                    leading - origin,
-                    edge);
-            origin += cycle;
-        }
+        if (hadVisible || !mVisible.isEmpty()) mRedrawNeeded = true;
     }
 
     private void collect(final long start, final long end, final long leading, final int edge) {

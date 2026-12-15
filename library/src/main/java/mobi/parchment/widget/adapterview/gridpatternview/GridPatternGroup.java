@@ -14,11 +14,11 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 /** One laid-out pattern cell holding bound tile views in {@link GridPatternView}. */
 public class GridPatternGroup {
 
-    private final GridPatternGroupDefinition mGridPatternGroupDefinition;
+    private GridPatternGroupDefinition mGridPatternGroupDefinition;
     private final ViewGroup mViewGroup;
     private final boolean mIsVerticalScroll;
     private final float mStretchRatio;
-    private final int mCellSpacing;
+    private int mCellSpacing;
     private int mStartOffset;
     private PatternGeometry mVisibleGeometry;
     private int mViewportEnd;
@@ -54,6 +54,36 @@ public class GridPatternGroup {
         mIsVerticalScroll = isVerticalScroll;
         mStretchRatio = stretchRatio;
         mCellSpacing = cellSpacing;
+    }
+
+    void clearForPool() {
+        mGridPatternGroupDefinition = null;
+        mCellSpacing = 0;
+        mStartOffset = 0;
+        mVisibleGeometry = null;
+        mViewportEnd = 0;
+        mSelectedPosition = 0;
+        mMinimumStart = 0;
+        mMaximumStart = 0;
+        mFirstPosition = -1;
+        mLogicalCount = 0;
+        mAnchorId = 0L;
+        mHasAnchorId = false;
+        mTileIndices.clear();
+        mViews.clear();
+    }
+
+    void reset(final GridPatternGroupDefinition definition, final int cellSpacing) {
+        clearForPool();
+        mGridPatternGroupDefinition = definition;
+        mCellSpacing = cellSpacing;
+    }
+
+    boolean matchesHost(
+            final ViewGroup viewGroup, final boolean isVerticalScroll, final float stretchRatio) {
+        return mViewGroup == viewGroup
+                && mIsVerticalScroll == isVerticalScroll
+                && Float.compare(mStretchRatio, stretchRatio) == 0;
     }
 
     void virtualize(final int firstPosition, final int itemCount) {

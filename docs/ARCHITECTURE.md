@@ -167,7 +167,7 @@ when the framework lays the view out (size change, adapter change,
 `setSelection`), and `onAnimationFrame` on every Choreographer frame while
 anything moves. The animation path is scheduled with `postOnAnimation`
 through the `AnimationFrameScheduler` the animator holds, runs the step
-against the view's current bounds, and invalidates; it never calls
+against the view's current bounds, and invalidates the host selectively when children change or host-drawn overlays (dividers, section decorations, active overscroll effects, drop targets, non-fading scrollbars, or passive parallax updates) need repainting; pure child-offset frames skip the redundant parent redraw, and it never calls
 `requestLayout()`, so a fling does not re-measure the ancestor tree once
 per frame. If a real layout is already pending when the frame fires, the
 frame yields and the layout pass carries the animation forward.
@@ -262,7 +262,7 @@ replaces itself from inside `onScrolled` is not called again in that frame.
 `getFirstVisiblePosition()` and `getLastVisiblePosition()` with. They walk
 `mCells` inward from each end until they find a cell on screen, then read that
 cell's first or last view through `getCellView`, the indexed accessor the
-divider already uses, and look it up in `mPositions` — the same map
+divider already uses, and look it up through `AdapterViewManager`'s viewport entries — the same index
 `getPositionForView` reads — so the numbers are adapter positions and cannot
 drift from what was laid out. Reading the cell's own first and last view is
 what makes a `GridView` or `GridPatternView` report the positions inside a cell
@@ -305,7 +305,7 @@ The platform `ListView` does inherit it: `fillUp` prepends while the next
 bottom is past the padding, `trackMotionScroll` recycles only once a bottom is
 behind it, so a row flush with the start edge is kept but never added.
 
-Wrapped positions still never leave the engine: `mPositions` is filled from
+Wrapped positions still never leave the engine: each attached entry's viewport position is recorded from
 `getFirstAdapterPositionInCell`, which takes an already-wrapped cell position
 and returns a real adapter position, so circular scrolling reports first 2 and
 last 1 across the wrap point rather than 2 and 5.
@@ -499,7 +499,7 @@ The recycler records the bound position, type, measurement specifications and op
 
 An optional position cache keeps detached bindings across direction reversals. When an outgoing window fits in its configured capacity, a selection jump can retain those bindings for a return visit. For a smaller budget, each retained outgoing binding needs an available donor of the same type from typed scrap or a prior cached binding. The other outgoing rows become typed scrap. Transient-state and nonrecyclable views are excluded. Range and snapshot updates remap surviving bindings and check their type, content change and stable ID. A full refresh invalidates every cached binding.
 
-During a finite list or regular-grid structural update, the old window can supply exact bindings to the next layout. The recycler maps surviving adapter positions and checks type, stable identity and transient state. A wrap-content sizing pass can borrow and return those bindings with the new measure specs. The layout releases unused rows after the replacement window is in place. Adapter changes during callbacks terminate work on the superseded generation.
+During a finite list or regular-grid structural update, adaptive-grid lane reflow, or overlapping jump, the old window can supply exact bindings to the next layout while keeping surviving views temporarily detached (`detachViewFromParent` / `attachViewToParent`) so window attachment and HWUI DisplayLists stay intact. Unattached leftovers, focused or accessibility-focused exits, and different-item scrap donors are finalized before unbinding or release. The recycler maps surviving adapter positions and checks type, stable identity and transient state, and reuses scratch `SparseArray` maps alongside pooled `Group` and `GridPatternGroup` containers. A wrap-content sizing pass can borrow and return those bindings with the new measure specs. The layout releases unused rows after the replacement window is in place. Adapter changes during callbacks terminate work on the superseded generation.
 
 The scheduler runs adjacent prefetch after traversal. Active hosts on a looper take turns getting the first opportunity before the deadline. Detached, layout-pending and idle hosts do no speculative binding. A standard list or grid admits an approaching cell when the next displacement would reach it. A compatible binding due for eviction can supply the recycled view when the typed pool is empty. Its budget ends before the next display interval and, on API 33 and newer, also respects the preferred frame timeline's deadline. It admits a view bind only with an observed cost estimate for that type. Patterned layouts use the last displacement to predict up to two entering tiles within one budget. They preserve cached returning or entering siblings that an extra bind would evict. The UI thread still binds and measures every view. Opt-in adapters can compute immutable content on the application executor before that bind. [Adapter contracts](ADAPTER_UPDATES.md)
 
@@ -950,8 +950,7 @@ is the index forward from the drawn cells, and for an undrawn cell
 the shorter in pixels, forward on a tie, because a tie in cells can be the
 longer path when the drawn run sits off the viewport edge
 (`circularScroll_theShorterWayInPixels_wins`, `circularScroll_aTie_goesForward`).
-Nothing per frame allocates: the index is arithmetic, and
-`isPositionBeingDrawn`, which iterates the position map, is not used.
+Nothing per frame allocates: the index is arithmetic, and no viewport position scan is needed.
 
 The seek is a state of its own, `seekingTo`, because `onFrameLaidOut` has to
 ask a different question of it: not "has the scroller finished?" but "is the

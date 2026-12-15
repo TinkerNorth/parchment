@@ -14,6 +14,10 @@ All notable changes to Parchment, newest first. The format follows
 - Added 64-item column checkpoints, lazy coupling termination, and `O(log(N / 64))` Fenwick suffix shifts to `MasonryGridView` (`MasonryIndex`) so in-place aspect-ratio edits converge without repacking unchanged suffixes.
 - Upgraded `JustifiedGridView` (`JustifiedIndex`) from myopic single-row greedy breaking to deterministic fixed-horizon Knuth-Plass dynamic programming to reduce row height deviation while preserving lazy million-item scalability and underfilled final-row target heights.
 - Upgraded `CellDivider` (`DividerGeometry`) from an `O(owners * N^2)` nested scan to a zero-allocation `O(N log N)` band-axis sweep-line with exact fallback for overlapping or degenerate tiles.
+- Native collections now skip redundant parent `invalidate()` calls on pure child-offset movement frames when no children were attached or detached and no dividers, section decorations, active overscroll edge effects, active reorder drop targets, non-fading scrollbars, or passive redraws require host repainting.
+- Native collections now honor standard Android `android:scrollbars` XML attributes and runtime `setHorizontalScrollBarEnabled()` / `setVerticalScrollBarEnabled()` setters instead of forcing scrollbars always on, and only call `awakenScrollBars()` when an enabled scrollbar actually moves.
+- Preserved window attachment and HWUI DisplayLists via `detachViewFromParent()` / `attachViewToParent()` across adaptive grid lane-boundary reflows (`beginGridReflow()`) and same-window jumps while finalizing unattached leftovers, focused/accessibility-focused exits, and different-item scrap donors before unbinding.
+- Eliminated `LayoutManager`'s duplicate `HashMap<View, Integer>` viewport position map in favor of `O(1)` indexed entries on `AdapterViewManager`, pooled `Group` and `GridPatternGroup` containers plus scratch `SparseArray` and `Rect` allocations, and gated/throttled `TYPE_VIEW_SCROLLED` accessibility events to 100 ms intervals with immediate idle flush and detach cancellation.
 
 ## [3.0.0] - 2026-12-14
 

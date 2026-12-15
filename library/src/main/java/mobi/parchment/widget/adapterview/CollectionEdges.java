@@ -121,6 +121,11 @@ final class CollectionEdges {
         if (mTrailing != null) mTrailing.finish();
     }
 
+    boolean isActive() {
+        return (mLeading != null && !mLeading.isFinished())
+                || (mTrailing != null && !mTrailing.isFinished());
+    }
+
     void draw(final Canvas canvas) {
         if (mLeading != null && !mLeading.isFinished()) draw(canvas, mLeading, true);
         if (mTrailing != null && !mTrailing.isFinished()) draw(canvas, mTrailing, false);
