@@ -62,11 +62,15 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
         }
     }
 
+    private boolean revisionChanged(final long expectedRevision) {
+        return mRevision != expectedRevision;
+    }
+
     void beginFrame() {
         mLayout.beginSceneGeometryFrame();
         final long revisionBefore = mRevision;
         final long hints = mLayout.sceneHintGeneration();
-        final boolean reconfiguredDuringCallback = mRevision != revisionBefore;
+        final boolean reconfiguredDuringCallback = revisionChanged(revisionBefore);
         final int width = mLayout.mViewGroup.getMeasuredWidth();
         final int height = mLayout.mViewGroup.getMeasuredHeight();
         final int paddingLeft = mLayout.mViewGroup.getPaddingLeft();

@@ -1553,18 +1553,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected final void attachViewportView(final View view, final int position, final int index) {
         final boolean tracked = mAdapterViewManager.isAttached(view);
         final int generation = bindingGeneration();
-        final int clearCount = mPassiveClearCount;
+        final int clearCount = passiveClearCount();
         final AdapterViewHandler host = mCellHost;
         host.addViewInAdapterView(view, index, view.getLayoutParams());
         final boolean parentValid =
                 !(host instanceof AbstractAdapterView) || view.getParent() == host;
         if (parentValid
-                && generation == bindingGeneration()
-                && clearCount == mPassiveClearCount
-                && mCellHost == host
+                && isAttachHostValid(host, generation, clearCount)
                 && (!tracked || mAdapterViewManager.isAttached(view))) {
             mAdapterViewManager.markInViewport(view, position);
         }
+    }
+
+    private boolean isAttachHostValid(
+            final AdapterViewHandler host, final int generation, final int clearCount) {
+        return generation == bindingGeneration()
+                && clearCount == mPassiveClearCount
+                && mCellHost == host;
     }
 
     /**
