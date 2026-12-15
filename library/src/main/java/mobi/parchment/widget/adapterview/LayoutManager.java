@@ -30,6 +30,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private static final int NO_BREADTH = 0;
     private static final int NOT_WRAPPING = -1;
+    private static final int MAX_PATCH_RESEEKS = 4;
 
     private final Map<View, Integer> mPositions = new HashMap<View, Integer>();
 
@@ -1322,6 +1323,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     /**
+     * Returns whether querying the total indexed content extent is cheap without scanning
+     * unmaterialized items.
+     *
+     * @return {@code true} when {@link #getIndexedCellStart(int)} at {@link #getCellCount()} is
+     *     available without an upfront linear scan
+     */
+    protected boolean hasFastTotalExtent() {
+        return true;
+    }
+
+    /**
      * Prepares a disjoint seek, optionally using a verified local measured span without promising a
      * complete content index.
      *
@@ -1339,6 +1351,30 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     /** Releases any temporary local span prepared for a disjoint seek. */
     protected void finishFiniteSeek() {}
+
+    /**
+     * Records the active disjoint seek range so measured extent patches can detect whether the
+     * computed destination offset changed.
+     *
+     * @param sourceCell starting cell ordinal before the jump
+     * @param destinationCell landing cell ordinal selected by the index
+     * @param clamped {@code true} when endpoint overshoot clamped the landing offset
+     */
+    protected void beginIndexedSeek(
+            final int sourceCell, final int destinationCell, final boolean clamped) {}
+
+    /**
+     * Returns whether an extent patch observed during the active disjoint seek requires re-seeking
+     * from the original source cell.
+     *
+     * @return {@code true} to re-run the disjoint seek with the patched index
+     */
+    protected boolean indexedSeekNeedsReseek() {
+        return false;
+    }
+
+    /** Retires the active pixel index after bounded re-seek attempts are exhausted. */
+    protected void failIndexedSeek() {}
 
     /**
      * Exact content coordinate of a cell, including the exclusive end of the final cell step.
@@ -1653,8 +1689,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int viewportEnd = size;
             final long movedStart = (long) previousOffset + mFrameDisplacement;
             final int sourceCell = mStartCellPosition;
+            final int seekGeneration = bindingGeneration();
+            final boolean seekReversed = mScrollDirectionManager.reversed();
+            final boolean seekStackFromEnd = mStackFromEnd;
             try {
-                final boolean indexed = seekDisjointWindow(movedStart, viewportEnd);
+                final boolean indexed =
+                        seekDisjointWindow(
+                                movedStart,
+                                viewportEnd,
+                                seekGeneration,
+                                seekReversed,
+                                seekStackFromEnd);
                 if (mCellHost == null) {
                     mCellHost = adapterViewHandler;
                     if (mIsFirstLayout) {
@@ -1669,7 +1714,40 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     layoutCells(viewportEnd, breadth);
                 }
 
-                final boolean replayRequired = indexed && !measuredIndexIsValid();
+                final boolean prepend = movedStart > viewportEnd;
+                int reseekAttempts = 0;
+                while (indexed
+                        && seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
+                        && measuredIndexIsValid()
+                        && indexedSeekNeedsReseek()) {
+                    reseekAttempts++;
+                    if (reseekAttempts > MAX_PATCH_RESEEKS) {
+                        failIndexedSeek();
+                        break;
+                    }
+                    while (!mCells.isEmpty()) {
+                        removeEdgeCell(mCells.size() - 1);
+                    }
+                    if (!reseekDisjointWindow(
+                            sourceCell,
+                            movedStart,
+                            viewportEnd,
+                            prepend,
+                            seekGeneration,
+                            seekReversed,
+                            seekStackFromEnd)) {
+                        if (seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)) {
+                            failIndexedSeek();
+                        }
+                        break;
+                    }
+                    layoutCells(viewportEnd, breadth);
+                }
+
+                final boolean replayRequired =
+                        indexed
+                                && seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
+                                && !measuredIndexIsValid();
                 finishFiniteSeek();
                 if (replayRequired) {
                     // A newly bound destination can disprove the metadata used to reach it. Replay
@@ -1684,6 +1762,26 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
             } finally {
                 finishFiniteSeek();
+            }
+
+            if (mCellHost == null) {
+                mCellHost = adapterViewHandler;
+                if (mIsFirstLayout) {
+                    initializeFirstLayoutAnchor(size, newSize);
+                }
+                mAnimationDisplacement = 0;
+                mFrameDisplacement = 0;
+                if (getAdapterCount() > 0 && mCells.isEmpty()) {
+                    final int count = getCellCount();
+                    if (count > 0) {
+                        mStartCellPosition = Math.max(0, Math.min(mStartCellPosition, count - 1));
+                    }
+                    layoutCells(viewportEnd, breadth);
+                }
+            } else if (!seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
+                    && mCells.isEmpty()
+                    && getCellCount() > 0) {
+                mStartCellPosition = Math.max(0, Math.min(mStartCellPosition, getCellCount() - 1));
             }
 
             // An offset placement can pass either finite end without a motion frame.
@@ -2145,11 +2243,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int cell = mStartCellPosition;
         final int edge = getCellStart(mCells.get(0));
         final int generation = bindingGeneration();
-        if (cell != 0 && (!preparePixelIndex() || generation != bindingGeneration()))
+        final boolean reversedBefore = mScrollDirectionManager.reversed();
+        if (cell != 0 && (!preparePixelIndex() || generation != bindingGeneration())) {
             return AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
+        }
         final long start = cell == 0 ? 0L : getIndexedCellStart(cell);
+        if (mCells.isEmpty()
+                || generation != bindingGeneration()
+                || reversedBefore != mScrollDirectionManager.reversed()
+                || start < 0L
+                || (cell != 0 && !measuredIndexIsValid())) {
+            return AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
+        }
         final long logical = start + getStartSizePadding() - edge;
-        return mScrollDirectionManager.reversed() ? -logical : logical;
+        return reversedBefore ? -logical : logical;
     }
 
     final int currentScrollItem() {
@@ -2794,7 +2901,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private boolean seekDisjointWindow(final long movedStart, final int viewportEnd) {
+    private boolean seekSceneIntact(
+            final int seekGeneration, final boolean seekReversed, final boolean seekStackFromEnd) {
+        return mCellHost != null
+                && bindingGeneration() == seekGeneration
+                && mScrollDirectionManager.reversed() == seekReversed
+                && mStackFromEnd == seekStackFromEnd;
+    }
+
+    private boolean seekDisjointWindow(
+            final long movedStart,
+            final int viewportEnd,
+            final int seekGeneration,
+            final boolean seekReversed,
+            final boolean seekStackFromEnd) {
         if (mCells.isEmpty()) {
             return false;
         }
@@ -2809,11 +2929,59 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (!prepared) {
             return false;
         }
-        if (mCells.isEmpty()) {
+        if (!seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd) || mCells.isEmpty()) {
             abortFiniteSeek();
             return false;
         }
-        final long origin = getIndexedCellStart(mStartCellPosition);
+        return seekIndexedWindow(
+                mStartCellPosition,
+                movedStart,
+                viewportEnd,
+                prepend,
+                true,
+                seekGeneration,
+                seekReversed,
+                seekStackFromEnd);
+    }
+
+    private boolean reseekDisjointWindow(
+            final int sourceCell,
+            final long movedStart,
+            final int viewportEnd,
+            final boolean prepend,
+            final int seekGeneration,
+            final boolean seekReversed,
+            final boolean seekStackFromEnd) {
+        return seekIndexedWindow(
+                sourceCell,
+                movedStart,
+                viewportEnd,
+                prepend,
+                false,
+                seekGeneration,
+                seekReversed,
+                seekStackFromEnd);
+    }
+
+    private boolean seekIndexedWindow(
+            final int sourceCell,
+            final long movedStart,
+            final int viewportEnd,
+            final boolean prepend,
+            final boolean requireCells,
+            final int seekGeneration,
+            final boolean seekReversed,
+            final boolean seekStackFromEnd) {
+        if (!seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)) {
+            abortFiniteSeek();
+            return false;
+        }
+        final int spacing = getCellSpacing();
+        final long origin = getIndexedCellStart(sourceCell);
+        if (origin < 0L || !seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)) {
+            abortFiniteSeek();
+            return false;
+        }
         final int count = getCellCount();
         // Prepending walks from the trailing edge. A short circular adapter can occupy only one
         // of two intersecting copies of the same cell, so the fill direction is significant.
@@ -2821,7 +2989,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         long pixel = origin - movedStart + edge;
         if (isCircular()) {
             final long cycle = getIndexedCellStart(count);
-            if (cycle <= 0L) {
+            if (cycle <= 0L
+                    || !measuredIndexIsValid()
+                    || !seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)) {
                 abortFiniteSeek();
                 return false;
             }
@@ -2833,9 +3003,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         final long nextStart = pixel + (prepend ? 1L : spacing);
         final int destination = findIndexedCell(nextStart, count);
-        final long destinationStart = getIndexedCellStart(destination);
+        final long destinationStart =
+                destination < 0 || !seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
+                        ? -1L
+                        : getIndexedCellStart(destination);
         final boolean invalidTarget =
-                mCells.isEmpty() || origin < 0L || destinationStart < 0L || !measuredIndexIsValid();
+                !seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
+                        || (requireCells && mCells.isEmpty())
+                        || destination < 0
+                        || destinationStart < 0L
+                        || !measuredIndexIsValid();
         if (invalidTarget) {
             abortFiniteSeek();
             return false;
@@ -2853,14 +3030,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                                 edge,
                                 count,
                                 viewportEnd,
-                                spacing);
-        if (!offsetFits && !safeEndpointClamp) {
+                                spacing,
+                                requireCells,
+                                seekGeneration,
+                                seekReversed,
+                                seekStackFromEnd);
+        if ((!offsetFits && !safeEndpointClamp)
+                || !seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)) {
             abortFiniteSeek();
             return false;
         }
         while (!mCells.isEmpty()) {
             removeEdgeCell(mCells.size() - 1);
         }
+        beginIndexedSeek(sourceCell, destination, safeEndpointClamp);
         mStartCellPosition = destination;
         // Finite overshoot still goes through the ordinary endpoint snap and stop path.
         mOffset = (int) Math.max(-MAX, Math.min(MAX, offset));
@@ -2877,7 +3060,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int edge,
             final int count,
             final int viewportEnd,
-            final int spacing) {
+            final int spacing,
+            final boolean requireCells,
+            final int seekGeneration,
+            final boolean seekReversed,
+            final boolean seekStackFromEnd) {
         if (offset > MAX) {
             final boolean isStartEndpoint = destination == 0;
             final boolean staysPastViewport = MAX > viewportEnd;
@@ -2888,7 +3075,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return false;
         }
         final long contentEnd = getIndexedCellStart(count);
-        if (mCells.isEmpty() || contentEnd < 0L || !measuredIndexIsValid()) {
+        if (!seekSceneIntact(seekGeneration, seekReversed, seekStackFromEnd)
+                || (requireCells && mCells.isEmpty())
+                || contentEnd < 0L
+                || !measuredIndexIsValid()) {
             return false;
         }
         final long lastCellStep = contentEnd - destinationStart;
@@ -2923,7 +3113,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         int high = count - 1;
         while (low < high) {
             final int mid = (low + high) >>> 1;
-            if (getIndexedCellStart(mid + 1) < minimumNextStart) low = mid + 1;
+            final long midStart = getIndexedCellStart(mid + 1);
+            if (midStart < 0L) break;
+            if (midStart < minimumNextStart) low = mid + 1;
             else high = mid;
         }
         return low;
@@ -2931,10 +3123,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void fillViewport(final int viewportEnd, final int breadth) {
         final int spacing = getCellSpacing();
+        final int generation = bindingGeneration();
         removeCellsBeforeStart(spacing);
         removeCellsAfterEnd(viewportEnd, spacing);
         appendCells(viewportEnd, breadth, spacing);
-        prependCells(viewportEnd, breadth, spacing);
+        if (mCellHost != null && generation == bindingGeneration()) {
+            prependCells(viewportEnd, breadth, spacing);
+        }
         mLayoutCellCount = mCells.size();
     }
 
@@ -3026,7 +3221,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 && mCells.size() < cellCount) {
             final int firstPosition = getFirstAdapterPositionInCell(cellPosition);
             if (firstPosition >= getAdapterCount()) break;
+            final int generation = bindingGeneration();
             final Cell cell = getLayoutCell(firstPosition);
+            if (mCellHost == null || generation != bindingGeneration()) {
+                recycleViews(cell);
+                return;
+            }
             final int size = getCellSize(cell);
             final int start = mNextCellOffset;
             final int end = start + size;
@@ -3252,7 +3452,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         int cellPosition = decrementCellPosition(mStartCellPosition);
         while (mOffset > 0 && cellPosition >= 0 && mCells.size() < cellCount) {
             final int firstPosition = getFirstAdapterPositionInCell(cellPosition);
+            if (firstPosition < 0 || firstPosition >= getAdapterCount()) {
+                break;
+            }
+            final int generation = bindingGeneration();
             final Cell cell = getLayoutCell(firstPosition);
+            if (mCellHost == null || generation != bindingGeneration()) {
+                recycleViews(cell);
+                return;
+            }
             final int size = getCellSize(cell);
             final int end = mOffset - spacing;
             final int start = end - size;
@@ -4359,17 +4567,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 && !(this instanceof SpatialLayout)
                 && (offset < 0 || offset >= size)
                 && preparePixelIndex()
+                && hasFastTotalExtent()
                 && generation == bindingGeneration()) {
             final int count = getCellCount();
             final long length = getIndexedCellStart(count);
-            if (length > 0) {
-                final long destination = getIndexedCellStart(cell) + start - offset;
+            final long cellStart =
+                    length > 0L && measuredIndexIsValid() && generation == bindingGeneration()
+                            ? getIndexedCellStart(cell)
+                            : -1L;
+            if (length > 0L
+                    && cellStart >= 0L
+                    && measuredIndexIsValid()
+                    && generation == bindingGeneration()) {
+                final long destination = cellStart + start - offset;
                 final long origin =
                         isCircular()
                                 ? Math.floorMod(destination, length)
                                 : Math.max(1L - (end - start), Math.min(length - 1, destination));
-                cell = findIndexedCell(origin + 1, count);
-                offset = getIndexedCellStart(cell) + start - origin;
+                final int found = findIndexedCell(origin + 1, count);
+                final long foundStart =
+                        found >= 0 && measuredIndexIsValid() && generation == bindingGeneration()
+                                ? getIndexedCellStart(found)
+                                : -1L;
+                if (found >= 0
+                        && foundStart >= 0L
+                        && measuredIndexIsValid()
+                        && generation == bindingGeneration()) {
+                    cell = found;
+                    offset = foundStart + start - origin;
+                }
             }
         }
         final boolean overlapReveal = getViewForPosition(position) != null;

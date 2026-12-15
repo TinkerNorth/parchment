@@ -210,10 +210,13 @@ A list with variable sizes can also use an existing application index. Implement
 return the sum of the preceding row sizes. The host adds its own spacing. The
 method should query an existing summary and return −1 when unavailable. Change
 the extent generation if that summary changes. The viewport checks the sizes
-of measured rows and falls back to measured scrolling on a missing, out-of-bounds,
-or disagreeing prefix. On finite lists, the host retains up to 2,048 contiguous
-measured row steps so subsequent disjoint jumps within that measured span skip
-rebinding until the generation, viewport environment, or adapter changes.
+of measured rows, patching sparse disagreements in place via a residual-delta
+B+ SumTree with bounded re-seek instead of replaying skipped rows. It falls back
+to measured scrolling on a missing, out-of-bounds, non-monotonic, or repeatedly
+contradictory prefix. On finite lists, after such a fallback, the host retains
+up to 2,048 contiguous measured row steps so subsequent disjoint jumps within
+that measured span skip rebinding until the generation, viewport environment, or
+adapter changes.
 
 A `GridPatternView` derives its pixel index from the admitted definitions and
 the current breadth. Its groups keep their full logical bounds while individual
@@ -499,7 +502,7 @@ Use `mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView` for 
 
 An adapter can implement `mobi.parchment.widget.adapterview.ItemAspectRatios` and return each card’s width divided by its height from `getItemAspectRatio(position)`. The grid can read this metadata before binding a view. Ordinary adapters get square items. Existing `MasonryItemAspectRatios` adapters also work.
 
-The target row height defaults to 120dp. Use `setTargetRowHeight(heightPx)` to change it at runtime and `getTargetRowHeight()` to read it in pixels. As photos are added to a prospective row, the grid compares the full-width heights immediately above and below the target and chooses the closer one. When both are equally close, it includes the extra photo. An underfilled final row starts at the leading edge and keeps the target height. RTL galleries start on the right.
+The target row height defaults to 120dp. Use `setTargetRowHeight(heightPx)` to change it at runtime and `getTargetRowHeight()` to read it in pixels. The grid chooses row breaks with deterministic fixed-horizon Knuth-Plass dynamic programming to minimize squared height deviation from the target across upcoming rows without scanning the entire adapter. On an exact cost tie when crossing the target height, it includes the crossing photo. An underfilled final row starts at the leading edge and keeps the target height. RTL galleries start on the right.
 
 For example, 320 px of content can fit a 2:1 landscape and two square photos in a 75 px row. Their widths are 150, 75 and 75 px, with two 10 px gaps. Changing the viewport width can regroup the row. Notify the adapter when an image’s dimensions change so the grid can reconsider the affected row break.
 
@@ -1325,12 +1328,17 @@ the current viewport. Return pixels excluding cell spacing. Return zero for an
 unknown extent. An adapter with one uniform extent can use `FixedItemExtentProvider`
 to avoid building an index.
 
-The first disjoint pixel scroll builds a prefix table, with at most one metadata
-call per row. A warm lookup uses binary search and binds only the destination
-window. The table uses eight bytes per row plus one sentinel, with a 65,536-row
-limit (about 512 KiB). Larger datasets, negative spacing, unavailable metadata
-and measured size disagreements use ordinary measured scrolling. The index is
-discarded on adapter replacement, data notifications, or a child layout request.
-Size, padding, measure specs, layout direction and configuration are checked on
-reuse. If offscreen size metadata changes independently, update the provider's
-`getItemExtentGeneration()` token before the next scroll.
+The first disjoint pixel scroll lazily materializes metadata into a run-length
+compressed B+ SumTree up to the reached pixel offset (or queries
+`getItemExtentPrefix` directly when implemented), scaling past 1,000,000 rows
+without allocating an upfront per-row array. Warm lookups locate the destination
+window in logarithmic time and bind only the visible rows. Non-structural range
+updates (`notifyItemRangeChanged`) refresh only the affected materialized rows,
+and sparse measured size disagreements patch a residual-delta SumTree in place
+with bounded re-seek instead of replaying skipped rows. Negative spacing,
+unavailable or structurally invalid prefixes, and repeatedly contradictory
+providers fall back cleanly to measured scrolling and bounded measured recovery.
+Structural changes, adapter replacement, child layout requests, and size,
+padding, measure-spec, layout-direction or configuration changes invalidate or
+rebuild the index as needed. If offscreen size metadata changes independently,
+update the provider's `getItemExtentGeneration()` token before the next scroll.

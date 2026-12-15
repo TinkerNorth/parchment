@@ -147,13 +147,21 @@ public class ListLayoutManager extends LayoutManager<View> {
         if (current == null || !current.isKnown()) {
             return false;
         }
-        for (int index = 0; index < mCells.size() && current.isKnown(); index++) {
+        current.prepareFrame();
+        if (!current.isReadyForSeek()) {
+            return false;
+        }
+        final ItemExtentIndex.Mutation mutation = current.mutation();
+        for (int index = 0; index < mCells.size() && current.isReadyForSeek(); index++) {
             final View row = mCells.get(index);
             final int position = getPosition(row);
             final int extent = getCellSize(row);
-            current.observe(position, extent);
+            current.observeDrawn(position, extent);
+            if (!mutation.isCurrent()) {
+                return false;
+            }
         }
-        return current.isKnown();
+        return current.isReadyForSeek() && mutation.isCurrent();
     }
 
     @Override
@@ -188,6 +196,9 @@ public class ListLayoutManager extends LayoutManager<View> {
     @Override
     protected void abortFiniteSeek() {
         mReplay = null;
+        if (mExtents != null) {
+            mExtents.finishSeek();
+        }
         final boolean canRecordDrawn =
                 !mCircular && mExtents != null && !mCells.isEmpty() && getCellSpacing() >= 0;
         if (!canRecordDrawn) {
@@ -202,6 +213,29 @@ public class ListLayoutManager extends LayoutManager<View> {
     @Override
     protected void finishFiniteSeek() {
         mReplay = null;
+        if (mExtents != null) {
+            mExtents.finishSeek();
+        }
+    }
+
+    @Override
+    protected void beginIndexedSeek(
+            final int sourceCell, final int destinationCell, final boolean clamped) {
+        if (mReplay == null && mItemStep == 0L && mExtents != null && mExtents.isKnown()) {
+            mExtents.beginSeek(sourceCell, destinationCell, clamped);
+        }
+    }
+
+    @Override
+    protected boolean indexedSeekNeedsReseek() {
+        return mReplay == null && mItemStep == 0L && mExtents != null && mExtents.seekNeedsReseek();
+    }
+
+    @Override
+    protected void failIndexedSeek() {
+        if (mReplay == null && mItemStep == 0L && mExtents != null) {
+            mExtents.failSeek();
+        }
     }
 
     private void observeDrawnCells(final MeasuredRows measured, final int spacing) {
@@ -214,6 +248,17 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean hasFastTotalExtent() {
+        if (mReplay != null) {
+            return false;
+        }
+        if (mItemStep != 0L) {
+            return true;
+        }
+        return mExtents != null && mExtents.hasFastTotalExtent();
+    }
+
+    @Override
     protected boolean measuredIndexIsValid() {
         if (mReplay != null) {
             return mReplay.isValid();
@@ -221,6 +266,19 @@ public class ListLayoutManager extends LayoutManager<View> {
         final boolean hasFixedStep = mItemStep != 0L;
         final boolean hasKnownExtents = mExtents != null && mExtents.isKnown();
         return hasFixedStep || hasKnownExtents;
+    }
+
+    @Override
+    protected boolean invalidateItemGeometry(
+            final int firstPosition, final int endPosition, final boolean structureChanged) {
+        if (structureChanged || mExtents == null || !mExtents.isKnown()) {
+            invalidatePixelIndex();
+            return false;
+        }
+        mReplay = null;
+        mItemStep = 0L;
+        mExtents.onRangeChanged(firstPosition, endPosition);
+        return false;
     }
 
     @Override
@@ -249,12 +307,15 @@ public class ListLayoutManager extends LayoutManager<View> {
         if (mReplay != null) {
             return mReplay.find(minimumNextStart);
         }
-        if (mItemStep == 0L) {
-            return super.findIndexedCell(minimumNextStart, count);
+        if (mItemStep != 0L) {
+            final long index = Math.floorDiv(minimumNextStart - 1L, mItemStep);
+            final long maxCell = count - 1L;
+            return (int) Math.max(0L, Math.min(maxCell, index));
         }
-        final long index = Math.floorDiv(minimumNextStart - 1L, mItemStep);
-        final long maxCell = count - 1L;
-        return (int) Math.max(0L, Math.min(maxCell, index));
+        if (mExtents != null) {
+            return mExtents.find(minimumNextStart);
+        }
+        return super.findIndexedCell(minimumNextStart, count);
     }
 
     @Override

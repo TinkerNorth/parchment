@@ -220,13 +220,18 @@ public final class ReleaseSuiteWorkloadsTest {
             assertThat(record.mCapabilities.get("staleWrongRow")).isEqualTo(980);
             if ("parchment".equals(record.mEngine)) {
                 assertThat(record.mCapabilities.get("usesMetadataIndex")).isEqualTo(true);
-                assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
-                        .isGreaterThan(100);
                 if (ReleaseSuiteCompat.supportsBoundedExtentRecovery()) {
+                    assertThat((Integer) record.mCapabilities.get("badPrefixReads"))
+                            .isGreaterThan(0);
+                    assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
+                            .isLessThanOrEqualTo(20);
                     assertThat((Integer) record.mCapabilities.get("staleReverseBinds"))
                             .isLessThanOrEqualTo(20);
                     assertThat((Integer) record.mCapabilities.get("repairedForwardBinds"))
                             .isLessThanOrEqualTo(20);
+                } else {
+                    assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
+                            .isGreaterThan(100);
                 }
             } else {
                 assertThat(record.mCapabilities.get("usesMetadataIndex")).isEqualTo(false);

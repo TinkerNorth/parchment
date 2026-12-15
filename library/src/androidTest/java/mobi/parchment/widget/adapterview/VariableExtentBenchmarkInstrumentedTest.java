@@ -246,17 +246,25 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                 assertEquals(0, mCounts.mMetadata);
             } else if (mContradiction != null) {
                 assertEquals(0, mCounts.mMetadata);
+                assertEquals(0, mCounts.mGapBinds);
+                assertTrue("bounded binds: " + mCounts.mBinds, mCounts.mBinds <= visible + 4);
+                assertTrue(
+                        "prefix queries: " + mCounts.mPrefixes,
+                        mCounts.mPrefixes > 0 && mCounts.mPrefixes < 128);
                 if (phase.equals("cold_forward")) {
                     assertTrue("Encountered a bad prefix", mCounts.mBadPrefixes > 0);
-                    assertEquals(END_GAP_ROW - FIRST_GAP_ROW, mCounts.mGapBinds);
-                } else {
-                    assertEquals("Rejected generation stays retired", 0, mCounts.mPrefixes);
-                    assertEquals(0, mCounts.mGapBinds);
-                    assertTrue("Reuses measured rows", mCounts.mBinds <= visible + 2);
                 }
-            } else if (mMode == Mode.INDEXED || mMode == Mode.COMPOSITE) {
-                assertTrue(mCounts.mBinds <= visible + 2);
-                assertEquals(phase.equals("cold_forward") ? ROWS : 0, mCounts.mMetadata);
+            } else if (mMode == Mode.INDEXED
+                    || mMode == Mode.COMPOSITE
+                    || mMode == Mode.LARGE_ROWS) {
+                assertTrue("visible binds: " + mCounts.mBinds, mCounts.mBinds <= visible + 2);
+                if (phase.equals("cold_forward")) {
+                    assertTrue(
+                            "lazy metadata reads: " + mCounts.mMetadata,
+                            mCounts.mMetadata > 0 && mCounts.mMetadata < 1_100);
+                } else {
+                    assertEquals(0, mCounts.mMetadata);
+                }
             } else {
                 assertEquals(0, mCounts.mMetadata);
             }

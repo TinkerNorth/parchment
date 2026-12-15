@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios;
@@ -171,6 +172,65 @@ public final class MasonryLayoutManagerTest {
         assertThat(row(43).getTop()).isEqualTo(top);
         assertThat(mView.getPositionForView(mView.findFocus())).isEqualTo(43);
         assertThat(mView.getSelectedItemPosition()).isEqualTo(40);
+    }
+
+    @Test
+    public void inPlaceRatioChangeFarAboveViewportCouplesWithBoundedReadsAndPreservesAnchor() {
+        final VariablePhotos photos = new VariablePhotos(5_000);
+        mView.setAdapter(photos);
+        mView.setFixedLaneCount(4);
+        mView.setSelection(4_500);
+        resize(220, 220);
+        final int anchor = mView.getFirstVisiblePosition();
+        final int anchorTop = row(anchor).getTop();
+        final int readsBefore = photos.mRatioReads;
+
+        photos.mRatios[7] = 0.2f;
+        photos.notifyItemRangeChanged(7, 1, null);
+        assertThat(photos.mRatioReads).isEqualTo(readsBefore);
+
+        resize(220, 220);
+        assertThat(photos.mRatioReads - readsBefore).isLessThan(100);
+        assertThat(row(anchor).getTop()).isEqualTo(anchorTop);
+
+        mView.setSelection(7);
+        resize(220, 220);
+        assertThat(row(7).getHeight()).isEqualTo(250);
+    }
+
+    @Test
+    public void multipleInPlaceEditsBeforeLayoutKeepAnchorNavigationAndAccessibilityExact() {
+        final VariablePhotos photos = new VariablePhotos(1_000);
+        mView.setAdapter(photos);
+        mView.setSelection(400);
+        resize(120, 220);
+        final int anchor = mView.getFirstVisiblePosition();
+        final int anchorTop = row(anchor).getTop();
+        final int readsBefore = photos.mRatioReads;
+
+        // Two edits in later-then-earlier order before the next layout pass; each doubles one tile
+        // from 50px to 100px so the suffix couples quickly with row count changes.
+        photos.mRatios[61] = 0.5f;
+        photos.notifyItemRangeChanged(61, 1, null);
+        photos.mRatios[6] = 0.5f;
+        photos.notifyItemRangeChanged(6, 1, null);
+        assertThat(photos.mRatioReads).isEqualTo(readsBefore);
+
+        resize(120, 220);
+        assertThat(photos.mRatioReads - readsBefore).isLessThan(120);
+        assertThat(row(anchor).getTop()).isEqualTo(anchorTop);
+
+        final AccessibilityNodeInfo before = row(400).createAccessibilityNodeInfo();
+        final int expectedRow = before.getCollectionItemInfo().getRowIndex();
+        final int expectedColumn = before.getCollectionItemInfo().getColumnIndex();
+        assertThat(
+                        mView.dispatchKeyEvent(
+                                new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+                .isTrue();
+        final int below = mView.getSelectedItemPosition();
+        final AccessibilityNodeInfo after = row(below).createAccessibilityNodeInfo();
+        assertThat(after.getCollectionItemInfo().getColumnIndex()).isEqualTo(expectedColumn);
+        assertThat(after.getCollectionItemInfo().getRowIndex()).isEqualTo(expectedRow + 1);
     }
 
     @Test
@@ -435,6 +495,23 @@ public final class MasonryLayoutManagerTest {
         @Override
         public float getItemAspectRatio(final int position) {
             return getItemId(position) == 0 ? mLeadingRatio : 1f;
+        }
+    }
+
+    private static final class VariablePhotos extends Rows implements MasonryItemAspectRatios {
+        private final float[] mRatios;
+        private int mRatioReads;
+
+        private VariablePhotos(final int count) {
+            mCount = count;
+            mRatios = new float[count];
+            Arrays.fill(mRatios, 1f);
+        }
+
+        @Override
+        public float getItemAspectRatio(final int position) {
+            mRatioReads++;
+            return mRatios[position];
         }
     }
 }

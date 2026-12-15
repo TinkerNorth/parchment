@@ -55,4 +55,9 @@ abstract class SpatialIndex {
     abstract int lane(int position);
 
     abstract void invalidateFrom(int position);
+
+    void invalidateRange(
+            final int firstPosition, final int endPosition, final boolean structureChanged) {
+        invalidateFrom(firstPosition);
+    }
 }
