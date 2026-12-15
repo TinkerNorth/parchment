@@ -602,6 +602,14 @@ public class AdapterViewManager {
         return entry != null && canKeepBinding(entry);
     }
 
+    boolean canCacheDetached(final View view) {
+        return capacity() > 0 && canKeepBinding(view);
+    }
+
+    boolean canCacheOutgoing(final View view) {
+        return mPriorBindingBudget != NO_BOUND_JUMP && canKeepBinding(view);
+    }
+
     private static boolean canKeepBinding(final Entry entry) {
         return entry.mType != Adapter.IGNORE_ITEM_VIEW_TYPE && !entry.mView.hasTransientState();
     }

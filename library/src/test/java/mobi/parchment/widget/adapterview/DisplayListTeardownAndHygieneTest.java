@@ -269,7 +269,9 @@ public final class DisplayListTeardownAndHygieneTest {
         assertThat(card0.mAttachedDuringBind).isFalse();
         assertThat(card0.isAttachedToWindow()).isTrue();
         assertThat(card0.mEvents).containsExactly("detached", "unbound", "bind 5");
-        assertThat(list.mCounters.mRemoveDetachedViews).isOne();
+        assertThat(list.mCounters.mDetachViewFromParents).isZero();
+        assertThat(list.mCounters.mRemoveDetachedViews).isZero();
+        assertThat(list.mCounters.mRemoveViewInLayouts).isOne();
         assertThat(list.mCounters.mAddViewInLayouts).isOne();
         mRoot.removeView(list);
 
@@ -358,8 +360,9 @@ public final class DisplayListTeardownAndHygieneTest {
         assertThat(list.getFirstVisiblePosition()).isEqualTo(500);
         assertThat(list.mCounters.mChildDetachedFromWindow).isEqualTo(8);
         assertThat(list.mCounters.mChildAttachedToWindow).isEqualTo(8);
-        assertThat(list.mCounters.mDetachViewFromParents).isEqualTo(8);
-        assertThat(list.mCounters.mRemoveDetachedViews).isEqualTo(8);
+        assertThat(list.mCounters.mDetachViewFromParents).isZero();
+        assertThat(list.mCounters.mRemoveDetachedViews).isZero();
+        assertThat(list.mCounters.mRemoveViewInLayouts).isEqualTo(8);
         assertThat(listAdapter.mCreates).isZero();
         assertThat(listAdapter.mBinds).isEqualTo(8);
         for (int index = 0; index < list.getChildCount(); index++) {
@@ -388,8 +391,9 @@ public final class DisplayListTeardownAndHygieneTest {
         assertThat(carousel.getFirstVisiblePosition()).isEqualTo(300);
         assertThat(carousel.mCounters.mChildDetachedFromWindow).isEqualTo(3);
         assertThat(carousel.mCounters.mChildAttachedToWindow).isEqualTo(3);
-        assertThat(carousel.mCounters.mDetachViewFromParents).isEqualTo(3);
-        assertThat(carousel.mCounters.mRemoveDetachedViews).isEqualTo(3);
+        assertThat(carousel.mCounters.mDetachViewFromParents).isZero();
+        assertThat(carousel.mCounters.mRemoveDetachedViews).isZero();
+        assertThat(carousel.mCounters.mRemoveViewInLayouts).isEqualTo(3);
         assertThat(carouselAdapter.mCreates).isZero();
         assertThat(carouselAdapter.mBinds).isEqualTo(3);
         mRoot.removeView(carousel);
@@ -709,7 +713,9 @@ public final class DisplayListTeardownAndHygieneTest {
         assertThat(exiting0.mDetaches).isOne();
         assertThat(exiting0.mEvents).containsExactly("detached");
         assertThat(list.mCounters.mDetachViewFromParents).isOne();
-        assertThat(list.mCounters.mRemoveDetachedViews).isOne();
+        assertThat(list.mCounters.mRemoveDetachedViews).isZero();
+        assertThat(list.mCounters.mAttachViewToParents).isOne();
+        assertThat(list.mCounters.mRemoveViewInLayouts).isOne();
 
         adapter.mBinds = 0;
         host(list).scrollForInput(70);
@@ -860,6 +866,75 @@ public final class DisplayListTeardownAndHygieneTest {
             assertThat(row.isAttachedToWindow()).isFalse();
         }
         mRoot.removeView(speculativeGrid);
+    }
+
+    @Test
+    public void
+            finalizedTemporarilyDetachedViewDispatchesFocusAccessibilityEventSynchronouslyAfterReuse() {
+        final AccessibilityManager manager =
+                (AccessibilityManager) mActivity.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        shadowOf(manager).setEnabled(true);
+
+        final CountingListView list = inflateFromHygiene(R.id.hygiene_horizontal_list);
+        list.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        list.setItemViewCacheSize(1);
+        list.setItemPrefetchEnabled(false);
+        final LifecycleAdapter adapter = new LifecycleAdapter(20, 50, 100, null);
+        adapter.mFocusable = true;
+        list.setAdapter(adapter);
+        mountAndLayout(list, 200, 100);
+
+        final LifecycleCard recycled = (LifecycleCard) list.sceneLayout().getViewForPosition(0);
+        assertThat(recycled).isNotNull();
+        list.mCounters.reset();
+
+        host(list).scrollForInput(-54);
+        assertThat(list.mCounters.mDetachViewFromParents).isOne();
+        assertThat(list.mCounters.mAttachViewToParents).isOne();
+        assertThat(list.mCounters.mRemoveViewInLayouts).isOne();
+        assertThat(list.mCounters.mRemoveDetachedViews).isZero();
+        assertThat(recycled.isAttachedToWindow()).isFalse();
+
+        host(list).scrollForInput(-54);
+        assertThat(list.sceneLayout().getViewForPosition(6)).isSameAs(recycled);
+        assertThat(recycled.isAttachedToWindow()).isTrue();
+
+        list.mFocusedAccessibilityEvents = 0;
+        final View focusChild = recycled.findViewById(CARD_CHILD_ID);
+        assertThat(focusChild.requestFocus()).isTrue();
+        assertThat(list.mFocusedAccessibilityEvents).isOne();
+        mRoot.removeView(list);
+    }
+
+    @Test
+    public void gridReflowDetachedViewsSurviveUntilVsyncTraversalReattachesThem() {
+        final CountingGridView grid = inflateFromHygiene(R.id.hygiene_adaptive_grid);
+        grid.setMinLaneSize(48);
+        grid.setAdapter(new LifecycleAdapter(100, 40, 48, null));
+        mountAndLayout(grid, 192, 96);
+
+        final List<LifecycleCard> rows = new ArrayList<>();
+        for (int index = 0; index < grid.getChildCount(); index++) {
+            final LifecycleCard card = (LifecycleCard) grid.getChildAt(index);
+            card.mDetaches = 0;
+            card.mAttaches = 0;
+            rows.add(card);
+        }
+        assertThat(rows).isNotEmpty();
+
+        grid.setLayoutParams(new FrameLayout.LayoutParams(192, 144));
+        grid.measure(
+                View.MeasureSpec.makeMeasureSpec(192, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(144, View.MeasureSpec.EXACTLY));
+        shadowOf(Looper.getMainLooper()).idle();
+
+        for (final LifecycleCard row : rows) {
+            assertThat(row.isAttachedToWindow()).isTrue();
+            assertThat(row.getParent()).isSameAs(grid);
+            assertThat(row.mDetaches).isZero();
+            assertThat(row.mAttaches).isZero();
+        }
+        mRoot.removeView(grid);
     }
 
     @Test
@@ -1333,6 +1408,7 @@ public final class DisplayListTeardownAndHygieneTest {
     public static final class CountingListView extends ListView<Adapter> {
         final OperationCounters mCounters = new OperationCounters();
         int mScrollAccessibilityEvents;
+        int mFocusedAccessibilityEvents;
         int mPostInvalidates;
 
         public CountingListView(final Context context) {
@@ -1346,6 +1422,15 @@ public final class DisplayListTeardownAndHygieneTest {
         public CountingListView(
                 final Context context, final AttributeSet attrs, final int defStyle) {
             super(context, attrs, defStyle);
+        }
+
+        @Override
+        public boolean onRequestSendAccessibilityEvent(
+                final View child, final AccessibilityEvent event) {
+            if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                mFocusedAccessibilityEvents++;
+            }
+            return super.onRequestSendAccessibilityEvent(child, event);
         }
 
         @Override

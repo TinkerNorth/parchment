@@ -109,6 +109,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mChildrenChanged;
     private final ArrayList<View> mDetachedViews = new ArrayList<>();
     private boolean mDetachedCleanupPosted;
+    private final Runnable mDetachedCleanupScheduleRunnable =
+            new DetachedCleanupScheduleRunnable(this);
     private final Runnable mDetachedCleanupRunnable = new DetachedCleanupRunnable(this);
 
     private final DataSetObserver mDataSetObserver = new AdapterDataSetObserver(this);
@@ -2087,7 +2089,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
                 && !mDetachedCleanupPosted) {
             mDetachedCleanupPosted = true;
-            post(mDetachedCleanupRunnable);
+            postOnAnimation(mDetachedCleanupScheduleRunnable);
         }
     }
 
@@ -2117,6 +2119,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private void cancelPendingDetachedCleanup() {
         if (mDetachedCleanupPosted) {
             mDetachedCleanupPosted = false;
+            removeCallbacks(mDetachedCleanupScheduleRunnable);
             removeCallbacks(mDetachedCleanupRunnable);
         }
     }
@@ -2128,7 +2131,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (view.hasFocus()) {
             view.clearFocus();
         }
-        removeDetachedView(view, false);
+        if (view.getParent() != null) {
+            return;
+        }
+        if (view.getAnimation() != null) {
+            view.clearAnimation();
+        }
+        final LayoutParams params =
+                view.getLayoutParams() != null
+                        ? view.getLayoutParams()
+                        : generateDefaultLayoutParams();
+        attachViewToParent(view, -1, params);
+        removeViewInLayout(view);
     }
 
     private boolean takeDetachedView(final View child) {
@@ -2389,6 +2403,23 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void run() {
             mView.dispatchPendingScrollAccessibilityEvent();
+        }
+    }
+
+    private static final class DetachedCleanupScheduleRunnable implements Runnable {
+        private final AbstractAdapterView<?, ?> mView;
+
+        private DetachedCleanupScheduleRunnable(final AbstractAdapterView<?, ?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void run() {
+            if (!mView.mDetachedCleanupPosted || mView.mDetachedViews.isEmpty()) {
+                mView.mDetachedCleanupPosted = false;
+                return;
+            }
+            mView.post(mView.mDetachedCleanupRunnable);
         }
     }
 

@@ -278,7 +278,8 @@ public final class JumpPhaseOperationProfileTest {
         assertThat(centerList.mLayoutManager.getViewForPosition(10)).isSameAs(retained);
         assertThat(retained.mDetaches).isZero();
         assertThat(retained.isAttachedToWindow()).isTrue();
-        assertThat(centerCounters.mRemoveDetachedViews).isGreaterThanOrEqualTo(2);
+        assertThat(centerCounters.mRemoveDetachedViews).isZero();
+        assertThat(centerCounters.mRemoveViewInLayouts).isGreaterThanOrEqualTo(2);
         assertThat(leftOut0.getParent()).isNull();
         assertThat(leftOut1.getParent()).isNull();
         assertThat(leftOut0.isAttachedToWindow()).isFalse();
