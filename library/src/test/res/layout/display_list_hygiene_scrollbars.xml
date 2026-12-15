@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:parchment="http://schemas.android.com/apk/res-auto"
+              android:orientation="vertical"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent">
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/hygiene_scrollbars_omitted"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            parchment:parchment_orientation="vertical"/>
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/hygiene_scrollbars_none"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scrollbars="none"
+            parchment:parchment_orientation="vertical"/>
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/hygiene_scrollbars_vertical"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scrollbars="vertical"
+            parchment:parchment_orientation="vertical"/>
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/hygiene_scrollbars_horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scrollbars="horizontal"
+            parchment:parchment_orientation="horizontal"/>
+
+    <view class="mobi.parchment.widget.adapterview.DisplayListTeardownAndHygieneTest$CountingListView"
+          android:id="@+id/hygiene_vertical_list"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          parchment:parchment_orientation="vertical"/>
+
+    <view class="mobi.parchment.widget.adapterview.DisplayListTeardownAndHygieneTest$CountingListView"
+          android:id="@+id/hygiene_horizontal_list"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          parchment:parchment_orientation="horizontal"
+          parchment:parchment_snapToPosition="true"
+          parchment:parchment_snapPosition="onScreen"/>
+
+    <view class="mobi.parchment.widget.adapterview.DisplayListTeardownAndHygieneTest$CountingListView"
+          android:id="@+id/hygiene_divider_list"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          parchment:parchment_orientation="vertical"
+          parchment:parchment_cellSpacing="6px"
+          parchment:parchment_divider="#ff00ff00"
+          parchment:parchment_dividerSize="4px"/>
+
+    <view class="mobi.parchment.widget.adapterview.DisplayListTeardownAndHygieneTest$CountingGridView"
+          android:id="@+id/hygiene_adaptive_grid"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          parchment:parchment_orientation="horizontal"/>
+
+    <view class="mobi.parchment.widget.adapterview.DisplayListTeardownAndHygieneTest$CountingGridPatternView"
+          android:id="@+id/hygiene_carousel"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          parchment:parchment_orientation="horizontal"
+          parchment:parchment_isCircularScroll="true"
+          parchment:parchment_snapToPosition="true"
+          parchment:parchment_snapPosition="start"/>
+
+    <view class="mobi.parchment.widget.adapterview.DisplayListTeardownAndHygieneTest$CountingGridPatternView"
+          android:id="@+id/hygiene_section_grid_pattern"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          parchment:parchment_orientation="vertical"
+          parchment:parchment_cellSpacing="4px"/>
+</LinearLayout>

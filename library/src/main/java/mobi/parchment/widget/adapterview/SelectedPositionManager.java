@@ -76,6 +76,20 @@ public class SelectedPositionManager {
         mItemSelectedListenerCalled = true;
     }
 
+    void onViewsDrawn(final LayoutManager<?> layout) {
+        if (mSelectedPosition < 0 || mItemSelectedListenerCalled) {
+            return;
+        }
+        final View selectedView = layout.getViewForPosition(mSelectedPosition);
+        if (selectedView == null) {
+            return;
+        }
+        if (mOnSelectedListener != null) {
+            mOnSelectedListener.onSelected(selectedView);
+        }
+        mItemSelectedListenerCalled = true;
+    }
+
     /**
      * Returns the currently selected adapter position.
      *

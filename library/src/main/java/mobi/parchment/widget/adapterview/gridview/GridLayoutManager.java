@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview.gridview;
 import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
@@ -15,8 +16,10 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 /** Layout manager for fixed, adaptive, and spanning {@link GridView} collections. */
 public class GridLayoutManager extends LayoutManager<Group> {
     private static final int MAX_MEASURE_SPEC_SIZE = (1 << 30) - 1;
+    private static final int MAX_POOLED_GROUPS = 16;
 
     private final GridLayoutManagerAttributes mGridLayoutManagerAttributes;
+    private final ArrayList<Group> mGroupPool = new ArrayList<>();
     private GridLaneSizing mLaneSizing;
     private int mLaneCount;
     private GridSpanSizeLookup mRequestedSpanLookup;
@@ -398,8 +401,34 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return getUniformGroup(adapterPosition);
     }
 
+    private Group obtainGroup(final int firstPosition) {
+        final int pooled = mGroupPool.size();
+        if (pooled > 0) {
+            final Group group = mGroupPool.remove(pooled - 1);
+            group.reset(firstPosition);
+            return group;
+        }
+        return new Group(isVerticalScroll(), firstPosition);
+    }
+
+    @Override
+    protected void recycleCellContainer(final Group cell) {
+        if (cell == null) return;
+        cell.reset(0);
+        if (cell.getClass() == Group.class
+                && cell.isVerticalScroll() == isVerticalScroll()
+                && mGroupPool.size() < MAX_POOLED_GROUPS) {
+            mGroupPool.add(cell);
+        }
+    }
+
+    @Override
+    protected void clearCellContainerPool() {
+        mGroupPool.clear();
+    }
+
     private Group getSpanningGroup(final int first) {
-        final Group group = new Group(isVerticalScroll(), first);
+        final Group group = obtainGroup(first);
         final int end = mSpans.first(mSpans.band(first) + 1, getAdapterCount());
         for (int position = first; position < end; position++) {
             final int width = getChildWidthMeasureSpec(position);
@@ -415,7 +444,7 @@ public class GridLayoutManager extends LayoutManager<Group> {
         final int widthMeasureSpec = getChildWidthMeasureSpec();
         final int adapterCount = getAdapterCount();
         final int numberOfCells = getNumberOfViewsPerCell();
-        final Group group = new Group(isVerticalScroll());
+        final Group group = obtainGroup(0);
         final int positionLimit =
                 adapterPosition + Math.min(numberOfCells, adapterCount - adapterPosition);
         for (int index = adapterPosition; index < positionLimit; index++) {

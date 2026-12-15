@@ -67,13 +67,24 @@ public final class TouchMoveHotPathProfileTest {
         final OperationCounters counters = list.mCounters;
         counters.reset();
         int prefetchSchedules = 0;
+        int childMutationFrames = 0;
 
         for (int step = 0; step < LEG_STEPS; step++) {
+            final int invalidatesBefore = counters.mInvalidates;
+            final int childOpsBefore = childMutationCount(counters);
             driver.move(-STEP_PX);
             if (ProfileViews.isPrefetchScheduled(list)) {
                 prefetchSchedules++;
             }
             shadowOf(Looper.getMainLooper()).idle();
+            final boolean mutatedChildren = childMutationCount(counters) != childOpsBefore;
+            final int invalidatesDelta = counters.mInvalidates - invalidatesBefore;
+            if (mutatedChildren) {
+                childMutationFrames++;
+                assertThat(invalidatesDelta).isOne();
+            } else {
+                assertThat(invalidatesDelta).isZero();
+            }
         }
 
         final int dragInvalidates = counters.mInvalidates;
@@ -83,7 +94,8 @@ public final class TouchMoveHotPathProfileTest {
 
         assertThat(prefetchSchedules).isLessThanOrEqualTo(3);
         assertThat(prefetchSchedules).isGreaterThanOrEqualTo(1);
-        assertThat(dragInvalidates).isEqualTo(LEG_STEPS);
+        assertThat(childMutationFrames).isEqualTo(3);
+        assertThat(dragInvalidates).isEqualTo(childMutationFrames);
         assertThat(leadingAfterDrag).isEqualTo(-32);
     }
 
@@ -129,15 +141,26 @@ public final class TouchMoveHotPathProfileTest {
         final OperationCounters counters = target.mCounters;
         counters.reset();
         int prefetchSchedules = 0;
+        int childMutationFrames = 0;
 
         final int totalMoves = LEG_STEPS * 2;
         for (int step = 0; step < totalMoves; step++) {
+            final int invalidatesBefore = counters.mInvalidates;
+            final int childOpsBefore = childMutationCount(counters);
             final int delta = step < LEG_STEPS ? -STEP_PX : STEP_PX;
             driver.move(delta);
             if (ProfileViews.isPrefetchScheduled(target)) {
                 prefetchSchedules++;
             }
             shadowOf(Looper.getMainLooper()).idle();
+            final boolean mutatedChildren = childMutationCount(counters) != childOpsBefore;
+            final int invalidatesDelta = counters.mInvalidates - invalidatesBefore;
+            if (mutatedChildren) {
+                childMutationFrames++;
+                assertThat(invalidatesDelta).isOne();
+            } else {
+                assertThat(invalidatesDelta).isZero();
+            }
             if (step == LEG_STEPS - 1) {
                 final int turningLeft =
                         target.mLayoutManager.getViewForPosition(lastPage).getLeft();
@@ -150,11 +173,19 @@ public final class TouchMoveHotPathProfileTest {
         shadowOf(Looper.getMainLooper()).idle();
 
         assertThat(prefetchSchedules).isLessThanOrEqualTo(2);
-        assertThat(dragInvalidates).isEqualTo(totalMoves);
-        assertThat(counters.mInvalidates).isEqualTo(totalMoves);
+        assertThat(childMutationFrames).isEqualTo(2);
+        assertThat(dragInvalidates).isEqualTo(childMutationFrames);
+        assertThat(counters.mInvalidates).isEqualTo(childMutationFrames);
         assertThat(target.mLayoutManager.getViewForPosition(lastPage).getLeft()).isZero();
         assertThat(sibling.mLayoutManager.getViewForPosition(lastPage).getLeft()).isZero();
         assertThat(parent.getScrollY()).isZero();
+    }
+
+    private static int childMutationCount(final OperationCounters counters) {
+        return counters.mAddViewInLayouts
+                + counters.mRemoveViewInLayouts
+                + counters.mDetachViewFromParents
+                + counters.mAttachViewToParents;
     }
 
     @Test

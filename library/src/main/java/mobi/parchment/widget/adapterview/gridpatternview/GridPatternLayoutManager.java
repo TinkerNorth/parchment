@@ -32,11 +32,13 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private static final int NO_ITEMS = 0;
     private static final int[] NO_CHAPTER_STARTS = new int[0];
     private static final int SECTION_READ_ATTEMPTS = 2;
+    private static final int MAX_POOLED_GROUPS = 16;
 
     private final List<GridPatternGroupDefinition> mGridPatternGroupDefinitions =
             new ArrayList<GridPatternGroupDefinition>();
     private final GridPatternGroupDefinition mFallbackGridPatternGroupDefinition;
     private final List<Integer> mGroupEnds = new ArrayList<>();
+    private final ArrayList<GridPatternGroup> mGroupPool = new ArrayList<>();
     private int mNumberOfGridItemsPerRepetition;
     private final TransformedTiles mTransformedTiles;
     private final List<View> mDrawingOrder = new ArrayList<>();
@@ -490,12 +492,37 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private GridPatternGroup newGroup(final int firstPosition) {
         final GridPatternGroupDefinition definition =
                 getGridPatternGroupDefinitionForCellPosition(getCellPosition(firstPosition));
+        final int pooled = mGroupPool.size();
+        if (pooled > 0) {
+            final GridPatternGroup group = mGroupPool.remove(pooled - 1);
+            group.reset(definition, getCellSpacing());
+            return group;
+        }
         return new GridPatternGroup(
                 definition,
                 mViewGroup,
                 isVerticalScroll(),
                 mGridPatternLayoutManagerAttributes.getRatio(),
                 getCellSpacing());
+    }
+
+    @Override
+    protected void recycleCellContainer(final GridPatternGroup cell) {
+        if (cell == null) return;
+        cell.clearForPool();
+        if (cell.getClass() == GridPatternGroup.class
+                && cell.matchesHost(
+                        mViewGroup,
+                        isVerticalScroll(),
+                        mGridPatternLayoutManagerAttributes.getRatio())
+                && mGroupPool.size() < MAX_POOLED_GROUPS) {
+            mGroupPool.add(cell);
+        }
+    }
+
+    @Override
+    protected void clearCellContainerPool() {
+        mGroupPool.clear();
     }
 
     private int presentItemCount(final int first, final GridPatternGroupDefinition definition) {
@@ -959,12 +986,25 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             mDecorations.draw(canvas, mStickyView, overlay);
     }
 
+    @Override
+    protected boolean consumeSectionDecorationRedraw() {
+        return mDecorations != null && mDecorations.consumeRedrawNeeded();
+    }
+
+    @Override
+    protected boolean hasVisibleSectionDecorations() {
+        return mDecorations != null && mDecorations.hasVisibleDecorations();
+    }
+
     private void commitSectionDecorations() {
         if (mSectionLookup == null
                 || mChapters == null
                 || !mChapters.hasDecorations()
                 || mCells.isEmpty()
-                || getCellSpacing() < 0) return;
+                || getCellSpacing() < 0) {
+            if (mDecorations != null) mDecorations.clear();
+            return;
+        }
         final GridPatternGroup first = mCells.get(0);
         final long leading = contentLeading(first);
         final long cycle =
@@ -1279,14 +1319,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     public void measure(final GridPatternGroup gridPatternGroup, final ViewGroup viewGroup) {
         final GridPatternGroupDefinition gridPatternGroupDefinition =
                 gridPatternGroup.getGridPatternGroupDefinition();
-        final List<View> views = gridPatternGroup.getViews();
         final AdapterViewManager adapterViewManager = getAdapterViewManager();
         final int cellSpacing = getCellSpacing();
         final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
         final PatternGeometry geometry =
                 gridPatternGroupDefinition.geometry(viewGroup, cellSpacing, ratio);
-        for (int index = 0; index < views.size(); index++) {
-            final View view = views.get(index);
+        final int count = gridPatternGroup.getNumberOfItems();
+        for (int index = 0; index < count; index++) {
+            final View view = gridPatternGroup.getView(index);
             final PatternGeometry.Tile tile = geometry.tile(gridPatternGroup.tileIndex(index));
             final int maxMeasureWidth = tile.mWidth;
             final int maxMeasureHeight = tile.mHeight;

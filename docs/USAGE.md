@@ -163,6 +163,8 @@ Choose the cleanup point according to who owns the resource.
     parchment:parchment_viewPagerInterval="viewport" />
 ```
 
+Scrollbars follow standard Android `View` configuration: enable them with `android:scrollbars="vertical"` or `"horizontal"` in XML, or with `setVerticalScrollBarEnabled(true)` / `setHorizontalScrollBarEnabled(true)` at runtime.
+
 ## Sizing
 
 `match_parent` and a fixed size behave as on any view. `wrap_content` wraps
@@ -875,7 +877,7 @@ Use `view.getScrollItemState()` for a page indicator or an action that waits for
 All six native collection views extend `android.widget.AdapterView`, so they
 inherit its whole public API. On `ListView`, `GridView`, `GridPatternView`,
 `MasonryGridView`, `JustifiedGridView` and `MaskedCarouselView`, these members
-answer from the layout engine's own cells and its view-to-position map rather
+answer from the layout engine's own cells and its viewport position index rather
 than from state Parchment never maintained:
 
 | Member | What Parchment reports |

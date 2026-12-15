@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.AbsSavedState;
 import android.view.KeyEvent;
@@ -23,6 +24,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
@@ -90,14 +92,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mAutomaticFocus;
     private boolean mTouchFocusable;
     private static final long NO_ANIMATION_FRAME = -1L;
+    private static final long SCROLL_ACCESSIBILITY_EVENT_INTERVAL_MS = 100L;
+    private static final long NO_SCROLL_ACCESSIBILITY_EVENT = -1L;
     private static final float MILLIS_PER_SECOND = 1000f;
     private long mPreviousSettlingFrame = NO_ANIMATION_FRAME;
+    private AccessibilityManager mAccessibilityManager;
+    private boolean mHasAccessibilityDelegate;
+    private long mLastScrollAccessibilityEventTime = NO_SCROLL_ACCESSIBILITY_EVENT;
+    private boolean mScrollAccessibilityEventPending;
+    private final Runnable mScrollAccessibilityRunnable = new ScrollAccessibilityRunnable(this);
+    private boolean mScrollBarAwakenedThisFrame;
     private boolean mDispatchingTouch;
     private boolean mGestureObserved;
     private boolean mGestureConsumed;
     private boolean mHandledOwnTouch;
     private boolean mChildrenChanged;
     private final ArrayList<View> mDetachedViews = new ArrayList<>();
+    private boolean mDetachedCleanupPosted;
+    private final Runnable mDetachedCleanupScheduleRunnable =
+            new DetachedCleanupScheduleRunnable(this);
+    private final Runnable mDetachedCleanupRunnable = new DetachedCleanupRunnable(this);
 
     private final DataSetObserver mDataSetObserver = new AdapterDataSetObserver(this);
 
@@ -135,6 +149,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void initialize(final Context context, final AttributeSet attributeSet) {
+        mAccessibilityManager =
+                (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         mAdapterViewInitializer = getAdapterViewInitializer(context, attributeSet);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         mNavigation = new CollectionNavigation(this, layout);
@@ -396,6 +412,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
             cancelItemInteractions();
             cancelPrefetch();
+            cancelScrollAccessibilityEvent();
             removeCallbacks(mAnimationFrameRunnable);
             mAnimationFrameRequested = false;
             sceneLayout().setPassive(passive);
@@ -882,6 +899,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final ScrollState state = ScrollState.from(motion.getState());
         commitScrollItems(state);
+        if (state == ScrollState.idle && mScrollAccessibilityEventPending) {
+            flushScrollAccessibilityEvent();
+        }
         mScrollListenerDispatcher.dispatch(this, 0, state, state);
         mScrollListenerDispatcher.dispatchItems(this);
     }
@@ -1128,6 +1148,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelItemInteractions();
         super.onDetachedFromWindow();
         cancelPrefetch();
+        cancelScrollAccessibilityEvent();
         mPreviousSettlingFrame = NO_ANIMATION_FRAME;
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
@@ -1135,6 +1156,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         adapterViewManager.unregisterDataSetObserver(mDataSetObserver);
         layoutManager.destroy();
         finishDetachedViews();
+        cancelPendingDetachedCleanup();
         removeCallbacks(mAnimationFrameRunnable);
         mAnimationFrameRequested = false;
     }
@@ -1159,10 +1181,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAnimationFrameRequested = false;
         if (isLayoutRequested()) return;
         final int applied = layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
-        final boolean childrenChanged = consumeChildrenChanged();
-        if (applied != 0 || childrenChanged) {
-            invalidate();
-        }
+        invalidateAfterLayoutFrame(false, applied != 0);
     }
 
     /**
@@ -1321,6 +1340,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mNestedDrag.stopFling();
         cancelPrefetch();
+        cancelScrollAccessibilityEvent();
         cancelItemInteractions();
         clearScrollItems();
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
@@ -1341,6 +1361,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mCheckedItems != null) mCheckedItems.updated(null);
         mNestedDrag.stopFling();
         cancelPrefetch();
+        cancelScrollAccessibilityEvent();
         cancelItemInteractions();
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
@@ -1398,22 +1419,41 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    @Override
+    protected void onVisibilityChanged(final View changedView, final int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == View.GONE
+                && mAdapterViewInitializer != null
+                && !mDetachedViews.isEmpty()) {
+            cleanupPendingDetachedViews();
+        }
+    }
+
     private void measureCollection(
             final LayoutManager<Cell> layoutManager,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
-        layoutManager.measure(this, widthMeasureSpec, heightMeasureSpec);
-        final ScrollDirectionManager scrollDirectionManager =
-                layoutManager.getScrollDirectionManager();
-        final int sizeMeasureSpec =
-                scrollDirectionManager.getSizeMeasureSpec(widthMeasureSpec, heightMeasureSpec);
-        final int breadthMeasureSpec =
-                scrollDirectionManager.getBreadthMeasureSpec(widthMeasureSpec, heightMeasureSpec);
-        final int size = MeasureSpec.getSize(sizeMeasureSpec);
-        final int breadth = layoutManager.measureBreadth(this, breadthMeasureSpec);
-        final int measuredWidth = scrollDirectionManager.toWidth(size, breadth);
-        final int measuredHeight = scrollDirectionManager.toHeight(size, breadth);
-        setMeasuredDimension(measuredWidth, measuredHeight);
+        boolean completed = false;
+        try {
+            layoutManager.measure(this, widthMeasureSpec, heightMeasureSpec);
+            final ScrollDirectionManager scrollDirectionManager =
+                    layoutManager.getScrollDirectionManager();
+            final int sizeMeasureSpec =
+                    scrollDirectionManager.getSizeMeasureSpec(widthMeasureSpec, heightMeasureSpec);
+            final int breadthMeasureSpec =
+                    scrollDirectionManager.getBreadthMeasureSpec(
+                            widthMeasureSpec, heightMeasureSpec);
+            final int size = MeasureSpec.getSize(sizeMeasureSpec);
+            final int breadth = layoutManager.measureBreadth(this, breadthMeasureSpec);
+            final int measuredWidth = scrollDirectionManager.toWidth(size, breadth);
+            final int measuredHeight = scrollDirectionManager.toHeight(size, breadth);
+            setMeasuredDimension(measuredWidth, measuredHeight);
+            completed = true;
+        } finally {
+            if (!completed && !mDetachedViews.isEmpty()) {
+                cleanupPendingDetachedViews();
+            }
+        }
     }
 
     /**
@@ -1460,7 +1500,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mNestedDrag.stopFling();
         final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
         listener.discreteScroll(0);
-        final long now = android.os.SystemClock.uptimeMillis();
+        final long now = SystemClock.uptimeMillis();
         final MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
         try {
             dispatchCollectionTouch(cancel);
@@ -1522,6 +1562,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!mPassive) {
             layoutFrame(left, top, right, bottom, false);
             consumeChildrenChanged();
+            mAdapterViewInitializer.getLayoutManager().consumeSectionDecorationRedraw();
             invalidate();
             if (mFocusKeyline != null) mFocusKeyline.afterLayout(this);
         }
@@ -1533,6 +1574,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int right,
             final int bottom,
             final boolean movementFrame) {
+        mScrollBarAwakenedThisFrame = false;
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1561,10 +1603,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             case snapingTo:
             case seekingTo:
                 requestAnimationFrame();
-                awakenScrollBars();
+                if (frameDisplacement != 0 && hasEnabledScrollBar()) {
+                    mScrollBarAwakenedThisFrame = awakenScrollBars();
+                }
                 break;
             case scrolling:
-                awakenScrollBars();
+                if (frameDisplacement != 0 && hasEnabledScrollBar()) {
+                    mScrollBarAwakenedThisFrame = awakenScrollBars();
+                }
                 break;
             case notMoving:
             default:
@@ -1576,6 +1622,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
         commitScrollItems(scrollStateAtTheEnd);
+        scheduleScrollAccessibilityEvent(frameDisplacement);
+        if (scrollStateAtTheEnd == ScrollState.idle && mScrollAccessibilityEventPending) {
+            flushScrollAccessibilityEvent();
+        }
         mScrollListenerDispatcher.dispatch(
                 this, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
         mScrollListenerDispatcher.dispatchItems(this);
@@ -1630,7 +1680,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemTransitions != null) mItemTransitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
         if (mSceneHost != null) mSceneHost.onForegroundCommitted();
-        if (applied != 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
         return layoutManager.axisDelta(applied);
     }
 
@@ -1707,6 +1756,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public void setAccessibilityDelegate(final AccessibilityDelegate delegate) {
+        super.setAccessibilityDelegate(delegate);
+        mHasAccessibilityDelegate = delegate != null;
+    }
+
+    @Override
     public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         if (mAccessibility != null) mAccessibility.describe(info);
@@ -1746,6 +1801,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private int scrollForInput(final int displacement, final boolean measurePixels) {
+        mScrollBarAwakenedThisFrame = false;
         final LayoutManager<Cell> layout = sceneLayout();
         final long request = layout.viewportRequest();
         mNestedDrag.stopFling();
@@ -1775,13 +1831,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         ? UNKNOWN_SCROLL_OFFSET
                         : layout.exactScrollOffset();
         final int applied = after == UNKNOWN_SCROLL_OFFSET ? frame : (int) (before - after);
+        final boolean moved = frame != 0 || applied != 0;
+        if (moved && hasEnabledScrollBar()) {
+            mScrollBarAwakenedThisFrame = awakenScrollBars();
+        }
         commitScrollItems(ScrollState.idle);
+        scheduleScrollAccessibilityEvent(applied != 0 ? applied : frame);
         mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(this);
-        final boolean childrenChanged = consumeChildrenChanged();
-        if (frame != 0 || applied != 0 || childrenChanged) {
-            invalidate();
-        }
+        invalidateAfterLayoutFrame(false, moved);
         return applied;
     }
 
@@ -1793,10 +1851,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final int applied =
                 layoutFrame(getLeft(), getTop(), getRight(), getBottom(), !needsMeasure);
-        final boolean childrenChanged = consumeChildrenChanged();
-        if (needsMeasure || applied != 0 || childrenChanged) {
-            invalidate();
-        }
+        invalidateAfterLayoutFrame(needsMeasure, applied != 0);
         return -applied;
     }
 
@@ -1867,6 +1922,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             mEdges.release();
             stopNestedScroll();
+            if (mScrollAccessibilityEventPending
+                    && ScrollState.from(mAdapterViewInitializer.getChildTouchListener().getState())
+                            == ScrollState.idle) {
+                flushScrollAccessibilityEvent();
+            }
         }
         return true;
     }
@@ -1909,6 +1969,92 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         performItemClick(view, position, id);
     }
 
+    private boolean hasEnabledScrollBar() {
+        return isHorizontalScrollBarEnabled() || isVerticalScrollBarEnabled();
+    }
+
+    private boolean needsParentRedrawOnMove() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || isVerticalFadingEdgeEnabled()
+                || isHorizontalFadingEdgeEnabled()) {
+            return true;
+        }
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
+        return mPassive
+                || cellDivider.hasDivider()
+                || layoutManager.hasVisibleSectionDecorations()
+                || mEdges.isActive()
+                || (mItemGestures != null && mItemGestures.hasActiveDropTarget())
+                || (hasEnabledScrollBar() && !mScrollBarAwakenedThisFrame);
+    }
+
+    private void invalidateAfterLayoutFrame(final boolean force, final boolean moved) {
+        final boolean childrenChanged = consumeChildrenChanged();
+        final boolean decorationRedraw =
+                mAdapterViewInitializer.getLayoutManager().consumeSectionDecorationRedraw();
+        if (force || childrenChanged || decorationRedraw || (moved && needsParentRedrawOnMove())) {
+            invalidate();
+        }
+    }
+
+    private boolean shouldDispatchScrollAccessibilityEvent() {
+        return mHasAccessibilityDelegate
+                || (mAccessibilityManager != null && mAccessibilityManager.isEnabled());
+    }
+
+    private void scheduleScrollAccessibilityEvent(final int applied) {
+        if (mPassive || !shouldDispatchScrollAccessibilityEvent()) {
+            if (mScrollAccessibilityEventPending) {
+                removeCallbacks(mScrollAccessibilityRunnable);
+                mScrollAccessibilityEventPending = false;
+            }
+            return;
+        }
+        if (applied == 0) {
+            return;
+        }
+        final long now = SystemClock.uptimeMillis();
+        final long elapsed = now - mLastScrollAccessibilityEventTime;
+        if (mLastScrollAccessibilityEventTime == NO_SCROLL_ACCESSIBILITY_EVENT
+                || elapsed >= SCROLL_ACCESSIBILITY_EVENT_INTERVAL_MS
+                || elapsed < 0L) {
+            removeCallbacks(mScrollAccessibilityRunnable);
+            mScrollAccessibilityEventPending = false;
+            mLastScrollAccessibilityEventTime = now;
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+        } else if (!mScrollAccessibilityEventPending) {
+            mScrollAccessibilityEventPending = true;
+            postDelayed(
+                    mScrollAccessibilityRunnable, SCROLL_ACCESSIBILITY_EVENT_INTERVAL_MS - elapsed);
+        }
+    }
+
+    private void flushScrollAccessibilityEvent() {
+        removeCallbacks(mScrollAccessibilityRunnable);
+        mScrollAccessibilityEventPending = false;
+        if (mPassive || !shouldDispatchScrollAccessibilityEvent()) {
+            return;
+        }
+        mLastScrollAccessibilityEventTime = SystemClock.uptimeMillis();
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+    }
+
+    private void dispatchPendingScrollAccessibilityEvent() {
+        mScrollAccessibilityEventPending = false;
+        if (mPassive || !shouldDispatchScrollAccessibilityEvent()) {
+            return;
+        }
+        mLastScrollAccessibilityEventTime = SystemClock.uptimeMillis();
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+    }
+
+    private void cancelScrollAccessibilityEvent() {
+        removeCallbacks(mScrollAccessibilityRunnable);
+        mScrollAccessibilityEventPending = false;
+        mLastScrollAccessibilityEventTime = NO_SCROLL_ACCESSIBILITY_EVENT;
+    }
+
     private boolean consumeChildrenChanged() {
         final boolean changed = mChildrenChanged;
         mChildrenChanged = false;
@@ -1929,7 +2075,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             return;
         }
         final boolean mustRemoveNow =
-                view.hasTransientState() || view.getAnimation() != null || mItemTransitions != null;
+                !isAttachedToWindow()
+                        || view.hasTransientState()
+                        || view.getAnimation() != null
+                        || mItemTransitions != null;
         if (mustRemoveNow) {
             removeViewInAdapterView(view);
             return;
@@ -1937,27 +2086,79 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         detachViewFromParent(view);
         mDetachedViews.add(view);
         mChildrenChanged = true;
+        if (!mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
+                && !mDetachedCleanupPosted) {
+            mDetachedCleanupPosted = true;
+            postOnAnimation(mDetachedCleanupScheduleRunnable);
+        }
     }
 
     final void finishDetachedViews() {
+        cancelPendingDetachedCleanup();
         while (!mDetachedViews.isEmpty()) {
             final int lastIndex = mDetachedViews.size() - 1;
             final View detached = mDetachedViews.remove(lastIndex);
-            removeDetachedView(detached, false);
+            removeTemporarilyDetachedView(detached);
         }
     }
 
     final void finishDetachedView(final View view) {
         if (takeDetachedView(view)) {
-            removeDetachedView(view, false);
+            removeTemporarilyDetachedView(view);
         }
     }
 
+    private void cleanupPendingDetachedViews() {
+        cancelPendingDetachedCleanup();
+        if (mAdapterViewInitializer != null) {
+            mAdapterViewInitializer.getAdapterViewManager().finishUpdateLayout();
+        }
+        finishDetachedViews();
+    }
+
+    private void cancelPendingDetachedCleanup() {
+        if (mDetachedCleanupPosted) {
+            mDetachedCleanupPosted = false;
+            removeCallbacks(mDetachedCleanupScheduleRunnable);
+            removeCallbacks(mDetachedCleanupRunnable);
+        }
+    }
+
+    private void removeTemporarilyDetachedView(final View view) {
+        if (view == getFocusedChild()) {
+            clearChildFocus(view);
+        }
+        if (view.hasFocus()) {
+            view.clearFocus();
+        }
+        if (view.getParent() != null) {
+            return;
+        }
+        if (view.getAnimation() != null) {
+            view.clearAnimation();
+        }
+        final LayoutParams params =
+                view.getLayoutParams() != null
+                        ? view.getLayoutParams()
+                        : generateDefaultLayoutParams();
+        attachViewToParent(view, -1, params);
+        removeViewInLayout(view);
+    }
+
     private boolean takeDetachedView(final View child) {
-        final int count = mDetachedViews.size();
-        for (int index = count - 1; index >= 0; index--) {
+        if (mDetachedViews.isEmpty()) {
+            return false;
+        }
+        final int lastIndex = mDetachedViews.size() - 1;
+        for (int index = lastIndex; index >= 0; index--) {
             if (mDetachedViews.get(index) == child) {
-                mDetachedViews.remove(index);
+                if (index != lastIndex) {
+                    mDetachedViews.set(index, mDetachedViews.get(lastIndex));
+                }
+                mDetachedViews.remove(lastIndex);
+                if (mDetachedViews.isEmpty()) {
+                    cancelPendingDetachedCleanup();
+                }
                 return true;
             }
         }
@@ -1985,7 +2186,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemGestures != null) mItemGestures.removed(view);
         if (mCheckedItems != null) view.setActivated(false);
         if (mPassive && view.getAnimation() != null) view.clearAnimation();
-        removeViewInLayout(view);
+        if (takeDetachedView(view)) {
+            removeTemporarilyDetachedView(view);
+        } else {
+            removeViewInLayout(view);
+        }
         final boolean inOverlay = mItemTransitions != null && mItemTransitions.removed(view);
         // ViewGroup continues to draw a removed child until its legacy Animation finishes.
         if (inOverlay || view.getAnimation() != null) {
@@ -2118,16 +2323,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return computeHorizontalScrollRange();
     }
 
+    /**
+     * Reports whether the horizontal scrollbar is enabled via XML {@code android:scrollbars} or
+     * {@link #setHorizontalScrollBarEnabled(boolean)}.
+     *
+     * @return {@code true} if the horizontal scrollbar is enabled
+     */
     @Override
     public boolean isHorizontalScrollBarEnabled() {
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        return !layoutManager.isVerticalScroll();
+        return super.isHorizontalScrollBarEnabled();
     }
 
+    /**
+     * Reports whether the vertical scrollbar is enabled via XML {@code android:scrollbars} or
+     * {@link #setVerticalScrollBarEnabled(boolean)}.
+     *
+     * @return {@code true} if the vertical scrollbar is enabled
+     */
     @Override
     public boolean isVerticalScrollBarEnabled() {
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        return layoutManager.isVerticalScroll();
+        return super.isVerticalScrollBarEnabled();
     }
 
     private static final class AdapterDataSetObserver extends ItemUpdateObserver {
@@ -2175,6 +2390,52 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void run() {
             mView.onAnimationFrame();
+        }
+    }
+
+    private static final class ScrollAccessibilityRunnable implements Runnable {
+        private final AbstractAdapterView<?, ?> mView;
+
+        private ScrollAccessibilityRunnable(final AbstractAdapterView<?, ?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void run() {
+            mView.dispatchPendingScrollAccessibilityEvent();
+        }
+    }
+
+    private static final class DetachedCleanupScheduleRunnable implements Runnable {
+        private final AbstractAdapterView<?, ?> mView;
+
+        private DetachedCleanupScheduleRunnable(final AbstractAdapterView<?, ?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void run() {
+            if (!mView.mDetachedCleanupPosted || mView.mDetachedViews.isEmpty()) {
+                mView.mDetachedCleanupPosted = false;
+                return;
+            }
+            mView.post(mView.mDetachedCleanupRunnable);
+        }
+    }
+
+    private static final class DetachedCleanupRunnable implements Runnable {
+        private final AbstractAdapterView<?, ?> mView;
+
+        private DetachedCleanupRunnable(final AbstractAdapterView<?, ?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void run() {
+            mView.mDetachedCleanupPosted = false;
+            if (!mView.mDetachedViews.isEmpty()) {
+                mView.cleanupPendingDetachedViews();
+            }
         }
     }
 }
