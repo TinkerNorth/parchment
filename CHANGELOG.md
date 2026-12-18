@@ -7,8 +7,14 @@ All notable changes to Parchment, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Added `AbstractAdapterView.swapAdapter(adapter, preserveRecycledViews)` and the 4-argument `ShelfStateStore.bind(key, shelf, adapter, preserveRecycledViews)` overload so compatible adapters sharing a view type layout contract can retain detached typed scrap views across adapter swaps and nested shelf rebinds.
+
 ### Changed
 
+- Preserved `SharedRowPool` donor continuity across `setAdapter()`, `clearRecycledViews()`, `trimScrap()`, and `detach()` by returning eligible detached rows from bound cache, jump targets, update scrap, attached entries, and local scrap back to their shared pool instead of releasing them, and coalesced `ShelfStateStore.bind(...)` adapter installation and state restoration into a single `requestLayout()` pass.
+- Replaced `AdapterViewManager`'s FIFO bound-view cache eviction with a zero-allocation `BoundViewCache` policy combining S3-FIFO (probation Small queue, protected Main queue with 2-bit saturating frequency counters, and a 64-entry primitive Ghost ring remapped in place across `AdapterUpdate` edits) with Kinematic Belady-OPT viewport awareness (signed scroll direction, circular wrap distance, fast-fling scan resistance, approaching-edge protection, landing-zone protection, and exact read-only peek/commit parity for prefetch eviction).
 - Replaced `ListView`'s bounded 65,536-row upfront `ItemExtentIndex` table and full-table invalidation with a lazy run-length and sparse residual-delta B+ SumTree (`ExtentSumTree`). Variable-height lists scale lazily past 1,000,000 rows, update only affected materialized rows on `notifyItemRangeChanged`, and heal sparse stale-extent contradictions in `O(log K)` without triggering full measured replays while retaining exact measured-recovery fallback for structurally unavailable or repeatedly contradictory prefixes.
 - Replaced `PatternGeometry`'s prefix-maximum scan with a static, zero-allocation Edelsbrunner centered interval tree guaranteeing `O(log N + k)` visibility queries even when tall hero tiles span large pattern groups.
 - Added 64-item column checkpoints, lazy coupling termination, and `O(log(N / 64))` Fenwick suffix shifts to `MasonryGridView` (`MasonryIndex`) so in-place aspect-ratio edits converge without repacking unchanged suffixes.

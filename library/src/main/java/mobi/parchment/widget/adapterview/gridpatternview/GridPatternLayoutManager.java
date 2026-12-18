@@ -975,20 +975,50 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     includeRequiredPosition(getPosition(mPinned.get(pin)), first, count);
                 }
             }
-            for (int child = group.getNumberOfItems() - 1; child >= 0; child--) {
-                final int index = group.tileIndex(child);
-                if (mVisibleTiles.get(index)) continue;
-                final View view = group.getView(child);
-                if (!passive
-                        && (view.hasFocus()
-                                || hasAccessibilityFocus(view)
-                                || mTransformedTiles.keep(view, true))) {
-                    mVisibleTiles.set(index);
-                    group.invalidateViewport();
-                } else {
-                    group.remove(child);
-                    detachViewportView(view);
-                    if (!isViewportPassValid(generation, clearCount)) return;
+            if (!passive) {
+                syncGroupDetachmentViewport(cell, first, viewportEnd);
+            }
+            final int direction = boundCacheScrollDirection(getFrameDisplacement());
+            if (direction >= 0) {
+                int removeChild = 0;
+                while (removeChild < group.getNumberOfItems()) {
+                    final int index = group.tileIndex(removeChild);
+                    if (mVisibleTiles.get(index)) {
+                        removeChild++;
+                        continue;
+                    }
+                    final View view = group.getView(removeChild);
+                    if (!passive
+                            && (view.hasFocus()
+                                    || hasAccessibilityFocus(view)
+                                    || mTransformedTiles.keep(view, true))) {
+                        mVisibleTiles.set(index);
+                        group.invalidateViewport();
+                        removeChild++;
+                    } else {
+                        group.remove(removeChild);
+                        detachViewportView(view);
+                        if (!isViewportPassValid(generation, clearCount)) return;
+                    }
+                }
+            } else {
+                for (int removeChild = group.getNumberOfItems() - 1;
+                        removeChild >= 0;
+                        removeChild--) {
+                    final int index = group.tileIndex(removeChild);
+                    if (mVisibleTiles.get(index)) continue;
+                    final View view = group.getView(removeChild);
+                    if (!passive
+                            && (view.hasFocus()
+                                    || hasAccessibilityFocus(view)
+                                    || mTransformedTiles.keep(view, true))) {
+                        mVisibleTiles.set(index);
+                        group.invalidateViewport();
+                    } else {
+                        group.remove(removeChild);
+                        detachViewportView(view);
+                        if (!isViewportPassValid(generation, clearCount)) return;
+                    }
                 }
             }
             int child = 0;
@@ -1047,6 +1077,67 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         mHeadingZ.place(mViewGroup, mStickyView);
         mTransformedTiles.endLayout();
         commitSectionDecorations();
+    }
+
+    private void syncGroupDetachmentViewport(
+            final int cell, final int first, final int viewportEnd) {
+        int firstVisible = INVALID_POSITION;
+        for (int index = 0; index < cell; index++) {
+            final GridPatternGroup earlier = mCells.get(index);
+            if (earlier.getNumberOfItems() > 0) {
+                firstVisible = getPosition(earlier.getView(0));
+                break;
+            }
+        }
+        if (firstVisible < 0) {
+            final int firstBit = mVisibleTiles.nextSetBit(0);
+            if (firstBit >= 0) {
+                firstVisible = first + firstBit;
+            } else {
+                for (int index = cell + 1; index < mCells.size(); index++) {
+                    final GridPatternGroup later = mCells.get(index);
+                    if (later.getNumberOfItems() > 0) {
+                        firstVisible = getPosition(later.getView(0));
+                        break;
+                    }
+                    if (later.firstPosition() >= 0) {
+                        firstVisible = later.firstPosition();
+                        break;
+                    }
+                }
+            }
+        }
+
+        int lastVisible = INVALID_POSITION;
+        for (int index = mCells.size() - 1; index > cell; index--) {
+            final GridPatternGroup later = mCells.get(index);
+            final int items = later.getNumberOfItems();
+            if (items > 0) {
+                lastVisible = getPosition(later.getView(items - 1));
+                break;
+            }
+            if (later.firstPosition() >= 0) {
+                lastVisible = later.firstPosition();
+                break;
+            }
+        }
+        if (lastVisible < 0) {
+            final int lastLength = mVisibleTiles.length();
+            if (lastLength > 0) {
+                lastVisible = first + lastLength - 1;
+            } else {
+                for (int index = cell - 1; index >= 0; index--) {
+                    final GridPatternGroup earlier = mCells.get(index);
+                    final int items = earlier.getNumberOfItems();
+                    if (items > 0) {
+                        lastVisible = getPosition(earlier.getView(items - 1));
+                        break;
+                    }
+                }
+            }
+        }
+
+        syncBoundCacheViewportRange(firstVisible, lastVisible, getFrameDisplacement(), viewportEnd);
     }
 
     @Override

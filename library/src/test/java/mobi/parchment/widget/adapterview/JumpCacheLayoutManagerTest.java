@@ -138,6 +138,28 @@ public final class JumpCacheLayoutManagerTest {
         recycler.recycleDetached(recycler.getView(mGrid, NEAR, spec, spec));
         final int before = mTiles.mBinds;
         manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        // Kinematic Belady-OPT evicts far NEAR instead of entering sibling 2, prefetching 1 early.
+        assertThat(mTiles.mBinds - before).isOne();
+        assertThat(manager.getViewForPosition(1)).isNull();
+        final int afterPrefetch = mTiles.mBinds;
+        ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
+        assertThat(mTiles.mBinds).isEqualTo(afterPrefetch);
+        assertThat(manager.getViewForPosition(1)).isNotNull();
+        assertThat(manager.getViewForPosition(2)).isSameAs(sibling);
+    }
+
+    @Test
+    public void preparingAMissingTileSkipsPrefetchWhenOnlyEnteringSiblingFitsInCache() {
+        mGrid.setItemPrefetchCount(2);
+        mGrid.setItemViewCacheSize(1);
+        enterPairOnNextStep();
+        final LayoutManager<?> manager = mGrid.getLayoutManager();
+        final AdapterViewManager recycler = manager.getAdapterViewManager();
+        final int spec = View.MeasureSpec.makeMeasureSpec(HEIGHT / 2, View.MeasureSpec.EXACTLY);
+        final View sibling = recycler.getView(mGrid, 2, spec, spec);
+        recycler.recycleDetached(sibling);
+        final int before = mTiles.mBinds;
+        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds).isEqualTo(before);
         ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
         assertThat(mTiles.mBinds - before).isOne();
