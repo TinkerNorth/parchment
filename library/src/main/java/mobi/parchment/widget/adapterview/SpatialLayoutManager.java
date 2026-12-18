@@ -171,8 +171,9 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
             mGapOffset = (int) (index.top(mGapPosition) - mScrollY + getStartSizePadding());
         }
         checkBindingGeneration(generation);
-        reconcile(index, visible, generation);
-        return (int) (previous - mScrollY);
+        final int applied = (int) (previous - mScrollY);
+        reconcile(index, visible, applied, viewportSize, generation);
+        return applied;
     }
 
     private static long boundedScroll(
@@ -187,16 +188,42 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         while (!mCells.isEmpty()) detachViewportView(mCells.remove(mCells.size() - 1));
     }
 
-    private void reconcile(final SpatialIndex index, final int visible, final int generation) {
-        int next = visible - 1;
-        for (int child = mCells.size() - 1; child >= 0; child--) {
-            final View view = mCells.get(child);
-            final int position = getPosition(view);
-            while (next >= 0 && index.visiblePosition(next) > position) next--;
-            if (next >= 0 && index.visiblePosition(next) == position) continue;
-            mCells.remove(child);
-            detachViewportView(view);
-            checkBindingGeneration(generation);
+    private void reconcile(
+            final SpatialIndex index,
+            final int visible,
+            final int appliedDisplacement,
+            final int viewportEnd,
+            final int generation) {
+        final int firstVisible = visible > 0 ? index.visiblePosition(0) : INVALID_POSITION;
+        final int lastVisible = visible > 0 ? index.visiblePosition(visible - 1) : INVALID_POSITION;
+        syncBoundCacheViewportRange(firstVisible, lastVisible, appliedDisplacement, viewportEnd);
+        final int direction = boundCacheScrollDirection(appliedDisplacement);
+        if (direction >= 0) {
+            int next = 0;
+            int child = 0;
+            while (child < mCells.size()) {
+                final View view = mCells.get(child);
+                final int position = getPosition(view);
+                while (next < visible && index.visiblePosition(next) < position) next++;
+                if (next < visible && index.visiblePosition(next) == position) {
+                    child++;
+                    continue;
+                }
+                mCells.remove(child);
+                detachViewportView(view);
+                checkBindingGeneration(generation);
+            }
+        } else {
+            int next = visible - 1;
+            for (int child = mCells.size() - 1; child >= 0; child--) {
+                final View view = mCells.get(child);
+                final int position = getPosition(view);
+                while (next >= 0 && index.visiblePosition(next) > position) next--;
+                if (next >= 0 && index.visiblePosition(next) == position) continue;
+                mCells.remove(child);
+                detachViewportView(view);
+                checkBindingGeneration(generation);
+            }
         }
         for (int child = 0; child < visible; child++) {
             final int position = index.visiblePosition(child);

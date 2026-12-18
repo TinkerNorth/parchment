@@ -138,6 +138,12 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    protected int boundCacheScrollDirection(final int displacement) {
+        if (displacement == 0) return 0;
+        return (displacement < 0) != rtl() ? 1 : -1;
+    }
+
+    @Override
     protected boolean savesItemPositionAnchor() {
         return true;
     }
@@ -219,14 +225,47 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             before = g.focalScroll(anchor);
         mOldStep = 0;
         mScroll = g.clamp(before + (rtl() ? (long) displacement : -(long) displacement));
+        final int applied = bounded(rtl() ? mScroll - before : before - mScroll);
         checkGeneration(generation);
         final int first = g.first(mScroll), end = g.endExclusive(mScroll);
-        for (int i = mCells.size() - 1; i >= 0; i--) {
-            final View row = mCells.get(i);
-            final int p = getPosition(row);
-            if (p < first || p >= end || mHeight <= 0 || g.end(p, mScroll) <= g.start(p, mScroll)) {
-                detachViewportView(mCells.remove(i));
-                checkGeneration(generation);
+        int firstVisible = INVALID_POSITION;
+        int lastVisible = INVALID_POSITION;
+        if (mHeight > 0) {
+            for (int p = first; p < end; p++) {
+                if (g.end(p, mScroll) > g.start(p, mScroll)) {
+                    if (firstVisible == INVALID_POSITION) firstVisible = p;
+                    lastVisible = p;
+                }
+            }
+        }
+        syncBoundCacheViewportRange(firstVisible, lastVisible, applied, size);
+        final int direction = boundCacheScrollDirection(applied);
+        if (direction >= 0) {
+            int i = 0;
+            while (i < mCells.size()) {
+                final View row = mCells.get(i);
+                final int p = getPosition(row);
+                if (p < first
+                        || p >= end
+                        || mHeight <= 0
+                        || g.end(p, mScroll) <= g.start(p, mScroll)) {
+                    detachViewportView(mCells.remove(i));
+                    checkGeneration(generation);
+                } else {
+                    i++;
+                }
+            }
+        } else {
+            for (int i = mCells.size() - 1; i >= 0; i--) {
+                final View row = mCells.get(i);
+                final int p = getPosition(row);
+                if (p < first
+                        || p >= end
+                        || mHeight <= 0
+                        || g.end(p, mScroll) <= g.start(p, mScroll)) {
+                    detachViewportView(mCells.remove(i));
+                    checkGeneration(generation);
+                }
             }
         }
         int child = 0;
@@ -255,7 +294,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             checkGeneration(generation);
             child++;
         }
-        return bounded(rtl() ? mScroll - before : before - mScroll);
+        return applied;
     }
 
     private void checkGeneration(final int generation) {

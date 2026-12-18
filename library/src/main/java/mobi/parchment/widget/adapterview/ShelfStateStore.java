@@ -23,7 +23,9 @@ public final class ShelfStateStore {
 
     /**
      * Binds a recycled inner view to the shelf's adapter. Repeating the same binding preserves its
-     * live rows. A detached holder takes ownership when it attaches to the window.
+     * live rows. Rebinding a shelf to the same adapter instance preserves its detached scrap views;
+     * distinct adapters that share a {@link SharedRowPool} via {@link SharedRowPoolProvider} reuse
+     * rows through that pool. A detached holder takes ownership when it attaches to the window.
      *
      * @param <A> adapter type bound to the shelf
      * @param key stable key identifying the shelf across reuse and recreation
@@ -32,6 +34,30 @@ public final class ShelfStateStore {
      */
     public <A extends Adapter> void bind(
             final long key, final AbstractAdapterView<A, ?> shelf, final A adapter) {
+        bind(key, shelf, adapter, adapter != null && shelf.getAdapter() == adapter);
+    }
+
+    /**
+     * Binds a recycled inner view to the shelf's adapter, optionally preserving detached recycled
+     * views across distinct adapter instances that share the same view type layout contract.
+     *
+     * <p>Repeating the same binding preserves its live rows. Pass {@code true} for {@code
+     * preserveRecycledViews} only when the outgoing and incoming adapters produce compatible view
+     * hierarchies for every view type and report the same {@link Adapter#getViewTypeCount()}. A
+     * detached holder takes ownership when it attaches to the window.
+     *
+     * @param <A> adapter type bound to the shelf
+     * @param key stable key identifying the shelf across reuse and recreation
+     * @param shelf nested collection view to bind
+     * @param adapter adapter supplying items for the shelf
+     * @param preserveRecycledViews {@code true} to retain compatible detached scrap views when
+     *     switching adapters
+     */
+    public <A extends Adapter> void bind(
+            final long key,
+            final AbstractAdapterView<A, ?> shelf,
+            final A adapter,
+            final boolean preserveRecycledViews) {
         final Binding old = shelf.shelfBinding();
         if (old != null) {
             if (old.mEntry == mEntries.get(key) && old.mReady && shelf.getAdapter() == adapter)
@@ -42,15 +68,21 @@ public final class ShelfStateStore {
         final Entry entry = entry(key);
         final Binding binding = new Binding(this, entry);
         shelf.setShelfBinding(binding);
-        shelf.installShelfAdapter(binding, adapter);
-        if (shelf.shelfBinding() != binding || mEntries.get(key) != entry) return;
-        binding.mReady = true;
-        if (shelf.isAttachedToWindow()) {
-            attaching(shelf);
-        } else {
-            binding.mPrepared = true;
-            binding.mPreparedState = entry.mState;
-            shelf.restoreShelfState(entry.mState, false);
+        shelf.beginShelfBindLayoutCoalescing();
+        try {
+            shelf.installShelfAdapter(binding, adapter, preserveRecycledViews);
+            if (shelf.shelfBinding() != binding || mEntries.get(key) != entry) return;
+            binding.mReady = true;
+            if (shelf.isAttachedToWindow()) {
+                attaching(shelf);
+            } else {
+                binding.mPrepared = true;
+                binding.mPreparedState = entry.mState;
+                binding.mFromDetach = false;
+                shelf.restoreShelfState(entry.mState, false);
+            }
+        } finally {
+            shelf.endShelfBindLayoutCoalescing();
         }
     }
 
@@ -124,9 +156,16 @@ public final class ShelfStateStore {
         }
         entry.mOwner = new WeakReference<>(shelf);
         // An outer AdapterView may have already measured the prepared rows before attaching them.
-        final boolean prepared = binding.mPrepared && binding.mPreparedState == entry.mState;
+        final boolean prepared =
+                binding.mPrepared
+                        && binding.mPreparedState == entry.mState
+                        && (!binding.mFromDetach || !shelf.hasDrawnCells())
+                        && (entry.mState == null
+                                || shelf.getCount() > 0
+                                || shelf.hasPendingShelfRestore());
         binding.mPrepared = false;
         binding.mPreparedState = null;
+        binding.mFromDetach = false;
         if (!prepared) shelf.restoreShelfState(entry.mState, ownsFocus(shelf));
         else if (ownsFocus(shelf)) shelf.restoreShelfFocus();
     }
@@ -135,7 +174,12 @@ public final class ShelfStateStore {
         final Binding binding = shelf.shelfBinding();
         if (!owns(shelf, binding)) return;
         capture(shelf, binding);
-        if (owns(shelf, binding)) binding.mEntry.mOwner = null;
+        if (owns(shelf, binding)) {
+            binding.mEntry.mOwner = null;
+            binding.mPrepared = binding.mEntry.mState != null;
+            binding.mPreparedState = binding.mEntry.mState;
+            binding.mFromDetach = binding.mPrepared;
+        }
     }
 
     void focused(final AbstractAdapterView<?, ?> shelf) {
@@ -200,6 +244,7 @@ public final class ShelfStateStore {
         private boolean mReady;
         private boolean mCapturing;
         private boolean mPrepared;
+        private boolean mFromDetach;
         private StableLayoutManagerState mPreparedState;
 
         Binding(final ShelfStateStore store, final Entry entry) {

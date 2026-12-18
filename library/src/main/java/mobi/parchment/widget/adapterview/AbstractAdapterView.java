@@ -63,6 +63,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private FocusKeylineController mFocusKeyline;
     private ShelfStateStore.Binding mInstallingShelfBinding;
     private ADAPTER mInstallingShelfAdapter;
+    private boolean mPreserveShelfScrap;
+    private int mDeferredLayoutDepth;
+    private boolean mDeferredLayoutRequested;
     private AdapterViewInitializer<Cell> mAdapterViewInitializer;
 
     private final AnimationFrameRunnable mAnimationFrameRunnable = new AnimationFrameRunnable(this);
@@ -261,17 +264,62 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         sceneLayout().retireShelfState();
     }
 
-    final void installShelfAdapter(final ShelfStateStore.Binding binding, final ADAPTER adapter) {
+    final void installShelfAdapter(
+            final ShelfStateStore.Binding binding,
+            final ADAPTER adapter,
+            final boolean preserveRecycledViews) {
         final ShelfStateStore.Binding previousBinding = mInstallingShelfBinding;
         final ADAPTER previousAdapter = mInstallingShelfAdapter;
+        final boolean previousPreserve = mPreserveShelfScrap;
         mInstallingShelfBinding = binding;
         mInstallingShelfAdapter = adapter;
+        mPreserveShelfScrap = preserveRecycledViews;
         try {
             setAdapter(adapter);
         } finally {
             mInstallingShelfBinding = previousBinding;
             mInstallingShelfAdapter = previousAdapter;
+            mPreserveShelfScrap = previousPreserve;
         }
+    }
+
+    final void beginShelfBindLayoutCoalescing() {
+        mDeferredLayoutDepth++;
+    }
+
+    final void endShelfBindLayoutCoalescing() {
+        if (mDeferredLayoutDepth == 0) return;
+        mDeferredLayoutDepth--;
+        if (mDeferredLayoutDepth == 0 && mDeferredLayoutRequested) {
+            mDeferredLayoutRequested = false;
+            requestLayout();
+        }
+    }
+
+    final void requestLayoutForCollection() {
+        if (mDeferredLayoutDepth > 0) {
+            mDeferredLayoutRequested = true;
+            return;
+        }
+        requestLayout();
+    }
+
+    final boolean hasPendingShelfRestore() {
+        return sceneLayout().hasPendingShelfRestore();
+    }
+
+    final boolean hasDrawnCells() {
+        return sceneLayout().hasDrawnCells();
+    }
+
+    final boolean isInCollectionLayoutPass() {
+        return mAdapterViewInitializer != null
+                && mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass();
+    }
+
+    @Override
+    public boolean isLayoutRequested() {
+        return mDeferredLayoutRequested || super.isLayoutRequested();
     }
 
     /**
@@ -1325,14 +1373,40 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAdapter(final ADAPTER adapter) {
+        replaceAdapterInternal(adapter, false);
+    }
+
+    /**
+     * Replaces the active adapter, optionally preserving detached recycled views when the new
+     * adapter shares the same view type layout contract.
+     *
+     * <p>Pass {@code true} for {@code preserveRecycledViews} only when the outgoing and incoming
+     * adapters produce compatible view hierarchies for every view type and report the same {@link
+     * Adapter#getViewTypeCount()}. When {@code false}, or when either adapter is {@code null} or
+     * their view type counts differ, recycled views are cleared as in {@link #setAdapter(Adapter)}.
+     *
+     * @param adapter new adapter, or {@code null}
+     * @param preserveRecycledViews {@code true} to retain compatible detached scrap views across
+     *     the swap
+     */
+    public void swapAdapter(final ADAPTER adapter, final boolean preserveRecycledViews) {
+        replaceAdapterInternal(adapter, preserveRecycledViews);
+    }
+
+    private void replaceAdapterInternal(
+            final ADAPTER adapter, final boolean preserveRecycledViews) {
         if (mCheckedItems != null) CheckedItems.requireKeys(adapter);
         mGenericScroll.reset();
         mEdges.finish();
+        boolean preserve = preserveRecycledViews;
         final ShelfStateStore.Binding install = mInstallingShelfBinding;
         if (install != null && adapter == mInstallingShelfAdapter) {
+            final boolean preserveShelfScrap = mPreserveShelfScrap;
             mInstallingShelfBinding = null;
             mInstallingShelfAdapter = null;
+            mPreserveShelfScrap = false;
             if (mShelfBinding != install) return;
+            preserve = preserve || preserveShelfScrap;
         } else if (mShelfBinding != null) {
             final ShelfStateStore.Binding outgoing = mShelfBinding;
             outgoing.store().detaching(this);
@@ -1347,13 +1421,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        layoutManager.replaceAdapter(adapter);
+        if (!layoutManager.replaceAdapter(adapter, preserve)) {
+            return;
+        }
         if (mCheckedItems != null) mCheckedItems.updated(null);
         sceneDataChanged();
 
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
-        requestLayout();
+        requestLayoutForCollection();
     }
 
     private void onAdapterDataSetChanged() {
@@ -1618,7 +1694,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 reportTheSelectionAtRest(layoutManager);
                 break;
         }
-        if (mPrefetch != null) mPrefetch.schedule(movementFrame ? frameDisplacement : 0);
+        if (mPrefetch != null) {
+            mPrefetch.schedule(
+                    movementFrame && frameDisplacement != 0
+                            ? layoutManager.getFrameDisplacement()
+                            : 0);
+        }
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
