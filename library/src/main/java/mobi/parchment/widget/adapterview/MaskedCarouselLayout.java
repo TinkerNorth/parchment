@@ -154,6 +154,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    protected boolean supportsSubpixelCanvasTranslation() {
+        return false;
+    }
+
+    @Override
     protected boolean invalidateItemGeometry(
             final int first, final int end, final boolean structural) {
         return structural;

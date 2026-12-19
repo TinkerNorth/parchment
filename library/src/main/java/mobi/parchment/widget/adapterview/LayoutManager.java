@@ -668,7 +668,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             clearScene();
             return;
         }
-        final boolean sameClip = clipStart == mSceneClipStart && clipEnd == mSceneClipEnd;
+        final int admitClipStart = mPassiveWindow.admitClipStart();
+        final int admitClipEnd = mPassiveWindow.admitClipEnd();
+        final boolean sameClip = admitClipStart == mSceneClipStart && admitClipEnd == mSceneClipEnd;
         if (!mSceneNeedsLayout
                 && sameClip
                 && mCells.size() == mPassiveWindow.size()
@@ -677,8 +679,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             if (clipModeChanged) invalidatePassiveView(true, false);
             return;
         }
-        mSceneClipStart = clipStart;
-        mSceneClipEnd = clipEnd;
+        mSceneClipStart = admitClipStart;
+        mSceneClipEnd = admitClipEnd;
         mCellHost = host;
         mSceneOrderChanged = false;
         final boolean neededLayout = mSceneNeedsLayout;
@@ -688,9 +690,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAdapterViewManager.beginPassiveLayoutPass();
         mAdapterViewManager.beginSceneBindings();
         try {
-            moved = reconcilePassiveWindow(generation, clearCount, clipStart, clipEnd);
+            moved = reconcilePassiveWindow(generation, clearCount, admitClipStart, admitClipEnd);
             if (isPassivePassValid(generation, clearCount, host)) {
-                synchronizeViewportChildren(clipEnd);
+                synchronizeViewportChildren(admitClipEnd);
             }
             completed = true;
         } catch (final IllegalStateException | IndexOutOfBoundsException changed) {
@@ -728,6 +730,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      */
     protected final int sceneClipStart() {
         return mViewGroup.getClipToPadding() ? getStartSizePadding() : 0;
+    }
+
+    /**
+     * Returns the scroll-axis clip start used to admit passive parallax children, including any
+     * 1-pixel sub-pixel lead expansion.
+     *
+     * @return passive admission clip start in logical axis pixels
+     */
+    protected final int passiveSceneClipStart() {
+        return mPassiveWindow != null ? mPassiveWindow.admitClipStart() : sceneClipStart();
     }
 
     final void clipPassiveScene(final Canvas canvas) {
@@ -3013,6 +3025,45 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     protected void drawSectionDecorations(final Canvas canvas, final boolean overlay) {}
 
     /**
+     * Draws section background or overlay decorations onto {@code canvas} with optional sub-pixel
+     * canvas translation aligned to moving cells.
+     *
+     * @param canvas target host canvas
+     * @param overlay {@code true} for overlay pass, {@code false} for background pass
+     * @param subpixelDx horizontal sub-pixel residual in pixels
+     * @param subpixelDy vertical sub-pixel residual in pixels
+     * @param stationaryPinnedHeading {@code true} when a pinned heading is held stationary at the
+     *     padding edge
+     */
+    protected void drawSectionDecorations(
+            final Canvas canvas,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final boolean stationaryPinnedHeading) {
+        drawSectionDecorations(canvas, overlay);
+    }
+
+    /**
+     * Returns whether the currently pinned section heading is held stationary at the viewport edge
+     * rather than being pushed off-screen by an incoming section.
+     *
+     * @return {@code true} when a pinned heading is stationary at the start padding edge
+     */
+    protected boolean isPinnedHeadingStationary() {
+        return false;
+    }
+
+    /**
+     * Returns whether the host may apply sub-pixel canvas translation to children during motion.
+     *
+     * @return {@code true} by default; {@code false} for layouts with non-linear per-child masks
+     */
+    protected boolean supportsSubpixelCanvasTranslation() {
+        return true;
+    }
+
+    /**
      * Consumes and reports whether section decorations require a parent redraw after the latest
      * layout frame.
      *
@@ -4328,6 +4379,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final boolean hasFlingSnapPosition() {
         return isSnapToPosition() && hasConfiguredReadingLine() && !mCells.isEmpty();
+    }
+
+    final boolean hasReadingLineFlingSnap() {
+        return isSnapToPosition()
+                && (getEffectiveSnapPosition() != SnapPosition.onScreen || mAlignment != null)
+                && !mCells.isEmpty();
     }
 
     /**

@@ -48,7 +48,12 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
     }
 
+    private static final long MOMENTUM_CHAIN_WINDOW_NANOS = 350_000_000L;
+    private static final float MOMENTUM_CHAIN_FACTOR = 0.65f;
+    private static final float MIN_CHAIN_VELOCITY_PX_PER_SEC = 200f;
+
     private final int mScaledTouchSlop;
+    private final int mMaxFlingVelocity;
     private final boolean mIsVerticalScroll;
     private final Animation mAnimation = new Animation();
     private final ScrollAnimator mScrollAnimator;
@@ -60,6 +65,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private boolean mTouchSlopExceeded = false;
     private boolean mIsInsideAFrame;
 
+    private float mCaughtFlingVelocity;
+    private long mCaughtFlingTimeNanos;
     private int mItemTarget = LayoutManager.INVALID_POSITION;
     private int mPreviousDisplacement;
     private int mPendingScrollDisplacement;
@@ -102,11 +109,29 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mIsVerticalScroll = isVerticalScroll;
         mScrollAnimator = new ScrollAnimator(view.getContext(), isVerticalScroll);
         mScaledTouchSlop = viewConfiguration.getScaledTouchSlop();
+        mMaxFlingVelocity = viewConfiguration.getScaledMaximumFlingVelocity();
     }
 
     @Override
     public boolean onDown(MotionEvent motionEvent) {
+        final float caughtVelocity;
+        final long caughtTimeNanos;
+        if (mState == State.flinging && !mScrollAnimator.isFinished()) {
+            final float signedVelocity = mScrollAnimator.getInstantaneousSignedVelocity();
+            if (Math.abs(signedVelocity) >= MIN_CHAIN_VELOCITY_PX_PER_SEC) {
+                caughtVelocity = signedVelocity;
+                caughtTimeNanos = mScrollAnimator.nowNanos();
+            } else {
+                caughtVelocity = 0f;
+                caughtTimeNanos = 0L;
+            }
+        } else {
+            caughtVelocity = 0f;
+            caughtTimeNanos = 0L;
+        }
         cancelItemSeek();
+        mCaughtFlingVelocity = caughtVelocity;
+        mCaughtFlingTimeNanos = caughtTimeNanos;
         mTouchSlopExceeded = false;
         setState(State.notMoving);
         return false;
@@ -123,6 +148,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     final boolean fling(
             final float velocityX, final float velocityY, final boolean sharedDistance) {
+        final float caughtVelocity = mCaughtFlingVelocity;
+        final long caughtTimeNanos = mCaughtFlingTimeNanos;
+        mCaughtFlingVelocity = 0f;
+        mCaughtFlingTimeNanos = 0L;
         cancelItemSeek();
         setState(State.flinging);
         if (mIsViewPager) {
@@ -136,7 +165,28 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             return true;
         }
 
-        mScrollAnimator.flingBy(velocityX, velocityY);
+        float effectiveVelocityX = velocityX;
+        float effectiveVelocityY = velocityY;
+        if (caughtVelocity != 0f) {
+            final long elapsed = mScrollAnimator.nowNanos() - caughtTimeNanos;
+            if (elapsed >= 0L && elapsed <= MOMENTUM_CHAIN_WINDOW_NANOS) {
+                final float incoming = mIsVerticalScroll ? velocityY : velocityX;
+                if (Float.isFinite(incoming) && incoming * caughtVelocity > 0f) {
+                    float chained = incoming + MOMENTUM_CHAIN_FACTOR * caughtVelocity;
+                    if (mMaxFlingVelocity > 0) {
+                        chained =
+                                Math.max(-mMaxFlingVelocity, Math.min(mMaxFlingVelocity, chained));
+                    }
+                    if (mIsVerticalScroll) {
+                        effectiveVelocityY = chained;
+                    } else {
+                        effectiveVelocityX = chained;
+                    }
+                }
+            }
+        }
+
+        mScrollAnimator.flingBy(effectiveVelocityX, effectiveVelocityY);
         // The parent and child share this trajectory. The child snaps after their consumption.
         if (!sharedDistance) endTheFlingOnASnapPosition();
         mFrameScheduler.requestAnimationFrame();
@@ -156,6 +206,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
         if (mLayoutManagerBridge.hasPatternFlingTarget()) {
             mScrollAnimator.settleFlingAt(target);
+        } else if (mLayoutManagerBridge.settlesFlingWithSpring()) {
+            mScrollAnimator.settleFlingWithSpring(target);
         } else if (adjustment != 0) {
             mScrollAnimator.setFinalOffset(target);
         }
@@ -163,6 +215,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     @Override
     public void onLongPress(final MotionEvent e) {
+        clearCaughtMomentum();
         setState(State.notMoving);
     }
 
@@ -189,10 +242,20 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     final void accumulateDrag(final float distanceX, final float distanceY) {
+        final float caughtVelocity = mCaughtFlingVelocity;
+        final long caughtTimeNanos = mCaughtFlingTimeNanos;
         cancelItemSeek();
+        mCaughtFlingVelocity = caughtVelocity;
+        mCaughtFlingTimeNanos = caughtTimeNanos;
         moveToState(State.scrolling);
         final int displacement =
                 (int) mLayoutManagerBridge.getScrollDisplacement(distanceX, distanceY);
+        if (mCaughtFlingVelocity != 0f
+                && displacement != 0
+                && ((displacement > 0 && mCaughtFlingVelocity < 0f)
+                        || (displacement < 0 && mCaughtFlingVelocity > 0f))) {
+            clearCaughtMomentum();
+        }
         mPendingScrollDisplacement += displacement;
     }
 
@@ -227,12 +290,14 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     @Override
     public boolean onSingleTapUp(final MotionEvent e) {
+        clearCaughtMomentum();
         setState(State.notMoving);
         return false;
     }
 
     /** Completes a touch drag when the pointer lifts, transitioning to rest or snap. */
     public void onUp() {
+        clearCaughtMomentum();
         mTouchSlopExceeded = false;
         if (getState() == State.scrolling) {
             setState(State.notMoving);
@@ -312,6 +377,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     /** Advances the active scroller and records the per-frame displacement for layout. */
     public void computeScrollOffset() {
+        computeScrollOffset(mScrollAnimator.nowNanos());
+    }
+
+    final void computeScrollOffset(final long frameTimeNanos) {
         mIsInsideAFrame = true;
         mComputedOffsetReady = false;
         if (mState == State.scrolling) return;
@@ -323,7 +392,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (mScrollAnimator.isFinished()) setState(State.notMoving);
         if (mState == State.notMoving) return;
 
-        if (!mScrollAnimator.computeScrollOffset()) return;
+        if (!mScrollAnimator.computeScrollOffset(frameTimeNanos)) return;
 
         final long command = mItemCommand;
         final int currentOffset = mScrollAnimator.getCurrrentOffset();
@@ -557,6 +626,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     final void cancelItemSeek(final ScrollCompletion.Outcome outcome) {
+        clearCaughtMomentum();
         mItemCommand++;
         mKeepItemAlignment = false;
         mPositionChanged = false;
@@ -566,6 +636,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mStableSeek = null;
         if (request != null) request.mLayout.setSeekLine(null);
         if (request != null || tracked) resetMotion(0);
+    }
+
+    private void clearCaughtMomentum() {
+        mCaughtFlingVelocity = 0f;
+        mCaughtFlingTimeNanos = 0L;
     }
 
     private void finishRequest(final ScrollCompletion.Outcome outcome) {
@@ -669,6 +744,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
      * @param animate signed translation in pixels
      */
     public void setAnimateToDistance(final int animate) {
+        clearCaughtMomentum();
         setState(State.animatingTo);
         mScrollAnimator.snapTo(animate);
         mFrameScheduler.requestAnimationFrame();
@@ -680,6 +756,32 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     final int flingVelocity() {
         return mScrollAnimator.currentSpeed();
+    }
+
+    final float currentSignedVelocityPxPerSec() {
+        if (mState == State.notMoving
+                || mState == State.scrolling
+                || mScrollAnimator.isFinished()) {
+            return 0f;
+        }
+        return mScrollAnimator.getCurrentSignedVelocity();
+    }
+
+    final float getSubpixelResidual() {
+        if (mState == State.notMoving
+                || mState == State.scrolling
+                || mScrollAnimator.isFinished()) {
+            return 0f;
+        }
+        return mScrollAnimator.getSubpixelResidual();
+    }
+
+    final boolean isScrollAnimatorFinished() {
+        return mScrollAnimator.isFinished();
+    }
+
+    final long nowNanos() {
+        return mScrollAnimator.nowNanos();
     }
 
     final boolean isVertical() {
@@ -696,6 +798,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     private Animation resetMotion(final int displacement) {
+        clearCaughtMomentum();
         mScrollAnimator.forceFinished(true);
         mPendingScrollDisplacement = 0;
         mState = State.notMoving;
@@ -717,6 +820,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     @Override
     public void onAnimationStopped() {
+        clearCaughtMomentum();
         setState(State.notMoving);
     }
 

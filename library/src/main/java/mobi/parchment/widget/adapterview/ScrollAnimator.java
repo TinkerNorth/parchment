@@ -4,10 +4,10 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
-import android.view.animation.DecelerateInterpolator;
-import android.view.animation.LinearInterpolator;
-import android.widget.Scroller;
+import android.view.ViewConfiguration;
+import java.util.Objects;
 
 /** Drives snap, seek, landing, and fling interpolation curves along one scroll axis. */
 public class ScrollAnimator {
@@ -21,15 +21,24 @@ public class ScrollAnimator {
     // the seek's time.
     private static final float LANDING_TIME_RATIO = 0.5f;
     private static final int MAX_SNAP_DURATION_MILLISECONDS = 500;
+    private static final long NANOS_PER_MILLI = 1_000_000L;
+    private static final double NANOS_PER_SECOND = 1_000_000_000.0;
+    private static final long CLOCK_SYNC_TOLERANCE_NANOS = 50_000_000L;
+    private static final float DEFAULT_DENSITY_DPI = 160f;
+    private static final FrameClock DEFAULT_CLOCK = ScrollAnimator::defaultNowNanos;
+
+    interface FrameClock {
+        long nowNanos();
+    }
 
     private final boolean mIsVertical;
-    private final Scroller mDeceleratingScroller;
-    private final Scroller mLinearScroller;
+    private final ScrollPhysics mPhysics = new ScrollPhysics();
+    private final FrameClock mClock;
+    private final float mDensityDpi;
     private final float mSnapMillisecondsPerPixel;
     private final float mScrollToPositionMillisecondsPerPixel;
-    // The scroller the last animation was started on; every accessor reads it, so a seek and a
-    // snap never have to agree on one curve.
-    private Scroller mActiveScroller;
+    private float mFlingFriction = ViewConfiguration.getScrollFriction();
+    private double mLastFlingVelocity;
 
     /**
      * Creates a scroll animator scaled to the display density of {@code context}.
@@ -38,14 +47,39 @@ public class ScrollAnimator {
      * @param isVertical {@code true} for vertical scrolling, {@code false} for horizontal
      */
     public ScrollAnimator(final Context context, final boolean isVertical) {
+        this(context, isVertical, DEFAULT_CLOCK);
+    }
+
+    ScrollAnimator(final Context context, final boolean isVertical, final FrameClock clock) {
         mIsVertical = isVertical;
-        mDeceleratingScroller = new Scroller(context, new DecelerateInterpolator());
-        mLinearScroller = new Scroller(context, new LinearInterpolator());
-        mActiveScroller = mDeceleratingScroller;
+        mClock = Objects.requireNonNull(clock, "clock");
         final DisplayMetrics displayMetrics = context.getResources().getDisplayMetrics();
-        mSnapMillisecondsPerPixel = SNAP_MILLISECONDS_PER_INCH / displayMetrics.densityDpi;
+        final float densityDpi =
+                displayMetrics.densityDpi > 0
+                        ? displayMetrics.densityDpi
+                        : displayMetrics.density > 0f
+                                ? displayMetrics.density * DEFAULT_DENSITY_DPI
+                                : DEFAULT_DENSITY_DPI;
+        mDensityDpi = densityDpi;
+        mSnapMillisecondsPerPixel = SNAP_MILLISECONDS_PER_INCH / densityDpi;
         mScrollToPositionMillisecondsPerPixel =
-                SCROLL_TO_POSITION_MILLISECONDS_PER_INCH / displayMetrics.densityDpi;
+                SCROLL_TO_POSITION_MILLISECONDS_PER_INCH / densityDpi;
+    }
+
+    static long defaultNowNanos() {
+        final long uptimeNanos = SystemClock.uptimeMillis() * NANOS_PER_MILLI;
+        final long monoNanos = System.nanoTime();
+        if (monoNanos >= 0L && uptimeNanos >= 0L) {
+            final long delta = monoNanos - uptimeNanos;
+            if (delta > -CLOCK_SYNC_TOLERANCE_NANOS && delta < CLOCK_SYNC_TOLERANCE_NANOS) {
+                return monoNanos;
+            }
+        }
+        return uptimeNanos;
+    }
+
+    long nowNanos() {
+        return mClock.nowNanos();
     }
 
     /**
@@ -56,18 +90,42 @@ public class ScrollAnimator {
     public void snapTo(final int scrollDistance) {
         final int duration =
                 Math.min(getSnapDuration(scrollDistance), MAX_SNAP_DURATION_MILLISECONDS);
-        mActiveScroller = mDeceleratingScroller;
-        startScroll(scrollDistance, duration);
+        mPhysics.startDecelerate(scrollDistance, duration * NANOS_PER_MILLI, nowNanos());
     }
 
     void settleFlingAt(final int target) {
         // The cap for a release snap would turn a long, fast fling into a half-second jump.
         final int snapDuration = getSnapDuration(target);
         if (snapDuration < getDuration()) {
-            startScroll(target, snapDuration);
+            mPhysics.startDecelerate(target, snapDuration * NANOS_PER_MILLI, mPhysics.startNanos());
         } else {
             setFinalOffset(target);
         }
+    }
+
+    void settleFlingWithSpring(final int target) {
+        final long startNanos = mPhysics.startNanos();
+        if (target == 0) {
+            mPhysics.startDecelerate(0.0, 0L, startNanos);
+            return;
+        }
+        final long splineDurationNanos = mPhysics.durationNanos();
+        final double velocity = mLastFlingVelocity;
+        if ((double) target * velocity > 0.0) {
+            final double matchedSeconds = (2.0 * Math.abs((double) target)) / Math.abs(velocity);
+            final double matchedNanosDouble = matchedSeconds * NANOS_PER_SECOND;
+            final long maxDecelNanos =
+                    Math.max(
+                            splineDurationNanos,
+                            (long) MAX_SNAP_DURATION_MILLISECONDS * NANOS_PER_MILLI);
+            if (Double.isFinite(matchedNanosDouble) && matchedNanosDouble <= maxDecelNanos) {
+                final long matchedNanos = Math.max(1L, Math.round(matchedNanosDouble));
+                mPhysics.startDecelerate(target, matchedNanos, startNanos);
+                return;
+            }
+        }
+        final double omega = ScrollPhysics.chooseSnapOmega(target, velocity, mDensityDpi);
+        mPhysics.startCriticalSpring(0.0, target, velocity, omega, startNanos);
     }
 
     /**
@@ -77,8 +135,7 @@ public class ScrollAnimator {
      */
     public void seekBy(final int scrollDistance) {
         final int duration = getSeekDuration(scrollDistance);
-        mActiveScroller = mLinearScroller;
-        startScroll(scrollDistance, duration);
+        mPhysics.startLinear(scrollDistance, duration * NANOS_PER_MILLI, nowNanos());
     }
 
     /**
@@ -88,13 +145,7 @@ public class ScrollAnimator {
      */
     public void landBy(final int scrollDistance) {
         final int duration = getLandingDuration(scrollDistance);
-        mActiveScroller = mDeceleratingScroller;
-        startScroll(scrollDistance, duration);
-    }
-
-    private void startScroll(final int scrollDistance, final int duration) {
-        if (mIsVertical) mActiveScroller.startScroll(0, 0, 0, scrollDistance, duration);
-        else mActiveScroller.startScroll(0, 0, scrollDistance, 0, duration);
+        mPhysics.startDecelerate(scrollDistance, duration * NANOS_PER_MILLI, nowNanos());
     }
 
     private int getSnapDuration(final int scrollDistance) {
@@ -113,8 +164,8 @@ public class ScrollAnimator {
     }
 
     private float getScrollToPositionTime(final int scrollDistance) {
-        final int distance = Math.abs(scrollDistance);
-        return distance * mScrollToPositionMillisecondsPerPixel;
+        final double distance = Math.abs((double) scrollDistance);
+        return (float) (distance * mScrollToPositionMillisecondsPerPixel);
     }
 
     /**
@@ -123,7 +174,7 @@ public class ScrollAnimator {
      * @return animation duration in milliseconds
      */
     public int getDuration() {
-        return mActiveScroller.getDuration();
+        return mPhysics.durationMillis();
     }
 
     /**
@@ -132,7 +183,7 @@ public class ScrollAnimator {
      * @return {@code true} when finished
      */
     public boolean isFinished() {
-        return mActiveScroller.isFinished();
+        return mPhysics.isFinished();
     }
 
     /**
@@ -141,7 +192,7 @@ public class ScrollAnimator {
      * @param finished {@code true} to terminate the active animation immediately
      */
     public void forceFinished(final boolean finished) {
-        mActiveScroller.forceFinished(finished);
+        mPhysics.forceFinished(finished);
     }
 
     /**
@@ -150,7 +201,11 @@ public class ScrollAnimator {
      * @return {@code true} if the animation is still running
      */
     public boolean computeScrollOffset() {
-        return mActiveScroller.computeScrollOffset();
+        return computeScrollOffset(nowNanos());
+    }
+
+    boolean computeScrollOffset(final long frameTimeNanos) {
+        return mPhysics.step(frameTimeNanos);
     }
 
     /**
@@ -159,8 +214,27 @@ public class ScrollAnimator {
      * @return current offset in pixels
      */
     public int getCurrrentOffset() {
-        if (mIsVertical) return mActiveScroller.getCurrY();
-        else return mActiveScroller.getCurrX();
+        return mPhysics.currentOffsetInt();
+    }
+
+    double getCurrentExactOffset() {
+        return mPhysics.currentOffset();
+    }
+
+    float getSubpixelResidual() {
+        return mPhysics.subpixelResidual();
+    }
+
+    float getCurrentSignedVelocity() {
+        return (float) mPhysics.currentVelocity();
+    }
+
+    float getInstantaneousSignedVelocity() {
+        return mPhysics.isFinished() ? 0f : (float) mPhysics.velocityAtNanos(nowNanos());
+    }
+
+    double predictOffsetAtNanos(final long timeNanos) {
+        return mPhysics.positionAtNanos(timeNanos);
     }
 
     /**
@@ -169,8 +243,7 @@ public class ScrollAnimator {
      * @return final offset in pixels
      */
     public int getFinalOffset() {
-        if (mIsVertical) return mActiveScroller.getFinalY();
-        else return mActiveScroller.getFinalX();
+        return mPhysics.targetOffsetInt();
     }
 
     /**
@@ -191,18 +264,17 @@ public class ScrollAnimator {
      * @param finalOffset new final offset in pixels
      */
     public void setFinalOffset(final int finalOffset) {
-        if (mIsVertical) mActiveScroller.setFinalY(finalOffset);
-        else mActiveScroller.setFinalX(finalOffset);
+        mPhysics.setFinalOffset(finalOffset);
     }
 
     void setFlingFriction(final float friction) {
         if (!(friction > 0) || Float.isInfinite(friction))
             throw new IllegalArgumentException("Fling friction must be positive and finite");
-        mDeceleratingScroller.setFriction(friction);
+        mFlingFriction = friction;
     }
 
     int currentSpeed() {
-        return Math.round(mActiveScroller.getCurrVelocity());
+        return Math.round(Math.abs(getCurrentSignedVelocity()));
     }
 
     /**
@@ -212,12 +284,8 @@ public class ScrollAnimator {
      * @param velocityY vertical velocity in pixels per second
      */
     public void flingBy(final float velocityX, final float velocityY) {
-        mActiveScroller = mDeceleratingScroller;
-        if (mIsVertical)
-            mActiveScroller.fling(
-                    0, 0, 0, (int) velocityY, 0, 0, Integer.MIN_VALUE, Integer.MAX_VALUE);
-        else
-            mActiveScroller.fling(
-                    0, 0, (int) velocityX, 0, Integer.MIN_VALUE, Integer.MAX_VALUE, 0, 0);
+        final double velocity = mIsVertical ? velocityY : velocityX;
+        mLastFlingVelocity = Double.isFinite(velocity) ? velocity : 0.0;
+        mPhysics.startFling(velocity, mFlingFriction, mDensityDpi, nowNanos());
     }
 }

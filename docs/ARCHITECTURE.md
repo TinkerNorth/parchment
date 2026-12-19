@@ -20,10 +20,10 @@ Adapter (any android.widget.Adapter)
    └── JustifiedLayoutManager   Cell = View (one photo in a justified row)
         │  add/remove views, position them
         ▼
-  AbstractAdapterView       the ViewGroup: onMeasure/onLayout, touch, saved state
+  AbstractAdapterView       the ViewGroup: onMeasure/onLayout, touch, ARR, thermal, saved state
         ▲
-        │  scroll / fling / snap displacement per frame
-  ChildTouchGestureListener → AdapterAnimator → ScrollAnimator (android.widget.Scroller)
+        │  nanosecond VSYNC frames, integer displacement + sub-pixel residual
+  ChildTouchGestureListener → AdapterAnimator → ScrollAnimator (ScrollPhysics) + VsyncFrameScheduler
 ```
 
 `MaskedCarouselLayout` specializes the list layout for a finite horizontal strip. Its preset and preferred card width determine the visible part of each measured card. [Carousel setup](USAGE.md#masked-photo-carousels)
@@ -44,7 +44,7 @@ For section-specific patterns, the index records the first adapter position, log
 
 The geometry unit is the cell that each layout manager already uses for snap and paging. That means one list item, one regular grid band or one patterned group, including a group with an empty visible band. Each side supplies its own viewport, spacing, extent and optional exact start-to-start distances through `SceneGeometry`, which persists its verified pixel-index state across steady scroll frames until dimensions, individual padding edges, layout direction, spacing, adapter generation, hint generation, pending layout state, or index/configuration liveness change. Unequal sizes and different groupings can therefore share the same projection. The default lookup stays local. An application can explicitly allow traversal when it needs the distance across an unindexed chapter.
 
-`ParallaxProjection` takes the foreground anchor and its start relative to the padded viewport, finds the surrounding registered poses and computes where the matched background cell belongs along with its `double`-precision sub-pixel residual (`[-0.5, +0.5]`, preserved without catastrophic cancellation even across large sparse spans). It reuses its working storage on each frame. Interior landmarks let a tall foreground scene pan a tall background or hold a short one in place. A stable-key scene map resolves once per plane generation. The host detects generation changes during binding and retries with fresh geometry. Reversing, jumping and restoring resolve from the committed position using the same rules.
+`ParallaxProjection` takes the foreground anchor, its start relative to the padded viewport, and (for active native `ParallaxView` foregrounds moving in continuous mode) its logical sub-pixel residual, finds the surrounding registered poses and computes where the matched background cell belongs along with its `double`-precision sub-pixel residual (`[-0.5, +0.5]`, preserved without catastrophic cancellation even across large sparse spans). For native `ParallaxView` foregrounds, `ParallaxStage` forwards the background's physical sub-pixel residual to the passive plane's `drawChild()` canvas translation while keeping `clipPassiveScene()` and `clipToPadding` in untranslated space (snapping cleanly to `0f` and collapsing ARR at rest), reports scaled background nanosecond velocities (using shortest signed shift across circular `Seam.WRAP` boundaries) to the passive plane's `FrameRateController`, and degrades to reduced-motion snap cuts when motion is disabled or `ThermalGovernor` enters `SEVERE`; `RecyclerParallaxView` keeps integer committed `PatternLayoutManager` poses without foreground sub-pixel or passive ARR velocity forwarding. `PassiveWindow` expands admission by 1 px strictly on the revealed edge during non-zero sub-pixel frames and shrinks back at `0f`. `ParallaxStage` reuses its working storage on each frame. Interior landmarks let a tall foreground scene pan a tall background or hold a short one in place. A stable-key scene map resolves once per plane generation. The host detects generation changes during binding and retries with fresh geometry. Reversing, jumping and restoring resolve from the committed position using the same rules.
 
 `PassiveWindow` determines which background cells intersect the paint clip. The background manager reconciles retained and incoming cells in `O(K)` using reusable scratch buffers, reuses exiting passive views in the same pass via temporary `detachViewFromParent()` / `attachViewToParent()` to preserve HWUI DisplayLists (finalizing any unused leftovers safely before returning), and skips redundant parent `invalidate()` calls on API 23+ continuous pure child-offset frames when no clip change, child/order change, divider, or visible section decoration requires a host redraw. One-scene presentation limits admission to the active cell, including its visible member tiles. Stage fill shows through gaps. A background has no separate gesture, focus or accessibility targets. Reduced motion keeps the chosen scene aligned and switches at the same handoff. The executable pixel fixtures cover all nine ordered pairings and the five-scene unequal-size example. [Consumer guide](USAGE.md#paired-parallax) · [Instrumented tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PairedLayoutInstrumentedTest.java)
 
@@ -164,13 +164,62 @@ an exact-height list inside a bounded width its exact height
 
 `AbstractAdapterView` runs the same frame step from two places: `onLayout`
 when the framework lays the view out (size change, adapter change,
-`setSelection`), and `onAnimationFrame` on every Choreographer frame while
-anything moves. The animation path is scheduled with `postOnAnimation`
-through the `AnimationFrameScheduler` the animator holds, runs the step
-against the view's current bounds, and invalidates the host selectively when children change or host-drawn overlays (dividers, section decorations, active overscroll effects, drop targets, non-fading scrollbars, or isolated passive parallax clips) need repainting; pure child-offset frames skip the redundant parent redraw, and it never calls
-`requestLayout()`, so a fling does not re-measure the ancestor tree once
-per frame. If a real layout is already pending when the frame fires, the
-frame yields and the layout pass carries the animation forward.
+`setSelection`), and `onAnimationFrame` on every Choreographer VSYNC while
+anything moves. The animation path is scheduled through `VsyncFrameScheduler`
+(`Choreographer.VsyncCallback` on API 33+ delivering expected presentation,
+frame, and deadline timestamps; `Choreographer.FrameCallback` on API 21–32)
+behind the `AnimationFrameScheduler` interface (deferring Choreographer
+registration while detached and resuming on attach), runs the step against the
+view's current bounds, and invalidates the host selectively when children
+change, the active sub-pixel residual changes, or host-drawn overlays (dividers,
+section decorations, active overscroll effects, drop targets, non-fading
+scrollbars, or isolated passive parallax clips) need repainting; pure integer
+child-offset frames (such as touch drags) skip the redundant parent redraw, and
+it never calls `requestLayout()`, so a fling does not re-measure the ancestor
+tree once per frame. If a real layout is already pending when the frame fires,
+the frame yields while preserving its pending VSYNC timestamps so the layout
+pass carries the animation forward monotonically.
+
+`ScrollAnimator` is backed by a zero-allocation nanosecond `double`-precision
+`ScrollPhysics` engine supporting quadratic deceleration, linear seeks, exact
+AOSP cubic-spline flings, and closed-form C¹ critically-damped harmonic
+springs, with monotonic step progression that never rewinds on retrograde
+timestamps. Reading-line snapped `ListView` and `GridView` flings settle via
+exact C¹ velocity-matched constant deceleration on same-direction throws
+(preserving launch velocity with 1.0× peak speed, zero overshoot, and faster
+settle than long spline tails) and fall back to the closed-form
+critically-damped spring for tiny-velocity or opposing-sign targets, while
+circular collections whose effective snap position is `onScreen` keep the
+natural spline. `AdapterAnimator` chains same-direction catch-and-re-fling
+momentum (`0.65x` caught velocity within 350 ms, clamped to
+`ViewConfiguration.getScaledMaximumFlingVelocity()`). During active animations
+on layouts that support it (excluding `MaskedCarouselView`, which uses
+non-linear per-card masks), `AbstractAdapterView` applies the `[-0.5f, +0.5f]`
+sub-pixel residual in `drawChild()` and divider/`SectionDecorations` passes via
+transient `Canvas.translate()` — preserving untranslated `clipToPadding`,
+leaving child `translationX`/`translationY` untouched (so `TransformedTiles`
+never pins moving rows), holding stationary pinned section headings fixed while
+translating pushed-offscreen headings and section overlays 1:1 with moving
+tiles, expanding revealed `SpatialLayoutManager` and `PassiveWindow` edges by
+1 px, zeroing residuals on boundary clamps or nested parent consumption, and
+snapping the residual strictly to `0f` at rest.
+
+Adaptive Refresh Rate voting (`FrameRateController`, API 35–37) issues upfront
+`HIGH` votes on touch-down and programmatic jumps (surviving intervening
+`onLayout()` passes while a finger is down or until the jump frame draws, then
+collapsing via a zero-allocation post-draw callback), votes nanosecond
+velocities across both drags and settling frames (falling back to analytic
+velocity on sub-pixel-only steps unless clamped/consumed), respects API 36
+display ARR hints and API 37 `FrameRateVelocityPoint` ceilings (invalidated on
+configuration/display changes), and collapses immediately to `0f` / `DEFAULT` at
+rest, on tap release/cancel without scroll, on zero-distance seeks, and on
+detach. A three-tier `ThermalGovernor` (`NOMINAL`, `MODERATE`, `SEVERE`) samples
+rate-limited `PowerManager` headroom (at most once per 10 s with hysteresis,
+plus API 35 calibrated thresholds and API 36 headroom listeners) to cap ARR
+frame rates (90 Hz / normal on `MODERATE`, 60 Hz on `SEVERE`), clamp effective
+speculative prefetch (`2 -> 1 -> 0` while preserving the configured count for
+recovery on cooling), and degrade `ParallaxStage` to reduced-motion cuts under
+`SEVERE` thermal load.
 
 The step itself:
 
@@ -886,7 +935,7 @@ is only an upper bound, because the landing takes over the moment the target
 is drawn, and a bound with room to spare is what keeps the motion even: a seek
 that ran exactly to its estimate would finish part-way through a frame
 whenever the estimate was short, and the frame that restarted it would move
-only the remainder. A running seek is never re-targeted — `Scroller.setFinalX`
+only the remainder. A running seek is never re-targeted — `ScrollPhysics.setFinalOffset`
 rescales the whole curve and would jump — but `continueTheSeek` starts a fresh
 seek from where the content is whenever less than a viewport of runway is
 left, so a seek whose estimate was short by any amount (cells larger than the

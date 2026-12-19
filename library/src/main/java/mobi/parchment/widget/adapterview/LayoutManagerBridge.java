@@ -66,6 +66,10 @@ public class LayoutManagerBridge {
         return mLayoutManager != null && mLayoutManager.hasFlingSnapPosition();
     }
 
+    boolean settlesFlingWithSpring() {
+        return mLayoutManager != null && mLayoutManager.hasReadingLineFlingSnap();
+    }
+
     boolean hasPatternFlingTarget() {
         return mLayoutManager != null
                 && mLayoutManager.getClass() == GridPatternLayoutManager.class
