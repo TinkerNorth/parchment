@@ -908,7 +908,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     protected void synchronizeViewportChildren(final int viewportEnd) {
         if (!usesViewportTiles()) return;
         final boolean passive = isPassive();
-        final int clipStart = passive ? sceneClipStart() : 0;
+        final int clipStart = passive ? passiveSceneClipStart() : 0;
         final int clipLength = viewportEnd - clipStart;
         final int generation = bindingGeneration();
         final int clearCount = passiveClearCount();
@@ -1142,8 +1142,25 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected void drawSectionDecorations(final Canvas canvas, final boolean overlay) {
-        if (mDecorations != null && !mCells.isEmpty())
-            mDecorations.draw(canvas, mStickyView, overlay);
+        drawSectionDecorations(canvas, overlay, 0f, 0f, false);
+    }
+
+    @Override
+    protected void drawSectionDecorations(
+            final Canvas canvas,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final boolean stationaryPinnedHeading) {
+        if (mDecorations != null && !mCells.isEmpty()) {
+            mDecorations.draw(
+                    canvas, mStickyView, overlay, subpixelDx, subpixelDy, stationaryPinnedHeading);
+        }
+    }
+
+    @Override
+    protected boolean isPinnedHeadingStationary() {
+        return mStickyView != null && mStickyStart == getStartSizePadding();
     }
 
     @Override

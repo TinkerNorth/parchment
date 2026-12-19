@@ -8,6 +8,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
 import android.util.AttributeSet;
@@ -135,18 +136,8 @@ public class SnapSettleTest {
             PATTERN_ROWS_PER_GROUP * SHORT_PATTERN_ROW_SIZE + PATTERN_CELL_SPACING;
     private static final int SECOND_SHORT_PATTERN_GROUP_START =
             SHORT_PATTERN_GROUP_SIZE + PATTERN_CELL_SPACING;
-    // Recorded on main at a0688d7, before smoothScrollToPosition, with a scroll listener attached:
-    // a
-    // change to any of them is a change to a gesture. They count requests, not frames; the
-    // listener's
-    // undispatched-state request adds one call to a fling that the view dedups, which is the one
-    // more
-    // than FLING_THEN_SNAP_FRAME_REQUESTS.
+    // Legacy spline baseline on main at a0688d7: 36 frames + 1 listener dedup request = 37.
     private static final int FLING_FRAME_REQUESTS = FLING_THEN_SNAP_FRAME_REQUESTS + 1;
-    private static final List<Integer> FLING_DISPLACEMENTS =
-            Arrays.asList(
-                    -17, -17, -16, -15, -15, -13, -12, -12, -10, -10, -8, -8, -8, -6, -6, -6, -5,
-                    -4, -5, -3, -4, -3, -3, -2, -3, -2, -1, -2, -1, -1, -1, -1, -1, -1);
     private static final int DRAG_RELEASE_SNAP_FRAME_REQUESTS = 9;
     private static final List<Integer> DRAG_RELEASE_SNAP_DISPLACEMENTS =
             Arrays.asList(-45, 15, 11, 9, 6, 3, 1);
@@ -802,16 +793,278 @@ public class SnapSettleTest {
     }
 
     @Test
-    public void aFling_runsTheSameFramesAndDisplacementsAsBeforeSmoothScrolling() {
+    public void aFling_settlesMonotonicallyFasterThanTheLegacySplineWithoutVelocityBoost() {
         final SettleListView view = listView();
         final RecordingScrollListener scrollListener = new RecordingScrollListener();
         view.setOnScrollListener(scrollListener);
 
-        fling(view, FLING_VELOCITY);
+        view.reset();
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), FLING_VELOCITY, FLING_VELOCITY);
+        gesture.onUp();
+
+        final VsyncFrameScheduler scheduler =
+                ((AbstractAdapterView<?, ?>) view).vsyncSchedulerForTest();
+        long frameNanos = gesture.nowNanos();
+        final long frame60HzNanos = 16_666_667L;
+        float prevSpeed = Math.abs(gesture.currentSignedVelocityPxPerSec());
+        assertThat(prevSpeed).isLessThanOrEqualTo(Math.abs(FLING_VELOCITY) + 1e-2f);
+        double prevExactOffset = 0.0;
+        double prevExactStepMagnitude = Double.POSITIVE_INFINITY;
+        int cumulativeIntOffset = 0;
+        int recordedIndex = 0;
+
+        for (int frame = 0; frame < FRAME_BUDGET && scheduler.isScheduled(); frame++) {
+            frameNanos += frame60HzNanos;
+            scheduler.dispatchFrameForTest(frameNanos, frameNanos, frameNanos + frame60HzNanos);
+
+            final float speed = Math.abs(gesture.currentSignedVelocityPxPerSec());
+            assertThat(speed).isLessThanOrEqualTo(prevSpeed + 1e-2f);
+            assertThat(speed).isLessThanOrEqualTo(Math.abs(FLING_VELOCITY) + 1e-2f);
+            prevSpeed = speed;
+
+            while (recordedIndex < scrollListener.mDisplacements.size()) {
+                final int step = scrollListener.mDisplacements.get(recordedIndex++);
+                assertThat(step).isNegative();
+                cumulativeIntOffset += step;
+            }
+            final double exactOffset =
+                    cumulativeIntOffset
+                            + (double) ((AbstractAdapterView<?, ?>) view).subpixelOffset();
+            final double exactDelta = exactOffset - prevExactOffset;
+            assertThat(exactDelta).isLessThanOrEqualTo(1e-4);
+            final double exactMagnitude = Math.abs(exactDelta);
+            if (exactMagnitude > 0.0) {
+                assertThat(exactMagnitude).isLessThanOrEqualTo(prevExactStepMagnitude + 1e-2);
+                prevExactStepMagnitude = exactMagnitude;
+            }
+            prevExactOffset = exactOffset;
+        }
 
         assertSettled(view);
-        assertThat(view.getFrameRequests()).isEqualTo(FLING_FRAME_REQUESTS);
-        assertThat(scrollListener.mDisplacements).isEqualTo(FLING_DISPLACEMENTS);
+        assertThat(topOfPosition(view, THIRD_CELL)).isEqualTo(CENTRED_LIST_CELL_START);
+        assertThat(((AbstractAdapterView<?, ?>) view).subpixelOffset()).isZero();
+        assertThat(view.getFrameRequests()).isPositive().isLessThan(FLING_FRAME_REQUESTS);
+        assertThat(scrollListener.mDisplacements).isNotEmpty();
+        assertThat(cumulativeIntOffset).isEqualTo(-2 * (LIST_CELL_SIZE + PATTERN_CELL_SPACING));
+    }
+
+    @Test
+    public void momentumChaining_worksForHorizontalLtrRtlAndReversedLayouts() {
+        for (final int direction :
+                new int[] {View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {
+            final float flingVelocity = direction == View.LAYOUT_DIRECTION_LTR ? -1200f : 1200f;
+            final int baseline =
+                    measureSingleHorizontalFlingTravel(direction, false, flingVelocity);
+            final int chained =
+                    measureChainedHorizontalFlingTravel(direction, false, flingVelocity);
+            assertThat(baseline).isPositive();
+            assertThat(chained).isGreaterThan(baseline);
+        }
+
+        final int reversedHorizontalBaseline =
+                measureSingleHorizontalFlingTravel(View.LAYOUT_DIRECTION_LTR, true, 1200f);
+        final int reversedHorizontalChained =
+                measureChainedHorizontalFlingTravel(View.LAYOUT_DIRECTION_LTR, true, 1200f);
+        assertThat(reversedHorizontalBaseline).isPositive();
+        assertThat(reversedHorizontalChained).isGreaterThan(reversedHorizontalBaseline);
+
+        final int reversedBaseline = measureSingleVerticalReversedFlingTravel(1200f);
+        final int reversedChained = measureChainedVerticalReversedFlingTravel(1200f);
+        assertThat(reversedBaseline).isPositive();
+        assertThat(reversedChained).isGreaterThan(reversedBaseline);
+    }
+
+    @Test
+    public void momentumChaining_ignoresSubThresholdVelocityAndClearsOnStopScrollAndDetach() {
+        // Below 200 px/s catch threshold does not chain.
+        final int baseline = measureSingleVerticalFlingTravel(-1200f);
+        final SettleListView slowCatchView =
+                listView(R.layout.settle_list_on_screen, WITHIN_CONTENT_CELL_SIZE, 60);
+        final ChildTouchGestureListener slowGesture = slowCatchView.getGestureListener();
+        slowGesture.onDown(down());
+        slowGesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, -150f);
+        slowGesture.onUp();
+        stepOneFrame(slowCatchView);
+        assertThat(slowGesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(Math.abs(slowGesture.currentSignedVelocityPxPerSec()))
+                .isPositive()
+                .isLessThan(200f);
+
+        final RecordingScrollListener slowListener = new RecordingScrollListener();
+        slowCatchView.setOnScrollListener(slowListener);
+        slowGesture.onDown(down());
+        slowGesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, -1200f);
+        slowGesture.onUp();
+        idleMainLooper();
+        assertThat(sumMagnitudes(slowListener.mDisplacements)).isEqualTo(baseline);
+
+        // stopScroll() after catching clears stored momentum before the next fling.
+        final SettleListView stoppedView =
+                listView(R.layout.settle_list_on_screen, WITHIN_CONTENT_CELL_SIZE, 60);
+        final ChildTouchGestureListener stoppedGesture = stoppedView.getGestureListener();
+        stoppedGesture.onDown(down());
+        stoppedGesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, -1800f);
+        stoppedGesture.onUp();
+        stepOneFrame(stoppedView);
+        assertThat(stoppedGesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(Math.abs(stoppedGesture.currentSignedVelocityPxPerSec()))
+                .isGreaterThanOrEqualTo(200f);
+        stoppedGesture.onDown(down());
+        stoppedView.stopScroll();
+
+        final RecordingScrollListener stoppedListener = new RecordingScrollListener();
+        stoppedView.setOnScrollListener(stoppedListener);
+        stoppedGesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, -1200f);
+        stoppedGesture.onUp();
+        idleMainLooper();
+        assertThat(sumMagnitudes(stoppedListener.mDisplacements)).isEqualTo(baseline);
+
+        // Detaching the view after catching clears stored momentum before a subsequent fling.
+        final SettleListView detachedView =
+                listView(R.layout.settle_list_on_screen, WITHIN_CONTENT_CELL_SIZE, 60);
+        final ChildTouchGestureListener detachedGesture = detachedView.getGestureListener();
+        detachedGesture.onDown(down());
+        detachedGesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, -1800f);
+        detachedGesture.onUp();
+        stepOneFrame(detachedView);
+        assertThat(detachedGesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(Math.abs(detachedGesture.currentSignedVelocityPxPerSec()))
+                .isGreaterThanOrEqualTo(200f);
+        detachedGesture.onDown(down());
+        mContent.removeView(detachedView);
+        mContent.addView(detachedView, new FrameLayout.LayoutParams(VIEW_BREADTH, VIEW_SIZE));
+        layOutAtRest(detachedView);
+
+        final RecordingScrollListener detachedListener = new RecordingScrollListener();
+        detachedView.setOnScrollListener(detachedListener);
+        detachedGesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, -1200f);
+        detachedGesture.onUp();
+        idleMainLooper();
+        assertThat(sumMagnitudes(detachedListener.mDisplacements)).isEqualTo(baseline);
+    }
+
+    private void stepOneFrame(final SettleListView view) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(ONE_FRAME));
+        final long nowNanos = view.getGestureListener().nowNanos();
+        ((AbstractAdapterView<?, ?>) view)
+                .vsyncSchedulerForTest()
+                .dispatchFrameForTest(nowNanos, nowNanos, nowNanos + ONE_FRAME * 1_000_000L);
+    }
+
+    private int measureSingleVerticalFlingTravel(final float velocity) {
+        final SettleListView view =
+                listView(R.layout.settle_list_on_screen, WITHIN_CONTENT_CELL_SIZE, 60);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        view.setOnScrollListener(listener);
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, velocity);
+        gesture.onUp();
+        idleMainLooper();
+        return sumMagnitudes(listener.mDisplacements);
+    }
+
+    private int measureSingleVerticalReversedFlingTravel(final float velocity) {
+        final SettleListView view =
+                listView(R.layout.settle_list_on_screen, WITHIN_CONTENT_CELL_SIZE, 60);
+        view.setReverseLayout(true);
+        view.setSelection(0);
+        layOutAtRest(view);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        view.setOnScrollListener(listener);
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, velocity);
+        gesture.onUp();
+        idleMainLooper();
+        return sumMagnitudes(listener.mDisplacements);
+    }
+
+    private int measureChainedVerticalReversedFlingTravel(final float velocity) {
+        final SettleListView view =
+                listView(R.layout.settle_list_on_screen, WITHIN_CONTENT_CELL_SIZE, 60);
+        view.setReverseLayout(true);
+        view.setSelection(0);
+        layOutAtRest(view);
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, velocity);
+        gesture.onUp();
+        stepOneFrame(view);
+        assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(Math.abs(gesture.currentSignedVelocityPxPerSec())).isGreaterThanOrEqualTo(200f);
+
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        view.setOnScrollListener(listener);
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), 0f, velocity);
+        gesture.onUp();
+        idleMainLooper();
+        return sumMagnitudes(listener.mDisplacements);
+    }
+
+    private SettleListView horizontalListView(
+            final int layoutDirection, final boolean reversed, final int adapterSize) {
+        if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+            mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        }
+        final SettleListView view =
+                (SettleListView)
+                        View.inflate(
+                                mActivity,
+                                R.layout.settle_list_start_within_content_horizontal,
+                                null);
+        view.setLayoutDirection(layoutDirection);
+        view.setUseLogicalDirection(true);
+        if (reversed) view.setReverseLayout(true);
+        view.setAdapter(new FixedSizeAdapter(mActivity, adapterSize, WITHIN_CONTENT_CELL_SIZE));
+        attachAndLayout(view);
+        final int expectedAxisSign =
+                (layoutDirection == View.LAYOUT_DIRECTION_RTL) ^ reversed ? -1 : 1;
+        assertThat(view.getLayoutDirection()).isEqualTo(layoutDirection);
+        assertThat(view.getLayoutManager().axisDelta(1)).isEqualTo(expectedAxisSign);
+        return view;
+    }
+
+    private int measureSingleHorizontalFlingTravel(
+            final int layoutDirection, final boolean reversed, final float velocityX) {
+        final SettleListView view = horizontalListView(layoutDirection, reversed, 60);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        view.setOnScrollListener(listener);
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), velocityX, 0f);
+        gesture.onUp();
+        idleMainLooper();
+        return sumMagnitudes(listener.mDisplacements);
+    }
+
+    private int measureChainedHorizontalFlingTravel(
+            final int layoutDirection, final boolean reversed, final float velocityX) {
+        final SettleListView view = horizontalListView(layoutDirection, reversed, 60);
+        final ChildTouchGestureListener gesture = view.getGestureListener();
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), velocityX, 0f);
+        gesture.onUp();
+        stepOneFrame(view);
+        assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+        assertThat(Math.abs(gesture.currentSignedVelocityPxPerSec())).isGreaterThanOrEqualTo(200f);
+
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        view.setOnScrollListener(listener);
+        gesture.onDown(down());
+        gesture.onFling(down(), moveBy(DRAG_DISTANCE), velocityX, 0f);
+        gesture.onUp();
+        idleMainLooper();
+        return sumMagnitudes(listener.mDisplacements);
+    }
+
+    private static int sumMagnitudes(final List<Integer> displacements) {
+        int sum = 0;
+        for (final int step : displacements) sum += Math.abs(step);
+        return sum;
     }
 
     @Test

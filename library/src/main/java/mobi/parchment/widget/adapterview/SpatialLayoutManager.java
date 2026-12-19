@@ -160,20 +160,29 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         final long anchorY = index.top(position) + getStartSizePadding() - anchorOffset;
         final long previous = boundedScroll(index, anchorY, viewport, count);
         mScrollY = boundedScroll(index, previous - displacement, viewport, count);
-        final long start = mHost.getClipToPadding() ? mScrollY : mScrollY - getStartSizePadding();
-        final long end =
+        final int applied = (int) (previous - mScrollY);
+        final float subpixel = subpixelOffsetForAdmission(displacement, applied);
+        final long baseStart =
+                mHost.getClipToPadding() ? mScrollY : mScrollY - getStartSizePadding();
+        final long baseEnd =
                 mHost.getClipToPadding()
                         ? mScrollY + viewport
                         : mScrollY + viewport + getEndSizePadding();
+        final long start = subpixel > 0f ? baseStart - 1L : baseStart;
+        final long end = subpixel < 0f ? baseEnd + 1L : baseEnd;
         final int visible = index.collectVisible(start, end, count);
         if (visible == 0) {
             mGapPosition = index.gapAnchor(mScrollY, count);
             mGapOffset = (int) (index.top(mGapPosition) - mScrollY + getStartSizePadding());
         }
         checkBindingGeneration(generation);
-        final int applied = (int) (previous - mScrollY);
         reconcile(index, visible, applied, viewportSize, generation);
         return applied;
+    }
+
+    private float subpixelOffsetForAdmission(final int displacement, final int applied) {
+        if (displacement != 0 && applied == 0) return 0f;
+        return mHost.subpixelOffset();
     }
 
     private static long boundedScroll(

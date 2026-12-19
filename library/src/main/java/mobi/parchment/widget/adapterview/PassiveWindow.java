@@ -11,6 +11,8 @@ final class PassiveWindow<Cell> {
     private long mStart;
     private int mSize;
     private int mCount;
+    private int mAdmitClipStart;
+    private int mAdmitClipEnd;
 
     PassiveWindow(final LayoutManager<Cell> layout, final SceneGeometry<Cell> geometry) {
         mLayout = layout;
@@ -33,6 +35,14 @@ final class PassiveWindow<Cell> {
         return (int) mStart;
     }
 
+    int admitClipStart() {
+        return mAdmitClipStart;
+    }
+
+    int admitClipEnd() {
+        return mAdmitClipEnd;
+    }
+
     void locate(
             final long seed,
             final long start,
@@ -41,23 +51,41 @@ final class PassiveWindow<Cell> {
             final int clipStart,
             final int clipEnd,
             final int line) {
+        locate(seed, start, single, wrap, clipStart, clipEnd, line, logicalSubpixelOffset());
+    }
+
+    void locate(
+            final long seed,
+            final long start,
+            final boolean single,
+            final boolean wrap,
+            final int clipStart,
+            final int clipEnd,
+            final int line,
+            final float logicalSubpixel) {
         mCount = mGeometry.count();
         mSize = 0;
+        mAdmitClipStart = clipStart;
+        mAdmitClipEnd = clipEnd;
         if (mCount == 0 || clipEnd <= clipStart) return;
+        final int admitStart = logicalSubpixel > 0f ? clipStart - 1 : clipStart;
+        final int admitEnd = logicalSubpixel < 0f ? clipEnd + 1 : clipEnd;
+        mAdmitClipStart = admitStart;
+        mAdmitClipEnd = admitEnd;
         mFirst = seed;
         mStart = start;
         if (single) {
             final long extent = extent(seed);
-            if (extent > 0 && start < clipEnd && start + extent > clipStart) mSize = 1;
+            if (extent > 0 && start < admitEnd && start + extent > admitStart) mSize = 1;
             return;
         }
         final long seedExtent = extent(seed);
         if (seedExtent < 0) return;
-        if ((start > clipEnd || start + seedExtent <= clipStart) && mGeometry.indexed()) {
-            seek(clipStart, wrap);
+        if ((start > admitEnd || start + seedExtent <= admitStart) && mGeometry.indexed()) {
+            seek(admitStart, wrap);
         }
         final long earliest = wrap ? mFirst - mCount : 0;
-        final long startAfterPreviousClipEdge = (long) clipStart + mGeometry.spacing();
+        final long startAfterPreviousClipEdge = (long) admitStart + mGeometry.spacing();
         while (mFirst > earliest && mStart > startAfterPreviousClipEdge) {
             final long step = step(mFirst - 1);
             if (step < 0) return;
@@ -65,7 +93,13 @@ final class PassiveWindow<Cell> {
             mFirst--;
         }
         final long limit = wrap ? mFirst + 2L * mCount : mCount;
-        findIntersecting(limit, clipStart, clipEnd, line);
+        findIntersecting(limit, admitStart, admitEnd, line);
+    }
+
+    private float logicalSubpixelOffset() {
+        if (!(mLayout.mViewGroup instanceof AbstractAdapterView)) return 0f;
+        final float physical = ((AbstractAdapterView<?, ?>) mLayout.mViewGroup).subpixelOffset();
+        return physical == 0f ? 0f : mLayout.axisDelta(1) * physical;
     }
 
     private void seek(final int clipStart, final boolean wrap) {

@@ -16,17 +16,27 @@ import java.util.Arrays;
 /** Paints the visible section ranges from the last completed layout. */
 final class SectionDecorations {
     private static final int INITIAL_CAPACITY = 4;
+    private static final byte EDGE_LEFT = 1;
+    private static final byte EDGE_TOP = 2;
+    private static final byte EDGE_RIGHT = 4;
+    private static final byte EDGE_BOTTOM = 8;
+    private static final int EXPAND_NONE = 0;
+    private static final int EXPAND_MIN = 1;
+    private static final int EXPAND_MAX = 2;
 
     private final Rect mViewport = new Rect();
     private final RectF mPinRect = new RectF();
     private PatternChapterIndex.SectionRange[] mSections;
     private SectionDecoration[] mCallbacks;
     private SectionDrawBounds[] mBounds;
+    private SectionDrawBounds[] mMinExpandedBounds;
+    private SectionDrawBounds[] mMaxExpandedBounds;
     private long[] mLeadings;
     private int[] mLefts;
     private int[] mTops;
     private int[] mRights;
     private int[] mBottoms;
+    private byte[] mClippedEdges;
     private int mCount;
     private Path mPinClip;
     private PatternChapterIndex.Pixels mPixels;
@@ -41,6 +51,8 @@ final class SectionDecorations {
             Arrays.fill(mSections, 0, mCount, null);
             Arrays.fill(mCallbacks, 0, mCount, null);
             Arrays.fill(mBounds, 0, mCount, null);
+            Arrays.fill(mMinExpandedBounds, 0, mCount, null);
+            Arrays.fill(mMaxExpandedBounds, 0, mCount, null);
             mCount = 0;
         }
         mInterrupted = true;
@@ -130,16 +142,30 @@ final class SectionDecorations {
             final int logicalEnd = (int) (edge + (Math.min(end, section.mOccupiedEnd) - leading));
             final int a = mReversed ? mExtent - logicalEnd : logicalStart;
             final int b = mReversed ? mExtent - logicalStart : logicalEnd;
+            final boolean continuesLeading = section.mStart < start;
+            final boolean continuesTrailing = section.mOccupiedEnd > end;
+            final boolean continuesMinPhysical = mReversed ? continuesTrailing : continuesLeading;
+            final boolean continuesMaxPhysical = mReversed ? continuesLeading : continuesTrailing;
+            byte clippedEdges = 0;
+            if (continuesMinPhysical && a == (mVertical ? mViewport.top : mViewport.left)) {
+                clippedEdges |= mVertical ? EDGE_TOP : EDGE_LEFT;
+            }
+            if (continuesMaxPhysical && b == (mVertical ? mViewport.bottom : mViewport.right)) {
+                clippedEdges |= mVertical ? EDGE_BOTTOM : EDGE_RIGHT;
+            }
             final int slot = mCount;
             ensureCapacity(slot + 1);
             mSections[slot] = section;
             mCallbacks[slot] = section.mLayout.mDecoration;
             mBounds[slot] = null;
+            mMinExpandedBounds[slot] = null;
+            mMaxExpandedBounds[slot] = null;
             mLeadings[slot] = leading;
             mLefts[slot] = mVertical ? mViewport.left : a;
             mTops[slot] = mVertical ? a : mViewport.top;
             mRights[slot] = mVertical ? mViewport.right : b;
             mBottoms[slot] = mVertical ? b : mViewport.bottom;
+            mClippedEdges[slot] = clippedEdges;
             mCount = slot + 1;
         }
     }
@@ -151,11 +177,14 @@ final class SectionDecorations {
             mSections = new PatternChapterIndex.SectionRange[capacity];
             mCallbacks = new SectionDecoration[capacity];
             mBounds = new SectionDrawBounds[capacity];
+            mMinExpandedBounds = new SectionDrawBounds[capacity];
+            mMaxExpandedBounds = new SectionDrawBounds[capacity];
             mLeadings = new long[capacity];
             mLefts = new int[capacity];
             mTops = new int[capacity];
             mRights = new int[capacity];
             mBottoms = new int[capacity];
+            mClippedEdges = new byte[capacity];
             return;
         }
         final int grown =
@@ -166,27 +195,75 @@ final class SectionDecorations {
         mSections = Arrays.copyOf(mSections, capacity);
         mCallbacks = Arrays.copyOf(mCallbacks, capacity);
         mBounds = Arrays.copyOf(mBounds, capacity);
+        mMinExpandedBounds = Arrays.copyOf(mMinExpandedBounds, capacity);
+        mMaxExpandedBounds = Arrays.copyOf(mMaxExpandedBounds, capacity);
         mLeadings = Arrays.copyOf(mLeadings, capacity);
         mLefts = Arrays.copyOf(mLefts, capacity);
         mTops = Arrays.copyOf(mTops, capacity);
         mRights = Arrays.copyOf(mRights, capacity);
         mBottoms = Arrays.copyOf(mBottoms, capacity);
+        mClippedEdges = Arrays.copyOf(mClippedEdges, capacity);
     }
 
     void draw(final Canvas canvas, final View pinned, final boolean overlay) {
+        draw(canvas, pinned, overlay, 0f, 0f, false);
+    }
+
+    void draw(
+            final Canvas canvas,
+            final View pinned,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final boolean stationaryPinnedHeading) {
         if (mCount == 0 || mDrawing) return;
+        final float dx = isFinite(subpixelDx) ? subpixelDx : 0f;
+        final float dy = isFinite(subpixelDy) ? subpixelDy : 0f;
+        final boolean translated = dx != 0f || dy != 0f;
         mInterrupted = false;
         final int pass = canvas.save();
         mDrawing = true;
         try {
-            if (overlay && pinned != null && pinned.getVisibility() == View.VISIBLE)
-                excludeHeading(canvas, pinned);
+            final boolean hasHeading =
+                    overlay && pinned != null && pinned.getVisibility() == View.VISIBLE;
+            if (!translated) {
+                if (hasHeading) excludeHeading(canvas, pinned, Build.VERSION.SDK_INT, false);
+            } else {
+                if (!canvas.clipRect(mViewport)) return;
+                if (hasHeading && stationaryPinnedHeading) {
+                    excludeHeading(canvas, pinned, Build.VERSION.SDK_INT, false);
+                }
+                canvas.translate(dx, dy);
+                if (hasHeading && !stationaryPinnedHeading) {
+                    excludeHeading(canvas, pinned, Build.VERSION.SDK_INT, true);
+                }
+            }
             for (int i = 0; i < mCount && !mInterrupted; i++) {
                 final int save = canvas.save();
                 try {
-                    if (!canvas.clipRect(mLefts[i], mTops[i], mRights[i], mBottoms[i])) continue;
+                    final int edges = translated ? mClippedEdges[i] : 0;
+                    int left = mLefts[i];
+                    int top = mTops[i];
+                    int right = mRights[i];
+                    int bottom = mBottoms[i];
+                    int expandState = EXPAND_NONE;
+                    if (dy > 0f && (edges & EDGE_TOP) != 0) {
+                        top--;
+                        expandState = EXPAND_MIN;
+                    } else if (dy < 0f && (edges & EDGE_BOTTOM) != 0) {
+                        bottom++;
+                        expandState = EXPAND_MAX;
+                    } else if (dx > 0f && (edges & EDGE_LEFT) != 0) {
+                        left--;
+                        expandState = EXPAND_MIN;
+                    } else if (dx < 0f && (edges & EDGE_RIGHT) != 0) {
+                        right++;
+                        expandState = EXPAND_MAX;
+                    }
+                    if (!canvas.clipRect(left, top, right, bottom)) continue;
                     final SectionDecoration decoration = mCallbacks[i];
-                    final SectionDrawBounds bounds = boundsAt(i);
+                    final SectionDrawBounds bounds =
+                            boundsAt(i, expandState, left, top, right, bottom);
                     if (overlay) decoration.drawOverlay(canvas, bounds);
                     else decoration.drawBackground(canvas, bounds);
                 } finally {
@@ -199,28 +276,46 @@ final class SectionDecorations {
         }
     }
 
-    private SectionDrawBounds boundsAt(final int index) {
-        SectionDrawBounds bounds = mBounds[index];
+    private SectionDrawBounds boundsAt(
+            final int index,
+            final int expandState,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom) {
+        final SectionDrawBounds[] cache;
+        if (expandState == EXPAND_MIN) {
+            cache = mMinExpandedBounds;
+        } else if (expandState == EXPAND_MAX) {
+            cache = mMaxExpandedBounds;
+        } else {
+            cache = mBounds;
+        }
+        SectionDrawBounds bounds = cache[index];
         if (bounds == null) {
             bounds =
                     new SectionDrawBounds(
                             mSections[index],
                             mVertical,
                             mLeadings[index],
-                            mLefts[index],
-                            mTops[index],
-                            mRights[index],
-                            mBottoms[index]);
-            mBounds[index] = bounds;
+                            left,
+                            top,
+                            right,
+                            bottom);
+            cache[index] = bounds;
         }
         return bounds;
     }
 
-    private void excludeHeading(final Canvas canvas, final View heading) {
-        excludeHeading(canvas, heading, Build.VERSION.SDK_INT);
+    void excludeHeading(final Canvas canvas, final View heading, final int sdkInt) {
+        excludeHeading(canvas, heading, sdkInt, false);
     }
 
-    void excludeHeading(final Canvas canvas, final View heading, final int sdkInt) {
+    private void excludeHeading(
+            final Canvas canvas,
+            final View heading,
+            final int sdkInt,
+            final boolean translatedViewport) {
         final int width = heading.getWidth();
         final int height = heading.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -241,10 +336,10 @@ final class SectionDecorations {
                 canvas.clipOutRect(mPinRect);
                 return;
             }
-            canvas.clipOutPath(pinClipPath(heading, width, height, matrix, false));
+            canvas.clipOutPath(pinClipPath(heading, width, height, matrix, false, false));
             return;
         }
-        canvas.clipPath(pinClipPath(heading, width, height, matrix, true));
+        canvas.clipPath(pinClipPath(heading, width, height, matrix, true, translatedViewport));
     }
 
     private Path pinClipPath(
@@ -252,24 +347,30 @@ final class SectionDecorations {
             final int width,
             final int height,
             final Matrix matrix,
-            final boolean evenOddWithViewport) {
+            final boolean evenOddWithViewport,
+            final boolean padViewport) {
         if (mPinClip == null) mPinClip = new Path();
         mPinClip.reset();
         mPinClip.addRect(0f, 0f, width, height, Path.Direction.CW);
         mPinClip.transform(matrix);
         mPinClip.offset(heading.getLeft(), heading.getTop());
         if (evenOddWithViewport) {
+            final int pad = padViewport ? 1 : 0;
             mPinClip.addRect(
-                    mViewport.left,
-                    mViewport.top,
-                    mViewport.right,
-                    mViewport.bottom,
+                    mViewport.left - pad,
+                    mViewport.top - pad,
+                    mViewport.right + pad,
+                    mViewport.bottom + pad,
                     Path.Direction.CW);
             mPinClip.setFillType(Path.FillType.EVEN_ODD);
         } else {
             mPinClip.setFillType(Path.FillType.WINDING);
         }
         return mPinClip;
+    }
+
+    private static boolean isFinite(final float value) {
+        return !Float.isNaN(value) && !Float.isInfinite(value);
     }
 
     Path pinClip() {
@@ -291,6 +392,8 @@ final class SectionDecorations {
             if (mSections[i] != null) retained++;
             if (mCallbacks[i] != null) retained++;
             if (mBounds[i] != null) retained++;
+            if (mMinExpandedBounds[i] != null) retained++;
+            if (mMaxExpandedBounds[i] != null) retained++;
         }
         return retained;
     }

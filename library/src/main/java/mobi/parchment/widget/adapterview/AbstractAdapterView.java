@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Canvas;
@@ -26,7 +27,6 @@ import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
 import androidx.annotation.MainThread;
@@ -68,7 +68,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mDeferredLayoutRequested;
     private AdapterViewInitializer<Cell> mAdapterViewInitializer;
 
-    private final AnimationFrameRunnable mAnimationFrameRunnable = new AnimationFrameRunnable(this);
+    private final VsyncFrameScheduler mVsyncScheduler =
+            new VsyncFrameScheduler(new AnimationVsyncListener(this));
     private ViewportObservers mViewportObservers;
     private ViewportState mViewportState = ViewportState.EMPTY;
     private ScrollItemState mItemState = ScrollItemState.EMPTY;
@@ -77,6 +78,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final ScrollListenerDispatcher mScrollListenerDispatcher =
             new ScrollListenerDispatcher();
     private boolean mAnimationFrameRequested;
+    private boolean mHasActiveVsyncFrame;
+    private long mActivePresentationTimeNanos;
+    private long mActiveFrameTimeNanos;
+    private long mActiveDeadlineNanos;
+    private boolean mHasPendingVsyncFrame;
+    private long mPendingVsyncPresentationNanos;
+    private long mPendingVsyncFrameTimeNanos;
+    private long mPendingVsyncDeadlineNanos;
+    private long mCurrentFrameTimeNanos;
+    private long mCurrentDeadlineNanos;
+    private boolean mPointerDown;
+    private boolean mPendingProgrammaticJumpVote;
+    private final Runnable mClearProgrammaticJumpVoteRunnable =
+            new ClearProgrammaticJumpVoteRunnable(this);
+    private float mSubpixelOffset;
+    private boolean mSubpixelChanged;
+    private FrameRateController mFrameRateController;
+    private ThermalGovernor mThermalGovernor;
+    private int mConfiguredPrefetchCount;
+    private int mEffectivePrefetchCount;
     private AdjacentPrefetch mPrefetch;
     private ItemGestures mItemGestures;
     private SceneHost mSceneHost;
@@ -94,11 +115,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mKeyboardFocusable;
     private boolean mAutomaticFocus;
     private boolean mTouchFocusable;
-    private static final long NO_ANIMATION_FRAME = -1L;
     private static final long SCROLL_ACCESSIBILITY_EVENT_INTERVAL_MS = 100L;
     private static final long NO_SCROLL_ACCESSIBILITY_EVENT = -1L;
-    private static final float MILLIS_PER_SECOND = 1000f;
-    private long mPreviousSettlingFrame = NO_ANIMATION_FRAME;
     private AccessibilityManager mAccessibilityManager;
     private boolean mHasAccessibilityDelegate;
     private long mLastScrollAccessibilityEventTime = NO_SCROLL_ACCESSIBILITY_EVENT;
@@ -154,6 +172,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private void initialize(final Context context, final AttributeSet attributeSet) {
         mAccessibilityManager =
                 (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        mFrameRateController = FrameRateController.create(this);
+        mThermalGovernor = ThermalGovernor.create(context);
         mAdapterViewInitializer = getAdapterViewInitializer(context, attributeSet);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         mNavigation = new CollectionNavigation(this, layout);
@@ -461,9 +481,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             cancelItemInteractions();
             cancelPrefetch();
             cancelScrollAccessibilityEvent();
-            removeCallbacks(mAnimationFrameRunnable);
+            mVsyncScheduler.cancel();
             mAnimationFrameRequested = false;
+            mHasPendingVsyncFrame = false;
+            mPointerDown = false;
+            clearPendingProgrammaticJumpVote();
             mScrollBarAwakenedThisFrame = false;
+            mSubpixelOffset = 0f;
+            mSubpixelChanged = false;
+            mFrameRateController.onIdle();
             sceneLayout().setPassive(passive);
         }
         mSceneHost = host;
@@ -480,11 +506,106 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final boolean single,
             final boolean wrap,
             final int readingLine) {
-        sceneLayout().placeScene(this, occurrence, start, single, wrap, readingLine);
+        placeScene(occurrence, start, single, wrap, readingLine, 0f);
+    }
+
+    final void placeScene(
+            final long occurrence,
+            final long start,
+            final boolean single,
+            final boolean wrap,
+            final int readingLine,
+            final float subpixelResidual) {
+        final LayoutManager<Cell> layout = sceneLayout();
+        setSubpixelOffset(layout.supportsSubpixelCanvasTranslation() ? subpixelResidual : 0f);
+        layout.placeScene(this, occurrence, start, single, wrap, readingLine);
+        if (consumeSubpixelChanged()) {
+            invalidate();
+        }
     }
 
     final void clearScene() {
+        setSubpixelOffset(0f);
         sceneLayout().clearScene();
+        if (consumeSubpixelChanged()) {
+            invalidate();
+        }
+    }
+
+    final float subpixelOffset() {
+        return mSubpixelOffset;
+    }
+
+    final ScrollState currentScrollState() {
+        final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
+        final AdapterAnimator.State state = animator.getState();
+        if (state == AdapterAnimator.State.notMoving) {
+            return ScrollState.idle;
+        }
+        if (state != AdapterAnimator.State.scrolling && animator.isScrollAnimatorFinished()) {
+            return ScrollState.idle;
+        }
+        return ScrollState.from(state);
+    }
+
+    final ThermalGovernor.Tier currentThermalTier() {
+        return mThermalGovernor.tier();
+    }
+
+    final ThermalGovernor.Tier updateThermalTier() {
+        final ThermalGovernor.Tier tier = mThermalGovernor.update(nowFrameTimeNanos());
+        applyEffectivePrefetchCount(tier, false);
+        return tier;
+    }
+
+    final long currentFrameTimeNanos() {
+        return mCurrentFrameTimeNanos != 0L ? mCurrentFrameTimeNanos : nowFrameTimeNanos();
+    }
+
+    final long currentDeadlineNanos() {
+        return mCurrentDeadlineNanos;
+    }
+
+    final void setSubpixelOffsetForTest(final float nextSubpixel) {
+        setSubpixelOffset(nextSubpixel);
+    }
+
+    final void reportPassiveVelocity(
+            final float velocityPxPerSec, final ThermalGovernor.Tier tier) {
+        mFrameRateController.reportPassiveVelocity(velocityPxPerSec, tier);
+    }
+
+    final int configuredPrefetchCount() {
+        return mConfiguredPrefetchCount;
+    }
+
+    final int effectivePrefetchCount() {
+        return mEffectivePrefetchCount;
+    }
+
+    final void setThermalGovernorForTest(final ThermalGovernor governor) {
+        if (governor == null) {
+            throw new IllegalArgumentException("governor must not be null");
+        }
+        if (mThermalGovernor != null) {
+            mThermalGovernor.detach();
+        }
+        mThermalGovernor = governor;
+        if (isAttachedToWindow()) {
+            mThermalGovernor.attach();
+        }
+        applyEffectivePrefetchCount(mThermalGovernor.tier(), false);
+    }
+
+    final void setFrameRateControllerForTest(final FrameRateController controller) {
+        if (controller == null) {
+            throw new IllegalArgumentException("controller must not be null");
+        }
+        mFrameRateController = controller;
+    }
+
+    final VsyncFrameScheduler vsyncSchedulerForTest() {
+        return mVsyncScheduler;
     }
 
     @Override
@@ -873,6 +994,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 .getChildTouchListener()
                 .discreteScroll(0, ScrollCompletion.Outcome.REPLACED);
         mNestedDrag.stopFling();
+        armProgrammaticJumpVote();
         if (isInLayout()) layout.postRequestLayout();
         else requestLayout();
     }
@@ -947,6 +1069,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mNestedDrag.stopFling();
         }
         final ScrollState state = ScrollState.from(motion.getState());
+        if (state == ScrollState.idle) {
+            mPointerDown = false;
+            clearPendingProgrammaticJumpVote();
+            mHasPendingVsyncFrame = false;
+            mFrameRateController.onIdle();
+            setSubpixelOffset(0f);
+            if (consumeSubpixelChanged()) {
+                invalidate();
+            }
+            if (mSceneHost != null) mSceneHost.onForegroundCommitted();
+        }
         commitScrollItems(state);
         if (state == ScrollState.idle && mScrollAccessibilityEventPending) {
             flushScrollAccessibilityEvent();
@@ -980,6 +1113,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
         final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment, completion);
         if (accepted) {
+            clearPendingProgrammaticJumpVote();
+            if (ScrollState.from(animator.getState()) == ScrollState.settling) {
+                mFrameRateController.onProgrammaticJump(
+                        mThermalGovernor.update(nowFrameTimeNanos()));
+                mFrameRateController.markSettlingStart(animator.nowNanos());
+            } else if (!mPointerDown) {
+                mFrameRateController.onIdle();
+            }
             mNestedDrag.stopFling();
             viewportChanged();
             mScrollListenerDispatcher.dispatchItems(this);
@@ -1008,6 +1149,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
         final boolean accepted = animator.smoothScrollToPosition(position, completion);
         if (accepted) {
+            clearPendingProgrammaticJumpVote();
+            if (ScrollState.from(animator.getState()) == ScrollState.settling) {
+                mFrameRateController.onProgrammaticJump(
+                        mThermalGovernor.update(nowFrameTimeNanos()));
+                mFrameRateController.markSettlingStart(animator.nowNanos());
+            } else if (!mPointerDown) {
+                mFrameRateController.onIdle();
+            }
             final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
             layoutManager.cancelReveal();
             layoutManager.clearPendingJump();
@@ -1165,6 +1314,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 .getChildTouchListener()
                 .cancelItemSeek(ScrollCompletion.Outcome.REPLACED);
         mNestedDrag.stopFling();
+        armProgrammaticJumpVote();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         cancelPrefetch();
         layoutManager.setSelected(position, this);
@@ -1172,8 +1322,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    protected void onConfigurationChanged(final Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        mFrameRateController.onDisplayChanged();
+    }
+
+    @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mThermalGovernor.attach();
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1183,6 +1340,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mShelfBinding != null) mShelfBinding.store().attaching(this);
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
+        if (mAnimationFrameRequested && !mPassive) {
+            mVsyncScheduler.requestFrame();
+        }
     }
 
     @Override
@@ -1198,7 +1358,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         super.onDetachedFromWindow();
         cancelPrefetch();
         cancelScrollAccessibilityEvent();
-        mPreviousSettlingFrame = NO_ANIMATION_FRAME;
+        mThermalGovernor.detach();
+        mVsyncScheduler.cancel();
+        mAnimationFrameRequested = false;
+        mHasPendingVsyncFrame = false;
+        mPointerDown = false;
+        clearPendingProgrammaticJumpVote();
+        mFrameRateController.onDetached();
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1206,29 +1372,50 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutManager.destroy();
         finishDetachedViews();
         cancelPendingDetachedCleanup();
-        removeCallbacks(mAnimationFrameRunnable);
-        mAnimationFrameRequested = false;
+        mSubpixelOffset = 0f;
+        mSubpixelChanged = false;
     }
 
     @Override
     public void requestAnimationFrame() {
         if (mPassive) return;
-        if (Build.VERSION.SDK_INT >= 35 && mPreviousSettlingFrame == NO_ANIMATION_FRAME) {
-            final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
-            if (ScrollState.from(animator.getState()) == ScrollState.settling) {
-                mPreviousSettlingFrame = AnimationUtils.currentAnimationTimeMillis();
-            }
+        final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
+        if (ScrollState.from(animator.getState()) == ScrollState.settling) {
+            mFrameRateController.markSettlingStart(animator.nowNanos());
         }
         if (mAnimationFrameRequested) return;
         mAnimationFrameRequested = true;
-        postOnAnimation(mAnimationFrameRunnable);
+        if (isAttachedToWindow()) {
+            mVsyncScheduler.requestFrame();
+        }
+    }
+
+    private void onVsyncAnimationFrame(
+            final long presentationTimeNanos, final long frameTimeNanos, final long deadlineNanos) {
+        mActivePresentationTimeNanos = presentationTimeNanos;
+        mActiveFrameTimeNanos = frameTimeNanos;
+        mActiveDeadlineNanos = deadlineNanos;
+        mHasActiveVsyncFrame = true;
+        try {
+            onAnimationFrame();
+        } finally {
+            mHasActiveVsyncFrame = false;
+        }
     }
 
     /** Advances one scheduled scroll animation frame and lays out visible cells. */
     protected void onAnimationFrame() {
         if (mPassive) return;
         mAnimationFrameRequested = false;
-        if (isLayoutRequested()) return;
+        if (isLayoutRequested()) {
+            if (mHasActiveVsyncFrame) {
+                mHasPendingVsyncFrame = true;
+                mPendingVsyncPresentationNanos = mActivePresentationTimeNanos;
+                mPendingVsyncFrameTimeNanos = mActiveFrameTimeNanos;
+                mPendingVsyncDeadlineNanos = mActiveDeadlineNanos;
+            }
+            return;
+        }
         final int applied = layoutFrame(getLeft(), getTop(), getRight(), getBottom(), true);
         invalidateAfterLayoutFrame(false, applied != 0);
     }
@@ -1292,10 +1479,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param count number of adjacent items to prefetch ({@code 0}, {@code 1}, or {@code 2})
      */
     public void setItemPrefetchCount(final int count) {
-        mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(count);
+        if (count < 0 || count > 2) {
+            throw new IllegalArgumentException("Item prefetch count must be between 0 and 2");
+        }
+        mConfiguredPrefetchCount = count;
+        applyEffectivePrefetchCount(mThermalGovernor.tier(), true);
+    }
+
+    private void applyEffectivePrefetchCount(
+            final ThermalGovernor.Tier tier, final boolean forceReset) {
+        final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
+        if (!forceReset && effective == mEffectivePrefetchCount) {
+            return;
+        }
+        mEffectivePrefetchCount = effective;
+        mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(effective);
         cancelPrefetch();
         mPrefetch =
-                count == 0
+                effective == 0
                         ? null
                         : AdjacentPrefetch.create(this, mAdapterViewInitializer.getLayoutManager());
     }
@@ -1418,6 +1619,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelScrollAccessibilityEvent();
         cancelItemInteractions();
         clearScrollItems();
+        mHasPendingVsyncFrame = false;
+        clearPendingProgrammaticJumpVote();
+        setSubpixelOffset(0f);
+        mFrameRateController.onIdle();
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1503,6 +1708,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && mAdapterViewInitializer != null
                 && !mDetachedViews.isEmpty()) {
             cleanupPendingDetachedViews();
+        }
+        if ((visibility != View.VISIBLE || !isShown()) && mPendingProgrammaticJumpVote) {
+            clearPendingProgrammaticJumpVote();
+            if (mAdapterViewInitializer != null
+                    && !mPointerDown
+                    && currentScrollState() == ScrollState.idle) {
+                mFrameRateController.onIdle();
+            }
         }
     }
 
@@ -1639,10 +1852,19 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!mPassive) {
             layoutFrame(left, top, right, bottom, false);
             consumeChildrenChanged();
+            consumeSubpixelChanged();
             mAdapterViewInitializer.getLayoutManager().consumeSectionDecorationRedraw();
             invalidate();
             if (mFocusKeyline != null) mFocusKeyline.afterLayout(this);
         }
+    }
+
+    private long nowFrameTimeNanos() {
+        return mHasActiveVsyncFrame
+                ? mActiveFrameTimeNanos
+                : mAdapterViewInitializer != null
+                        ? mAdapterViewInitializer.getChildTouchListener().nowNanos()
+                        : ScrollAnimator.defaultNowNanos();
     }
 
     private int layoutFrame(
@@ -1656,9 +1878,39 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mAdapterViewInitializer.getChildTouchListener();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
 
-        childTouchListener.computeScrollOffset();
+        final boolean useActiveVsync = mHasActiveVsyncFrame;
+        final boolean usePendingVsync = !useActiveVsync && mHasPendingVsyncFrame;
+        final long physicsTimeNanos;
+        final long frameTimeNanos;
+        final long deadlineNanos;
+        if (useActiveVsync) {
+            physicsTimeNanos = mActivePresentationTimeNanos;
+            frameTimeNanos = mActiveFrameTimeNanos;
+            deadlineNanos = mActiveDeadlineNanos;
+            mHasPendingVsyncFrame = false;
+        } else if (usePendingVsync) {
+            physicsTimeNanos = mPendingVsyncPresentationNanos;
+            frameTimeNanos = mPendingVsyncFrameTimeNanos;
+            deadlineNanos = mPendingVsyncDeadlineNanos;
+            mHasPendingVsyncFrame = false;
+        } else {
+            physicsTimeNanos = childTouchListener.nowNanos();
+            frameTimeNanos = physicsTimeNanos;
+            deadlineNanos = 0L;
+        }
+        mCurrentFrameTimeNanos = frameTimeNanos;
+        mCurrentDeadlineNanos = deadlineNanos;
+        final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(frameTimeNanos);
+        applyEffectivePrefetchCount(thermalTier, false);
+
+        if (useActiveVsync || usePendingVsync) {
+            childTouchListener.computeScrollOffset(physicsTimeNanos);
+        } else {
+            childTouchListener.computeScrollOffset();
+        }
         final Animation animation = childTouchListener.getAnimation();
         final AdapterAnimator.State stateDuringTheFrame = childTouchListener.getState();
+        final int requestedDisplacement = animation.getDisplacement();
 
         mNestedDrag.beforeFlingLayout(animation, stateDuringTheFrame);
         final int offered = -animation.getDisplacement();
@@ -1667,7 +1919,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         ? childTouchListener.flingVelocity()
                         : 0;
         final int frameDisplacement =
-                layOutCells(layoutManager, animation, left, top, right, bottom, movementFrame);
+                layOutCells(
+                        layoutManager,
+                        animation,
+                        requestedDisplacement,
+                        left,
+                        top,
+                        right,
+                        bottom,
+                        movementFrame);
         if (mNestedDrag.afterFlingLayout(offered, frameDisplacement, flingVelocity))
             childTouchListener.onAnimationStopped();
         childTouchListener.onFrameLaidOut();
@@ -1702,7 +1962,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
-        reportFrameVelocity(scrollStateAtTheEnd, frameDisplacement);
+        final boolean wasMoving = scrollStateDuringTheFrame != ScrollState.idle;
+        if (scrollStateAtTheEnd != ScrollState.idle) {
+            clearPendingProgrammaticJumpVote();
+        } else {
+            setSubpixelOffset(0f);
+            if (wasMoving && mSceneHost != null) {
+                mSceneHost.onForegroundCommitted();
+            }
+        }
+        final float arrVelocity =
+                (requestedDisplacement != 0 && frameDisplacement == 0)
+                        ? 0f
+                        : childTouchListener.currentSignedVelocityPxPerSec();
+        if (scrollStateAtTheEnd != ScrollState.idle
+                || (!mPointerDown && !mPendingProgrammaticJumpVote)) {
+            mFrameRateController.onFrame(
+                    scrollStateAtTheEnd,
+                    frameDisplacement,
+                    arrVelocity,
+                    frameTimeNanos,
+                    thermalTier);
+        }
         commitScrollItems(scrollStateAtTheEnd);
         scheduleScrollAccessibilityEvent(frameDisplacement);
         if (scrollStateAtTheEnd == ScrollState.idle && mScrollAccessibilityEventPending) {
@@ -1714,21 +1995,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return frameDisplacement;
     }
 
-    private void reportFrameVelocity(final ScrollState state, final int displacement) {
-        if (Build.VERSION.SDK_INT < 35) return;
-        if (state != ScrollState.settling) {
-            if (mPreviousSettlingFrame != NO_ANIMATION_FRAME) setFrameContentVelocity(0f);
-            mPreviousSettlingFrame = NO_ANIMATION_FRAME;
-            return;
-        }
-        final long now = AnimationUtils.currentAnimationTimeMillis();
-        final long previous = mPreviousSettlingFrame;
-        mPreviousSettlingFrame = now;
-        if (previous == NO_ANIMATION_FRAME || now <= previous) return;
-        final float pixels = Math.abs((float) displacement);
-        setFrameContentVelocity(pixels * MILLIS_PER_SECOND / (now - previous));
-    }
-
     private void reportTheSelectionAtRest(final LayoutManager<Cell> layoutManager) {
         if (layoutManager == null) return;
 
@@ -1738,12 +2004,27 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private int layOutCells(
             final LayoutManager<Cell> layoutManager,
             final Animation animation,
+            final int requestedDisplacement,
             final int left,
             final int top,
             final int right,
             final int bottom,
             final boolean movementFrame) {
         if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
+
+        final float previousSubpixel = mSubpixelOffset;
+        final boolean supportsSubpixel =
+                !mPassive && layoutManager.supportsSubpixelCanvasTranslation();
+        final boolean preConsumed =
+                requestedDisplacement != 0 && animation.getDisplacement() != requestedDisplacement;
+        final float stagedSubpixel =
+                supportsSubpixel && !preConsumed && currentScrollState() != ScrollState.idle
+                        ? sanitizeSubpixel(
+                                mAdapterViewInitializer
+                                        .getChildTouchListener()
+                                        .getSubpixelResidual())
+                        : 0f;
+        mSubpixelOffset = stagedSubpixel;
 
         if (mSceneHost == null) {
             layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
@@ -1753,6 +2034,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             try {
                 layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
             } catch (final AdapterViewManager.StaleSceneBinding changed) {
+                mSubpixelOffset = previousSubpixel;
                 sceneDataChanged();
                 return ScrollListenerDispatcher.NO_DISPLACEMENT;
             } finally {
@@ -1761,8 +2043,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         if (mItemTransitions != null) mItemTransitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
+        final int physicalApplied = layoutManager.axisDelta(applied);
+        final boolean clampedOrConsumed =
+                requestedDisplacement != 0 && physicalApplied != requestedDisplacement;
+        final float finalSubpixel =
+                (!supportsSubpixel || clampedOrConsumed)
+                        ? 0f
+                        : sanitizeSubpixel(
+                                mAdapterViewInitializer
+                                        .getChildTouchListener()
+                                        .getSubpixelResidual());
+        mSubpixelOffset = finalSubpixel;
+        if (Float.compare(finalSubpixel, previousSubpixel) != 0) {
+            mSubpixelChanged = true;
+        }
         if (mSceneHost != null) mSceneHost.onForegroundCommitted();
-        return layoutManager.axisDelta(applied);
+        return physicalApplied;
     }
 
     final void setChildrenDrawingOrderEnabledForLayout(final boolean enabled) {
@@ -1799,18 +2095,73 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
         final boolean passive = mPassive;
+        final float subpixel = mSubpixelOffset;
+        final boolean vertical = layoutManager.isVerticalScroll();
+        final float dx = vertical ? 0f : subpixel;
+        final float dy = vertical ? subpixel : 0f;
+        final boolean stationaryPinnedHeading = layoutManager.isPinnedHeadingStationary();
         final int save = passive ? canvas.save() : 0;
         try {
-            if (passive) layoutManager.clipPassiveScene(canvas);
-            layoutManager.drawSectionDecorations(canvas, false);
+            if (passive) {
+                layoutManager.clipPassiveScene(canvas);
+            }
+            layoutManager.drawSectionDecorations(canvas, false, dx, dy, stationaryPinnedHeading);
             super.dispatchDraw(canvas);
-            cellDivider.draw(canvas, layoutManager);
-            layoutManager.drawSectionDecorations(canvas, true);
+            if (subpixel != 0f) {
+                if (cellDivider.hasDivider()) {
+                    final int divSave = canvas.save();
+                    try {
+                        canvas.translate(dx, dy);
+                        cellDivider.draw(canvas, layoutManager);
+                    } finally {
+                        canvas.restoreToCount(divSave);
+                    }
+                }
+            } else {
+                cellDivider.draw(canvas, layoutManager);
+            }
+            layoutManager.drawSectionDecorations(canvas, true, dx, dy, stationaryPinnedHeading);
             if (mItemGestures != null) mItemGestures.drawDropTarget(canvas);
         } finally {
             if (passive) canvas.restoreToCount(save);
         }
         if (!mPassive) mEdges.draw(canvas);
+        if (mPendingProgrammaticJumpVote
+                && currentScrollState() == ScrollState.idle
+                && !mPointerDown) {
+            mPendingProgrammaticJumpVote = false;
+            removeCallbacks(mClearProgrammaticJumpVoteRunnable);
+            if (isAttachedToWindow()) {
+                postOnAnimation(mClearProgrammaticJumpVoteRunnable);
+            } else {
+                mFrameRateController.onIdle();
+            }
+        }
+    }
+
+    @Override
+    protected boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
+        final float subpixel = mSubpixelOffset;
+        if (subpixel == 0f) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        if (layoutManager != null
+                && child == layoutManager.getPinnedHeading()
+                && layoutManager.isPinnedHeadingStationary()) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        final int save = canvas.save();
+        try {
+            if (layoutManager != null && layoutManager.isVerticalScroll()) {
+                canvas.translate(0f, subpixel);
+            } else {
+                canvas.translate(subpixel, 0f);
+            }
+            return super.drawChild(canvas, child, drawingTime);
+        } finally {
+            canvas.restoreToCount(save);
+        }
     }
 
     @Override
@@ -1927,11 +2278,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 measurePixels
                         ? ScrollCompletion.Outcome.REPLACED
                         : ScrollCompletion.Outcome.INTERRUPTED;
+        final long now = nowFrameTimeNanos();
+        mCurrentFrameTimeNanos = now;
+        final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(now);
+        applyEffectivePrefetchCount(thermalTier, false);
         final Animation animation = motion.discreteScroll(displacement, outcome);
+        mHasPendingVsyncFrame = false;
+        clearPendingProgrammaticJumpVote();
         final int frame =
                 layOutCells(
                         layout,
                         animation,
+                        animation.getDisplacement(),
                         getLeft(),
                         getTop(),
                         getRight(),
@@ -1945,6 +2303,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final boolean moved = frame != 0 || applied != 0;
         if (moved && hasEnabledScrollBar()) {
             mScrollBarAwakenedThisFrame = awakenScrollBars();
+        }
+        if (!mPointerDown) {
+            mFrameRateController.onIdle();
         }
         commitScrollItems(ScrollState.idle);
         scheduleScrollAccessibilityEvent(applied != 0 ? applied : frame);
@@ -2015,6 +2376,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private boolean dispatchCollectionTouch(final MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mPointerDown = true;
+            clearPendingProgrammaticJumpVote();
+            mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+        }
         mDispatchingTouch = true;
         mGestureObserved = false;
         mHandledOwnTouch = false;
@@ -2024,19 +2391,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         } finally {
             mDispatchingTouch = false;
         }
-        final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             mNestedDrag.start();
             mAdapterViewInitializer
                     .getChildTouchListener()
                     .setIsChildConsumingTouch(handled && !mHandledOwnTouch);
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
+            mPointerDown = false;
             mEdges.release();
             stopNestedScroll();
-            if (mScrollAccessibilityEventPending
-                    && ScrollState.from(mAdapterViewInitializer.getChildTouchListener().getState())
-                            == ScrollState.idle) {
-                flushScrollAccessibilityEvent();
+            if (currentScrollState() == ScrollState.idle) {
+                mFrameRateController.onIdle();
+                if (mSceneHost != null) mSceneHost.onForegroundCommitted();
+                if (mScrollAccessibilityEventPending) {
+                    flushScrollAccessibilityEvent();
+                }
             }
         }
         return true;
@@ -2052,8 +2421,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (!mDispatchingTouch && action == MotionEvent.ACTION_DOWN) {
+            mPointerDown = true;
+            clearPendingProgrammaticJumpVote();
+            mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+        }
         mHandledOwnTouch = true;
         observeGesture(event);
+        if (!mDispatchingTouch
+                && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            mPointerDown = false;
+            if (currentScrollState() == ScrollState.idle) {
+                mFrameRateController.onIdle();
+                if (mSceneHost != null) mSceneHost.onForegroundCommitted();
+            }
+        }
         return true;
     }
 
@@ -2110,11 +2493,53 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void invalidateAfterLayoutFrame(final boolean force, final boolean moved) {
         final boolean childrenChanged = consumeChildrenChanged();
+        final boolean subpixelChanged = consumeSubpixelChanged();
         final boolean decorationRedraw =
                 mAdapterViewInitializer.getLayoutManager().consumeSectionDecorationRedraw();
-        if (force || childrenChanged || decorationRedraw || (moved && needsParentRedrawOnMove())) {
+        if (force
+                || childrenChanged
+                || subpixelChanged
+                || decorationRedraw
+                || (moved && needsParentRedrawOnMove())) {
             invalidate();
         }
+    }
+
+    private static float sanitizeSubpixel(final float nextSubpixel) {
+        if (Float.isNaN(nextSubpixel) || Float.isInfinite(nextSubpixel)) {
+            return 0f;
+        }
+        final float clamped = Math.max(-0.5f, Math.min(0.5f, nextSubpixel));
+        return clamped == 0f ? 0f : clamped;
+    }
+
+    private void setSubpixelOffset(final float nextSubpixel) {
+        final float normalized = sanitizeSubpixel(nextSubpixel);
+        if (Float.compare(normalized, mSubpixelOffset) != 0) {
+            mSubpixelOffset = normalized;
+            mSubpixelChanged = true;
+        }
+    }
+
+    private void armProgrammaticJumpVote() {
+        clearPendingProgrammaticJumpVote();
+        if (isAttachedToWindow() && getVisibility() == View.VISIBLE && isShown()) {
+            mPendingProgrammaticJumpVote = true;
+            mFrameRateController.onProgrammaticJump(mThermalGovernor.update(nowFrameTimeNanos()));
+        } else if (!mPointerDown && currentScrollState() == ScrollState.idle) {
+            mFrameRateController.onIdle();
+        }
+    }
+
+    private void clearPendingProgrammaticJumpVote() {
+        mPendingProgrammaticJumpVote = false;
+        removeCallbacks(mClearProgrammaticJumpVoteRunnable);
+    }
+
+    private boolean consumeSubpixelChanged() {
+        final boolean changed = mSubpixelChanged;
+        mSubpixelChanged = false;
+        return changed;
     }
 
     private boolean shouldDispatchScrollAccessibilityEvent() {
@@ -2499,16 +2924,36 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    private static final class AnimationFrameRunnable implements Runnable {
+    private static final class AnimationVsyncListener implements VsyncFrameScheduler.FrameListener {
         private final AbstractAdapterView<?, ?> mView;
 
-        private AnimationFrameRunnable(final AbstractAdapterView<?, ?> view) {
+        private AnimationVsyncListener(final AbstractAdapterView<?, ?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void onVsyncFrame(
+                final long presentationTimeNanos,
+                final long frameTimeNanos,
+                final long deadlineNanos) {
+            mView.onVsyncAnimationFrame(presentationTimeNanos, frameTimeNanos, deadlineNanos);
+        }
+    }
+
+    private static final class ClearProgrammaticJumpVoteRunnable implements Runnable {
+        private final AbstractAdapterView<?, ?> mView;
+
+        private ClearProgrammaticJumpVoteRunnable(final AbstractAdapterView<?, ?> view) {
             mView = view;
         }
 
         @Override
         public void run() {
-            mView.onAnimationFrame();
+            if (mView.currentScrollState() == ScrollState.idle
+                    && !mView.mPointerDown
+                    && !mView.mPendingProgrammaticJumpVote) {
+                mView.mFrameRateController.onIdle();
+            }
         }
     }
 

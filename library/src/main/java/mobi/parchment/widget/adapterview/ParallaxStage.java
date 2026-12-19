@@ -14,6 +14,8 @@ import java.util.Objects;
 
 /** Shared projection, measurement and input isolation for paired collection hosts. */
 abstract class ParallaxStage extends FrameLayout {
+    private static final double NANOS_PER_SECOND = 1_000_000_000.0;
+
     private ParallaxProjection mProjection = new ParallaxProjection();
     private final PlaneEvents mEvents = new PlaneEvents(this);
     private final ParallaxMotionPreference mMotion;
@@ -27,6 +29,10 @@ abstract class ParallaxStage extends FrameLayout {
     private boolean mProjecting;
     private boolean mMotionEnabled = true;
     private boolean mRetryPosted;
+    private boolean mHasLastBackgroundPose;
+    private int mLastBackgroundScene;
+    private double mLastBackgroundPose;
+    private long mLastBackgroundTimeNanos;
 
     ParallaxStage(final Context context) {
         this(context, null);
@@ -273,6 +279,7 @@ abstract class ParallaxStage extends FrameLayout {
                     || mForeground.getVisibility() != VISIBLE
                     || mBackground.getVisibility() != VISIBLE) {
                 mProjection.clear();
+                clearBackgroundMotion(mBackground, mBackground.currentThermalTier());
                 mBackground.clearScene();
             } else {
                 placeBackground(mForeground, mBackground, configuration);
@@ -284,8 +291,17 @@ abstract class ParallaxStage extends FrameLayout {
 
     private void resetProjection() {
         mConfigurationGeneration++;
+        mHasLastBackgroundPose = false;
         if (mProjecting) mProjection = new ParallaxProjection();
         else mProjection.clear();
+    }
+
+    private void clearBackgroundMotion(
+            final AbstractAdapterView<?, ?> background, final ThermalGovernor.Tier tier) {
+        mHasLastBackgroundPose = false;
+        if (background != null) {
+            background.reportPassiveVelocity(0f, tier);
+        }
     }
 
     private void placeBackground(
@@ -293,8 +309,17 @@ abstract class ParallaxStage extends FrameLayout {
             final AbstractAdapterView<?, ?> background,
             final long configuration) {
         final Source front = scenes(foreground);
+        final AbstractAdapterView<?, ?> nativeForeground =
+                foreground instanceof AbstractAdapterView
+                        ? (AbstractAdapterView<?, ?>) foreground
+                        : null;
+        final ThermalGovernor.Tier thermalTier =
+                nativeForeground != null
+                        ? nativeForeground.currentThermalTier()
+                        : background.updateThermalTier();
         if (front == null) {
             mProjection.clear();
+            clearBackgroundMotion(background, thermalTier);
             background.clearScene();
             return;
         }
@@ -303,24 +328,62 @@ abstract class ParallaxStage extends FrameLayout {
         final ParallaxProjection.Plane back = background.sceneLayout().sceneGeometry();
         final long frontGeneration = front.generation();
         final long backGeneration = back.generation();
-        final boolean reducedMotion = !mMotionEnabled || !mMotion.isEnabled();
+        final boolean reducedMotion =
+                !mMotionEnabled
+                        || !mMotion.isEnabled()
+                        || ThermalGovernor.forceReducedParallaxMotion(thermalTier);
+        final boolean foregroundIdle =
+                nativeForeground == null
+                        || nativeForeground.currentScrollState() == ScrollState.idle;
+        final double foregroundSubpixel =
+                (reducedMotion || foregroundIdle)
+                        ? 0.0
+                        : nativeForeground.sceneLayout().axisDelta(1)
+                                * (double) nativeForeground.subpixelOffset();
         final ParallaxProjection projection = mProjection;
         try {
             final boolean resolved =
                     projection.resolve(
-                            front, anchor, start, front.alignment(), back, mOptions, reducedMotion);
+                            front,
+                            anchor,
+                            start,
+                            foregroundSubpixel,
+                            front.alignment(),
+                            back,
+                            mOptions,
+                            reducedMotion);
             if (isCurrent(
                     configuration, front, frontGeneration, anchor, start, back, backGeneration)) {
                 if (!resolved) {
+                    clearBackgroundMotion(background, thermalTier);
                     background.clearScene();
                     return;
                 }
+                final float backgroundSubpixel =
+                        (reducedMotion || foregroundIdle)
+                                ? 0f
+                                : (float)
+                                        (background.sceneLayout().axisDelta(1)
+                                                * projection.mSubpixel);
                 background.placeScene(
                         projection.mScene,
                         projection.mStart,
                         projection.mIsolated,
                         projection.mWrap,
-                        projection.mReadingLine);
+                        projection.mReadingLine,
+                        backgroundSubpixel);
+                if (reducedMotion || foregroundIdle) {
+                    clearBackgroundMotion(background, thermalTier);
+                } else {
+                    reportBackgroundMotion(
+                            background,
+                            back,
+                            projection.mScene,
+                            projection.mWrap,
+                            (double) projection.mStart + projection.mSubpixel,
+                            nativeForeground.currentFrameTimeNanos(),
+                            thermalTier);
+                }
             }
         } catch (final IllegalStateException
                 | IllegalArgumentException
@@ -331,8 +394,100 @@ abstract class ParallaxStage extends FrameLayout {
         }
         if (isCurrent(configuration, front, frontGeneration, anchor, start, back, backGeneration))
             return;
-        if (mBackground != null) mBackground.clearScene();
+        if (mBackground != null) {
+            clearBackgroundMotion(mBackground, thermalTier);
+            mBackground.clearScene();
+        }
         dataChanged();
+    }
+
+    private void reportBackgroundMotion(
+            final AbstractAdapterView<?, ?> background,
+            final ParallaxProjection.Plane back,
+            final int scene,
+            final boolean wrap,
+            final double pose,
+            final long nowNanos,
+            final ThermalGovernor.Tier thermalTier) {
+        if (mHasLastBackgroundPose && nowNanos > mLastBackgroundTimeNanos) {
+            final double deltaPx =
+                    backgroundTravelPx(
+                            back, mLastBackgroundScene, mLastBackgroundPose, scene, pose, wrap);
+            final float velocityPxPerSec =
+                    (float)
+                            ((deltaPx * NANOS_PER_SECOND)
+                                    / (double) (nowNanos - mLastBackgroundTimeNanos));
+            background.reportPassiveVelocity(velocityPxPerSec, thermalTier);
+        }
+        mHasLastBackgroundPose = true;
+        mLastBackgroundScene = scene;
+        mLastBackgroundPose = pose;
+        mLastBackgroundTimeNanos = nowNanos;
+    }
+
+    private static double backgroundTravelPx(
+            final ParallaxProjection.Plane back,
+            final int previousScene,
+            final double previousPose,
+            final int currentScene,
+            final double currentPose,
+            final boolean wrap) {
+        final double rawDelta = previousPose - currentPose;
+        if (currentScene == previousScene) {
+            if (wrap) {
+                final int count = back.count();
+                final long cycle =
+                        count > 0 ? back.distance(0, count, false) : ParallaxProjection.UNKNOWN;
+                if (cycle > 0L) {
+                    return Math.abs(wrapSignedShift(rawDelta, (double) cycle));
+                }
+            }
+            return Math.abs(rawDelta);
+        }
+        final int lo = Math.min(previousScene, currentScene);
+        final int hi = Math.max(previousScene, currentScene);
+        final long travel = back.distance(lo, hi, false);
+        if (travel != ParallaxProjection.UNKNOWN) {
+            final double signedShift =
+                    currentScene > previousScene
+                            ? (previousPose + travel) - currentPose
+                            : (previousPose - travel) - currentPose;
+            if (wrap) {
+                final int count = back.count();
+                final long cycle =
+                        count > 0 ? back.distance(0, count, false) : ParallaxProjection.UNKNOWN;
+                if (cycle > 0L) {
+                    return Math.abs(wrapSignedShift(signedShift, (double) cycle));
+                }
+            }
+            return Math.abs(signedShift);
+        }
+        if (wrap) {
+            final int count = back.count();
+            final long tailFromPrevious = back.distance(previousScene, count, false);
+            final long headToCurrent = back.distance(0, currentScene, false);
+            if (tailFromPrevious != ParallaxProjection.UNKNOWN
+                    && headToCurrent != ParallaxProjection.UNKNOWN) {
+                return Math.abs((previousPose + tailFromPrevious + headToCurrent) - currentPose);
+            }
+            final long tailFromCurrent = back.distance(currentScene, count, false);
+            final long headToPrevious = back.distance(0, previousScene, false);
+            if (tailFromCurrent != ParallaxProjection.UNKNOWN
+                    && headToPrevious != ParallaxProjection.UNKNOWN) {
+                return Math.abs((previousPose - tailFromCurrent - headToPrevious) - currentPose);
+            }
+        }
+        return Math.abs(rawDelta);
+    }
+
+    private static double wrapSignedShift(final double shift, final double cycle) {
+        double wrapped = shift % cycle;
+        if (wrapped > 0.5 * cycle) {
+            wrapped -= cycle;
+        } else if (wrapped < -0.5 * cycle) {
+            wrapped += cycle;
+        }
+        return wrapped;
     }
 
     private boolean isCurrent(
@@ -371,6 +526,7 @@ abstract class ParallaxStage extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         mMotion.stop();
+        clearBackgroundMotion(mBackground, ThermalGovernor.Tier.NOMINAL);
         removeCallbacks(mEvents);
         mRetryPosted = false;
         super.onDetachedFromWindow();
