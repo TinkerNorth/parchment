@@ -239,6 +239,9 @@ final class FlingLayerCache {
             return false;
         }
         slot.mStructuralCheckDirty = true;
+        if (slot.mRecording) {
+            slot.mInvalidatedDuringRecord = true;
+        }
         if (mActive
                 && (slot.mLive || slot.mRecording)
                 && slot.mInvalidationsThisFling < MAX_INVALIDATIONS_PER_FLING) {
@@ -355,13 +358,14 @@ final class FlingLayerCache {
                     return false;
                 }
             }
-            final int invalidationsBefore = slot.mInvalidationsThisFling;
             final LayerHandle recordingHandle = slot.mHandle;
             slot.mRecording = true;
+            slot.mInvalidatedDuringRecord = false;
             try {
                 recordingHandle.record(child, width, height, true);
             } catch (final RuntimeException | Error error) {
                 slot.mRecording = false;
+                slot.mInvalidatedDuringRecord = false;
                 discardSlot(slot);
                 if (slot.mHandle != recordingHandle) {
                     recordingHandle.discardDisplayList();
@@ -370,11 +374,8 @@ final class FlingLayerCache {
             } finally {
                 slot.mRecording = false;
             }
-            if (!mActive
-                    || mSlots.get(child) != slot
-                    || slot.mHandle != recordingHandle
-                    || slot.mInvalidationsThisFling != invalidationsBefore
-                    || !recordingHandle.hasDisplayList()) {
+            if (!canCommitRecordedSlot(child, slot, recordingHandle)) {
+                slot.mInvalidatedDuringRecord = false;
                 discardSlot(slot);
                 if (slot.mHandle != recordingHandle) {
                     recordingHandle.discardDisplayList();
@@ -586,12 +587,22 @@ final class FlingLayerCache {
         mHost.postDeferredDiscard(mFlushDeferredDiscardsRunnable);
     }
 
+    private boolean canCommitRecordedSlot(
+            final View child, final Slot slot, final LayerHandle recordingHandle) {
+        return mActive
+                && mSlots.get(child) == slot
+                && slot.mHandle == recordingHandle
+                && !slot.mInvalidatedDuringRecord
+                && recordingHandle.hasDisplayList();
+    }
+
     private static final class Slot {
         boolean mStructurallyEligible;
         boolean mStructuralCheckDirty;
         LayerHandle mHandle;
         boolean mLive;
         boolean mRecording;
+        boolean mInvalidatedDuringRecord;
         int mWidth;
         int mHeight;
         int mInvalidationsThisFling;
