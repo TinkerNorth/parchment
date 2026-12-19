@@ -14,7 +14,7 @@ import mobi.parchment.widget.adapterview.IncrementalAdapter;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 
 final class ReleaseSuiteCompat {
-    static final String ARTIFACT_TRACK = "baseline-2.4.0";
+    static final String ARTIFACT_TRACK = BuildConfig.ARTIFACT_TRACK;
 
     private ReleaseSuiteCompat() {}
 

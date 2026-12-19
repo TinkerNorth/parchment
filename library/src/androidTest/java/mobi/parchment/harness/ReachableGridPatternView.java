@@ -55,6 +55,23 @@ public final class ReachableGridPatternView extends GridPatternView<BaseAdapter>
         super.onAnimationFrame();
     }
 
+    @Override
+    protected void onLayout(
+            final boolean changed,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom) {
+        mIsWaitingForAFrame = false;
+        super.onLayout(changed, left, top, right, bottom);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        mIsWaitingForAFrame = false;
+        super.onDetachedFromWindow();
+    }
+
     public static GridPatternLayoutManager layoutManagerOf(
             final GridPatternView<BaseAdapter> view) {
         final ReachableGridPatternView reachableView = (ReachableGridPatternView) view;

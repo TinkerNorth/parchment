@@ -4,17 +4,39 @@ plugins {
 
 val baseline = providers.gradleProperty("benchmarkBaseline").isPresent
 val archive = providers.gradleProperty("benchmarkAar")
+val track =
+    providers
+        .gradleProperty("benchmarkTrack")
+        .orElse(if (baseline) "baseline-2.4.0" else "candidate")
+        .get()
+require(track in setOf("candidate", "baseline-2.4.0", "baseline-3.0.0")) {
+    "Unsupported benchmarkTrack: $track"
+}
+require(!(baseline && track != "baseline-2.4.0")) {
+    "Cannot combine -PbenchmarkBaseline with -PbenchmarkTrack=$track"
+}
+require(track == "candidate" || archive.isPresent) {
+    "Baseline track '$track' requires -PbenchmarkAar=/absolute/path/to/parchment.aar"
+}
+require(!archive.isPresent || file(archive.get()).isFile) {
+    "Missing benchmark archive: ${archive.get()}"
+}
+val useLegacyBaselineSources = baseline || track == "baseline-2.4.0"
 
 android {
     namespace = "mobi.parchment.benchmark"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId = "mobi.parchment.benchmark"
         minSdk = 31
         targetSdk = libs.versions.targetSdk.get().toInt()
+        buildConfigField("String", "ARTIFACT_TRACK", "\"$track\"")
     }
     sourceSets.getByName("main").java.directories.add(
-        if (baseline) "src/baseline/java" else "src/candidate/java"
+        if (useLegacyBaselineSources) "src/baseline/java" else "src/candidate/java"
     )
     buildTypes.getByName("release") {
         signingConfig = signingConfigs.getByName("debug")

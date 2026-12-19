@@ -1,8 +1,48 @@
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
+from email.message import Message
+from email.utils import format_datetime
+import gc
+import http.client
+import io
+from pathlib import Path
 import tempfile
 import unittest
-from pathlib import Path
+from urllib.error import HTTPError, URLError
+import warnings
 
-from pending_publications import pending_tasks
+from pending_publications import USER_AGENT, fetch_file, pending_tasks
+
+
+class _FakeResponse:
+    def __init__(self, body=b"", *, status=200, headers=None, read_error=None):
+        self._body = body
+        self.status = status
+        self.headers = headers
+        self._read_error = read_error
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+    def read(self):
+        if self._read_error is not None:
+            raise self._read_error
+        return self._body
+
+    def close(self):
+        self.closed = True
+
+
+def _http_error(url, code, *, headers=None, body=b"error"):
+    msg = Message()
+    for key, value in (headers or {}).items():
+        msg[key] = value
+    return HTTPError(url, code, f"HTTP {code}", msg, io.BytesIO(body))
 
 
 class PublicationRetryTest(unittest.TestCase):
@@ -71,7 +111,282 @@ class PublicationRetryTest(unittest.TestCase):
                     self.publish(artifact)
 
     def test_temporary_central_error_is_not_a_missing_artifact(self):
-        def unavailable(url, destination):
-            return 503
-        with self.assertRaisesRegex(ValueError, "503"):
-            pending_tasks(self.bundle, "3.0.0", unavailable)
+        for status in (429, 503):
+            with self.subTest(status=status):
+                def unavailable(url, destination, code=status):
+                    return code
+                with self.assertRaisesRegex(ValueError, str(status)):
+                    pending_tasks(self.bundle, "3.0.0", unavailable)
+
+    def test_pending_tasks_with_exhausted_fetch_file_raises_value_error(self):
+        url_seen = []
+        sleeps = []
+
+        def always_429(request, timeout=None):
+            url_seen.append(request.full_url)
+            raise _http_error(request.full_url, 429)
+
+        def fetch(url, destination):
+            return fetch_file(url, destination, opener=always_429, sleep=sleeps.append)
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            with self.assertRaisesRegex(ValueError, "HTTP 429"):
+                pending_tasks(self.bundle, "3.0.0", fetch)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("HTTP 429", stderr.getvalue())
+        self.assertEqual(len(url_seen), 6)
+        self.assertEqual(sleeps, [5.0, 10.0, 20.0, 40.0, 60.0])
+
+
+class FetchFileHardeningTest(unittest.TestCase):
+    URL = "https://repo.maven.apache.org/maven2/mobi/parchment/parchment/3.0.0/parchment-3.0.0.aar"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.destination = Path(self.temporary.name) / "download"
+
+    def test_sends_user_agent_writes_200_body_and_closes_response_without_sleeping(self):
+        seen_requests = []
+        seen_timeouts = []
+        sleeps = []
+        response = _FakeResponse(b"aar-payload")
+
+        def opener(request, timeout=None):
+            seen_requests.append(request)
+            seen_timeouts.append(timeout)
+            return response
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append, timeout=45)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.destination.read_bytes(), b"aar-payload")
+        self.assertTrue(response.closed)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(seen_timeouts, [45])
+        self.assertEqual(seen_requests[0].get_header("User-agent"), USER_AGENT)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_fail_fast_on_404_and_non_429_4xx_with_zero_sleeps_and_clean_close(self):
+        for code in (400, 401, 403, 404, 410):
+            with self.subTest(code=code):
+                sleeps = []
+                err = _http_error(self.URL, code, headers={"Retry-After": "10"})
+
+                def opener(request, timeout=None, error=err):
+                    raise error
+
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+                with warnings.catch_warnings(record=True) as recorded:
+                    warnings.simplefilter("always", ResourceWarning)
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+                    gc.collect()
+                self.assertEqual(status, code)
+                self.assertEqual(sleeps, [])
+                self.assertTrue(err.fp.closed)
+                self.assertFalse(self.destination.exists())
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertEqual(stderr.getvalue(), "")
+                self.assertEqual(recorded, [])
+
+    def test_429_numeric_retry_after_zero_clamped_and_valid(self):
+        sleeps = []
+        errors = [
+            _http_error(self.URL, 429, headers={"Retry-After": "0"}),
+            _http_error(self.URL, 429, headers={"Retry-After": "17"}),
+            _http_error(self.URL, 429, headers={"Retry-After": "999"}),
+        ]
+        outcomes = [*errors, _FakeResponse(b"ok")]
+        calls = iter(outcomes)
+
+        def opener(request, timeout=None):
+            item = next(calls)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.destination.read_bytes(), b"ok")
+        self.assertEqual(sleeps, [0.0, 17.0, 120.0])
+        self.assertTrue(all(error.fp.closed for error in errors))
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("HTTP 429", stderr.getvalue())
+
+    def test_429_http_date_retry_after_future_clamped_and_past_fallback(self):
+        fixed_now = datetime(2026, 12, 19, 5, 0, 0, tzinfo=timezone.utc)
+        future_30s = format_datetime(fixed_now + timedelta(seconds=30), usegmt=True)
+        future_500s = format_datetime(fixed_now + timedelta(seconds=500), usegmt=True)
+        past_10s = format_datetime(fixed_now - timedelta(seconds=10), usegmt=True)
+
+        sleeps = []
+        outcomes = iter([
+            _http_error(self.URL, 429, headers={"Retry-After": future_30s}),
+            _http_error(self.URL, 429, headers={"Retry-After": future_500s}),
+            _http_error(self.URL, 429, headers={"Retry-After": past_10s}),
+            _FakeResponse(b"recovered"),
+        ])
+
+        def opener(request, timeout=None):
+            item = next(outcomes)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            status = fetch_file(
+                self.URL,
+                self.destination,
+                opener=opener,
+                sleep=sleeps.append,
+                now=lambda: fixed_now,
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.destination.read_bytes(), b"recovered")
+        # Attempt 3 past HTTP-date falls back to base_delay * 2^(3-1) = 20.0
+        self.assertEqual(sleeps, [30.0, 120.0, 20.0])
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("attempt 4/6", stderr.getvalue())
+
+    def test_429_invalid_retry_after_values_fall_back_to_exponential_backoff(self):
+        invalid_headers = ("-5", "NaN", "inf", "-inf", "1_000", "", "   ", "not-a-date")
+        for header in invalid_headers:
+            with self.subTest(header=header):
+                sleeps = []
+                outcomes = iter([
+                    _http_error(self.URL, 429, headers={"Retry-After": header}),
+                    _FakeResponse(b"ok"),
+                ])
+
+                def opener(request, timeout=None):
+                    item = next(outcomes)
+                    if isinstance(item, Exception):
+                        raise item
+                    return item
+
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+                self.assertEqual(status, 200)
+                self.assertEqual(sleeps, [5.0])
+
+    def test_bounded_exponential_backoff_schedule_and_exhausted_429_and_503(self):
+        for code in (429, 503):
+            with self.subTest(code=code):
+                sleeps = []
+                created_errors = []
+
+                def opener(request, timeout=None, status_code=code):
+                    error = _http_error(request.full_url, status_code)
+                    created_errors.append(error)
+                    raise error
+
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+                with warnings.catch_warnings(record=True) as recorded:
+                    warnings.simplefilter("always", ResourceWarning)
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+                    gc.collect()
+                self.assertEqual(status, code)
+                self.assertEqual(len(created_errors), 6)
+                self.assertEqual(sleeps, [5.0, 10.0, 20.0, 40.0, 60.0])
+                self.assertEqual(sum(sleeps), 135.0)
+                self.assertTrue(all(error.fp.closed for error in created_errors))
+                self.assertFalse(self.destination.exists())
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertIn(f"HTTP {code}", stderr.getvalue())
+                self.assertEqual(recorded, [])
+
+    def test_5xx_retries_and_honors_retry_after_on_recovery(self):
+        sleeps = []
+        outcomes = iter([
+            _http_error(self.URL, 500),
+            _http_error(self.URL, 502),
+            _http_error(self.URL, 503, headers={"Retry-After": "12"}),
+            _http_error(self.URL, 504),
+            _FakeResponse(b"after-5xx"),
+        ])
+
+        def opener(request, timeout=None):
+            item = next(outcomes)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.destination.read_bytes(), b"after-5xx")
+        self.assertEqual(sleeps, [5.0, 10.0, 12.0, 40.0])
+        self.assertEqual(stdout.getvalue(), "")
+
+    def test_transport_and_mid_stream_errors_recover_without_leaving_partial_file(self):
+        sleeps = []
+        incomplete_response = _FakeResponse(
+            read_error=http.client.IncompleteRead(b"partial-bytes", expected=64)
+        )
+        reset_response = _FakeResponse(read_error=ConnectionResetError("peer reset"))
+        final_response = _FakeResponse(b"complete-bytes")
+        outcomes = iter([
+            URLError("temporary DNS failure"),
+            TimeoutError("read timed out"),
+            incomplete_response,
+            reset_response,
+            final_response,
+        ])
+        saw_destination_during_retry = []
+
+        def opener(request, timeout=None):
+            saw_destination_during_retry.append(self.destination.exists())
+            item = next(outcomes)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            status = fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+        self.assertEqual(status, 200)
+        self.assertEqual(saw_destination_during_retry, [False, False, False, False, False])
+        self.assertEqual(self.destination.read_bytes(), b"complete-bytes")
+        self.assertTrue(incomplete_response.closed)
+        self.assertTrue(reset_response.closed)
+        self.assertTrue(final_response.closed)
+        self.assertEqual(sleeps, [5.0, 10.0, 20.0, 40.0])
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("retrying", stderr.getvalue())
+
+    def test_exhausted_transport_errors_raise_value_error_without_partial_file(self):
+        sleeps = []
+
+        def opener(request, timeout=None):
+            return _FakeResponse(read_error=http.client.IncompleteRead(b"half", expected=100))
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            with self.assertRaisesRegex(ValueError, "Failed to fetch"):
+                fetch_file(self.URL, self.destination, opener=opener, sleep=sleeps.append)
+        self.assertEqual(sleeps, [5.0, 10.0, 20.0, 40.0, 60.0])
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("retrying", stderr.getvalue())
+
+    def test_rejects_non_positive_max_attempts(self):
+        with self.assertRaisesRegex(ValueError, "max_attempts"):
+            fetch_file(self.URL, self.destination, max_attempts=0)

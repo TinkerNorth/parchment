@@ -211,8 +211,30 @@ test("shared support page ranks cleanly in a neutral shared group on both tracks
         assert.equal(supportGroups[0].items[0].path, "donate/", `support top path (${version})`);
         assert.equal(
             supportGroups[1].version,
+            "next",
+            `Next StagedAdapter.supportsAsyncPreparation label match follows shared (${version})`,
+        );
+        assert.equal(
+            supportGroups[1].items[0].path,
+            "next/api/StagedAdapter/#member-supportsAsyncPreparation",
+            `support Next label match (${version})`,
+        );
+
+        const supportParchmentGroups = results("support parchment", version);
+        assert.equal(
+            supportParchmentGroups[0].version,
+            "shared",
+            `support parchment top group (${version})`,
+        );
+        assert.equal(
+            supportParchmentGroups[0].items[0].path,
+            "donate/",
+            `support parchment top path (${version})`,
+        );
+        assert.equal(
+            supportParchmentGroups[1].version,
             version,
-            `support prefers active track after shared (${version})`,
+            `equal-rank tie after shared prefers active track (${version})`,
         );
 
         const parchmentGroups = results("parchment", version);

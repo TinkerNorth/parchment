@@ -17,7 +17,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 
 final class ReleaseSuiteCompat {
-    static final String ARTIFACT_TRACK = "candidate";
+    static final String ARTIFACT_TRACK = BuildConfig.ARTIFACT_TRACK;
 
     private ReleaseSuiteCompat() {}
 

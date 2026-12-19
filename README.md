@@ -32,8 +32,10 @@ work than the pinned preview; use the revision shown on a sample page to
 reproduce that example.
 
 The [scrolling benchmark](benchmark/README.md) runs Parchment and RecyclerView
-through the same list and patterned-carousel workloads. Its [emulator results](benchmark/results/README.md)
-include frame timings and counts of row creation, binding, measurement and layout.
+through the same list and patterned-carousel workloads. Its
+[release benchmark results](benchmark/results/release-suite/README.md) and
+[emulator results](benchmark/results/README.md) include frame timings and counts
+of row creation, binding, measurement and layout.
 
 ## Installation
 

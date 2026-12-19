@@ -112,6 +112,15 @@ CATALOG = {
             "getPositionForView": "Resolve an attached row or one of its descendants to an adapter position.",
             "observeTileExposure": OBSERVE,
             "observeUpcomingMedia": FORECAST,
+            "setWorkingRangeSpec":
+                "Replace the concentric working-range horizons, display-list warmup opt-in and background preparation concurrency cap. "
+                "Passing null throws NullPointerException.",
+            "getWorkingRangeSpec":
+                "Read the active immutable concentric working-range specification. Defaults to WorkingRangeSpec.DEFAULT.",
+            "observeWorkingRange":
+                "Observe concentric working-range snapshots and tier enter/exit transitions on the main thread. "
+                "Delivers the current snapshot immediately when already laid out. Passing null throws NullPointerException. "
+                "Close the subscription when finished.",
             "getScrollItemState": "Read the current, target and most recently settled positions together.",
             "scrollToPosition": "Reveal an item on the next layout without changing selection. A fully visible item stays in place.",
             "scrollByPixels": "Move immediately and return the signed distance consumed. Positive values reveal content farther down or right.",
@@ -145,6 +154,9 @@ CATALOG = {
             "setNestedFlingConnection": "Install a parent connection for fling frames after touch release. Pass null to remove it.",
             "setNestedScrollingEnabled": "Let cooperating parents share scroll distance with this collection.",
             "setAdapter": "Bind an Android adapter to supply collection items and recyclable views.",
+            "swapAdapter":
+                "Replace the adapter while optionally retaining detached scrap views when both adapters share the same view type count "
+                "and compatible hierarchies. Passing false, null or a mismatched view type count clears scrap like setAdapter.",
             "setOnItemGestureListener": "Enable row drags and swipes. The listener owns changes to the data and their notifications.",
             "setItemAnimationsEnabled": "Animate visible rows after granular adapter changes. Animations are off by default.",
             "setOnScrollListener": "Replace the primary listener for motion and displacement.",
@@ -331,7 +343,11 @@ CATALOG = {
         SECTIONS, "Remember and restore the reading position, selection and focus of each nested shelf.",
         {
             "ShelfStateStore": "Keep one store for the screen and share it across the screen’s shelves.",
-            "bind": "Supply a stable shelf key, its collection and inner adapter when binding the outer row.",
+            "bind(long, AbstractAdapterView<A, ?>, A)":
+                "Supply a stable shelf key, its collection and inner adapter when binding the outer row.",
+            "bind(long, AbstractAdapterView<A, ?>, A, boolean)":
+                "Supply a stable shelf key, collection, inner adapter and whether to preserve compatible detached scrap views "
+                "across distinct adapters with matching view type counts.",
             "saveState": "Include the returned Bundle in the screen’s saved instance state.",
             "restoreState": "Restore saved history for the screen, including any shelves already bound.",
             "forget": "Discard the saved state for a shelf key.",
@@ -474,6 +490,68 @@ CATALOG = {
             "prepareItemContent": "Use only the captured input on the worker. Respect cancellation and return null when no result is available.",
             "bindPreparedItem": "Bind the current result on the main thread using the usual recyclable view.",
         }, stable=True,
+    ),
+    "TypedViewFactory": Entry(
+        ADAPTERS,
+        "Create unbound item views for a view type independently of binding, on the main thread or a background warmer.",
+        {
+            "createView":
+                "Construct a new unbound child view for the view type. "
+                "When invoked by AsyncPoolWarmer, runs off the main thread and parent may be null.",
+        },
+        stable=False,
+    ),
+    "StagedAdapter": Entry(
+        ADAPTERS,
+        "Split row creation, optional worker preparation and main-thread binding so prefetch can pause between frame slices.",
+        {
+            "bindView(int, View, ViewGroup)":
+                "Bind the item at position into a newly created or recycled view on the main thread.",
+            "bindView(int, View, ViewGroup, Object)":
+                "Bind the item on the main thread using the optional payload from prepareItem, or null. "
+                "Defaults to the three-argument bindView.",
+            "prepareItem":
+                "Compute an immutable payload for position on a background worker when supportsAsyncPreparation returns true. "
+                "Defaults to null.",
+            "supportsAsyncPreparation":
+                "Return true to invoke prepareItem off the main thread before binding predicted items. Defaults to false.",
+        },
+        stable=False,
+    ),
+    "AsyncPoolWarmer": Entry(
+        ADAPTERS,
+        "Pre-inflate unbound item views on a background thread and deliver them to a host scrap pool or SharedRowPool.",
+        {
+            "AsyncPoolWarmer(Context)":
+                "Target the host context using Parchment’s lazy background prefetch executor. "
+                "Passing null throws NullPointerException.",
+            "AsyncPoolWarmer(Context, Executor)":
+                "Target the host context using a caller-supplied background executor. "
+                "Passing null for either argument throws NullPointerException.",
+            "AsyncPoolWarmer(Context, int, Executor)":
+                "Apply an optional theme overlay resource (or 0 for none) during background inflation while keying pool donations "
+                "by the original context. Passing a null context throws NullPointerException; pass null for executor to use the default executor.",
+            "warm(SharedRowPool, TypedViewFactory, int, int)":
+                "Call on the main thread to asynchronously pre-inflate up to count unbound views for viewType off the main thread "
+                "and offer them to a SharedRowPool on the main thread. Rejects null arguments with NullPointerException and negative "
+                "viewType or count with IllegalArgumentException.",
+            "warm(AbstractAdapterView<?, ?>, TypedViewFactory, int, int)":
+                "Call on the main thread to asynchronously pre-inflate up to count unbound views for viewType off the main thread "
+                "and deliver them to the host’s typed scrap pool on the main thread if its adapter swap generation still matches. "
+                "Rejects null arguments with NullPointerException and negative viewType or count with IllegalArgumentException.",
+            "warm(AbstractAdapterView<?, ?>, int, int)":
+                "Call on the main thread to asynchronously pre-inflate up to count unbound views for viewType off the main thread "
+                "using the host’s installed TypedViewFactory adapter and deliver them to its scrap pool on the main thread. "
+                "Rejects a null host with NullPointerException, negative viewType or count with IllegalArgumentException, and a "
+                "missing or non-TypedViewFactory adapter with IllegalStateException.",
+            "cancel":
+                "Cancel all queued and in-flight warming requests on the main thread and release undelivered views. "
+                "The warmer remains reusable.",
+            "close":
+                "Shut down the warmer on the main thread, cancel active requests and release undelivered views. "
+                "Subsequent warm calls are ignored.",
+        },
+        stable=False,
     ),
     "RowLifecycle": Entry(
         ADAPTERS, "Release row resources when the view is unbound or leaves the recycler.",
@@ -663,6 +741,121 @@ CATALOG = {
         MEDIA, "Manage upcoming media work for a collection.",
         {"close": "Stop forecasting and cancel outstanding requests when the owner finishes."},
         stable=True,
+    ),
+    "WorkingRangeTier": Entry(
+        MEDIA,
+        "Identify the concentric speculative preparation tiers surrounding the visible viewport.",
+        {
+            "PRELOAD":
+                "Outer leading tier for background data fetching and worker-only preparation ahead of display warmup.",
+            "DISPLAY":
+                "Inner leading tier for imminent items needing display-ready preparation before entering the viewport.",
+            "TRAILING":
+                "Trailing hysteresis tier behind the viewport that briefly retains recent resources to absorb scroll reversals.",
+        },
+        stable=False,
+    ),
+    "WorkingRangeSpec": Entry(
+        MEDIA,
+        "Configure concentric working-range horizons in viewport screens, display-list warmup and preparation concurrency.",
+        {
+            "DEFAULT":
+                "Default configuration: 2.5 preload screens, 1.0 display screen, 0.4 trailing screens, "
+                "display-list warmup off and up to 6 concurrent preparations.",
+            "DEFAULT_PRELOAD_LEADING_SCREENS": "Default outer leading preload horizon (2.5 viewport screens).",
+            "DEFAULT_DISPLAY_LEADING_SCREENS": "Default inner leading display-preparation horizon (1.0 viewport screen).",
+            "DEFAULT_TRAILING_SCREENS": "Default trailing retention horizon behind the viewport (0.4 viewport screens).",
+            "DEFAULT_DISPLAY_LIST_WARMUP_ENABLED": "Default opt-in state for speculative display-list warmup (false).",
+            "DEFAULT_MAX_CONCURRENT_PREPARATIONS": "Default cap on concurrent speculative item preparations (6).",
+            "MAX_PRELOAD_LEADING_SCREENS": "Upper bound for the leading preload horizon (8.0 viewport screens).",
+            "MAX_DISPLAY_LEADING_SCREENS": "Upper bound for the leading display horizon (4.0 viewport screens).",
+            "MAX_TRAILING_SCREENS": "Upper bound for the trailing retention horizon (2.0 viewport screens).",
+            "MIN_CONCURRENT_PREPARATIONS": "Lower bound for concurrent speculative item preparations (2).",
+            "MAX_CONCURRENT_PREPARATIONS": "Upper bound for concurrent speculative item preparations (16).",
+            "getPreloadLeadingScreens": "Read the outer leading preload horizon in viewport screens, within [0, 8].",
+            "getDisplayLeadingScreens": "Read the inner leading display-preparation horizon in viewport screens, within [0, 4].",
+            "getTrailingScreens": "Read the trailing retention horizon behind the viewport in viewport screens, within [0, 2].",
+            "isDisplayListWarmupEnabled": "Read whether speculative display-list warmup is enabled for prepared off-screen views.",
+            "getMaxConcurrentPreparations": "Read the maximum number of concurrent speculative item preparations, within [2, 16].",
+            "toBuilder": "Create a mutable Builder pre-populated with this specification’s values.",
+        },
+        stable=False,
+    ),
+    "WorkingRangeSpec.Builder": Entry(
+        MEDIA,
+        "Build an immutable WorkingRangeSpec with validated horizons, warmup opt-in and concurrency bounds.",
+        {
+            "Builder()": "Start from WorkingRangeSpec.DEFAULT settings.",
+            "Builder(WorkingRangeSpec)":
+                "Copy settings from an existing specification. Passing null throws NullPointerException.",
+            "preloadLeadingScreens":
+                "Set the outer leading preload horizon in viewport screens. "
+                "NaN, infinity and values outside [0, 8] throw IllegalArgumentException.",
+            "displayLeadingScreens":
+                "Set the inner leading display horizon in viewport screens. "
+                "NaN, infinity and values outside [0, 4] throw IllegalArgumentException.",
+            "trailingScreens":
+                "Set the trailing retention horizon behind the viewport in viewport screens. "
+                "NaN, infinity and values outside [0, 2] throw IllegalArgumentException.",
+            "displayListWarmupEnabled":
+                "Opt in to speculative display-list warmup for prepared off-screen views on API 29 and newer. "
+                "Disabled by default and automatically suppressed under thermal throttling.",
+            "maxConcurrentPreparations":
+                "Set the concurrent speculative preparation cap. Values outside [2, 16] throw IllegalArgumentException.",
+            "build": "Return an immutable snapshot of the configured working-range specification.",
+        },
+        stable=False,
+    ),
+    "WorkingRangeSnapshot": Entry(
+        MEDIA,
+        "Inspect the visible, concentric speculative, and predicted fling landing-zone position ranges in one snapshot.",
+        {
+            "EMPTY_POSITION": "Sentinel endpoint (−1) indicating an empty adapter position interval.",
+            "EMPTY": "Empty snapshot with no visible, speculative or landing-zone ranges.",
+            "getVisibleFirst": "Read the inclusive first visible adapter position, or EMPTY_POSITION when empty.",
+            "getVisibleLast": "Read the inclusive last visible adapter position, or EMPTY_POSITION when empty.",
+            "getDisplayFirst": "Read the inclusive first position in the DISPLAY tier, or EMPTY_POSITION when empty.",
+            "getDisplayLast": "Read the inclusive last position in the DISPLAY tier, or EMPTY_POSITION when empty.",
+            "getPreloadFirst": "Read the inclusive first position in the PRELOAD tier, or EMPTY_POSITION when empty.",
+            "getPreloadLast": "Read the inclusive last position in the PRELOAD tier, or EMPTY_POSITION when empty.",
+            "getTrailingFirst": "Read the inclusive first position in the TRAILING tier, or EMPTY_POSITION when empty.",
+            "getTrailingLast": "Read the inclusive last position in the TRAILING tier, or EMPTY_POSITION when empty.",
+            "getLandingFirst": "Read the inclusive first position in the predicted fling landing zone, or EMPTY_POSITION when inactive.",
+            "getLandingLast": "Read the inclusive last position in the predicted fling landing zone, or EMPTY_POSITION when inactive.",
+            "getScrollDirection":
+                "Read adapter-order travel direction: +1 toward higher positions, −1 toward lower positions, or 0 when stationary.",
+            "isEmpty": "Return true when every visible, speculative and landing-zone range is empty.",
+            "contains":
+                "Test whether position lies inside the inclusive bounds for tier. Passing a null tier throws NullPointerException.",
+            "matches":
+                "Compare normalized inclusive first/last endpoints for visible, display, preload, trailing and landing ranges "
+                "followed by scrollDirection without allocating another snapshot.",
+        },
+        stable=False,
+    ),
+    "OnWorkingRangeListener": Entry(
+        MEDIA,
+        "Receive concentric working-range snapshots and per-tier item entry and exit callbacks on the main thread.",
+        {
+            "onWorkingRangeChanged":
+                "Called on the main thread when the committed working-range bounds or scroll direction change.",
+            "onItemEnteredRange":
+                "Called on the main thread when an adapter position enters a speculative WorkingRangeTier. Default is a no-op.",
+            "onItemExitedRange":
+                "Called on the main thread when an adapter position exits a speculative WorkingRangeTier. Default is a no-op.",
+        },
+        stable=False,
+    ),
+    "WorkingRangeSubscription": Entry(
+        MEDIA,
+        "Manage a main-thread concentric working-range observation and release its listener on close.",
+        {
+            "isClosed": "Return true after close() has ended this subscription.",
+            "close":
+                "Stop observing working-range transitions and release the listener reference. "
+                "Safe to call repeatedly or re-entrantly from a callback.",
+        },
+        stable=False,
     ),
     "PatternLayoutManager": Entry(
         BRIDGE, "Arrange AndroidX RecyclerView holders in repeating tile groups.",

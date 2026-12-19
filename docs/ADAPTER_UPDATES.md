@@ -70,6 +70,8 @@ Enable adjacent prefetch on the view and implement `ItemContentAdapter<K, V>` on
 
 Each host retains up to two outstanding inputs or completed results. Each participating child runs its predictions serially on its own executor. A demand bind takes a result only once, after rechecking the row and its constraints. A changed revision, a canceled prediction, a rejected executor or a failed preparation falls back to the ordinary path. Scroll reversals, updates, adapter replacement and detachment cancel outstanding predictions. A row can still request a new measurement during a snap.
 
+For adapters that also split view inflation from binding across frame slices or pre-warm unbound row pools off the main thread, see `StagedAdapter`, `TypedViewFactory`, and `AsyncPoolWarmer` in [Adapter updates and reuse](USAGE.md#adapter-updates-and-reuse).
+
 ### Reusing expensive text across revisits
 
 When a feed repeatedly visits the same cards, the adapter can cache immutable text layouts independently of its view cache. Use a bounded `android.util.LruCache` keyed by the item identity, content revision, available text width and text style. Include locale, font scale, density and other configuration that affects layout in the key, or clear the cache when that configuration changes. Freeze styled text and give each cached layout its own paint. A recycled row still needs its current accessibility label, listeners and visual state on every bind.
@@ -135,3 +137,10 @@ Keep the pool with the screen that owns the shelves. Call `clear()` to release i
 current unbound rows, or `close()` when the screen is destroyed. A closed pool also
 releases later offers. The Coastal shelves example shares one pool among the six
 photo adapters, while each shelf keeps its own selection, scroll position and focus.
+
+When replacing an adapter on a single collection whose outgoing and incoming adapters
+share the exact same view type count and compatible view hierarchies, call
+`swapAdapter(adapter, true)` to retain detached scrap views across the swap; for
+recycled nested shelves with compatible adapters, pass `true` to the four-argument
+`ShelfStateStore.bind(key, shelf, adapter, true)` overload to preserve detached inner
+views without re-inflating them.
