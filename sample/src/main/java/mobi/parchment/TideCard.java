@@ -14,6 +14,7 @@ import mobi.parchment.widget.adapterview.RowLifecycle;
 
 public final class TideCard extends LinearLayout implements RowLifecycle {
     private int mNumber;
+    private boolean mBoundOnce;
     private RecyclingActivity.Totals mTotals;
 
     public TideCard(final Context context, final AttributeSet attrs) {
@@ -23,6 +24,12 @@ public final class TideCard extends LinearLayout implements RowLifecycle {
     void register(final RecyclingActivity.Totals totals, final int number) {
         mTotals = totals;
         mNumber = number;
+    }
+
+    boolean markBound() {
+        final boolean reused = mBoundOnce;
+        mBoundOnce = true;
+        return reused;
     }
 
     void show(final int day, final Bitmap chart, final int bind) {

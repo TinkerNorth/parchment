@@ -4,6 +4,7 @@
 package mobi.parchment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.graphics.Bitmap;
@@ -22,6 +23,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.StagedAdapter;
+import mobi.parchment.widget.adapterview.WorkingRangeSnapshot;
+import mobi.parchment.widget.adapterview.WorkingRangeTier;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Test;
@@ -230,6 +234,92 @@ public final class RecyclingTest {
         assertThat(screen.isWorkerShutdown()).isFalse();
         controller.destroy();
         assertThat(screen.isWorkerShutdown()).isTrue();
+    }
+
+    @Test
+    public void stagedAdapterContract_createsPreparesAndBindsCardsAndRejectsUnknownViewType() {
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        final StagedAdapter staged = strip.getAdapter();
+        final int createdBefore = total(R.id.recycling_created);
+        final int reusedBefore = total(R.id.recycling_reused);
+        final int preparedBefore = total(R.id.recycling_prepared);
+
+        final View card = staged.createView(strip.getContext(), strip, 0);
+        assertThat(card).isInstanceOf(TideCard.class);
+        assertThat(total(R.id.recycling_created)).isEqualTo(createdBefore + 1);
+
+        final Object prepared = staged.prepareItem(9);
+        assertThat(prepared).isInstanceOf(Bitmap.class);
+        staged.bindView(9, card, strip, prepared);
+        assertThat(day(card)).isEqualTo("Day 10");
+        assertThat(chart(card)).isSameAs(prepared);
+        assertThat(total(R.id.recycling_prepared)).isEqualTo(preparedBefore + 1);
+        assertThat(total(R.id.recycling_reused)).isEqualTo(reusedBefore);
+
+        staged.bindView(10, card, strip);
+        assertThat(day(card)).isEqualTo("Day 11");
+        assertThat(total(R.id.recycling_reused)).isEqualTo(reusedBefore + 1);
+
+        assertThatThrownBy(() -> staged.createView(strip.getContext(), strip, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void
+            workingRangeObserver_tracksSnapshotsEnteredExitedTiersAcrossScrollAndClosesOnDestroy() {
+        final RecyclingActivity screen = mController.get();
+        final ListView<RecyclingActivity.Tides> strip = charts();
+
+        final WorkingRangeSnapshot initial = screen.workingRangeSnapshot();
+        assertThat(initial.isEmpty()).isFalse();
+        final int initialDisplayFirst = initial.getDisplayFirst();
+        final int initialDisplayLast = initial.getDisplayLast();
+        final int initialPreloadFirst = initial.getPreloadFirst();
+        assertThat(initialDisplayFirst).isGreaterThan(initial.getVisibleLast());
+        assertThat(
+                        screen.isPositionInWorkingRangeTier(
+                                initialDisplayFirst, WorkingRangeTier.DISPLAY))
+                .isTrue();
+        assertThat(
+                        screen.isPositionInWorkingRangeTier(
+                                initialPreloadFirst, WorkingRangeTier.PRELOAD))
+                .isTrue();
+
+        final int step = strip.getChildAt(1).getLeft();
+        for (int index = 0; index < 8; index++) {
+            assertThat(strip.scrollByPixels(step)).isEqualTo(step);
+        }
+        shadowOf(Looper.getMainLooper()).idle();
+
+        final WorkingRangeSnapshot scrolled = screen.workingRangeSnapshot();
+        assertThat(scrolled.getVisibleFirst()).isGreaterThan(initial.getVisibleFirst());
+        assertThat(scrolled.getDisplayFirst()).isGreaterThan(initialDisplayLast);
+        assertThat(
+                        screen.isPositionInWorkingRangeTier(
+                                initialDisplayFirst, WorkingRangeTier.DISPLAY))
+                .isFalse();
+        assertThat(
+                        screen.isPositionInWorkingRangeTier(
+                                scrolled.getDisplayFirst(), WorkingRangeTier.DISPLAY))
+                .isTrue();
+        assertThat(
+                        screen.isPositionInWorkingRangeTier(
+                                scrolled.getPreloadLast(), WorkingRangeTier.PRELOAD))
+                .isTrue();
+        assertThat(scrolled.getTrailingFirst()).isGreaterThanOrEqualTo(0);
+        assertThat(
+                        screen.isPositionInWorkingRangeTier(
+                                scrolled.getTrailingLast(), WorkingRangeTier.TRAILING))
+                .isTrue();
+
+        final ActivityController<RecyclingActivity> lifecycleController =
+                Robolectric.buildActivity(RecyclingActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        final RecyclingActivity lifecycleScreen = lifecycleController.get();
+        assertThat(lifecycleScreen.isWorkingRangeClosed()).isFalse();
+        lifecycleController.pause().stop().destroy();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(lifecycleScreen.isWorkingRangeClosed()).isTrue();
     }
 
     private static Bitmap prepare(

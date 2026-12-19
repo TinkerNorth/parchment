@@ -5,9 +5,11 @@ package mobi.parchment;
 
 import android.app.ActionBar;
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.util.SparseIntArray;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
@@ -16,11 +18,18 @@ import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
+import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.ItemContentAdapter;
+import mobi.parchment.widget.adapterview.OnWorkingRangeListener;
+import mobi.parchment.widget.adapterview.StagedAdapter;
+import mobi.parchment.widget.adapterview.WorkingRangeSnapshot;
+import mobi.parchment.widget.adapterview.WorkingRangeSubscription;
+import mobi.parchment.widget.adapterview.WorkingRangeTier;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
 public final class RecyclingActivity extends Activity
@@ -29,6 +38,8 @@ public final class RecyclingActivity extends Activity
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
     private ListView<Tides> mCharts;
     private Totals mTotals;
+    private WorkingRangeObserver mRangeObserver;
+    private WorkingRangeSubscription mWorkingRange;
 
     @Override
     protected void onCreate(final Bundle state) {
@@ -41,6 +52,8 @@ public final class RecyclingActivity extends Activity
         mCharts = findViewById(R.id.parchment_view);
         mTotals = new Totals(findViewById(R.id.recycling_page));
         mCharts.setAdapter(new Tides(mWorker, mTotals));
+        mRangeObserver = new WorkingRangeObserver(mCharts);
+        mWorkingRange = mCharts.observeWorkingRange(mRangeObserver);
         this.<CheckBox>findViewById(R.id.recycling_cache).setOnCheckedChangeListener(this);
         this.<CheckBox>findViewById(R.id.recycling_prefetch).setOnCheckedChangeListener(this);
         findViewById(R.id.recycling_replace).setOnClickListener(this);
@@ -63,6 +76,9 @@ public final class RecyclingActivity extends Activity
     @Override
     protected void onDestroy() {
         try {
+            if (mWorkingRange != null) {
+                mWorkingRange.close();
+            }
             if (mCharts != null) {
                 mCharts.setAdapter(null);
             }
@@ -79,12 +95,67 @@ public final class RecyclingActivity extends Activity
         return mWorker.isShutdown();
     }
 
+    boolean isWorkingRangeClosed() {
+        return mWorkingRange != null && mWorkingRange.isClosed();
+    }
+
+    WorkingRangeSnapshot workingRangeSnapshot() {
+        return mRangeObserver == null ? WorkingRangeSnapshot.EMPTY : mRangeObserver.snapshot();
+    }
+
+    boolean isPositionInWorkingRangeTier(final int position, final WorkingRangeTier tier) {
+        return mRangeObserver != null && mRangeObserver.isInTier(position, tier);
+    }
+
     @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
-    static final class Tides extends BaseAdapter implements ItemContentAdapter<Integer, Bitmap> {
+    static final class WorkingRangeObserver implements OnWorkingRangeListener {
+        private final View mHost;
+        private final SparseIntArray mActiveTiers = new SparseIntArray();
+        private WorkingRangeSnapshot mSnapshot = WorkingRangeSnapshot.EMPTY;
+
+        WorkingRangeObserver(final View host) {
+            mHost = host;
+        }
+
+        @Override
+        public void onWorkingRangeChanged(
+                @NonNull final View view, @NonNull final WorkingRangeSnapshot snapshot) {
+            if (view == mHost) {
+                mSnapshot = snapshot;
+            }
+        }
+
+        @Override
+        public void onItemEnteredRange(final int position, @NonNull final WorkingRangeTier tier) {
+            final int mask = mActiveTiers.get(position, 0) | (1 << tier.ordinal());
+            mActiveTiers.put(position, mask);
+        }
+
+        @Override
+        public void onItemExitedRange(final int position, @NonNull final WorkingRangeTier tier) {
+            final int mask = mActiveTiers.get(position, 0) & ~(1 << tier.ordinal());
+            if (mask == 0) {
+                mActiveTiers.delete(position);
+            } else {
+                mActiveTiers.put(position, mask);
+            }
+        }
+
+        WorkingRangeSnapshot snapshot() {
+            return mSnapshot;
+        }
+
+        boolean isInTier(final int position, final WorkingRangeTier tier) {
+            return (mActiveTiers.get(position, 0) & (1 << tier.ordinal())) != 0;
+        }
+    }
+
+    static final class Tides extends BaseAdapter
+            implements StagedAdapter, ItemContentAdapter<Integer, Bitmap> {
         private static final int DAYS = 90;
         private static final int WIDTH = 320;
         private static final int HEIGHT = 128;
@@ -135,19 +206,71 @@ public final class RecyclingActivity extends Activity
         }
 
         @Override
+        @NonNull
+        public View createView(
+                @NonNull final Context context, final ViewGroup parent, final int viewType) {
+            if (viewType != 0) {
+                throw new IllegalArgumentException("Unsupported viewType: " + viewType);
+            }
+            final LayoutInflater inflater = LayoutInflater.from(context);
+            final TideCard card =
+                    (TideCard) inflater.inflate(R.layout.recycling_card, parent, false);
+            mTotals.mCreated++;
+            card.register(mTotals, mTotals.mCreated);
+            mTotals.changed();
+            return card;
+        }
+
+        @Override
+        public void bindView(
+                final int position, @NonNull final View view, @NonNull final ViewGroup parent) {
+            bindView(position, view, parent, null);
+        }
+
+        @Override
+        public void bindView(
+                final int position,
+                @NonNull final View view,
+                @NonNull final ViewGroup parent,
+                final Object prepared) {
+            Objects.requireNonNull(parent, "parent");
+            final int day = getItem(position);
+            final boolean hasPrepared = prepared instanceof Bitmap;
+            final Bitmap chart = hasPrepared ? (Bitmap) prepared : chart(day, null);
+            if (hasPrepared) {
+                mTotals.mPrepared++;
+            }
+            final TideCard card = (TideCard) view;
+            if (card.markBound()) {
+                mTotals.mReused++;
+            }
+            card.show(day, chart, mTotals.binds());
+            mTotals.changed();
+        }
+
+        @Override
+        public Object prepareItem(final int position) {
+            return chart(getItem(position), null);
+        }
+
+        @Override
         public View bindPreparedItem(
                 final int position,
                 final View recycled,
                 final ViewGroup parent,
                 final Bitmap chart) {
-            mTotals.mPrepared++;
-            return bind(getItem(position), recycled, parent, chart);
+            final View card =
+                    recycled != null ? recycled : createView(parent.getContext(), parent, 0);
+            bindView(position, card, parent, chart);
+            return card;
         }
 
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
-            final int day = getItem(position);
-            return bind(day, recycled, parent, chart(day, null));
+            final View card =
+                    recycled != null ? recycled : createView(parent.getContext(), parent, 0);
+            bindView(position, card, parent, null);
+            return card;
         }
 
         private static Bitmap chart(final int day, final CancellationSignal stop) {
@@ -165,23 +288,6 @@ public final class RecyclingActivity extends Activity
                 }
             }
             return Bitmap.createBitmap(pixels, WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
-        }
-
-        private TideCard bind(
-                final int day, final View recycled, final ViewGroup parent, final Bitmap chart) {
-            final TideCard card;
-            if (recycled == null) {
-                final LayoutInflater inflater = LayoutInflater.from(parent.getContext());
-                card = (TideCard) inflater.inflate(R.layout.recycling_card, parent, false);
-                mTotals.mCreated++;
-                card.register(mTotals, mTotals.mCreated);
-            } else {
-                card = (TideCard) recycled;
-                mTotals.mReused++;
-            }
-            card.show(day, chart, mTotals.binds());
-            mTotals.changed();
-            return card;
         }
     }
 
