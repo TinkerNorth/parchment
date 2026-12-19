@@ -61,9 +61,10 @@ final class ScrollTrajectoryPredictor {
 
     // Reversal hysteresis state.
     private int mConfirmedDirection;
-    private int mOppositeAccumPx;
+    private double mOppositeAccumPx;
     private int mConsecutiveOppositeFrames;
     private boolean mReversalTriggered;
+    private boolean mReversalPending;
 
     // Fixed-capacity 4-tier candidate buffers (zero steady-state allocation).
     private final int[] mCandidatePositions = new int[MAX_CANDIDATES];
@@ -105,9 +106,10 @@ final class ScrollTrajectoryPredictor {
         mP12 = 0.0;
         mP22 = 0.0;
         mConfirmedDirection = 0;
-        mOppositeAccumPx = 0;
+        mOppositeAccumPx = 0.0;
         mConsecutiveOppositeFrames = 0;
         mReversalTriggered = false;
+        mReversalPending = false;
         mCandidateCount = 0;
     }
 
@@ -119,6 +121,20 @@ final class ScrollTrajectoryPredictor {
      * @param nowNanos monotonic sample timestamp in nanoseconds
      */
     void observeDrag(final int displacementPx, final long nowNanos) {
+        observeDrag((double) displacementPx, nowNanos);
+    }
+
+    /**
+     * Incorporates one sub-pixel or high-rate touch-drag displacement sample into the 3-state
+     * Kalman filter and updates reversal hysteresis.
+     *
+     * @param displacementPx signed drag displacement in pixels
+     * @param nowNanos monotonic sample timestamp in nanoseconds
+     */
+    void observeDrag(final double displacementPx, final long nowNanos) {
+        if (!Double.isFinite(displacementPx)) {
+            return;
+        }
         updateDirectionHysteresis(displacementPx);
 
         if (!mHasSample) {
@@ -205,7 +221,7 @@ final class ScrollTrajectoryPredictor {
         mP22 = Math.max(0.0, m22 - m20 * k2 + k2 * k2 * MEASUREMENT_NOISE_R);
     }
 
-    private void initializeKinematics(final int displacementPx, final long nowNanos) {
+    private void initializeKinematics(final double displacementPx, final long nowNanos) {
         mHasSample = true;
         mLastTimeNanos = nowNanos;
         mObservedX = displacementPx;
@@ -220,22 +236,22 @@ final class ScrollTrajectoryPredictor {
         mP22 = INITIAL_ACCEL_VARIANCE;
     }
 
-    private void updateDirectionHysteresis(final int displacementPx) {
+    private void updateDirectionHysteresis(final double displacementPx) {
         mReversalTriggered = false;
-        if (displacementPx == 0) {
-            mOppositeAccumPx = 0;
+        if (displacementPx == 0.0) {
+            mOppositeAccumPx = 0.0;
             mConsecutiveOppositeFrames = 0;
             return;
         }
-        final int sign = Integer.signum(displacementPx);
+        final int sign = displacementPx > 0.0 ? 1 : -1;
         if (mConfirmedDirection == 0) {
             mConfirmedDirection = sign;
-            mOppositeAccumPx = 0;
+            mOppositeAccumPx = 0.0;
             mConsecutiveOppositeFrames = 0;
             return;
         }
         if (sign == mConfirmedDirection) {
-            mOppositeAccumPx = 0;
+            mOppositeAccumPx = 0.0;
             mConsecutiveOppositeFrames = 0;
             return;
         }
@@ -244,9 +260,10 @@ final class ScrollTrajectoryPredictor {
         if (Math.abs(mOppositeAccumPx) >= mHysteresisThresholdPx
                 || mConsecutiveOppositeFrames >= CONSECUTIVE_OPPOSITE_FRAMES_THRESHOLD) {
             mConfirmedDirection = sign;
-            mOppositeAccumPx = 0;
+            mOppositeAccumPx = 0.0;
             mConsecutiveOppositeFrames = 0;
             mReversalTriggered = true;
+            mReversalPending = true;
         }
     }
 
@@ -281,7 +298,7 @@ final class ScrollTrajectoryPredictor {
     }
 
     int oppositeAccumPx() {
-        return mOppositeAccumPx;
+        return (int) Math.round(mOppositeAccumPx);
     }
 
     int consecutiveOppositeFrames() {
@@ -290,6 +307,12 @@ final class ScrollTrajectoryPredictor {
 
     boolean shouldCancelOnReversal() {
         return mReversalTriggered;
+    }
+
+    boolean consumePendingReversal() {
+        final boolean pending = mReversalPending;
+        mReversalPending = false;
+        return pending;
     }
 
     double estimatedPositionPx() {
@@ -302,6 +325,14 @@ final class ScrollTrajectoryPredictor {
 
     double estimatedAccelerationPxPerSecSq() {
         return mA;
+    }
+
+    double dragVelocityPxPerSec() {
+        return mHasSample ? mV : 0.0;
+    }
+
+    double dragAccelerationPxPerSecSq() {
+        return mHasSample ? mA : 0.0;
     }
 
     boolean hasDragSample() {

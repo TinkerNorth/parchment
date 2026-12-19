@@ -51,6 +51,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private final PinnedHeadingZ mHeadingZ = new PinnedHeadingZ();
     private View mStickyView;
     private int mStickyStart;
+    private PatternChapterIndex.PinnedHeader mStickyHeader;
+    private long mStickyLeading;
     private final List<View> mPinned = new ArrayList<>();
     private final BitSet mVisibleTiles = new BitSet();
     private long[] mPixelStarts;
@@ -721,6 +723,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         if (mDecorations != null) mDecorations.clear();
         mHeadingZ.clear();
         mStickyView = null;
+        mStickyHeader = null;
+        mStickyLeading = 0L;
         clearCustomDrawingOrder(false);
         for (int index = 0; index < mPinned.size(); index++) {
             releaseViewportView(mPinned.get(index));
@@ -1202,8 +1206,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     protected void synchronizeViewportChildren(final int viewportEnd) {
         if (!usesViewportTiles()) return;
         final boolean passive = isPassive();
-        final int clipStart = passive ? passiveSceneClipStart() : 0;
-        final int clipLength = viewportEnd - clipStart;
+        final int leadMargin = passive ? 0 : leadingAdmissionMargin();
+        final int trailMargin = passive ? 0 : trailingAdmissionMargin();
+        final int clipStart = passive ? passiveSceneClipStart() : -leadMargin;
+        final int clipLength =
+                passive ? (viewportEnd - clipStart) : (viewportEnd + leadMargin + trailMargin);
         final int generation = bindingGeneration();
         final int clearCount = passiveClearCount();
         if (!passive) mTransformedTiles.beginLayout();
@@ -1355,7 +1362,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         positionPinnedChildren(childStart, sticky, generation, clearCount);
         if (!isViewportPassValid(generation, clearCount)) return;
         mStickyView = sticky == INVALID_POSITION ? null : getViewForPosition(sticky);
-        if (mStickyView != null) {
+        if (mStickyView == null) {
+            mStickyHeader = null;
+        } else {
             final int delta = mStickyStart - getViewStart(mStickyView);
             if (delta != 0) getScrollDirectionManager().offsetView(mStickyView, delta);
         }
@@ -1453,8 +1462,43 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     @Override
+    protected void drawSectionDecorations(
+            final Canvas canvas,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final float pinnedHeadingDelta) {
+        if (mDecorations != null && !mCells.isEmpty()) {
+            mDecorations.draw(
+                    canvas, mStickyView, overlay, subpixelDx, subpixelDy, pinnedHeadingDelta);
+        }
+    }
+
+    @Override
     protected boolean isPinnedHeadingStationary() {
         return mStickyView != null && mStickyStart == getStartSizePadding();
+    }
+
+    @Override
+    protected float getPinnedHeadingVisualDelta(final float renderOffset) {
+        if (mStickyView == null || renderOffset == 0f || !Float.isFinite(renderOffset)) {
+            return 0f;
+        }
+        final PatternChapterIndex.PinnedHeader header = mStickyHeader;
+        if (header == null) {
+            return isPinnedHeadingStationary() ? 0f : renderOffset;
+        }
+        final int axisSign = getScrollDirectionManager().reversed() ? -1 : 1;
+        final double logicalRenderOffset = (double) axisSign * (double) renderOffset;
+        final double predictedLeading = (double) mStickyLeading - logicalRenderOffset;
+        final double minStart = (double) header.mNaturalStart;
+        final double maxStart = (double) (header.mOccupiedEnd - header.mExtent);
+        final double clamped = Math.max(minStart, Math.min(predictedLeading, maxStart));
+        final double predictedLogicalStickyStart =
+                (double) getStartSizePadding() + (clamped - predictedLeading);
+        final double logicalDelta = predictedLogicalStickyStart - (double) mStickyStart;
+        final float physicalDelta = (float) ((double) axisSign * logicalDelta);
+        return (Float.isFinite(physicalDelta) && physicalDelta != 0f) ? physicalDelta : 0f;
     }
 
     @Override
@@ -1491,7 +1535,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                 cycle,
                 getCellStart(first),
                 getCellEnd(mCells.get(mCells.size() - 1)),
-                getScrollDirectionManager().reversed());
+                getScrollDirectionManager().reversed(),
+                leadingAdmissionMargin(),
+                trailingAdmissionMargin());
     }
 
     private long contentLeading(final GridPatternGroup first) {
@@ -1501,6 +1547,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     }
 
     private int pinnedHeader() {
+        mStickyHeader = null;
         if (mSectionLookup == null
                 || mCells.isEmpty()
                 || getCellSpacing() < 0
@@ -1515,6 +1562,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         }
         final PatternChapterIndex.PinnedHeader header = mChapterPixels.pinnedHeaderAt(leading);
         if (header == null) return INVALID_POSITION;
+        mStickyHeader = header;
+        mStickyLeading = leading;
         mStickyStart = (int) (getStartSizePadding() + (header.placedStart(leading) - leading));
         return header.mPosition;
     }

@@ -202,7 +202,19 @@ never pins moving rows), holding stationary pinned section headings fixed while
 translating pushed-offscreen headings and section overlays 1:1 with moving
 tiles, expanding revealed `SpatialLayoutManager` and `PassiveWindow` edges by
 1 px, zeroing residuals on boundary clamps or nested parent consumption, and
-snapping the residual strictly to `0f` at rest.
+snapping the residual strictly to `0f` at rest. When opt-in touch prediction is
+enabled (`setTouchPredictionEnabled(true)`), `dispatchDraw()` and `drawChild()`
+composite `mSubpixelOffset + mDragPredictionOffset` through the same transient
+canvas translation path on standalone collections (`mSceneHost == null`, opting
+out `ParallaxView` so paired planes stay 100% phase-locked), materialize
+entering-edge guard cells/tiles up to `ceil(|renderOffset|)` without polluting
+visible-range queries (detaching guard items cleanly into `BoundViewCache` on
+release/hold), dynamically expand `SectionDecorations` along continuing and
+incoming edges, track pinned sticky headings and their overlay cutouts
+continuously via `LayoutManager.getPinnedHeadingVisualDelta(renderOffset)`, clip
+`CellDivider` strictly along the scroll axis when `clipToPadding` is enabled and
+`|renderOffset| > 0.5f` (preserving breadth overhang), and leave child
+`translationX`/`translationY` untouched.
 
 Adaptive Refresh Rate voting (`FrameRateController`, API 35–37) issues upfront
 `HIGH` votes on touch-down and programmatic jumps (surviving intervening
@@ -1200,6 +1212,47 @@ from wherever a cell rests. It composes with `parchment_isCircularScroll`.
 state (`scrolling`, `flinging`, `snapingTo`, `animatingTo`, `jumpingTo`,
 `seekingTo`, `notMoving`) and decides whether a child consumed the touch, so item
 clicks still reach `OnItemClickListener` through `AdapterView.performItemClick`.
+
+By default (`isTouchPredictionEnabled() == false`), each accepted `ACTION_MOVE`
+lays out synchronously so nested scrolling parents and legacy touch listeners
+observe immediate per-event movement. When `setTouchPredictionEnabled(true)` is
+enabled on a standalone collection without an active nested scrolling parent or
+parallax scene host (`mSceneHost == null`), `AbstractAdapterView` requests
+unbuffered touch dispatch via `requestUnbufferedDispatch(event)` (on
+`ACTION_DOWN` when nested scrolling is disabled, or on the first `ACTION_MOVE`
+after `NestedDrag.start()` confirms no nested parent), records all historical
+and live single-pointer samples into `TouchPredictionController`'s 32-slot
+zero-allocation ring buffer (using API 34+ `getHistoricalEventTimeNanos()` /
+`getEventTimeNanos()` with API 21–33 millisecond fallback, plus lazy API 34+
+`MotionPredictor` delegation for `TOOL_TYPE_STYLUS` with guaranteed
+`MotionEvent.recycle()` in `finally`), feeds strictly advancing physical deltas
+into `ScrollTrajectoryPredictor`'s 3-state Kalman filter (latching intra-VSYNC
+confirmed direction flips via `consumePendingReversal()` so `AdjacentPrefetch`
+never jams on 240 Hz reversals), and coalesces high-rate moves into a single
+`layoutFrame` pass per VSYNC (flushing accumulated displacement and trimming
+entering-edge guard cells on `ACTION_UP`, `ACTION_CANCEL`,
+`requestDisallowInterceptTouchEvent(true)`, multi-pointer transitions, or
+disable so zero drag pixels are lost, and clearing pending displacement on
+`setAdapter()`, `swapAdapter()`, `notifyDataSetChanged()`, structural
+`AdapterUpdate`s, `stopScroll()`, scene-host transitions, and detach). On each
+drag VSYNC, `TouchPredictionController` computes a velocity-gated smoothstep
+offset (`<= 150 dp/s` off, `150–450 dp/s` cubic ramp, `>= 450 dp/s` full) over a
+horizon capped at `min(12 ms, 1.25 * frameInterval)` (synthesizing
+`frameTimeNanos + frameIntervalNanos` on API 21–32, rejecting stale or
+overflowing timestamps with `0f`, and tracking non-zero movement timestamps so
+continuous 240 Hz zero-delta holds and hardware-suppressed silent holds clear on
+the next VSYNC and stop scheduling), applies deceleration braking (`< 2 dp`
+residual snap to `0f`) and instant micro-reversal zeroing, stages entering-edge
+guard admission margins across `LayoutManager`, `GridPatternLayoutManager`,
+`SpatialLayoutManager`, and `SectionDecorations`, and clamps strictly to
+`LayoutManager.getRemainingDragHeadroomPx(physicalDirection)` (including
+directional `isViewPager()` limits and single-short-item circular guards) so
+finite edges never over-predict. Coalescing opts out on `ParallaxView` hosts,
+nested scrolling parents, `requestDisallowInterceptTouchEvent(true)`,
+multi-pointer input, and detached/passive views; visual prediction is
+additionally zeroed on `MaskedCarouselView`, active `EdgeEffect`,
+`ThermalGovernor.Tier.SEVERE`, boundary-clamped frames, stationary holds,
+`stopScroll()`, adapter/structural changes, visibility loss, and detach.
 
 ## Saved state
 

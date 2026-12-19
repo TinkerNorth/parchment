@@ -39,13 +39,21 @@ final class CollectionEdges {
     }
 
     void pull(final int remainder, final MotionEvent touch) {
+        if (touch == null) {
+            pull(remainder, 0f, false);
+            return;
+        }
+        pull(remainder, mVertical ? touch.getX() : touch.getY(), true);
+    }
+
+    void pull(final int remainder, final float crossAxisCoordPx, final boolean hasCrossAxisCoord) {
         if (remainder == 0 || !enabled()) return;
         final boolean leading = remainder < 0;
         final int length = axisLength();
         if (length <= 0) return;
         final float distance = Math.abs((float) remainder) / length;
         final EdgeEffect edge = effect(leading);
-        edge.onPull(distance, displacement(touch, leading));
+        edge.onPull(distance, displacement(crossAxisCoordPx, hasCrossAxisCoord, leading));
         mHost.postInvalidateOnAnimation();
     }
 
@@ -83,13 +91,17 @@ final class CollectionEdges {
 
     private float displacement(final MotionEvent touch, final boolean leading) {
         if (touch == null) return 0.5f;
+        return displacement(mVertical ? touch.getX() : touch.getY(), true, leading);
+    }
+
+    private float displacement(final float point, final boolean hasPoint, final boolean leading) {
+        if (!hasPoint || !Float.isFinite(point)) return 0.5f;
         final boolean padded = mHost.getClipToPadding();
         final int start = padded ? (mVertical ? mHost.getPaddingLeft() : mHost.getPaddingTop()) : 0;
         final int end =
                 padded ? (mVertical ? mHost.getPaddingRight() : mHost.getPaddingBottom()) : 0;
         final int size = (mVertical ? mHost.getWidth() : mHost.getHeight()) - start - end;
         if (size <= 0) return 0.5f;
-        final float point = mVertical ? touch.getX() : touch.getY();
         final float fraction = Math.max(0f, Math.min(1f, (point - start) / size));
         return leading == mVertical ? fraction : 1f - fraction;
     }

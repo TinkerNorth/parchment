@@ -17,6 +17,7 @@ final class NestedDrag {
     private Touch mTouch = new Touch(0);
     private int mWindowX;
     private int mWindowY;
+    private boolean mParentConsumedThisGesture;
 
     NestedDrag(final AbstractAdapterView<?, ?> view, final boolean vertical) {
         mView = view;
@@ -26,15 +27,39 @@ final class NestedDrag {
     void start() {
         mWindowX = 0;
         mWindowY = 0;
+        mParentConsumedThisGesture = false;
         mView.startNestedScroll(
                 mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL);
+    }
+
+    void resetGestureState() {
+        mParentConsumedThisGesture = false;
+    }
+
+    boolean hasNestedParent() {
+        return mView.hasNestedScrollingParent();
+    }
+
+    boolean wasParentConsumedThisGesture() {
+        return mParentConsumedThisGesture;
+    }
+
+    boolean coalesceDragIfEligible() {
+        return mView.coalesceTouchDragFrame();
+    }
+
+    void flushPendingCoalescedDrag() {
+        mView.flushPendingCoalescedDrag();
     }
 
     boolean observe(final AdapterViewInitializer<?> initializer, final MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN
                 || action == MotionEvent.ACTION_UP
-                || action == MotionEvent.ACTION_CANCEL) mTouch = mTouch.next();
+                || action == MotionEvent.ACTION_CANCEL) {
+            mTouch = mTouch.next();
+            mParentConsumedThisGesture = false;
+        }
         final boolean adjust =
                 action != MotionEvent.ACTION_DOWN && (mWindowX != 0 || mWindowY != 0);
         final MotionEvent observed = adjust ? MotionEvent.obtain(event) : event;
@@ -72,6 +97,10 @@ final class NestedDrag {
         mOffset[1] = 0;
         mView.dispatchNestedPreScroll(
                 mVertical ? 0 : distance, mVertical ? distance : 0, mConsumed, mOffset);
+        if (mConsumed[0] != 0 || mConsumed[1] != 0 || mOffset[0] != 0 || mOffset[1] != 0) {
+            mParentConsumedThisGesture = true;
+            mView.clearDragPredictionOnNestedConsumption();
+        }
         accumulateOffset(touch);
         return distance - mConsumed[mVertical ? 1 : 0];
     }
@@ -95,6 +124,10 @@ final class NestedDrag {
                         mVertical ? 0 : remainder,
                         mVertical ? remainder : 0,
                         mOffset);
+        if (dispatched && (remainder != 0 || mOffset[0] != 0 || mOffset[1] != 0)) {
+            mParentConsumedThisGesture = true;
+            mView.clearDragPredictionOnNestedConsumption();
+        }
         if (!dispatched && !touch.mEnded) mView.edges().pull(remainder, mObservedEvent);
         accumulateOffset(touch);
     }
@@ -215,7 +248,7 @@ final class NestedDrag {
         }
     }
 
-    private static int clampConsumption(final int offered, final int taken) {
+    static int clampConsumption(final int offered, final int taken) {
         return offered > 0
                 ? Math.max(0, Math.min(offered, taken))
                 : Math.min(0, Math.max(offered, taken));

@@ -161,15 +161,17 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         final long previous = boundedScroll(index, anchorY, viewport, count);
         mScrollY = boundedScroll(index, previous - displacement, viewport, count);
         final int applied = (int) (previous - mScrollY);
-        final float subpixel = subpixelOffsetForAdmission(displacement, applied);
+        final float renderOffset = renderOffsetForAdmission(displacement, applied);
         final long baseStart =
                 mHost.getClipToPadding() ? mScrollY : mScrollY - getStartSizePadding();
         final long baseEnd =
                 mHost.getClipToPadding()
                         ? mScrollY + viewport
                         : mScrollY + viewport + getEndSizePadding();
-        final long start = subpixel > 0f ? baseStart - 1L : baseStart;
-        final long end = subpixel < 0f ? baseEnd + 1L : baseEnd;
+        final long pad =
+                renderOffset == 0f ? 0L : Math.max(1L, (long) Math.ceil(Math.abs(renderOffset)));
+        final long start = renderOffset > 0f ? baseStart - pad : baseStart;
+        final long end = renderOffset < 0f ? baseEnd + pad : baseEnd;
         final int visible = index.collectVisible(start, end, count);
         if (visible == 0) {
             mGapPosition = index.gapAnchor(mScrollY, count);
@@ -180,9 +182,9 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         return applied;
     }
 
-    private float subpixelOffsetForAdmission(final int displacement, final int applied) {
-        if (displacement != 0 && applied == 0) return 0f;
-        return mHost.subpixelOffset();
+    private float renderOffsetForAdmission(final int displacement, final int applied) {
+        if (displacement != 0 && applied != displacement) return 0f;
+        return mHost.stagedRenderOffsetForAdmission();
     }
 
     private static long boundedScroll(
@@ -311,6 +313,30 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         final SpatialIndex index = index();
         final int viewport = getSizeInsidePadding(mHost);
         return index.packedCount() < getAdapterCount() || index.knownHeight() > mScrollY + viewport;
+    }
+
+    @Override
+    int getRemainingDragHeadroomPx(final int physicalDirection) {
+        if (!supportsSubpixelCanvasTranslation()
+                || mCells.isEmpty()
+                || physicalDirection == 0
+                || !hasAScrollTarget()) {
+            return 0;
+        }
+        if (physicalDirection > 0) {
+            return mScrollY <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, mScrollY);
+        }
+        final SpatialIndex index = mIndex;
+        if (index == null) {
+            return 0;
+        }
+        final int count = getAdapterCount();
+        if (index.packedCount() < count) {
+            return Integer.MAX_VALUE;
+        }
+        final int viewport = getSizeInsidePadding(mHost);
+        final long remaining = index.knownHeight() - viewport - mScrollY;
+        return remaining <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, remaining);
     }
 
     @Override
