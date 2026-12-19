@@ -67,15 +67,25 @@ public class ScrollAnimator {
     }
 
     static long defaultNowNanos() {
-        final long uptimeNanos = SystemClock.uptimeMillis() * NANOS_PER_MILLI;
         final long monoNanos = System.nanoTime();
-        if (monoNanos >= 0L && uptimeNanos >= 0L) {
-            final long delta = monoNanos - uptimeNanos;
-            if (delta > -CLOCK_SYNC_TOLERANCE_NANOS && delta < CLOCK_SYNC_TOLERANCE_NANOS) {
-                return monoNanos;
-            }
+        final long uptimeNanos = SystemClock.uptimeMillis() * NANOS_PER_MILLI;
+        if (isClockSynced(monoNanos, uptimeNanos)) {
+            return monoNanos;
         }
-        return uptimeNanos;
+        final long monoNanos2 = System.nanoTime();
+        final long uptimeNanos2 = SystemClock.uptimeMillis() * NANOS_PER_MILLI;
+        if (isClockSynced(monoNanos2, uptimeNanos2)) {
+            return monoNanos2;
+        }
+        return uptimeNanos2;
+    }
+
+    private static boolean isClockSynced(final long monoNanos, final long uptimeNanos) {
+        if (monoNanos < 0L || uptimeNanos < 0L) {
+            return false;
+        }
+        final long delta = monoNanos - uptimeNanos;
+        return delta > -CLOCK_SYNC_TOLERANCE_NANOS && delta < CLOCK_SYNC_TOLERANCE_NANOS;
     }
 
     long nowNanos() {
@@ -234,7 +244,53 @@ public class ScrollAnimator {
     }
 
     double predictOffsetAtNanos(final long timeNanos) {
-        return mPhysics.positionAtNanos(timeNanos);
+        return mPhysics.isFinished()
+                ? mPhysics.currentOffset()
+                : mPhysics.positionAtNanos(timeNanos);
+    }
+
+    double predictVelocityAtNanos(final long timeNanos) {
+        return mPhysics.isFinished() ? 0.0 : mPhysics.velocityAtNanos(timeNanos);
+    }
+
+    long remainingDurationNanos(final long nowNanos) {
+        if (mPhysics.isFinished()) {
+            return 0L;
+        }
+        final long durationNanos = mPhysics.durationNanos();
+        if (durationNanos <= 0L) {
+            return 0L;
+        }
+        final long startNanos = mPhysics.startNanos();
+        if (nowNanos < startNanos) {
+            final long leadNanos = startNanos - nowNanos;
+            if (leadNanos < 0L) {
+                return Long.MAX_VALUE;
+            }
+            return safeAddNanos(leadNanos, durationNanos);
+        }
+        if (nowNanos == startNanos) {
+            return durationNanos;
+        }
+        final long elapsedNanos = nowNanos - startNanos;
+        if (elapsedNanos < 0L || elapsedNanos >= durationNanos) {
+            return 0L;
+        }
+        return durationNanos - elapsedNanos;
+    }
+
+    private static long safeAddNanos(final long a, final long b) {
+        if (b >= 0L && a > Long.MAX_VALUE - b) {
+            return Long.MAX_VALUE;
+        }
+        return a + b;
+    }
+
+    double predictRemainingTotalOffset() {
+        if (mPhysics.isFinished()) {
+            return 0.0;
+        }
+        return mPhysics.targetOffset() - mPhysics.currentOffset();
     }
 
     /**

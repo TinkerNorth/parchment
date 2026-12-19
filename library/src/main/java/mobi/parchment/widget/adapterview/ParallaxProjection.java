@@ -191,6 +191,8 @@ final class ParallaxProjection {
     }
 
     int mScene;
+    int mForegroundFirstCell = -1;
+    int mForegroundLastCell = -1;
     long mStart;
     double mSubpixel;
     boolean mIsolated;
@@ -234,9 +236,55 @@ final class ParallaxProjection {
         mForeground = null;
         mBackground = null;
         mOptions = null;
+        mWrap = false;
         mSubpixel = 0.0;
         mForegroundSubpixel = 0.0;
+        mForegroundFirstCell = -1;
+        mForegroundLastCell = -1;
         clearMap();
+    }
+
+    /**
+     * Read-only lookup mapping a foreground cell ordinal to its target background scene ordinal
+     * using cached {@code mTargets} (or 1:1 ordinal pairing when unmapped), applying {@code mWrap}
+     * modulo safely when active and returning {@code -1} when out of bounds or unpaired.
+     */
+    int peekTargetScene(final int foregroundCell, final int backgroundCount) {
+        if (backgroundCount <= 0) {
+            return -1;
+        }
+        final int[] targets = mTargets;
+        if (mMap != null && targets != null) {
+            final int foregroundCount = targets.length;
+            if (foregroundCount <= 0) {
+                return -1;
+            }
+            final int cell;
+            if (foregroundCell >= 0 && foregroundCell < foregroundCount) {
+                cell = foregroundCell;
+            } else if (mWrap) {
+                cell = floorMod(foregroundCell, foregroundCount);
+            } else {
+                return -1;
+            }
+            final int target = targets[cell];
+            return target >= 0 && target < backgroundCount ? target : -1;
+        }
+        if (mOptions != null && mOptions.mSceneMap != null) {
+            return -1;
+        }
+        if (foregroundCell >= 0 && foregroundCell < backgroundCount) {
+            return foregroundCell;
+        }
+        if (mWrap) {
+            return floorMod(foregroundCell, backgroundCount);
+        }
+        return -1;
+    }
+
+    private static int floorMod(final int value, final int modulus) {
+        final int remainder = value % modulus;
+        return remainder < 0 ? remainder + modulus : remainder;
     }
 
     private void clearMap() {
@@ -290,6 +338,8 @@ final class ParallaxProjection {
                         : null;
         mReadingLine = (int) -aligned(0, background.viewport(), mAlignment, mCustomAlignment);
         mScene = -1;
+        mForegroundFirstCell = -1;
+        mForegroundLastCell = -1;
         mSubpixel = 0.0;
         if (Double.isNaN(foregroundSubpixel) || Double.isInfinite(foregroundSubpixel)) return false;
         long start = foregroundStart;
@@ -647,11 +697,26 @@ final class ParallaxProjection {
         return aligned(extent, mBackground.viewport(), mAlignment, mCustomAlignment);
     }
 
+    private void recordForegroundChapter(final int chapterFirst) {
+        if (chapterFirst < 0) {
+            mForegroundFirstCell = -1;
+            mForegroundLastCell = -1;
+            return;
+        }
+        mForegroundFirstCell = chapterFirst;
+        if (mMap != null && mLast != null && chapterFirst < mLast.length) {
+            mForegroundLastCell = mLast[chapterFirst];
+        } else {
+            mForegroundLastCell = chapterFirst;
+        }
+    }
+
     private boolean hold(final Stop stop) {
         if (stop.mTarget < 0) return false;
         final long offset = offset(stop.mTarget, stop.mPose);
         if (offset == UNKNOWN) return false;
         mScene = stop.mTarget;
+        recordForegroundChapter(stop.mChapter);
         mStart = -offset;
         mSubpixel = 0.0;
         return true;
@@ -721,9 +786,11 @@ final class ParallaxProjection {
         }
         if (t <= 0.5) {
             mScene = mLower.mTarget;
+            recordForegroundChapter(mLower.mChapter);
             mStart = -start - progress;
         } else {
             mScene = mUpper.mTarget;
+            recordForegroundChapter(mUpper.mChapter);
             mStart = travel - start - progress;
         }
         return true;

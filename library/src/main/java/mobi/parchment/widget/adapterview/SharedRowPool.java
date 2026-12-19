@@ -26,12 +26,35 @@ public final class SharedRowPool implements AutoCloseable {
         mCapacity = capacity;
     }
 
-    void offer(final Context context, final View row) {
-        if (mClosed || mRows.size() >= mCapacity || row.hasTransientState()) {
+    boolean isClosed() {
+        return mClosed;
+    }
+
+    int remainingCapacity() {
+        if (mClosed) return 0;
+        return Math.max(0, mCapacity - mRows.size());
+    }
+
+    boolean hasDonorFor(final Context context) {
+        if (mClosed) return false;
+        for (int index = mRows.size() - 1; index >= 0; index--) {
+            final Donor donor = mRows.get(index);
+            if (donor.mContext == context && !donor.mView.hasTransientState()) return true;
+        }
+        return false;
+    }
+
+    boolean offer(final Context context, final View row) {
+        if (mClosed
+                || mRows.size() >= mCapacity
+                || row.getParent() != null
+                || row.isAttachedToWindow()
+                || row.hasTransientState()) {
             release(row);
-            return;
+            return false;
         }
         mRows.add(new Donor(context, row));
+        return true;
     }
 
     View take(final Context context) {

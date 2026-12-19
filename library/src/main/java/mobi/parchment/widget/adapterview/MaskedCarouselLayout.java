@@ -144,6 +144,72 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    protected int estimateAverageItemExtent() {
+        final int step = geometry().step();
+        return step > 0 ? step : super.estimateAverageItemExtent();
+    }
+
+    @Override
+    protected int leadingEdgeRemainingPx(final int adapterScrollDirection) {
+        final int step = geometry().step();
+        if (step <= 0) {
+            return 0;
+        }
+        final long rem = floorMod(mScroll, step);
+        return adapterScrollDirection >= 0 ? (int) (rem == 0L ? 0L : step - rem) : (int) rem;
+    }
+
+    @Override
+    protected boolean resolvePixelRange(
+            final long startDeltaPx,
+            final long endDeltaPx,
+            final int viewportSize,
+            final int[] outFirstLast) {
+        final int count = getAdapterCount();
+        if (count <= 0 || mWidth <= 0 || endDeltaPx < startDeltaPx) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        final CarouselGeometry g = geometry();
+        if (g.step() <= 0) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        final long s0 = g.clamp(mScroll + startDeltaPx);
+        final long s1 =
+                g.clamp(mScroll + Math.max(startDeltaPx, endDeltaPx - Math.max(0, viewportSize)));
+        int first = INVALID_POSITION;
+        final int startBegin = g.first(s0);
+        final int startEnd = g.endExclusive(s0);
+        for (int p = startBegin; p < startEnd; p++) {
+            if (g.end(p, s0) > g.start(p, s0)) {
+                first = p;
+                break;
+            }
+        }
+        if (first < 0) {
+            first = startBegin;
+        }
+        int last = INVALID_POSITION;
+        final int endBegin = g.first(s1);
+        final int endEnd = g.endExclusive(s1);
+        for (int p = endEnd - 1; p >= endBegin; p--) {
+            if (g.end(p, s1) > g.start(p, s1)) {
+                last = p;
+                break;
+            }
+        }
+        if (last < 0) {
+            last = Math.max(first, endEnd - 1);
+        }
+        outFirstLast[0] = Math.max(0, Math.min(count - 1, first));
+        outFirstLast[1] = Math.max(outFirstLast[0], Math.min(count - 1, last));
+        return true;
+    }
+
+    @Override
     protected boolean savesItemPositionAnchor() {
         return true;
     }

@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.content.Context;
 import android.database.DataSetObserver;
 import android.os.CancellationSignal;
 import android.util.SparseArray;
@@ -514,7 +515,7 @@ public final class SectionAdapter extends IncrementalAdapter
     }
 
     static final class Topology {
-        private boolean mCurrent = true;
+        private volatile boolean mCurrent = true;
 
         boolean isCurrent() {
             return mCurrent;
@@ -570,6 +571,169 @@ public final class SectionAdapter extends IncrementalAdapter
         }
         if (bound != null) mBindings.put(bound, type);
         return bound;
+    }
+
+    boolean supportsItemContentPreparation(final int position) {
+        final Section section = findSection(position);
+        if (section == null) return false;
+        final int local = section.localPosition(position);
+        if (section.mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) section.mAdapter).supportsItemContentPreparation(local);
+        }
+        return section.mAdapter instanceof ItemContentAdapter;
+    }
+
+    boolean supportsStagedViewCreation(final int position) {
+        final Section section = findSection(position);
+        if (section == null) return false;
+        final int local = section.localPosition(position);
+        if (section.mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) section.mAdapter).supportsStagedViewCreation(local);
+        }
+        return section.mAdapter instanceof TypedViewFactory;
+    }
+
+    boolean supportsStagedBind(final int position) {
+        final Section section = findSection(position);
+        if (section == null) return false;
+        final int local = section.localPosition(position);
+        if (section.mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) section.mAdapter).supportsStagedBind(local);
+        }
+        return section.mAdapter instanceof StagedAdapter;
+    }
+
+    View createSectionView(final Context context, final ViewGroup parent, final int position) {
+        final Topology topology = mTopology;
+        final Section section = findSection(position);
+        if (section == null || !topology.mCurrent) return null;
+        final int local = section.localPosition(position);
+        final int localType = section.mAdapter.getItemViewType(local);
+        if (localType < 0 || !topology.mCurrent) return null;
+        final Type type = section.mTypes[localType];
+        final View created;
+        if (section.mAdapter instanceof SectionAdapter) {
+            created = ((SectionAdapter) section.mAdapter).createSectionView(context, parent, local);
+        } else if (section.mAdapter instanceof TypedViewFactory) {
+            created =
+                    Objects.requireNonNull(
+                            ((TypedViewFactory) section.mAdapter)
+                                    .createView(context, parent, localType));
+        } else {
+            return null;
+        }
+        if (created != null && topology.mCurrent) {
+            mBindings.put(created, type);
+        }
+        return created;
+    }
+
+    View bindSectionView(
+            final int position,
+            final View convert,
+            final ViewGroup parent,
+            final boolean hasPrepared,
+            final Object prepared) {
+        final Section section = sectionAt(position);
+        final int local = section.localPosition(position);
+        final Type type = section.typeAt(local);
+        final Type previous = mBindings.get(convert);
+        final View recycled = recycledFor(type, convert, previous);
+        final Adapter adapter = section.mAdapter;
+        final View bound;
+        if (adapter instanceof SectionAdapter) {
+            bound =
+                    ((SectionAdapter) adapter)
+                            .bindSectionView(local, recycled, parent, hasPrepared, prepared);
+        } else if (adapter instanceof StagedAdapter) {
+            final StagedAdapter staged = (StagedAdapter) adapter;
+            final View target;
+            final boolean createdFresh;
+            if (recycled != null) {
+                target = recycled;
+                createdFresh = false;
+            } else {
+                final int localType = adapter.getItemViewType(local);
+                target =
+                        Objects.requireNonNull(
+                                staged.createView(parent.getContext(), parent, localType));
+                createdFresh = true;
+            }
+            try {
+                if (hasPrepared) {
+                    staged.bindView(local, target, parent, prepared);
+                } else {
+                    staged.bindView(local, target, parent);
+                }
+            } catch (final RuntimeException | Error failure) {
+                if (createdFresh) {
+                    SharedRowPool.release(target);
+                }
+                throw failure;
+            }
+            bound = target;
+        } else {
+            bound = Objects.requireNonNull(adapter.getView(local, recycled, parent));
+        }
+        mBindings.put(bound, type);
+        return bound;
+    }
+
+    boolean supportsAsyncPreparation(final int position) {
+        final Section section = findSection(position);
+        if (section == null) return false;
+        final int local = section.localPosition(position);
+        if (section.mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) section.mAdapter).supportsAsyncPreparation(local);
+        }
+        if (section.mAdapter instanceof ItemContentAdapter) {
+            return false;
+        }
+        return section.mAdapter instanceof StagedAdapter
+                && ((StagedAdapter) section.mAdapter).supportsAsyncPreparation();
+    }
+
+    AsyncPreparation captureAsyncPreparation(final int position) {
+        return captureAsyncPreparation(position, mTopology);
+    }
+
+    private AsyncPreparation captureAsyncPreparation(final int position, final Topology topology) {
+        final Section section = findSection(position);
+        if (section == null || !topology.mCurrent) return null;
+        final int local = section.localPosition(position);
+        final Adapter adapter = section.mAdapter;
+        if (adapter instanceof SectionAdapter) {
+            return ((SectionAdapter) adapter).captureAsyncPreparation(local, topology);
+        }
+        if (adapter instanceof ItemContentAdapter || !(adapter instanceof StagedAdapter)) {
+            return null;
+        }
+        final StagedAdapter staged = (StagedAdapter) adapter;
+        if (!staged.supportsAsyncPreparation() || !topology.mCurrent) {
+            return null;
+        }
+        return new AsyncPreparation(topology, staged, local);
+    }
+
+    static final class AsyncPreparation {
+        private final Topology mTopology;
+        private final StagedAdapter mAdapter;
+        private final int mLocalPosition;
+
+        private AsyncPreparation(
+                final Topology topology, final StagedAdapter adapter, final int localPosition) {
+            mTopology = topology;
+            mAdapter = adapter;
+            mLocalPosition = localPosition;
+        }
+
+        boolean isCurrent() {
+            return mTopology.isCurrent();
+        }
+
+        Object prepare() {
+            return mAdapter.prepareItem(mLocalPosition);
+        }
     }
 
     @Override

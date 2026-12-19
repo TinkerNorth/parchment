@@ -780,6 +780,46 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         return mScrollAnimator.isFinished();
     }
 
+    final double predictOffsetAtNanos(final long timeNanos) {
+        if (mState == State.notMoving
+                || mState == State.scrolling
+                || mScrollAnimator.isFinished()) {
+            return mScrollAnimator.getCurrentExactOffset();
+        }
+        return mScrollAnimator.predictOffsetAtNanos(timeNanos);
+    }
+
+    final double predictVelocityAtNanos(final long timeNanos) {
+        if (mState == State.notMoving
+                || mState == State.scrolling
+                || mScrollAnimator.isFinished()) {
+            return 0.0;
+        }
+        return mScrollAnimator.predictVelocityAtNanos(timeNanos);
+    }
+
+    final long remainingDurationNanos(final long nowNanos) {
+        if (mState == State.notMoving
+                || mState == State.scrolling
+                || mScrollAnimator.isFinished()) {
+            return 0L;
+        }
+        return mScrollAnimator.remainingDurationNanos(nowNanos);
+    }
+
+    final double predictRemainingTotalOffset() {
+        if (mState == State.notMoving
+                || mState == State.scrolling
+                || mScrollAnimator.isFinished()) {
+            return 0.0;
+        }
+        return mScrollAnimator.predictRemainingTotalOffset();
+    }
+
+    final ScrollAnimator scrollAnimator() {
+        return mScrollAnimator;
+    }
+
     final long nowNanos() {
         return mScrollAnimator.nowNanos();
     }
