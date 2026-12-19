@@ -16,6 +16,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.Build;
 import android.view.View;
 import android.widget.FrameLayout;
 import java.util.Collections;
@@ -340,6 +342,151 @@ public final class SectionDecorationsTest {
         assertEquals(0, horizDec.mLastClip.left);
     }
 
+    @Test
+    public void multiPixelDragPrediction_expandsContinuingAndIncomingSectionsAndPadsApi25PinClip() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final FrameLayout host = createHost(activity);
+        host.setPadding(10, 12, 14, 16);
+        final int vpTop = 12;
+        final int vpBottom = HOST_SIZE - 16;
+
+        // 1. Continuing section under multi-pixel ±15f renderOffset: zero unpainted band on real
+        // Bitmap, outer mViewport clip respected, and dynamic bounds cache updates cleanly.
+        final BoundsRecordingDecoration continuingDec = new BoundsRecordingDecoration();
+        final PatternChapterIndex.Pixels contPixels = multiItemPixels(true, 6, 0, continuingDec);
+        final SectionDecorations cont = new SectionDecorations();
+        cont.commit(host, contPixels, true, 120L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
+
+        final Bitmap shiftUp = createSurface();
+        cont.draw(new Canvas(shiftUp), null, false, 0f, -15f, 0f);
+        final SectionDrawBounds expanded15 = continuingDec.mLastBounds;
+        assertNotNull(expanded15);
+        assertEquals(vpTop, expanded15.getTop());
+        assertEquals(vpBottom + 15, expanded15.getBottom());
+        for (int y = vpBottom - 15; y < vpBottom; y++) {
+            assertEquals("unpainted pixel at y=" + y, Color.BLUE, shiftUp.getPixel(SAMPLE_X, y));
+        }
+        assertEquals(Color.TRANSPARENT, shiftUp.getPixel(SAMPLE_X, vpBottom));
+
+        // Same -15f magnitude on overlay pass reuses cached expanded SectionDrawBounds.
+        cont.draw(new Canvas(createSurface()), null, true, 0f, -15f, 0f);
+        assertSame(expanded15, continuingDec.mLastBounds);
+
+        // Changing magnitude to -8f produces fresh bounds with exact +8 expansion.
+        cont.draw(new Canvas(createSurface()), null, false, 0f, -8f, 0f);
+        assertEquals(vpBottom + 8, continuingDec.mLastBounds.getBottom());
+
+        final Bitmap shiftDown = createSurface();
+        cont.draw(new Canvas(shiftDown), null, false, 0f, +15f, 0f);
+        assertEquals(vpTop - 15, continuingDec.mLastBounds.getTop());
+        for (int y = vpTop; y < vpTop + 15; y++) {
+            assertEquals("unpainted pixel at y=" + y, Color.BLUE, shiftDown.getPixel(SAMPLE_X, y));
+        }
+        assertEquals(Color.TRANSPARENT, shiftDown.getPixel(SAMPLE_X, vpTop - 1));
+
+        // 2. Continuing section with only 5 px before a 20 px inter-section gap expands by strictly
+        // 5 px under dy = -15f (zero bleed into the gap!).
+        final FrameLayout unpadded = createHost(activity);
+        final DrawColorDecoration firstWithGap = new DrawColorDecoration();
+        final BoundsRecordingDecoration incomingSecond = new BoundsRecordingDecoration();
+        final PatternChapterIndex.Pixels twoSections =
+                twoDecoratedSectionsWithGapPixels(true, 20, firstWithGap, incomingSecond);
+        final PatternChapterIndex.SectionRange sec0 = twoSections.section(0);
+        final PatternChapterIndex.SectionRange sec1 = twoSections.section(1);
+        assertEquals(20L, sec1.mStart - sec0.mOccupiedEnd);
+        // Position leading so sec0 ends 5 px past HOST_SIZE (205); gap is [205, 225); sec1 starts
+        // at 225. First check 5 px continuation without incoming section:
+        final SectionDecorations gapCheck = new SectionDecorations();
+        gapCheck.commit(
+                unpadded,
+                twoSections,
+                true,
+                sec0.mOccupiedEnd - HOST_SIZE - 5L,
+                0L,
+                Integer.MIN_VALUE,
+                Integer.MAX_VALUE,
+                false,
+                0,
+                15);
+        final Bitmap partialContBitmap = createSurface();
+        gapCheck.draw(new Canvas(partialContBitmap), null, false, 0f, -15f, 0f);
+        assertEquals(HOST_SIZE + 5, firstWithGap.mLastBounds.getBottom());
+        // Host [0, 190) painted by sec0, [190, 200) is the 10 px of real inter-section gap.
+        assertEquals(Color.RED, partialContBitmap.getPixel(SAMPLE_X, 189));
+        for (int y = 190; y < HOST_SIZE; y++) {
+            assertEquals(Color.TRANSPARENT, partialContBitmap.getPixel(SAMPLE_X, y));
+        }
+
+        // 3. Incoming off-viewport section starting 5 px below HOST_SIZE (gap [185, 205), sec1 at
+        // 205) IS admitted when trailingAdmissionMargin = 15, hidden at dy = 0f, and painted across
+        // [190, 200) under dy = -15f!
+        final SectionDecorations incomingDec = new SectionDecorations();
+        incomingDec.commit(
+                unpadded,
+                twoSections,
+                true,
+                sec1.mStart - HOST_SIZE - 5L,
+                0L,
+                Integer.MIN_VALUE,
+                Integer.MAX_VALUE,
+                false,
+                0,
+                15);
+        final Bitmap restBitmap = createSurface();
+        incomingDec.draw(new Canvas(restBitmap), null, false, 0f, 0f, 0f);
+        assertEquals(Color.RED, restBitmap.getPixel(SAMPLE_X, 180));
+        assertEquals(Color.TRANSPARENT, restBitmap.getPixel(SAMPLE_X, 195));
+
+        final Bitmap incomingBitmap = createSurface();
+        incomingDec.draw(new Canvas(incomingBitmap), null, false, 0f, -15f, 0f);
+        assertEquals(Color.RED, incomingBitmap.getPixel(SAMPLE_X, 165));
+        assertEquals(Color.TRANSPARENT, incomingBitmap.getPixel(SAMPLE_X, 180));
+        for (int y = 190; y < HOST_SIZE; y++) {
+            assertEquals(
+                    "missing incoming section pixel at y=" + y,
+                    Color.BLUE,
+                    incomingBitmap.getPixel(SAMPLE_X, y));
+        }
+
+        // 4. Partial pinnedHeadingDelta (-10f while body shifts -15f) excludes shifted heading
+        // [0, 30) in exact lockstep on API 26+ without allocating mPinClip, AND dynamic pad = 15 on
+        // API 25 builds an EVEN_ODD Path padded by ±15 px around mViewport!
+        final View heading = createHeading(activity, View.VISIBLE); // [0, 0, 200, 40]
+        final RecordingDecoration overlayDec = new RecordingDecoration();
+        final SectionDecorations pinDec = new SectionDecorations();
+        pinDec.commit(
+                unpadded,
+                decoratedPixels(overlayDec),
+                true,
+                0L,
+                0L,
+                Integer.MIN_VALUE,
+                Integer.MAX_VALUE,
+                false);
+        final Bitmap api26Bitmap = createSurface();
+        pinDec.draw(new Canvas(api26Bitmap), heading, true, 0f, -15f, -10f);
+        assertNull(pinDec.pinClip());
+        assertEquals(Color.TRANSPARENT, api26Bitmap.getPixel(SAMPLE_X, 15));
+        assertEquals(Color.TRANSPARENT, api26Bitmap.getPixel(SAMPLE_X, 29));
+        assertEquals(Color.BLUE, api26Bitmap.getPixel(SAMPLE_X, 31));
+
+        final Bitmap api25Bitmap = createSurface();
+        final Canvas api25Canvas = new Canvas(api25Bitmap);
+        pinDec.excludeHeading(api25Canvas, heading, Build.VERSION_CODES.N_MR1, 0f, -10f, 15);
+        final Path pinPath = pinDec.pinClip();
+        assertNotNull(pinPath);
+        final RectF pathBounds = new RectF();
+        pinPath.computeBounds(pathBounds, true);
+        assertEquals(-15f, pathBounds.left, 0.01f);
+        assertEquals(-15f, pathBounds.top, 0.01f);
+        assertEquals(HOST_SIZE + 15f, pathBounds.right, 0.01f);
+        assertEquals(HOST_SIZE + 15f, pathBounds.bottom, 0.01f);
+        api25Canvas.drawColor(Color.BLUE);
+        assertEquals(Color.TRANSPARENT, api25Bitmap.getPixel(SAMPLE_X, 15));
+        assertEquals(Color.TRANSPARENT, api25Bitmap.getPixel(SAMPLE_X, 29));
+        assertEquals(Color.BLUE, api25Bitmap.getPixel(SAMPLE_X, 31));
+    }
+
     private static FrameLayout createHost(final Activity activity) {
         final FrameLayout host = new FrameLayout(activity);
         host.layout(0, 0, HOST_SIZE, HOST_SIZE);
@@ -395,6 +542,26 @@ public final class SectionDecorationsTest {
         final SectionLayout firstLayout = SectionLayout.rows();
         final SectionLayout secondLayout =
                 SectionLayout.rows().withDecoration(secondSectionCallback);
+        final PatternChapterIndex.Template fallback =
+                new PatternChapterIndex.Template(vertical, Collections.singletonList(group));
+        final PatternChapterIndex index =
+                PatternChapterIndex.sections(
+                        fallback,
+                        new int[] {2, 4},
+                        new SectionLayout[] {firstLayout, secondLayout});
+        return index.measure(HOST_SIZE, gap, 1f);
+    }
+
+    private static PatternChapterIndex.Pixels twoDecoratedSectionsWithGapPixels(
+            final boolean vertical,
+            final int gap,
+            final SectionDecoration firstCallback,
+            final SectionDecoration secondCallback) {
+        final GridPatternItemDefinition tile = new GridPatternItemDefinition(0, 0, 1, 1);
+        final GridPatternGroupDefinition group =
+                new GridPatternGroupDefinition(vertical, Collections.singletonList(tile));
+        final SectionLayout firstLayout = SectionLayout.rows().withDecoration(firstCallback);
+        final SectionLayout secondLayout = SectionLayout.rows().withDecoration(secondCallback);
         final PatternChapterIndex.Template fallback =
                 new PatternChapterIndex.Template(vertical, Collections.singletonList(group));
         final PatternChapterIndex index =

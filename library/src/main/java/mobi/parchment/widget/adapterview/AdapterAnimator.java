@@ -499,6 +499,18 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         setState(State.notMoving);
     }
 
+    final boolean hasPendingScrollDisplacement() {
+        return mState == State.scrolling && mPendingScrollDisplacement != 0;
+    }
+
+    final int pendingScrollDisplacement() {
+        return mState == State.scrolling ? mPendingScrollDisplacement : 0;
+    }
+
+    final void clearPendingScrollDisplacement() {
+        mPendingScrollDisplacement = 0;
+    }
+
     /**
      * Returns the {@link Animation} object carrying the displacement for the current layout frame.
      *

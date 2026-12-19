@@ -6,6 +6,9 @@
     <string name="motion_stop">Stop</string>
     <string name="motion_handoff">Handoff</string>
     <string name="motion_short">Short flings</string>
+    <string name="motion_touch_prediction">Touch prediction (240 Hz)</string>
+    <string name="motion_prediction_off">Touch prediction: off</string>
+    <string name="motion_prediction_active">Touch prediction: active · live %1$.1f px · peak %2$.1f px</string>
     <string name="motion_end">Last print</string>
     <string name="motion_top">Back to the first print</string>
     <string name="motion_effect_hint">Pull at either edge. Try a wheel or focus the grid for rotary input.</string>

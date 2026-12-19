@@ -71,6 +71,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             final float velocityX,
             final float velocityY) {
         if (mCrossAxisDrag) return false;
+        flushPendingCoalescedDragIfNeeded();
         if (getViewGroup().hasNestedScrollingParent()
                 && mNestedDrag != null
                 && mNestedDrag.offerFling(velocityX, velocityY)) return true;
@@ -178,6 +179,8 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         accumulateDrag(isVertical() ? 0 : remaining, isVertical() ? remaining : 0);
         if (remaining == 0) {
             requestFrameForUndispatchedScrollState();
+        } else if (!nested && mNestedDrag.coalesceDragIfEligible()) {
+            requestFrameForUndispatchedScrollState();
         } else {
             mNestedDrag.applyDrag(remaining, nested);
         }
@@ -268,6 +271,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     /** Cancels an active touch gesture and stops any nested fling. */
     public void onCancel() {
+        flushPendingCoalescedDragIfNeeded();
         if (mNestedDrag != null) mNestedDrag.stopFling();
         stopTouch();
         super.onUp();
@@ -275,8 +279,15 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     @Override
     public void onUp() {
+        flushPendingCoalescedDragIfNeeded();
         stopTouch();
         super.onUp();
+    }
+
+    private void flushPendingCoalescedDragIfNeeded() {
+        if (mNestedDrag != null && hasPendingScrollDisplacement()) {
+            mNestedDrag.flushPendingCoalescedDrag();
+        }
     }
 
     private void stopTouch() {

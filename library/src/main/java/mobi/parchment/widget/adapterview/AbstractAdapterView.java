@@ -99,7 +99,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final Runnable mClearProgrammaticJumpVoteRunnable =
             new ClearProgrammaticJumpVoteRunnable(this);
     private float mSubpixelOffset;
-    private boolean mSubpixelChanged;
+    private float mDragPredictionOffset;
+    private float mStagedDragPredictionOffset;
+    private boolean mRenderOffsetChanged;
+    private boolean mTouchPredictionEnabled;
+    private TouchPredictionController mTouchPredictionController;
+    private boolean mDisallowInterceptThisGesture;
+    private boolean mMultiPointerThisGesture;
+    private boolean mUnbufferedRequestedThisGesture;
+    private boolean mHasCoalescedDragPending;
+    private boolean mFlushingCoalescedDrag;
+    private float mLastTouchCrossAxisPx;
+    private boolean mHasLastTouchCrossAxis;
     private FrameRateController mFrameRateController;
     private ThermalGovernor mThermalGovernor;
     private ThermalGovernor.Tier mLastAppliedThermalTier = ThermalGovernor.Tier.NOMINAL;
@@ -192,6 +203,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 new ScrollTrajectoryPredictor(
                         ScrollTrajectoryPredictor.defaultHysteresisThresholdPx(
                                 viewConfiguration.getScaledTouchSlop(), density));
+        mTouchPredictionController = new TouchPredictionController(context);
         mAdapterViewInitializer = getAdapterViewInitializer(context, attributeSet);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         mNavigation = new CollectionNavigation(this, layout);
@@ -494,14 +506,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void setSceneHost(final SceneHost host, final boolean passive) {
         if (passive != mPassive) {
+            final boolean hadRenderOffset = mSubpixelOffset != 0f || mDragPredictionOffset != 0f;
             mEdges.finish();
-            mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
+            final ChildTouchGestureListener motion =
+                    mAdapterViewInitializer.getChildTouchListener();
+            motion.cancelItemSeek();
+            motion.clearPendingScrollDisplacement();
             cancelItemInteractions();
             cancelPrefetch();
             mTrajectoryPredictor.reset();
-            sceneLayout().clearSettlingLandingZone();
-            sceneLayout().clearPlannedCandidates();
-            sceneLayout().clearPassivePrefetchScenes();
+            final LayoutManager<Cell> layout = sceneLayout();
+            layout.clearSettlingLandingZone();
+            layout.clearPlannedCandidates();
+            layout.clearPassivePrefetchScenes();
+            layout.setDragAdmissionMargins(0, 0);
             mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
             mWorkingRangeTracker.clear(this);
             cancelScrollAccessibilityEvent();
@@ -512,9 +530,27 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             clearPendingProgrammaticJumpVote();
             mScrollBarAwakenedThisFrame = false;
             mSubpixelOffset = 0f;
-            mSubpixelChanged = false;
+            mDragPredictionOffset = 0f;
+            mStagedDragPredictionOffset = 0f;
+            mRenderOffsetChanged = false;
+            mTouchPredictionController.reset();
+            mDisallowInterceptThisGesture = false;
+            mMultiPointerThisGesture = false;
+            mUnbufferedRequestedThisGesture = false;
+            mHasCoalescedDragPending = false;
+            mHasLastTouchCrossAxis = false;
             mFrameRateController.onIdle();
-            sceneLayout().setPassive(passive);
+            layout.setPassive(passive);
+            if (hadRenderOffset) {
+                invalidate();
+            }
+        } else if (host != null) {
+            mTouchPredictionController.reset();
+            mHasCoalescedDragPending = false;
+            mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
+            mStagedDragPredictionOffset = 0f;
+            sceneLayout().setDragAdmissionMargins(0, 0);
+            clearDragPredictionAndInvalidateIfNeeded();
         }
         mSceneHost = host;
         mPassive = passive;
@@ -543,7 +579,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layout = sceneLayout();
         setSubpixelOffset(layout.supportsSubpixelCanvasTranslation() ? subpixelResidual : 0f);
         layout.placeScene(this, occurrence, start, single, wrap, readingLine);
-        if (consumeSubpixelChanged()) {
+        if (consumeRenderOffsetChanged()) {
             invalidate();
         }
     }
@@ -551,13 +587,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     final void clearScene() {
         setSubpixelOffset(0f);
         sceneLayout().clearScene();
-        if (consumeSubpixelChanged()) {
+        if (consumeRenderOffsetChanged()) {
             invalidate();
         }
     }
 
     final float subpixelOffset() {
         return mSubpixelOffset;
+    }
+
+    final float stagedRenderOffsetForAdmission() {
+        return mSubpixelOffset + mStagedDragPredictionOffset;
     }
 
     final ScrollState currentScrollState() {
@@ -831,6 +871,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final VsyncFrameScheduler vsyncSchedulerForTest() {
         return mVsyncScheduler;
+    }
+
+    final TouchPredictionController touchPredictionControllerForTest() {
+        return mTouchPredictionController;
+    }
+
+    final boolean wasUnbufferedRequestedThisGestureForTest() {
+        return mUnbufferedRequestedThisGesture;
     }
 
     @Override
@@ -1286,17 +1334,37 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void stopScroll() {
         if (mPassive) return;
         final LayoutManager<Cell> layout = sceneLayout();
+        final boolean hadAdmissionMargins = layout.hasDragAdmissionMargins();
         layout.holdViewport();
         layout.clearSettlingLandingZone();
         layout.clearPlannedCandidates();
         mTrajectoryPredictor.reset();
+        mTouchPredictionController.reset();
+        mHasCoalescedDragPending = false;
+        mStagedDragPredictionOffset = 0f;
+        layout.setDragAdmissionMargins(0, 0);
+        clearDragPredictionAndInvalidateIfNeeded();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         final ChildTouchGestureListener motion = mAdapterViewInitializer.getChildTouchListener();
+        motion.clearPendingScrollDisplacement();
         if (motion.isAFingerDown()) cancelTouchMotion();
         else {
             cancelPrefetch();
             motion.discreteScroll(0);
             mNestedDrag.stopFling();
+        }
+        if (hadAdmissionMargins && isAttachedToWindow() && (isLaidOut() || hasDrawnCells())) {
+            final boolean previousFlushing = mFlushingCoalescedDrag;
+            mFlushingCoalescedDrag = true;
+            mStagedDragPredictionOffset = 0f;
+            layout.setDragAdmissionMargins(0, 0);
+            try {
+                layoutTouchDrag();
+            } finally {
+                mFlushingCoalescedDrag = previousFlushing;
+            }
+            mTouchPredictionController.reset();
+            setDragPredictionOffset(0f);
         }
         final ScrollState state = ScrollState.from(motion.getState());
         if (state == ScrollState.idle) {
@@ -1305,7 +1373,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mHasPendingVsyncFrame = false;
             mFrameRateController.onIdle();
             setSubpixelOffset(0f);
-            if (consumeSubpixelChanged()) {
+            setDragPredictionOffset(0f);
+            if (consumeRenderOffsetChanged()) {
                 invalidate();
             }
             if (mSceneHost != null) mSceneHost.onForegroundCommitted();
@@ -1587,6 +1656,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
         clearScrollItems();
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
+        mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         mNestedDrag.stopFling();
         cancelItemInteractions();
         super.onDetachedFromWindow();
@@ -1613,7 +1683,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         finishDetachedViews();
         cancelPendingDetachedCleanup();
         mSubpixelOffset = 0f;
-        mSubpixelChanged = false;
+        mDragPredictionOffset = 0f;
+        mStagedDragPredictionOffset = 0f;
+        mRenderOffsetChanged = false;
+        mTouchPredictionController.reset();
+        mDisallowInterceptThisGesture = false;
+        mMultiPointerThisGesture = false;
+        mUnbufferedRequestedThisGesture = false;
+        mHasCoalescedDragPending = false;
+        mHasLastTouchCrossAxis = false;
     }
 
     @Override
@@ -1678,6 +1756,55 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public void setFlingFriction(final float friction) {
         mAdapterViewInitializer.getChildTouchListener().setFlingFriction(friction);
+    }
+
+    /**
+     * Enables or disables unbuffered high-rate touch ingestion and velocity-gated visual drag
+     * prediction during active single-pointer touch drags. Disabled by default.
+     *
+     * <p>When enabled on standalone collections without an active nested scrolling parent or
+     * parallax scene host, touch drags coalesce into a single layout pass per VSYNC and apply an
+     * ephemeral, headroom-clamped canvas render offset during {@link ScrollState#dragging} while
+     * materializing entering-edge guard cells without mutating child view translations. Prediction
+     * is strictly zeroed at rest, during stationary holds, at finite content boundaries, during
+     * active overscroll effects, under severe thermal load, on parallax-hosted collections, on
+     * multi-pointer or nested-parent-handled gestures, and on layouts that opt out of sub-pixel
+     * canvas translation (such as {@link MaskedCarouselView}).
+     *
+     * @param enabled {@code true} to enable unbuffered touch ingestion and visual drag prediction,
+     *     {@code false} to disable it and immediately clear any active prediction offset
+     */
+    public void setTouchPredictionEnabled(final boolean enabled) {
+        if (mTouchPredictionEnabled == enabled) {
+            return;
+        }
+        mTouchPredictionEnabled = enabled;
+        if (!enabled) {
+            mTouchPredictionController.reset();
+            clearDragPredictionAndInvalidateIfNeeded();
+            flushPendingCoalescedDrag();
+            mUnbufferedRequestedThisGesture = false;
+        }
+    }
+
+    /**
+     * Returns whether unbuffered high-rate touch ingestion and velocity-gated visual drag
+     * prediction are enabled for this collection.
+     *
+     * @return {@code true} if touch prediction is enabled, {@code false} otherwise
+     */
+    public boolean isTouchPredictionEnabled() {
+        return mTouchPredictionEnabled;
+    }
+
+    /**
+     * Returns the current ephemeral foreground visual drag prediction offset in physical pixels
+     * along the active scroll axis, or {@code 0f} when prediction is disabled or inactive.
+     *
+     * @return signed visual drag prediction offset in pixels
+     */
+    public float getVisualDragPredictionOffsetPx() {
+        return mDragPredictionOffset;
     }
 
     @Override
@@ -1807,6 +1934,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             layout.clearSettlingLandingZone();
             recycler.cancelAllPreparedJobs();
             cancelPrefetch();
+            clearDragPredictionAndInvalidateIfNeeded();
         }
         final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
         if (forceReset || effective != mEffectivePrefetchCount) {
@@ -1944,6 +2072,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mNestedDrag.stopFling();
         cancelPrefetch();
         mTrajectoryPredictor.reset();
+        mTouchPredictionController.reset();
+        mHasCoalescedDragPending = false;
+        mStagedDragPredictionOffset = 0f;
+        mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
+        clearDragPredictionAndInvalidateIfNeeded();
         final LayoutManager<Cell> layoutForReset = mAdapterViewInitializer.getLayoutManager();
         layoutForReset.clearSettlingLandingZone();
         layoutForReset.clearPlannedCandidates();
@@ -1978,7 +2111,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mNestedDrag.stopFling();
         cancelPrefetch();
         mTrajectoryPredictor.reset();
+        mTouchPredictionController.reset();
+        mHasCoalescedDragPending = false;
+        mStagedDragPredictionOffset = 0f;
+        mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
+        setDragPredictionOffset(0f);
         final LayoutManager<Cell> layoutForChange = mAdapterViewInitializer.getLayoutManager();
+        layoutForChange.setDragAdmissionMargins(0, 0);
         layoutForChange.clearSettlingLandingZone();
         layoutForChange.clearPlannedCandidates();
         layoutForChange.clearPassivePrefetchScenes();
@@ -2049,12 +2188,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && !mDetachedViews.isEmpty()) {
             cleanupPendingDetachedViews();
         }
-        if ((visibility != View.VISIBLE || !isShown()) && mPendingProgrammaticJumpVote) {
-            clearPendingProgrammaticJumpVote();
-            if (mAdapterViewInitializer != null
-                    && !mPointerDown
-                    && currentScrollState() == ScrollState.idle) {
-                mFrameRateController.onIdle();
+        if (visibility != View.VISIBLE || !isShown()) {
+            if (mTouchPredictionController != null) {
+                mTouchPredictionController.reset();
+            }
+            clearDragPredictionAndInvalidateIfNeeded();
+            if (mPendingProgrammaticJumpVote) {
+                clearPendingProgrammaticJumpVote();
+                if (mAdapterViewInitializer != null
+                        && !mPointerDown
+                        && currentScrollState() == ScrollState.idle) {
+                    mFrameRateController.onIdle();
+                }
             }
         }
     }
@@ -2126,9 +2271,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void cancelTouchMotion() {
         cancelPrefetch();
+        mTouchPredictionController.reset();
+        mHasCoalescedDragPending = false;
+        mStagedDragPredictionOffset = 0f;
+        sceneLayout().setDragAdmissionMargins(0, 0);
+        clearDragPredictionAndInvalidateIfNeeded();
         if (mItemGestures != null) mItemGestures.cancel();
         mNestedDrag.stopFling();
         final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
+        listener.clearPendingScrollDisplacement();
         listener.discreteScroll(0);
         final long now = SystemClock.uptimeMillis();
         final MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
@@ -2196,7 +2347,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             }
             layoutFrame(left, top, right, bottom, false);
             consumeChildrenChanged();
-            consumeSubpixelChanged();
+            consumeRenderOffsetChanged();
             mAdapterViewInitializer.getLayoutManager().consumeSectionDecorationRedraw();
             invalidate();
             if (mFocusKeyline != null) mFocusKeyline.afterLayout(this);
@@ -2297,6 +2448,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         : 0;
         final boolean isDragFrame =
                 movementFrame && stateDuringTheFrame == AdapterAnimator.State.scrolling;
+        final boolean coalescedDrag =
+                stateDuringTheFrame == AdapterAnimator.State.scrolling && mHasCoalescedDragPending;
+        if (coalescedDrag) {
+            mHasCoalescedDragPending = false;
+        }
+        final float rawDragPrediction =
+                isDragFrame && !mFlushingCoalescedDrag
+                        ? computeRawDragPredictionOffset(
+                                layoutManager, thermalTier, physicsTimeNanos, frameTimeNanos)
+                        : 0f;
+        final float stagedDragPrediction =
+                clampDragPredictionForStaging(layoutManager, rawDragPrediction, animation.getId());
         final int frameDisplacement =
                 layOutCells(
                         layoutManager,
@@ -2307,7 +2470,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         right,
                         bottom,
                         movementFrame,
-                        isDragFrame);
+                        isDragFrame,
+                        stagedDragPrediction);
+        if (coalescedDrag && requestedDisplacement != 0) {
+            final int requestedDistance = -requestedDisplacement;
+            final int appliedDistance = -frameDisplacement;
+            final int consumed = NestedDrag.clampConsumption(requestedDistance, appliedDistance);
+            final int remainder = requestedDistance - consumed;
+            if (remainder != 0) {
+                mEdges.pull(remainder, mLastTouchCrossAxisPx, mHasLastTouchCrossAxis);
+            }
+        }
         if (mNestedDrag.afterFlingLayout(offered, frameDisplacement, flingVelocity))
             childTouchListener.onAnimationStopped();
         childTouchListener.onFrameLaidOut();
@@ -2349,11 +2522,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 deadlineNanos,
                 useActiveVsync,
                 thermalTier);
+        final boolean boundaryClampedFrame =
+                requestedDisplacement != 0 && frameDisplacement != requestedDisplacement;
+        final float nextDragPrediction =
+                finalizeDragPredictionOffset(
+                        layoutManager,
+                        rawDragPrediction,
+                        mStagedDragPredictionOffset,
+                        scrollStateAtTheEnd,
+                        boundaryClampedFrame);
+        setDragPredictionOffset(nextDragPrediction);
         final boolean wasMoving = scrollStateDuringTheFrame != ScrollState.idle;
         if (scrollStateAtTheEnd != ScrollState.idle) {
             clearPendingProgrammaticJumpVote();
+            if (scrollStateAtTheEnd == ScrollState.dragging && mDragPredictionOffset != 0f) {
+                requestAnimationFrame();
+            }
         } else {
             setSubpixelOffset(0f);
+            setDragPredictionOffset(0f);
             if (wasMoving && mSceneHost != null) {
                 mSceneHost.onForegroundCommitted();
             }
@@ -2508,11 +2695,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 if (thermalTier == ThermalGovernor.Tier.SEVERE || logicalDisplacement == 0) {
                     cancelPrefetch();
                 } else {
+                    final boolean allowReversalCancel =
+                            mTrajectoryPredictor.consumePendingReversal()
+                                    || (confirmedDir != 0
+                                            && Integer.signum(confirmedDir)
+                                                    == Integer.signum(physicalDisplacement));
                     mPrefetch.scheduleWithDeadline(
                             logicalDisplacement,
                             useActiveVsync ? frameTimeNanos : 0L,
                             useActiveVsync ? deadlineNanos : 0L,
-                            mTrajectoryPredictor.shouldCancelOnReversal());
+                            allowReversalCancel);
                 }
             }
             return;
@@ -2850,7 +3042,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int right,
             final int bottom,
             final boolean movementFrame,
-            final boolean isDragFrame) {
+            final boolean isDragFrame,
+            final float stagedDragPrediction) {
         if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
 
         final float previousSubpixel = mSubpixelOffset;
@@ -2865,7 +3058,29 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                                         .getChildTouchListener()
                                         .getSubpixelResidual())
                         : 0f;
+        final float safeStagedPrediction =
+                supportsSubpixel
+                                && mSceneHost == null
+                                && !preConsumed
+                                && currentScrollState() != ScrollState.idle
+                        ? sanitizeDragPrediction(stagedDragPrediction)
+                        : 0f;
         mSubpixelOffset = stagedSubpixel;
+        mStagedDragPredictionOffset = safeStagedPrediction;
+        final int leadMargin;
+        final int trailMargin;
+        if (safeStagedPrediction != 0f) {
+            final float totalRenderOffset = stagedSubpixel + safeStagedPrediction;
+            final float logicalRenderOffset =
+                    (float) layoutManager.axisDelta(1) * totalRenderOffset;
+            final int padPx = (int) Math.ceil(Math.abs(logicalRenderOffset));
+            leadMargin = logicalRenderOffset > 0f ? padPx : 0;
+            trailMargin = logicalRenderOffset < 0f ? padPx : 0;
+        } else {
+            leadMargin = 0;
+            trailMargin = 0;
+        }
+        layoutManager.setDragAdmissionMargins(leadMargin, trailMargin);
 
         if (mSceneHost == null) {
             layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
@@ -2876,6 +3091,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
             } catch (final AdapterViewManager.StaleSceneBinding changed) {
                 mSubpixelOffset = previousSubpixel;
+                mStagedDragPredictionOffset = 0f;
+                layoutManager.setDragAdmissionMargins(0, 0);
                 sceneDataChanged();
                 return ScrollListenerDispatcher.NO_DISPLACEMENT;
             } finally {
@@ -2886,7 +3103,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int applied = layoutManager.getFrameDisplacement();
         final int physicalApplied = layoutManager.axisDelta(applied);
         mLastPhysicalFrameDisplacement = physicalApplied;
-        if (!mPassive && isDragFrame && physicalApplied != 0) {
+        if (!mPassive
+                && isDragFrame
+                && physicalApplied != 0
+                && !mFlushingCoalescedDrag
+                && !(mTouchPredictionEnabled && mTouchPredictionController.hasFedPredictor())) {
             mTrajectoryPredictor.observeDrag(physicalApplied, mCurrentFrameTimeNanos);
         }
         final boolean clampedOrConsumed =
@@ -2900,7 +3121,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                                         .getSubpixelResidual());
         mSubpixelOffset = finalSubpixel;
         if (Float.compare(finalSubpixel, previousSubpixel) != 0) {
-            mSubpixelChanged = true;
+            mRenderOffsetChanged = true;
         }
         if (mSceneHost != null) mSceneHost.onForegroundCommitted();
         return physicalApplied;
@@ -2940,22 +3161,38 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
         final boolean passive = mPassive;
-        final float subpixel = mSubpixelOffset;
+        final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
         final boolean vertical = layoutManager.isVerticalScroll();
-        final float dx = vertical ? 0f : subpixel;
-        final float dy = vertical ? subpixel : 0f;
-        final boolean stationaryPinnedHeading = layoutManager.isPinnedHeadingStationary();
+        final float dx = vertical ? 0f : renderOffset;
+        final float dy = vertical ? renderOffset : 0f;
+        final float pinnedDelta =
+                renderOffset != 0f ? layoutManager.getPinnedHeadingVisualDelta(renderOffset) : 0f;
         final int save = passive ? canvas.save() : 0;
         try {
             if (passive) {
                 layoutManager.clipPassiveScene(canvas);
             }
-            layoutManager.drawSectionDecorations(canvas, false, dx, dy, stationaryPinnedHeading);
+            layoutManager.drawSectionDecorations(canvas, false, dx, dy, pinnedDelta);
             super.dispatchDraw(canvas);
-            if (subpixel != 0f) {
+            if (renderOffset != 0f) {
                 if (cellDivider.hasDivider()) {
                     final int divSave = canvas.save();
                     try {
+                        if (getClipToPadding() && Math.abs(renderOffset) > 0.5f) {
+                            if (vertical) {
+                                canvas.clipRect(
+                                        0,
+                                        getPaddingTop(),
+                                        getWidth(),
+                                        getHeight() - getPaddingBottom());
+                            } else {
+                                canvas.clipRect(
+                                        getPaddingLeft(),
+                                        0,
+                                        getWidth() - getPaddingRight(),
+                                        getHeight());
+                            }
+                        }
                         canvas.translate(dx, dy);
                         cellDivider.draw(canvas, layoutManager);
                     } finally {
@@ -2965,7 +3202,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             } else {
                 cellDivider.draw(canvas, layoutManager);
             }
-            layoutManager.drawSectionDecorations(canvas, true, dx, dy, stationaryPinnedHeading);
+            layoutManager.drawSectionDecorations(canvas, true, dx, dy, pinnedDelta);
             if (mItemGestures != null) mItemGestures.drawDropTarget(canvas);
         } finally {
             if (passive) canvas.restoreToCount(save);
@@ -2986,22 +3223,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
-        final float subpixel = mSubpixelOffset;
-        if (subpixel == 0f) {
+        final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
+        if (renderOffset == 0f) {
             return super.drawChild(canvas, child, drawingTime);
         }
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        if (layoutManager != null
-                && child == layoutManager.getPinnedHeading()
-                && layoutManager.isPinnedHeadingStationary()) {
-            return super.drawChild(canvas, child, drawingTime);
+        final float childOffset;
+        if (layoutManager != null && child == layoutManager.getPinnedHeading()) {
+            childOffset = layoutManager.getPinnedHeadingVisualDelta(renderOffset);
+            if (childOffset == 0f) {
+                return super.drawChild(canvas, child, drawingTime);
+            }
+        } else {
+            childOffset = renderOffset;
         }
         final int save = canvas.save();
         try {
             if (layoutManager != null && layoutManager.isVerticalScroll()) {
-                canvas.translate(0f, subpixel);
+                canvas.translate(0f, childOffset);
             } else {
-                canvas.translate(subpixel, 0f);
+                canvas.translate(childOffset, 0f);
             }
             return super.drawChild(canvas, child, drawingTime);
         } finally {
@@ -3129,7 +3370,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         applyEffectivePrefetchCount(thermalTier, false);
         final Animation animation = motion.discreteScroll(displacement, outcome);
         mHasPendingVsyncFrame = false;
+        mHasCoalescedDragPending = false;
         clearPendingProgrammaticJumpVote();
+        setDragPredictionOffset(0f);
         final int frame =
                 layOutCells(
                         layout,
@@ -3140,7 +3383,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         getRight(),
                         getBottom(),
                         !isLayoutRequested(),
-                        false);
+                        false,
+                        0f);
         layout.clearSettlingLandingZone();
         layout.clearPlannedCandidates();
         if (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0) {
@@ -3226,15 +3470,267 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    @Override
+    public void requestDisallowInterceptTouchEvent(final boolean disallowIntercept) {
+        super.requestDisallowInterceptTouchEvent(disallowIntercept);
+        if (disallowIntercept) {
+            mDisallowInterceptThisGesture = true;
+            if (mTouchPredictionController != null) {
+                mTouchPredictionController.reset();
+            }
+            clearDragPredictionAndInvalidateIfNeeded();
+            flushPendingCoalescedDrag();
+        }
+    }
+
+    private boolean canCoalesceTouchDrag() {
+        return mTouchPredictionEnabled
+                && !mPassive
+                && mSceneHost == null
+                && isAttachedToWindow()
+                && mNestedDrag != null
+                && !mNestedDrag.hasNestedParent()
+                && !mDisallowInterceptThisGesture
+                && !mMultiPointerThisGesture;
+    }
+
+    final boolean coalesceTouchDragFrame() {
+        if (!canCoalesceTouchDrag()) {
+            return false;
+        }
+        mHasCoalescedDragPending = true;
+        requestAnimationFrame();
+        return true;
+    }
+
+    final void flushPendingCoalescedDrag() {
+        final ChildTouchGestureListener listener =
+                mAdapterViewInitializer != null
+                        ? mAdapterViewInitializer.getChildTouchListener()
+                        : null;
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        final boolean hadCoalescedPending = mHasCoalescedDragPending;
+        final boolean hadAdmissionMargins =
+                layoutManager != null && layoutManager.hasDragAdmissionMargins();
+        mHasCoalescedDragPending = false;
+        if (!hadCoalescedPending && !hadAdmissionMargins) {
+            return;
+        }
+        final boolean hasPendingDisplacement =
+                hadCoalescedPending && listener != null && listener.hasPendingScrollDisplacement();
+        if (hasPendingDisplacement) {
+            final int requestedDistance = -listener.pendingScrollDisplacement();
+            final boolean previousFlushing = mFlushingCoalescedDrag;
+            mFlushingCoalescedDrag = true;
+            final int appliedDistance;
+            try {
+                appliedDistance = layoutTouchDrag();
+            } finally {
+                mFlushingCoalescedDrag = previousFlushing;
+            }
+            final int consumed = NestedDrag.clampConsumption(requestedDistance, appliedDistance);
+            final int remainder = requestedDistance - consumed;
+            if (remainder != 0) {
+                mEdges.pull(remainder, mLastTouchCrossAxisPx, mHasLastTouchCrossAxis);
+            }
+            return;
+        }
+        if (hadAdmissionMargins) {
+            if (isAttachedToWindow() && (isLaidOut() || hasDrawnCells())) {
+                final boolean previousFlushing = mFlushingCoalescedDrag;
+                mFlushingCoalescedDrag = true;
+                try {
+                    layoutTouchDrag();
+                } finally {
+                    mFlushingCoalescedDrag = previousFlushing;
+                }
+            } else {
+                mStagedDragPredictionOffset = 0f;
+                layoutManager.setDragAdmissionMargins(0, 0);
+            }
+        }
+    }
+
+    final void clearDragPredictionOnNestedConsumption() {
+        mTouchPredictionController.reset();
+        clearDragPredictionAndInvalidateIfNeeded();
+    }
+
+    private void requestUnbufferedDispatchIfEligible(final MotionEvent event) {
+        if (mUnbufferedRequestedThisGesture
+                || !mTouchPredictionEnabled
+                || mPassive
+                || mSceneHost != null
+                || mDisallowInterceptThisGesture
+                || mMultiPointerThisGesture
+                || mNestedDrag.hasNestedParent()
+                || event.getPointerCount() != 1) {
+            return;
+        }
+        mUnbufferedRequestedThisGesture = true;
+        requestUnbufferedDispatch(event);
+    }
+
+    private void recordTouchPredictionSample(final MotionEvent event) {
+        if (mSceneHost != null || mNestedDrag.hasNestedParent()) {
+            return;
+        }
+        final boolean vertical = sceneLayout().isVerticalScroll();
+        mLastTouchCrossAxisPx = vertical ? event.getX(0) : event.getY(0);
+        mHasLastTouchCrossAxis = true;
+        mTouchPredictionController.recordMotionEvent(event, vertical, mTrajectoryPredictor);
+        if (mDragPredictionOffset != 0f) {
+            final float lastRawDelta = mTouchPredictionController.lastRawDeltaPx();
+            final boolean microReversal =
+                    lastRawDelta != 0f && lastRawDelta * mDragPredictionOffset < 0f;
+            final boolean holdStale =
+                    mTouchPredictionController.isHoldStale(
+                            mTouchPredictionController.lastSampleTimeNanos());
+            if (microReversal || holdStale) {
+                clearDragPredictionAndInvalidateIfNeeded();
+            }
+        }
+    }
+
+    private float computeRawDragPredictionOffset(
+            final LayoutManager<Cell> layoutManager,
+            final ThermalGovernor.Tier thermalTier,
+            final long physicsTimeNanos,
+            final long frameTimeNanos) {
+        if (!mTouchPredictionEnabled
+                || mPassive
+                || mSceneHost != null
+                || !mPointerDown
+                || mFlushingCoalescedDrag
+                || layoutManager == null
+                || !layoutManager.supportsSubpixelCanvasTranslation()
+                || mEdges.isActive()
+                || mNestedDrag.hasNestedParent()
+                || mNestedDrag.wasParentConsumedThisGesture()
+                || mDisallowInterceptThisGesture
+                || mMultiPointerThisGesture
+                || thermalTier == ThermalGovernor.Tier.SEVERE
+                || (mItemGestures != null && mItemGestures.hasActiveDropTarget())
+                || getVisibility() != View.VISIBLE
+                || !isShown()) {
+            return 0f;
+        }
+        final long frameIntervalNanos = displayFrameIntervalNanos();
+        final long targetPresentationNanos =
+                physicsTimeNanos > frameTimeNanos
+                        ? physicsTimeNanos
+                        : TouchPredictionController.safeAddNanos(
+                                frameTimeNanos, frameIntervalNanos);
+        final float density = getResources().getDisplayMetrics().density;
+        return mTouchPredictionController.computePredictionOffset(
+                frameTimeNanos,
+                targetPresentationNanos,
+                frameIntervalNanos,
+                density,
+                mTrajectoryPredictor,
+                Integer.MAX_VALUE,
+                mTrajectoryPredictor.confirmedDirection());
+    }
+
+    private float clampDragPredictionForStaging(
+            final LayoutManager<Cell> layoutManager,
+            final float rawPrediction,
+            final int animationId) {
+        if (rawPrediction == 0f || !Float.isFinite(rawPrediction) || layoutManager == null) {
+            return 0f;
+        }
+        final int motionDir = rawPrediction > 0f ? 1 : -1;
+        final int remainingHeadroomPx =
+                layoutManager.getRemainingDragHeadroomPxForStaging(motionDir, animationId);
+        return clampToHeadroom(rawPrediction, remainingHeadroomPx);
+    }
+
+    private float finalizeDragPredictionOffset(
+            final LayoutManager<Cell> layoutManager,
+            final float rawPrediction,
+            final float stagedPrediction,
+            final ScrollState scrollStateAtTheEnd,
+            final boolean boundaryClampedFrame) {
+        if (rawPrediction == 0f
+                || stagedPrediction == 0f
+                || !Float.isFinite(rawPrediction)
+                || !Float.isFinite(stagedPrediction)
+                || scrollStateAtTheEnd != ScrollState.dragging
+                || boundaryClampedFrame
+                || layoutManager == null
+                || !mTouchPredictionEnabled
+                || mPassive
+                || mSceneHost != null
+                || !mPointerDown
+                || mFlushingCoalescedDrag
+                || mEdges.isActive()
+                || mNestedDrag.hasNestedParent()
+                || mNestedDrag.wasParentConsumedThisGesture()
+                || mDisallowInterceptThisGesture
+                || mMultiPointerThisGesture) {
+            return 0f;
+        }
+        final int motionDir = rawPrediction > 0f ? 1 : -1;
+        final int remainingHeadroomPx = layoutManager.getRemainingDragHeadroomPx(motionDir);
+        if (remainingHeadroomPx <= 0) {
+            return 0f;
+        }
+        final int materializedLimitPx = (int) Math.ceil(Math.abs(stagedPrediction));
+        final int effectiveLimitPx = Math.min(remainingHeadroomPx, materializedLimitPx);
+        return clampToHeadroom(rawPrediction, effectiveLimitPx);
+    }
+
+    private static float clampToHeadroom(final float rawPrediction, final int maxHeadroomPx) {
+        if (maxHeadroomPx <= 0 || rawPrediction == 0f || !Float.isFinite(rawPrediction)) {
+            return 0f;
+        }
+        final float limit = (float) maxHeadroomPx;
+        final float clamped =
+                rawPrediction > 0f
+                        ? Math.min(rawPrediction, limit)
+                        : Math.max(rawPrediction, -limit);
+        return clamped == 0f ? 0f : clamped;
+    }
+
     private boolean dispatchCollectionTouch(final MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             mPointerDown = true;
+            mDisallowInterceptThisGesture = false;
+            mMultiPointerThisGesture = event.getPointerCount() != 1;
+            mUnbufferedRequestedThisGesture = false;
+            mHasCoalescedDragPending = false;
+            mHasLastTouchCrossAxis = false;
+            mNestedDrag.resetGestureState();
             clearPendingProgrammaticJumpVote();
             mTrajectoryPredictor.reset();
+            mTouchPredictionController.reset();
+            clearDragPredictionAndInvalidateIfNeeded();
             sceneLayout().clearSettlingLandingZone();
             sceneLayout().clearPlannedCandidates();
             mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+            if (mTouchPredictionEnabled && !mMultiPointerThisGesture) {
+                recordTouchPredictionSample(event);
+            }
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN
+                || action == MotionEvent.ACTION_POINTER_UP
+                || event.getPointerCount() != 1) {
+            mMultiPointerThisGesture = true;
+            mTouchPredictionController.reset();
+            clearDragPredictionAndInvalidateIfNeeded();
+            flushPendingCoalescedDrag();
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (mTouchPredictionEnabled
+                    && !mMultiPointerThisGesture
+                    && !mDisallowInterceptThisGesture) {
+                requestUnbufferedDispatchIfEligible(event);
+                recordTouchPredictionSample(event);
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
+            mTouchPredictionController.reset();
+            clearDragPredictionAndInvalidateIfNeeded();
+            flushPendingCoalescedDrag();
         }
         mDispatchingTouch = true;
         mGestureObserved = false;
@@ -3247,14 +3743,33 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         if (action == MotionEvent.ACTION_DOWN) {
             mNestedDrag.start();
+            if (mNestedDrag.hasNestedParent()) {
+                mTouchPredictionController.reset();
+            } else if (mTouchPredictionEnabled
+                    && !isNestedScrollingEnabled()
+                    && !mMultiPointerThisGesture
+                    && !mDisallowInterceptThisGesture) {
+                requestUnbufferedDispatchIfEligible(event);
+            }
             mAdapterViewInitializer
                     .getChildTouchListener()
                     .setIsChildConsumingTouch(handled && !mHandledOwnTouch);
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             mPointerDown = false;
+            mDisallowInterceptThisGesture = false;
+            mMultiPointerThisGesture = false;
+            mUnbufferedRequestedThisGesture = false;
+            mHasLastTouchCrossAxis = false;
+            mNestedDrag.resetGestureState();
             mEdges.release();
             stopNestedScroll();
             if (currentScrollState() == ScrollState.idle) {
+                if (mAnimationFrameRequested
+                        && !mScrollListenerDispatcher.hasUndispatchedScrollState(
+                                ScrollState.idle)) {
+                    mVsyncScheduler.cancel();
+                    mAnimationFrameRequested = false;
+                }
                 cancelPrefetch();
                 final LayoutManager<Cell> layout = sceneLayout();
                 layout.clearSettlingLandingZone();
@@ -3281,20 +3796,65 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
         final int action = event.getActionMasked();
-        if (!mDispatchingTouch && action == MotionEvent.ACTION_DOWN) {
-            mPointerDown = true;
-            clearPendingProgrammaticJumpVote();
-            mTrajectoryPredictor.reset();
-            sceneLayout().clearSettlingLandingZone();
-            sceneLayout().clearPlannedCandidates();
-            mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+        if (!mDispatchingTouch) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                mPointerDown = true;
+                mDisallowInterceptThisGesture = false;
+                mMultiPointerThisGesture = event.getPointerCount() != 1;
+                mUnbufferedRequestedThisGesture = false;
+                mHasCoalescedDragPending = false;
+                mHasLastTouchCrossAxis = false;
+                mNestedDrag.resetGestureState();
+                clearPendingProgrammaticJumpVote();
+                mTrajectoryPredictor.reset();
+                mTouchPredictionController.reset();
+                clearDragPredictionAndInvalidateIfNeeded();
+                sceneLayout().clearSettlingLandingZone();
+                sceneLayout().clearPlannedCandidates();
+                mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+                if (mTouchPredictionEnabled && !mMultiPointerThisGesture) {
+                    recordTouchPredictionSample(event);
+                    if (!isNestedScrollingEnabled()) {
+                        requestUnbufferedDispatchIfEligible(event);
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN
+                    || action == MotionEvent.ACTION_POINTER_UP
+                    || event.getPointerCount() != 1) {
+                mMultiPointerThisGesture = true;
+                mTouchPredictionController.reset();
+                clearDragPredictionAndInvalidateIfNeeded();
+                flushPendingCoalescedDrag();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (mTouchPredictionEnabled
+                        && !mMultiPointerThisGesture
+                        && !mDisallowInterceptThisGesture) {
+                    requestUnbufferedDispatchIfEligible(event);
+                    recordTouchPredictionSample(event);
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                mTouchPredictionController.reset();
+                clearDragPredictionAndInvalidateIfNeeded();
+                flushPendingCoalescedDrag();
+            }
         }
         mHandledOwnTouch = true;
         observeGesture(event);
         if (!mDispatchingTouch
                 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
             mPointerDown = false;
+            mDisallowInterceptThisGesture = false;
+            mMultiPointerThisGesture = false;
+            mUnbufferedRequestedThisGesture = false;
+            mHasLastTouchCrossAxis = false;
+            mNestedDrag.resetGestureState();
             if (currentScrollState() == ScrollState.idle) {
+                if (mAnimationFrameRequested
+                        && !mScrollListenerDispatcher.hasUndispatchedScrollState(
+                                ScrollState.idle)) {
+                    mVsyncScheduler.cancel();
+                    mAnimationFrameRequested = false;
+                }
                 cancelPrefetch();
                 final LayoutManager<Cell> layout = sceneLayout();
                 layout.clearSettlingLandingZone();
@@ -3360,12 +3920,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void invalidateAfterLayoutFrame(final boolean force, final boolean moved) {
         final boolean childrenChanged = consumeChildrenChanged();
-        final boolean subpixelChanged = consumeSubpixelChanged();
+        final boolean renderOffsetChanged = consumeRenderOffsetChanged();
         final boolean decorationRedraw =
                 mAdapterViewInitializer.getLayoutManager().consumeSectionDecorationRedraw();
         if (force
                 || childrenChanged
-                || subpixelChanged
+                || renderOffsetChanged
                 || decorationRedraw
                 || (moved && needsParentRedrawOnMove())) {
             invalidate();
@@ -3380,11 +3940,37 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return clamped == 0f ? 0f : clamped;
     }
 
+    private static float sanitizeDragPrediction(final float nextPrediction) {
+        if (!Float.isFinite(nextPrediction) || nextPrediction == 0f) {
+            return 0f;
+        }
+        return nextPrediction;
+    }
+
     private void setSubpixelOffset(final float nextSubpixel) {
         final float normalized = sanitizeSubpixel(nextSubpixel);
         if (Float.compare(normalized, mSubpixelOffset) != 0) {
             mSubpixelOffset = normalized;
-            mSubpixelChanged = true;
+            mRenderOffsetChanged = true;
+        }
+    }
+
+    private void setDragPredictionOffset(final float nextPrediction) {
+        final float normalized = sanitizeDragPrediction(nextPrediction);
+        if (Float.compare(normalized, mDragPredictionOffset) != 0) {
+            mDragPredictionOffset = normalized;
+            mRenderOffsetChanged = true;
+        }
+    }
+
+    private void clearDragPredictionAndInvalidateIfNeeded() {
+        if (Float.compare(0f, mDragPredictionOffset) != 0) {
+            mDragPredictionOffset = 0f;
+            mRenderOffsetChanged = true;
+            if (!mInLayoutFrame) {
+                consumeRenderOffsetChanged();
+                invalidate();
+            }
         }
     }
 
@@ -3403,9 +3989,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         removeCallbacks(mClearProgrammaticJumpVoteRunnable);
     }
 
-    private boolean consumeSubpixelChanged() {
-        final boolean changed = mSubpixelChanged;
-        mSubpixelChanged = false;
+    private boolean consumeRenderOffsetChanged() {
+        final boolean changed = mRenderOffsetChanged;
+        mRenderOffsetChanged = false;
         return changed;
     }
 
@@ -3769,7 +4355,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
             mView.mTrajectoryPredictor.reset();
+            mView.mTouchPredictionController.reset();
+            mView.mHasCoalescedDragPending = false;
+            mView.mStagedDragPredictionOffset = 0f;
+            mView.mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
+            mView.clearDragPredictionAndInvalidateIfNeeded();
             final LayoutManager<?> layout = mView.mAdapterViewInitializer.getLayoutManager();
+            layout.setDragAdmissionMargins(0, 0);
             layout.clearSettlingLandingZone();
             layout.clearPlannedCandidates();
             layout.clearPassivePrefetchScenes();

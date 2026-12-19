@@ -129,6 +129,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mWidthMeasureSpec;
     private int mHeightMeasureSpec;
     private int mMeasuredContentBreadth = NOT_WRAPPING;
+    private int mLeadingAdmissionMargin;
+    private int mTrailingAdmissionMargin;
+    private boolean mAdmissionMarginsChanged;
     private final RequestLayoutRunnable mRequestLayoutRunnable;
 
     /**
@@ -293,6 +296,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPassivePrefetchCount = 0;
         mSettlingLandingFirst = INVALID_POSITION;
         mSettlingLandingLast = INVALID_POSITION;
+        mLeadingAdmissionMargin = 0;
+        mTrailingAdmissionMargin = 0;
+        mAdmissionMarginsChanged = false;
         mDetached = true;
         if (hasPendingJump()) {
             applyPendingJump(mCellHost, false);
@@ -386,6 +392,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPassivePrefetchCount = 0;
         mSettlingLandingFirst = INVALID_POSITION;
         mSettlingLandingLast = INVALID_POSITION;
+        mLeadingAdmissionMargin = 0;
+        mTrailingAdmissionMargin = 0;
+        mAdmissionMarginsChanged = false;
         cancelReveal();
         final int pendingPosition = mPendingJumpPosition;
         clearPendingJump();
@@ -627,6 +636,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPassivePrefetchCount = 0;
         mSettlingLandingFirst = INVALID_POSITION;
         mSettlingLandingLast = INVALID_POSITION;
+        mLeadingAdmissionMargin = 0;
+        mTrailingAdmissionMargin = 0;
+        mAdmissionMarginsChanged = false;
         cancelReveal();
         clearPendingJump();
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
@@ -3084,6 +3096,105 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCellEnd(first) < limit;
     }
 
+    final void setDragAdmissionMargins(final int leadingMargin, final int trailingMargin) {
+        final int safeLeading = Math.max(0, leadingMargin);
+        final int safeTrailing = Math.max(0, trailingMargin);
+        if (safeLeading != mLeadingAdmissionMargin || safeTrailing != mTrailingAdmissionMargin) {
+            mLeadingAdmissionMargin = safeLeading;
+            mTrailingAdmissionMargin = safeTrailing;
+            mAdmissionMarginsChanged = true;
+        }
+    }
+
+    final boolean hasDragAdmissionMargins() {
+        return mLeadingAdmissionMargin > 0 || mTrailingAdmissionMargin > 0;
+    }
+
+    /**
+     * Returns the leading logical drag-admission guard margin in pixels.
+     *
+     * @return non-negative leading guard margin in pixels
+     */
+    protected final int leadingAdmissionMargin() {
+        return mLeadingAdmissionMargin;
+    }
+
+    /**
+     * Returns the trailing logical drag-admission guard margin in pixels.
+     *
+     * @return non-negative trailing guard margin in pixels
+     */
+    protected final int trailingAdmissionMargin() {
+        return mTrailingAdmissionMargin;
+    }
+
+    int getRemainingDragHeadroomPx(final int physicalDirection) {
+        return getRemainingDragHeadroomPxInternal(physicalDirection, true);
+    }
+
+    final int getRemainingDragHeadroomPxForStaging(
+            final int physicalDirection, final int animationId) {
+        if (mLayoutManagerAttributes.isViewPager() && animationId != mAnimationId) {
+            return getRemainingDragHeadroomPxInternal(physicalDirection, false);
+        }
+        return getRemainingDragHeadroomPx(physicalDirection);
+    }
+
+    private int getRemainingDragHeadroomPxInternal(
+            final int physicalDirection, final boolean applyCurrentPageLimit) {
+        if (!supportsSubpixelCanvasTranslation()
+                || mCells.isEmpty()
+                || physicalDirection == 0
+                || !hasAScrollTarget()) {
+            return 0;
+        }
+        final int size = getSizeInsidePadding(mViewGroup);
+        if (size <= 0) {
+            return 0;
+        }
+        if (isCircular()) {
+            return (getCellCount() > 1 || getCellSizeTotal() > size) ? Integer.MAX_VALUE : 0;
+        }
+        if (shortContentAtEnd(size)) {
+            return 0;
+        }
+        final int logicalDirection = axisDelta(Integer.signum(physicalDirection));
+        int headroom = Integer.MAX_VALUE;
+        if (applyCurrentPageLimit
+                && mLayoutManagerAttributes.isViewPager()
+                && mAnimationIsAGesture) {
+            final long remainingPage =
+                    logicalDirection < 0
+                            ? (long) mViewPageDistanceForward + (long) mAnimationDisplacement
+                            : (long) mViewPageDistanceBack - (long) mAnimationDisplacement;
+            if (remainingPage <= 0L) {
+                return 0;
+            }
+            headroom = (int) Math.min(Integer.MAX_VALUE, remainingPage);
+        }
+        if (logicalDirection < 0) {
+            final Cell last = mCells.get(mCells.size() - 1);
+            final int lastPosition = getLastPositionInDrawnCell(last);
+            if (lastPosition >= getAdapterCount() - 1) {
+                final int limit =
+                        mSnapPositionInterface.getDrawLimitMoveBackwardOverDrawAdjust(
+                                this, mCells, size, last);
+                final int slack = getCellStart(last) - limit;
+                return slack <= 0 ? 0 : Math.min(headroom, slack);
+            }
+            return headroom;
+        }
+        final Cell first = mCells.get(0);
+        if (getFirstPositionInDrawnCell(first) <= 0) {
+            final int limit =
+                    mSnapPositionInterface.getDrawLimitMoveForwardOverDrawAdjust(
+                            this, mCells, size, first);
+            final int slack = limit - getCellEnd(first);
+            return slack <= 0 ? 0 : Math.min(headroom, slack);
+        }
+        return headroom;
+    }
+
     /**
      * Returns the number of breadth units spanned by the cell at {@code cell}.
      *
@@ -3120,6 +3231,37 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final float subpixelDy,
             final boolean stationaryPinnedHeading) {
         drawSectionDecorations(canvas, overlay);
+    }
+
+    /**
+     * Draws section background or overlay decorations onto {@code canvas} with optional canvas
+     * translation aligned to moving cells and an explicit physical translation for any pinned
+     * heading.
+     *
+     * @param canvas target host canvas
+     * @param overlay {@code true} for overlay pass, {@code false} for background pass
+     * @param subpixelDx horizontal canvas translation in pixels
+     * @param subpixelDy vertical canvas translation in pixels
+     * @param pinnedHeadingDelta signed physical translation in pixels applied to the pinned heading
+     */
+    protected void drawSectionDecorations(
+            final Canvas canvas,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final float pinnedHeadingDelta) {
+        drawSectionDecorations(canvas, overlay, subpixelDx, subpixelDy, pinnedHeadingDelta == 0f);
+    }
+
+    /**
+     * Returns the signed physical translation along the active scroll axis to apply to the pinned
+     * heading when scrolling content is translated by {@code renderOffset}.
+     *
+     * @param renderOffset signed physical canvas translation in pixels applied to scrolling cells
+     * @return signed physical canvas translation in pixels for the pinned heading
+     */
+    protected float getPinnedHeadingVisualDelta(final float renderOffset) {
+        return isPinnedHeadingStationary() ? 0f : renderOffset;
     }
 
     /**
@@ -3444,6 +3586,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void layoutCells(final int viewportEnd, final int breadth) {
+        mAdmissionMarginsChanged = false;
         mNextCellOffset = mOffset;
         mLayoutSize = 0;
         final int spacing = getCellSpacing();
@@ -3462,10 +3605,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void moveCells(final int displacement, final int viewportEnd, final int breadth) {
-        if (displacement == 0) return;
-        mNextCellOffset += displacement;
-        for (int index = 0; index < mCells.size(); index++) {
-            offsetCell(mCells.get(index), displacement);
+        if (displacement == 0 && !mAdmissionMarginsChanged) return;
+        mAdmissionMarginsChanged = false;
+        if (displacement != 0) {
+            mNextCellOffset += displacement;
+            for (int index = 0; index < mCells.size(); index++) {
+                offsetCell(mCells.get(index), displacement);
+            }
         }
         fillViewport(viewportEnd, breadth);
     }
@@ -3731,12 +3877,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void removeCellsBeforeStart(final int spacing) {
+        final int leadingFloor = -mLeadingAdmissionMargin;
         final int generation = bindingGeneration();
         while (!mCells.isEmpty() && hasActiveHost(generation)) {
             final Cell first = mCells.get(0);
             final int size = getCellSize(first);
             final int end = mOffset + size;
-            if (end >= 0) return;
+            if (end >= leadingFloor) return;
             removeEdgeCell(0);
             if (!hasActiveHost(generation)) return;
             mLayoutSize -= size;
@@ -3746,13 +3893,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void removeCellsAfterEnd(final int viewportEnd, final int spacing) {
+        final int trailingLimit =
+                viewportEnd > Integer.MAX_VALUE - mTrailingAdmissionMargin
+                        ? Integer.MAX_VALUE
+                        : viewportEnd + mTrailingAdmissionMargin;
         final int generation = bindingGeneration();
         while (!mCells.isEmpty() && hasActiveHost(generation)) {
             final int lastIndex = mCells.size() - 1;
             final Cell last = mCells.get(lastIndex);
             final int size = getCellSize(last);
             final int start = mNextCellOffset - spacing - size;
-            if (start <= viewportEnd) return;
+            if (start <= trailingLimit) return;
             removeEdgeCell(lastIndex);
             if (!hasActiveHost(generation)) return;
             mLayoutSize -= size;
@@ -3862,10 +4013,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void appendCells(final int viewportEnd, final int breadth, final int spacing) {
-        if (mNextCellOffset > viewportEnd) return;
+        final int trailingLimit =
+                viewportEnd > Integer.MAX_VALUE - mTrailingAdmissionMargin
+                        ? Integer.MAX_VALUE
+                        : viewportEnd + mTrailingAdmissionMargin;
+        final int leadingFloor = -mLeadingAdmissionMargin;
+        if (mNextCellOffset > trailingLimit) return;
         final int cellCount = windowCellLimit();
         int cellPosition = getNextCellPosition();
-        while (mNextCellOffset <= viewportEnd
+        while (mNextCellOffset <= trailingLimit
                 && cellPosition < cellCount
                 && mCells.size() < cellCount) {
             final int firstPosition = getFirstAdapterPositionInCell(cellPosition);
@@ -3879,7 +4035,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int size = getCellSize(cell);
             final int start = mNextCellOffset;
             final int end = start + size;
-            if (end < 0) {
+            if (end < leadingFloor) {
                 recycleViews(cell);
                 mNextCellOffset = end + spacing;
                 cellPosition = incrementCellPosition(cellPosition);
@@ -4651,10 +4807,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void prependCells(final int viewportEnd, final int breadth, final int spacing) {
-        if (mOffset <= 0) return;
+        final int prependThreshold =
+                mLeadingAdmissionMargin > 0
+                        ? Math.min(0, spacing - mLeadingAdmissionMargin - 1)
+                        : 0;
+        final int trailingLimit =
+                viewportEnd > Integer.MAX_VALUE - mTrailingAdmissionMargin
+                        ? Integer.MAX_VALUE
+                        : viewportEnd + mTrailingAdmissionMargin;
+        if (mOffset <= prependThreshold) return;
         final int cellCount = windowCellLimit();
         int cellPosition = decrementCellPosition(mStartCellPosition);
-        while (mOffset > 0 && cellPosition >= 0 && mCells.size() < cellCount) {
+        while (mOffset > prependThreshold && cellPosition >= 0 && mCells.size() < cellCount) {
             final int firstPosition = getFirstAdapterPositionInCell(cellPosition);
             if (firstPosition < 0 || firstPosition >= getAdapterCount()) {
                 break;
@@ -4668,7 +4832,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int size = getCellSize(cell);
             final int end = mOffset - spacing;
             final int start = end - size;
-            if (start <= viewportEnd) {
+            if (start <= trailingLimit) {
                 final boolean wasEmpty = mCells.isEmpty();
                 final int committedSize =
                         placeEnteringCell(

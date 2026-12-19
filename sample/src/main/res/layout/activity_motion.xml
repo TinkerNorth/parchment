@@ -7,7 +7,7 @@
     style="@style/CollectionWindow"
     android:baselineAligned="false">
 
-    <ScrollView
+    <mobi.parchment.MotionInstructions
         android:id="@+id/demo_instructions"
         style="@style/CollectionInstructions">
 
@@ -68,6 +68,26 @@
                     android:text="@string/motion_end" />
             </LinearLayout>
 
+            <CheckBox
+                android:id="@+id/motion_touch_prediction"
+                style="@style/SetupChoice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:checked="false"
+                android:text="@string/motion_touch_prediction" />
+
+            <TextView
+                android:id="@+id/motion_prediction_status"
+                style="@style/SuiteCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:text="@string/motion_prediction_off"
+                android:textColor="@color/suite_accent" />
+
             <TextView
                 android:id="@+id/motion_hint"
                 style="@style/SuiteCaption"
@@ -79,7 +99,7 @@
                 android:layout_marginBottom="@dimen/suite_space_md"
                 android:accessibilityLiveRegion="polite" />
         </LinearLayout>
-    </ScrollView>
+    </mobi.parchment.MotionInstructions>
 
     <mobi.parchment.MotionPage
         android:id="@+id/motion_page"
