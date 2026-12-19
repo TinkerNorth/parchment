@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/suite_space_lg"
+    android:paddingEnd="@dimen/suite_space_lg">
+
+    <CheckBox
+        android:id="@+id/carousel_agsl_mask"
+        style="@style/SetupChoice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checked="true"
+        android:text="@string/carousel_agsl_mask_toggle" />
+
+    <TextView
+        android:id="@+id/carousel_mask_status"
+        style="@style/SuiteCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite" />
+</LinearLayout>

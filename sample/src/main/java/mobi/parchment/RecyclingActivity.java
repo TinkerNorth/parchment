@@ -14,6 +14,7 @@ import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -24,8 +25,11 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ItemContentAdapter;
+import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.OnWorkingRangeListener;
+import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.StagedAdapter;
 import mobi.parchment.widget.adapterview.WorkingRangeSnapshot;
 import mobi.parchment.widget.adapterview.WorkingRangeSubscription;
@@ -33,13 +37,27 @@ import mobi.parchment.widget.adapterview.WorkingRangeTier;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
 public final class RecyclingActivity extends Activity
-        implements CompoundButton.OnCheckedChangeListener, View.OnClickListener {
+        implements CompoundButton.OnCheckedChangeListener,
+                View.OnClickListener,
+                OnScrollListener,
+                ViewTreeObserver.OnPreDrawListener {
+    private static final String STATE_PEAK_FLING_LAYERS = "peakFlingLayers";
     private static final int CACHE_SLOTS = 4;
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
     private ListView<Tides> mCharts;
+    private CheckBox mFlingLayers;
+    private TextView mFlingLayersStatus;
     private Totals mTotals;
     private WorkingRangeObserver mRangeObserver;
     private WorkingRangeSubscription mWorkingRange;
+    private int mPeakFlingLayers;
+    private boolean mHasRenderedFlingStatus;
+    private boolean mLastDisplayedFlingEnabled;
+    private int mLastDisplayedLiveLayers;
+    private int mLastDisplayedPeakLayers;
+    private boolean mFlingStatusPending;
+    private boolean mFlingStatusForcePending;
+    private final Runnable mFlingStatusRunnable = new FlingStatusRunnable(this);
 
     @Override
     protected void onCreate(final Bundle state) {
@@ -49,37 +67,97 @@ public final class RecyclingActivity extends Activity
         if (actionBar != null) {
             actionBar.setDisplayHomeAsUpEnabled(true);
         }
+        if (state != null) {
+            mPeakFlingLayers = Math.max(0, state.getInt(STATE_PEAK_FLING_LAYERS, 0));
+        }
         mCharts = findViewById(R.id.parchment_view);
+        mFlingLayers = findViewById(R.id.recycling_fling_layers);
+        mFlingLayersStatus = findViewById(R.id.recycling_fling_layers_status);
         mTotals = new Totals(findViewById(R.id.recycling_page));
         mCharts.setAdapter(new Tides(mWorker, mTotals));
+        mCharts.addOnScrollListener(this);
+        mCharts.getViewTreeObserver().addOnPreDrawListener(this);
         mRangeObserver = new WorkingRangeObserver(mCharts);
         mWorkingRange = mCharts.observeWorkingRange(mRangeObserver);
         this.<CheckBox>findViewById(R.id.recycling_cache).setOnCheckedChangeListener(this);
         this.<CheckBox>findViewById(R.id.recycling_prefetch).setOnCheckedChangeListener(this);
+        mFlingLayers.setOnCheckedChangeListener(this);
         findViewById(R.id.recycling_replace).setOnClickListener(this);
+        mCharts.setFlingLayerCachingEnabled(mFlingLayers.isChecked());
+        updateFlingLayerStatus(mCharts, true);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull final Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (mCharts != null && mCharts.isFlingLayerCachingEnabled()) {
+            mPeakFlingLayers = Math.max(mPeakFlingLayers, mCharts.getCachedFlingLayerCount());
+        }
+        outState.putInt(STATE_PEAK_FLING_LAYERS, mPeakFlingLayers);
+    }
+
+    @Override
+    protected void onRestoreInstanceState(@NonNull final Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        if (mCharts != null && mFlingLayers != null) {
+            mCharts.setFlingLayerCachingEnabled(mFlingLayers.isChecked());
+            if (!mCharts.isFlingLayerCachingEnabled()) {
+                mPeakFlingLayers = 0;
+            }
+            updateFlingLayerStatus(mCharts, true);
+        }
     }
 
     @Override
     public void onCheckedChanged(final CompoundButton option, final boolean checked) {
-        if (option.getId() == R.id.recycling_cache) {
+        final int id = option.getId();
+        if (id == R.id.recycling_cache) {
             mCharts.setItemViewCacheSize(checked ? CACHE_SLOTS : 0);
-        } else {
+        } else if (id == R.id.recycling_prefetch) {
             mCharts.setItemPrefetchEnabled(checked);
+        } else if (id == R.id.recycling_fling_layers) {
+            applyFlingLayerCaching(checked);
         }
     }
 
     @Override
     public void onClick(final View control) {
         mCharts.setAdapter(new Tides(mWorker, mTotals));
+        updateFlingLayerStatus(mCharts, false);
+    }
+
+    @Override
+    public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+        scheduleFlingLayerStatus(view, false);
+    }
+
+    @Override
+    public void onScrollStateChanged(
+            final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {
+        scheduleFlingLayerStatus(view, false);
+    }
+
+    @Override
+    public boolean onPreDraw() {
+        if (mCharts != null) {
+            scheduleFlingLayerStatus(mCharts, false);
+        }
+        return true;
     }
 
     @Override
     protected void onDestroy() {
         try {
+            cancelPendingFlingLayerStatus();
             if (mWorkingRange != null) {
                 mWorkingRange.close();
             }
             if (mCharts != null) {
+                mCharts.removeOnScrollListener(this);
+                final ViewTreeObserver observer = mCharts.getViewTreeObserver();
+                if (observer.isAlive()) {
+                    observer.removeOnPreDrawListener(this);
+                }
                 mCharts.setAdapter(null);
             }
             if (mTotals != null) {
@@ -89,6 +167,105 @@ public final class RecyclingActivity extends Activity
             mWorker.shutdownNow();
             super.onDestroy();
         }
+    }
+
+    private void applyFlingLayerCaching(final boolean enabled) {
+        mCharts.setFlingLayerCachingEnabled(enabled);
+        if (!enabled) {
+            mPeakFlingLayers = 0;
+        }
+        updateFlingLayerStatus(mCharts, false);
+    }
+
+    private void updateFlingLayerStatus(final AbstractAdapterView<?, ?> view, final boolean force) {
+        if (mFlingLayersStatus == null || view == null) {
+            return;
+        }
+        if (view.isInLayout()) {
+            scheduleFlingLayerStatus(view, force);
+            return;
+        }
+        cancelPendingFlingLayerStatus();
+        renderFlingLayerStatus(view, force);
+    }
+
+    private void scheduleFlingLayerStatus(
+            final AbstractAdapterView<?, ?> view, final boolean force) {
+        if (mFlingLayersStatus == null || view == null) {
+            return;
+        }
+        final boolean enabled = view.isFlingLayerCachingEnabled();
+        final int live = enabled ? view.getCachedFlingLayerCount() : 0;
+        if (enabled && live > mPeakFlingLayers) {
+            mPeakFlingLayers = live;
+        }
+        if (!force && !needsFlingStatusRender(enabled, live, mPeakFlingLayers)) {
+            return;
+        }
+        if (force) {
+            mFlingStatusForcePending = true;
+        }
+        if (mFlingStatusPending) {
+            return;
+        }
+        mFlingStatusPending = true;
+        mFlingLayersStatus.post(mFlingStatusRunnable);
+    }
+
+    private void cancelPendingFlingLayerStatus() {
+        mFlingStatusPending = false;
+        mFlingStatusForcePending = false;
+        if (mFlingLayersStatus != null) {
+            mFlingLayersStatus.removeCallbacks(mFlingStatusRunnable);
+        }
+    }
+
+    private void runPendingFlingLayerStatus() {
+        final boolean force = mFlingStatusForcePending;
+        mFlingStatusPending = false;
+        mFlingStatusForcePending = false;
+        if (isDestroyed() || mCharts == null || mFlingLayersStatus == null) {
+            return;
+        }
+        renderFlingLayerStatus(mCharts, force);
+    }
+
+    private boolean needsFlingStatusRender(final boolean enabled, final int live, final int peak) {
+        if (!mHasRenderedFlingStatus || enabled != mLastDisplayedFlingEnabled) {
+            return true;
+        }
+        return enabled && (live != mLastDisplayedLiveLayers || peak != mLastDisplayedPeakLayers);
+    }
+
+    private void renderFlingLayerStatus(final AbstractAdapterView<?, ?> view, final boolean force) {
+        if (mFlingLayersStatus == null) {
+            return;
+        }
+        final boolean enabled = view.isFlingLayerCachingEnabled();
+        if (!enabled) {
+            if (!force && !needsFlingStatusRender(false, 0, 0)) {
+                return;
+            }
+            mHasRenderedFlingStatus = true;
+            mLastDisplayedFlingEnabled = false;
+            mLastDisplayedLiveLayers = 0;
+            mLastDisplayedPeakLayers = 0;
+            mFlingLayersStatus.setText(R.string.recycling_fling_layers_off);
+            return;
+        }
+        final int live = view.getCachedFlingLayerCount();
+        if (live > mPeakFlingLayers) {
+            mPeakFlingLayers = live;
+        }
+        if (!force && !needsFlingStatusRender(true, live, mPeakFlingLayers)) {
+            return;
+        }
+        mHasRenderedFlingStatus = true;
+        mLastDisplayedFlingEnabled = true;
+        mLastDisplayedLiveLayers = live;
+        mLastDisplayedPeakLayers = mPeakFlingLayers;
+        mFlingLayersStatus.setText(
+                getString(R.string.recycling_fling_layers_active, live, mPeakFlingLayers));
     }
 
     boolean isWorkerShutdown() {
@@ -343,6 +520,19 @@ public final class RecyclingActivity extends Activity
         private void display(final int target, final int label, final int count) {
             final TextView text = mPage.findViewById(target);
             text.setText(mPage.getResources().getString(label, count));
+        }
+    }
+
+    private static final class FlingStatusRunnable implements Runnable {
+        private final RecyclingActivity mActivity;
+
+        FlingStatusRunnable(final RecyclingActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void run() {
+            mActivity.runPendingFlingLayerStatus();
         }
     }
 }

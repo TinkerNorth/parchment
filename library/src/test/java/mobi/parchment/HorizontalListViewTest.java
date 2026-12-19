@@ -194,6 +194,7 @@ public class HorizontalListViewTest {
                         "parchment_cellSpacing",
                         "parchment_carouselPreset",
                         "parchment_preferredCardWidth",
+                        "parchment_cardCornerRadius",
                         "parchment_isCircularScroll",
                         "parchment_alignCircularItems",
                         "parchment_reverseLayout",

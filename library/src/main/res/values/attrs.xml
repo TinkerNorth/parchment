@@ -66,6 +66,7 @@
             <enum name="multiBrowse" value="1" />
         </attr>
         <attr name="parchment_preferredCardWidth" format="dimension" />
+        <attr name="parchment_cardCornerRadius" format="dimension" />
         <attr name="parchment_cellSpacing" />
     </declare-styleable>
 </resources>

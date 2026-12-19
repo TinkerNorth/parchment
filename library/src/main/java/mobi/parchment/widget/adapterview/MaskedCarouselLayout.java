@@ -19,6 +19,12 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     private int mOldStep;
     private long mScroll;
     private boolean mReflow = true;
+    private float mCornerRadiusPx;
+    private boolean mHardwareShaderMaskingEnabled = true;
+    private boolean mAgslUnavailable;
+    private boolean mSyncingWindowMasks;
+    private boolean mNeedsWindowMaskResync;
+    private final Runnable mAgslUnavailableCallback = new AgslUnavailableCallback(this);
 
     MaskedCarouselLayout(
             final MaskedCarouselView<?> host,
@@ -26,7 +32,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             final MaskedCarouselView.Preset preset,
             final int preferred,
             final int peek,
-            final int spacing) {
+            final int spacing,
+            final float cornerRadiusPx) {
         super(
                 host,
                 host,
@@ -45,10 +52,99 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (spacing < 0 || preferred <= 0)
             throw new IllegalArgumentException(
                     "Carousel needs positive card width and nonnegative spacing");
+        mCornerRadiusPx = validateCornerRadius(cornerRadiusPx);
         mHost = host;
         mPreset = preset;
         mPreferred = preferred;
         mPeek = peek;
+    }
+
+    static float validateCornerRadius(final float radiusPx) {
+        if (!Float.isFinite(radiusPx) || radiusPx < 0f) {
+            throw new IllegalArgumentException(
+                    "Card corner radius must be finite and nonnegative: " + radiusPx);
+        }
+        return radiusPx == 0f ? 0f : radiusPx;
+    }
+
+    float getCardCornerRadius() {
+        return mCornerRadiusPx;
+    }
+
+    void setCardCornerRadius(final float radiusPx) {
+        final float normalized = validateCornerRadius(radiusPx);
+        if (Float.compare(mCornerRadiusPx, normalized) == 0) {
+            return;
+        }
+        mCornerRadiusPx = normalized;
+        syncWindowMasks();
+        mHost.invalidate();
+    }
+
+    boolean isHardwareShaderMaskingEnabled() {
+        return mHardwareShaderMaskingEnabled;
+    }
+
+    void setHardwareShaderMaskingEnabled(final boolean enabled) {
+        if (mHardwareShaderMaskingEnabled == enabled) {
+            return;
+        }
+        mHardwareShaderMaskingEnabled = enabled;
+        syncWindowMasks();
+        mHost.invalidate();
+    }
+
+    boolean isAgslUnavailable() {
+        return mAgslUnavailable;
+    }
+
+    void markAgslUnavailable() {
+        if (!mAgslUnavailable) {
+            mAgslUnavailable = true;
+            syncWindowMasks();
+            mHost.invalidate();
+        }
+    }
+
+    void syncWindowMasks() {
+        if (mSyncingWindowMasks) {
+            mNeedsWindowMaskResync = true;
+            return;
+        }
+        mSyncingWindowMasks = true;
+        try {
+            do {
+                mNeedsWindowMaskResync = false;
+                for (int i = 0; i < mHost.getChildCount(); i++) {
+                    final View child = mHost.getChildAt(i);
+                    if (child instanceof CarouselWindow) {
+                        syncWindowMask((CarouselWindow) child);
+                    }
+                }
+            } while (mNeedsWindowMaskResync);
+        } finally {
+            mSyncingWindowMasks = false;
+        }
+    }
+
+    private boolean isHostHardwareEligible() {
+        return !mHost.hasSoftwareLayerInHierarchy() && mHost.isHardwareAccelerated();
+    }
+
+    private void prepareWindowMask(final CarouselWindow window) {
+        window.updateMaskConfig(
+                mCornerRadiusPx,
+                mHardwareShaderMaskingEnabled && !mAgslUnavailable,
+                isHostHardwareEligible(),
+                mAgslUnavailableCallback);
+    }
+
+    private void syncWindowMask(final CarouselWindow window) {
+        window.configureMask(
+                mCornerRadiusPx,
+                mHardwareShaderMaskingEnabled && !mAgslUnavailable,
+                isHostHardwareEligible(),
+                mAgslUnavailableCallback);
     }
 
     void setPreset(final MaskedCarouselView.Preset preset) {
@@ -360,7 +456,13 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             }
             final int left = mHost.getPaddingLeft() + (rtl() ? mWidth - last : start);
             final int top = mHost.getPaddingTop();
+            if (row instanceof CarouselWindow) {
+                prepareWindowMask((CarouselWindow) row);
+            }
             row.layout(left, top, left + last - start, top + mHeight);
+            if (row instanceof CarouselWindow) {
+                ((CarouselWindow) row).syncMaskToBounds();
+            }
             row.setSelected(isViewSelected(p));
             checkGeneration(generation);
             child++;
@@ -421,5 +523,18 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         for (int p = source + step; p >= 0 && p < getAdapterCount(); p += step)
             if (!(adapter instanceof ListAdapter) || ((ListAdapter) adapter).isEnabled(p)) return p;
         return INVALID_POSITION;
+    }
+
+    private static final class AgslUnavailableCallback implements Runnable {
+        private final MaskedCarouselLayout mLayout;
+
+        private AgslUnavailableCallback(final MaskedCarouselLayout layout) {
+            mLayout = layout;
+        }
+
+        @Override
+        public void run() {
+            mLayout.markAgslUnavailable();
+        }
     }
 }

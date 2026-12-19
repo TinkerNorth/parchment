@@ -5,9 +5,13 @@ package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Paint;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewParent;
 import android.widget.Adapter;
+import androidx.annotation.Nullable;
 import java.util.Objects;
 import mobi.parchment.R;
 
@@ -19,6 +23,8 @@ import mobi.parchment.R;
 public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A, View> {
     private static final int PREFERRED_WIDTH_DP = 180;
     private static final int MAX_PREVIEW_DP = 48;
+
+    private MaskedCarouselLayout mCarouselLayout;
 
     /** A hero uses one large card. Multi-browse fits several large cards at the preferred width. */
     public enum Preset {
@@ -66,6 +72,7 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
                 context.obtainStyledAttributes(attrs, R.styleable.MaskedCarouselView);
         final Preset preset;
         final int preferred, spacing;
+        final float cornerRadius;
         try {
             preset =
                     values.getInt(R.styleable.MaskedCarouselView_parchment_carouselPreset, 0) == 1
@@ -75,6 +82,9 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
                     values.getDimensionPixelSize(
                             R.styleable.MaskedCarouselView_parchment_preferredCardWidth,
                             Math.max(1, Math.round(PREFERRED_WIDTH_DP * density)));
+            cornerRadius =
+                    values.getDimension(
+                            R.styleable.MaskedCarouselView_parchment_cardCornerRadius, 0f);
             spacing =
                     values.getDimensionPixelSize(
                             R.styleable.MaskedCarouselView_parchment_cellSpacing, 0);
@@ -89,8 +99,26 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
                         preset,
                         preferred,
                         Math.max(1, Math.round(MAX_PREVIEW_DP * density)),
-                        spacing);
+                        spacing,
+                        cornerRadius);
+        mCarouselLayout = manager;
         return createAdapterViewInitializer(context, false, recycler, manager, false, null, 0);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mCarouselLayout != null) {
+            mCarouselLayout.syncWindowMasks();
+        }
+    }
+
+    @Override
+    public void setLayerType(final int layerType, @Nullable final Paint paint) {
+        super.setLayerType(layerType, paint);
+        if (mCarouselLayout != null) {
+            mCarouselLayout.syncWindowMasks();
+        }
     }
 
     /**
@@ -99,7 +127,7 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
      * @return active carousel preset
      */
     public Preset getPreset() {
-        return ((MaskedCarouselLayout) sceneLayout()).mPreset;
+        return mCarouselLayout.mPreset;
     }
 
     /**
@@ -108,7 +136,7 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
      * @param preset non-null carousel preset
      */
     public void setPreset(final Preset preset) {
-        ((MaskedCarouselLayout) sceneLayout()).setPreset(Objects.requireNonNull(preset));
+        mCarouselLayout.setPreset(Objects.requireNonNull(preset));
     }
 
     /**
@@ -117,7 +145,7 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
      * @return preferred large-card width in pixels
      */
     public int getPreferredCardWidth() {
-        return ((MaskedCarouselLayout) sceneLayout()).mPreferred;
+        return mCarouselLayout.mPreferred;
     }
 
     /**
@@ -126,6 +154,81 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
      * @param pixels positive preferred width in pixels
      */
     public void setPreferredCardWidth(final int pixels) {
-        ((MaskedCarouselLayout) sceneLayout()).setPreferred(pixels);
+        mCarouselLayout.setPreferred(pixels);
+    }
+
+    /**
+     * Returns the card corner radius in pixels used to mask each carousel card window. The default
+     * is {@code 0f} (rectangular clipping with zero mask overhead).
+     *
+     * @return finite nonnegative corner radius in pixels
+     */
+    public float getCardCornerRadius() {
+        return mCarouselLayout.getCardCornerRadius();
+    }
+
+    /**
+     * Sets the card corner radius in pixels applied to each carousel card window without modifying
+     * adapter child clip bounds.
+     *
+     * @param radiusPx finite nonnegative corner radius in pixels; {@code 0f} disables rounded
+     *     corner masking
+     * @throws IllegalArgumentException if {@code radiusPx} is negative, NaN, or infinite
+     */
+    public void setCardCornerRadius(final float radiusPx) {
+        mCarouselLayout.setCardCornerRadius(radiusPx);
+    }
+
+    /**
+     * Returns whether API 33+ hardware AGSL rounded-rectangle shader masking is enabled when
+     * supported. The default is {@code true}.
+     *
+     * @return {@code true} when hardware shader masking is enabled
+     */
+    public boolean isHardwareShaderMaskingEnabled() {
+        return mCarouselLayout.isHardwareShaderMaskingEnabled();
+    }
+
+    /**
+     * Enables or disables API 33+ hardware AGSL rounded-rectangle shader masking. When disabled (or
+     * unsupported), rounded corners fall back to rounded-rectangle outline clipping and software
+     * path clipping.
+     *
+     * @param enabled {@code true} to prefer hardware AGSL shader masking on API 33+, {@code false}
+     *     to use outline and path fallback masking
+     */
+    public void setHardwareShaderMaskingEnabled(final boolean enabled) {
+        mCarouselLayout.setHardwareShaderMaskingEnabled(enabled);
+    }
+
+    /**
+     * Returns whether API 33+ hardware AGSL shader masking is currently active for this carousel.
+     *
+     * @return {@code true} iff running on API 33+, shader masking is enabled, card corner radius is
+     *     positive, the view is hardware-accelerated without a software layer on itself or an
+     *     ancestor, and AGSL shader compilation is supported and has not failed
+     */
+    public boolean isHardwareShaderMaskingActive() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && mCarouselLayout.isHardwareShaderMaskingEnabled()
+                && mCarouselLayout.getCardCornerRadius() > 0f
+                && !hasSoftwareLayerInHierarchy()
+                && isHardwareAccelerated()
+                && !mCarouselLayout.isAgslUnavailable()
+                && CarouselWindow.isAgslRuntimeSupported();
+    }
+
+    boolean hasSoftwareLayerInHierarchy() {
+        if (getLayerType() == View.LAYER_TYPE_SOFTWARE) {
+            return true;
+        }
+        ViewParent parent = getParent();
+        while (parent instanceof View) {
+            if (((View) parent).getLayerType() == View.LAYER_TYPE_SOFTWARE) {
+                return true;
+            }
+            parent = parent.getParent();
+        }
+        return false;
     }
 }

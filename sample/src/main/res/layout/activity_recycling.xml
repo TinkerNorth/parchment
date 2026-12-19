@@ -92,6 +92,28 @@
             android:layout_height="wrap_content"
             android:text="@string/recycling_prefetch_hint" />
 
+        <CheckBox
+            android:id="@+id/recycling_fling_layers"
+            style="@style/SetupChoice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="false"
+            android:text="@string/recycling_fling_layers" />
+
+        <TextView
+            style="@style/ControlHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/recycling_fling_layers_hint" />
+
+        <TextView
+            android:id="@+id/recycling_fling_layers_status"
+            style="@style/SuiteCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/recycling_fling_layers_off"
+            android:textColor="@color/suite_accent" />
+
         <Button
             android:id="@+id/recycling_replace"
             style="@style/SuiteSecondaryButton"

@@ -8,16 +8,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.graphics.Bitmap;
+import android.graphics.RecordingCanvas;
+import android.graphics.RenderNode;
 import android.graphics.drawable.BitmapDrawable;
+import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.PopupMenu;
 import android.widget.TextView;
+import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
@@ -35,6 +41,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowChoreographer;
+import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(qualifiers = "w320dp-h640dp-mdpi")
@@ -320,6 +329,194 @@ public final class RecyclingTest {
         lifecycleController.pause().stop().destroy();
         shadowOf(Looper.getMainLooper()).idle();
         assertThat(lifecycleScreen.isWorkingRangeClosed()).isTrue();
+    }
+
+    @Test
+    public void flingLayerCacheDefaultsToOffWithZeroCachedLayers() {
+        final RecyclingActivity screen = mController.get();
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        assertThat(checked(R.id.recycling_fling_layers)).isFalse();
+        assertThat(strip.isFlingLayerCachingEnabled()).isFalse();
+        assertThat(strip.getCachedFlingLayerCount()).isZero();
+        assertThat(flingLayerStatus())
+                .isEqualTo(screen.getString(R.string.recycling_fling_layers_off));
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.VANILLA_ICE_CREAM, qualifiers = "w320dp-h640dp-mdpi")
+    public void flingLayerCacheToggleTracksLiveAndPeakSurvivesRecreationAndDoesNotTouchPrefetch() {
+        final RecyclingActivity screen = mController.get();
+        final String offText = screen.getString(R.string.recycling_fling_layers_off);
+        final String zeroActiveText =
+                screen.getString(R.string.recycling_fling_layers_active, 0, 0);
+
+        click(R.id.recycling_fling_layers);
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        markWindowVisible(strip);
+        assertThat(checked(R.id.recycling_fling_layers)).isTrue();
+        assertThat(checked(R.id.recycling_prefetch)).isFalse();
+        assertThat(strip.isFlingLayerCachingEnabled()).isTrue();
+        assertThat(strip.getCachedFlingLayerCount()).isZero();
+        assertThat(flingLayerStatus()).isEqualTo(zeroActiveText);
+
+        // Verify toggling fling layer cache did not accidentally enable prefetch caching.
+        final int unboundBefore = total(R.id.recycling_unbound);
+        strip.scrollByPixels(strip.getChildAt(1).getLeft());
+        assertThat(total(R.id.recycling_unbound)).isEqualTo(unboundBefore + 1);
+
+        // Launch a fast horizontal fling and draw with a real API 29+ RenderNode RecordingCanvas.
+        final boolean wasPaused = ShadowChoreographer.isPaused();
+        final Duration previousFrameDelay = ShadowChoreographer.getFrameDelay();
+        ShadowChoreographer.setPaused(true);
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
+        final int peakObserved;
+        final String retainedPeakText;
+        try {
+            peakObserved = flingAndDrawHardwareFrame(strip);
+            assertThat(peakObserved).isPositive();
+            final String livePeakText =
+                    screen.getString(
+                            R.string.recycling_fling_layers_active, peakObserved, peakObserved);
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            // Status TextView updates coalesce via post instead of calling setText() inside
+            // onPreDraw.
+            assertThat(flingLayerStatus()).isEqualTo(zeroActiveText);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(flingLayerStatus()).isEqualTo(livePeakText);
+
+            // Stopping scroll discards live layers immediately while retaining session peak.
+            strip.stopScroll();
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            assertThat(strip.getCachedFlingLayerCount()).isZero();
+            assertThat(flingLayerStatus()).isEqualTo(livePeakText);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16));
+            shadowOf(Looper.getMainLooper()).idle();
+            retainedPeakText =
+                    screen.getString(R.string.recycling_fling_layers_active, 0, peakObserved);
+            assertThat(flingLayerStatus()).isEqualTo(retainedPeakText);
+        } finally {
+            ShadowChoreographer.setFrameDelay(previousFrameDelay);
+            ShadowChoreographer.setPaused(wasPaused);
+        }
+
+        // Checked state, enabled flag, and session peak survive Activity recreation.
+        mController.recreate();
+        assertThat(checked(R.id.recycling_fling_layers)).isTrue();
+        assertThat(charts().isFlingLayerCachingEnabled()).isTrue();
+        assertThat(charts().getCachedFlingLayerCount()).isZero();
+        assertThat(flingLayerStatus()).isEqualTo(retainedPeakText);
+
+        // Unchecking immediately disables caching, clears peak, and restores the off label.
+        click(R.id.recycling_fling_layers);
+        assertThat(checked(R.id.recycling_fling_layers)).isFalse();
+        assertThat(charts().isFlingLayerCachingEnabled()).isFalse();
+        assertThat(charts().getCachedFlingLayerCount()).isZero();
+        assertThat(flingLayerStatus()).isEqualTo(offText);
+
+        // Re-enabling starts cleanly with zeroed live and peak counts.
+        click(R.id.recycling_fling_layers);
+        assertThat(charts().isFlingLayerCachingEnabled()).isTrue();
+        assertThat(flingLayerStatus()).isEqualTo(zeroActiveText);
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.VANILLA_ICE_CREAM, qualifiers = "w320dp-h640dp-mdpi")
+    public void destroyingActivityCancelsPendingFlingLayerStatusUpdate() {
+        final ActivityController<RecyclingActivity> controller =
+                Robolectric.buildActivity(RecyclingActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        final RecyclingActivity screen = controller.get();
+        screen.findViewById(R.id.recycling_fling_layers).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        final ListView<RecyclingActivity.Tides> strip = screen.findViewById(R.id.parchment_view);
+        markWindowVisible(strip);
+        final TextView status = screen.findViewById(R.id.recycling_fling_layers_status);
+        final String statusBeforePreDraw = status.getText().toString();
+
+        final boolean wasPaused = ShadowChoreographer.isPaused();
+        final Duration previousFrameDelay = ShadowChoreographer.getFrameDelay();
+        ShadowChoreographer.setPaused(true);
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
+        try {
+            final int peakObserved = flingAndDrawHardwareFrame(strip);
+            assertThat(peakObserved).isPositive();
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            assertThat(status.getText().toString()).isEqualTo(statusBeforePreDraw);
+
+            controller.pause().stop().destroy();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(status.getText().toString()).isEqualTo(statusBeforePreDraw);
+        } finally {
+            ShadowChoreographer.setFrameDelay(previousFrameDelay);
+            ShadowChoreographer.setPaused(wasPaused);
+        }
+    }
+
+    private static void markWindowVisible(final View view) {
+        final Object attachment = ReflectionHelpers.getField(view, "mAttachInfo");
+        if (attachment != null) {
+            ReflectionHelpers.setField(attachment, "mWindowVisibility", View.VISIBLE);
+        }
+    }
+
+    private static int flingAndDrawHardwareFrame(final ListView<?> strip) {
+        final long downTime = SystemClock.uptimeMillis();
+        final float y = Math.max(1f, strip.getHeight() / 2f);
+        dispatchHorizontalTouch(strip, downTime, downTime, MotionEvent.ACTION_DOWN, 280f, y);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(10));
+        dispatchHorizontalTouch(
+                strip, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 200f, y);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(10));
+        dispatchHorizontalTouch(
+                strip, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 100f, y);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(10));
+        dispatchHorizontalTouch(
+                strip, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 20f, y);
+
+        int peak = 0;
+        for (int step = 0; step < 5; step++) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16));
+            shadowOf(Looper.getMainLooper()).idle();
+            final int w = Math.max(1, strip.getWidth());
+            final int h = Math.max(1, strip.getHeight());
+            final RenderNode parent = new RenderNode("RecyclingTestParent");
+            parent.setPosition(0, 0, w, h);
+            final RecordingCanvas canvas = parent.beginRecording(w, h);
+            try {
+                strip.draw(canvas);
+            } finally {
+                parent.endRecording();
+                parent.discardDisplayList();
+            }
+            peak = Math.max(peak, strip.getCachedFlingLayerCount());
+            if (peak > 0) {
+                break;
+            }
+        }
+        return peak;
+    }
+
+    private static void dispatchHorizontalTouch(
+            final View target,
+            final long downTime,
+            final long eventTime,
+            final int action,
+            final float x,
+            final float y) {
+        final MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
+        try {
+            target.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private String flingLayerStatus() {
+        return mController
+                .get()
+                .<TextView>findViewById(R.id.recycling_fling_layers_status)
+                .getText()
+                .toString();
     }
 
     private static Bitmap prepare(

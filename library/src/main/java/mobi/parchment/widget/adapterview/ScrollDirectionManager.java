@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 /**
@@ -124,10 +125,40 @@ public class ScrollDirectionManager {
      * @param displacement signed logical displacement in pixels
      */
     public void offsetView(final View view, final int displacement) {
+        final int physical = delta(displacement);
         if (isVerticalScroll()) {
-            view.offsetTopAndBottom(delta(displacement));
+            offsetView(view, 0, physical);
         } else {
-            view.offsetLeftAndRight(delta(displacement));
+            offsetView(view, physical, 0);
+        }
+    }
+
+    /**
+     * Translates a child view by explicit physical pixel offsets along both axes.
+     *
+     * @param view child view to offset
+     * @param dx horizontal pixel delta
+     * @param dy vertical pixel delta
+     */
+    public void offsetView(final View view, final int dx, final int dy) {
+        if (dx == 0 && dy == 0) {
+            return;
+        }
+        final ViewParent parent = view.getParent();
+        final AbstractAdapterView<?, ?> host =
+                parent instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) parent : null;
+        final View previousOffsetChild = host != null ? host.beginChildOffset(view) : null;
+        try {
+            if (dx != 0) {
+                view.offsetLeftAndRight(dx);
+            }
+            if (dy != 0) {
+                view.offsetTopAndBottom(dy);
+            }
+        } finally {
+            if (host != null) {
+                host.endChildOffset(previousOffsetChild);
+            }
         }
     }
 

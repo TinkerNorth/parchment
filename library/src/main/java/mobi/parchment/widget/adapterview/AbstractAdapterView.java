@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -104,6 +105,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mRenderOffsetChanged;
     private boolean mTouchPredictionEnabled;
     private TouchPredictionController mTouchPredictionController;
+    private boolean mFlingLayerCachingEnabled;
+    private FlingLayerCache mFlingLayerCache;
+    private View mOffsettingChild;
+    private final FlingLayerCache.Host mFlingLayerHost = new FlingLayerHost(this);
     private boolean mDisallowInterceptThisGesture;
     private boolean mMultiPointerThisGesture;
     private boolean mUnbufferedRequestedThisGesture;
@@ -540,6 +545,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mHasCoalescedDragPending = false;
             mHasLastTouchCrossAxis = false;
             mFrameRateController.onIdle();
+            if (passive) {
+                discardFlingLayers(false);
+            }
             layout.setPassive(passive);
             if (hadRenderOffset) {
                 invalidate();
@@ -879,6 +887,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final boolean wasUnbufferedRequestedThisGestureForTest() {
         return mUnbufferedRequestedThisGesture;
+    }
+
+    final FlingLayerCache flingLayerCacheForTest() {
+        return mFlingLayerCache;
+    }
+
+    final View beginChildOffset(final View child) {
+        final View previous = mOffsettingChild;
+        mOffsettingChild = child;
+        return previous;
+    }
+
+    final void endChildOffset(final View previous) {
+        mOffsettingChild = previous;
     }
 
     @Override
@@ -1263,6 +1285,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         if (!layout.requestReveal(position, edgeFromPadding)) return;
         cancelPrefetch();
+        discardFlingLayers(false);
         mAdapterViewInitializer
                 .getChildTouchListener()
                 .discreteScroll(0, ScrollCompletion.Outcome.REPLACED);
@@ -1333,6 +1356,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /** Stops the current drag, fling, seek or pending reveal at the committed viewport. */
     public void stopScroll() {
         if (mPassive) return;
+        discardFlingLayers(false);
         final LayoutManager<Cell> layout = sceneLayout();
         final boolean hadAdmissionMargins = layout.hasDragAdmissionMargins();
         layout.holdViewport();
@@ -1413,6 +1437,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
         final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment, completion);
         if (accepted) {
+            discardFlingLayers(false);
             clearPendingProgrammaticJumpVote();
             if (ScrollState.from(animator.getState()) == ScrollState.settling) {
                 mFrameRateController.onProgrammaticJump(
@@ -1449,6 +1474,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
         final boolean accepted = animator.smoothScrollToPosition(position, completion);
         if (accepted) {
+            discardFlingLayers(false);
             clearPendingProgrammaticJumpVote();
             if (ScrollState.from(animator.getState()) == ScrollState.settling) {
                 mFrameRateController.onProgrammaticJump(
@@ -1609,6 +1635,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setSelection(final int position) {
         if (mPassive) return;
+        discardFlingLayers(false);
         mAdapterViewInitializer.getLayoutManager().cancelReveal();
         mAdapterViewInitializer
                 .getChildTouchListener()
@@ -1631,6 +1658,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mThermalGovernor.attach();
+        if (mFlingLayerCachingEnabled) {
+            ensureFlingLayerCacheAttached();
+        }
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1668,6 +1698,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         mWorkingRangeTracker.clear(this);
         cancelScrollAccessibilityEvent();
+        detachFlingLayerCache();
         mThermalGovernor.detach();
         mVsyncScheduler.cancel();
         mAnimationFrameRequested = false;
@@ -1807,6 +1838,135 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mDragPredictionOffset;
     }
 
+    /**
+     * Enables or disables opt-in API 29+ ephemeral {@code RenderNode} compositing layer caching for
+     * eligible child views during fast flings. Disabled by default.
+     *
+     * <p>When enabled on API 29 and later with {@link #getClipChildren()} set to {@code true},
+     * eligible child views cache a transient hardware display list once a fling reaches {@code 600
+     * dp/s} and remain cached while the fling stays at or above {@code 250 dp/s}, bounded to 24
+     * live layers and excluding interactive, surface, software- or hardware-layered, transformed
+     * (including API 29+ {@code transitionAlpha} and {@code animationMatrix}), {@link
+     * BlurEffects#apply(View, float) BlurEffects}-blurred, oversized, or pinned-heading children.
+     * Because Android's {@link View} exposes no public getter for an arbitrary external {@code
+     * RenderEffect}, keep fling layer caching disabled when attaching a direct {@code
+     * View.setRenderEffect(...)} to row roots outside {@link BlurEffects} (effects attached to
+     * inner descendants are preserved). Cached display lists are discarded immediately—leaving zero
+     * persistent VRAM—when the fling slows below {@code 250 dp/s} or exits, on touch-down, {@link
+     * #stopScroll()}, non-movement full layout passes, descendant invalidation, child detach or
+     * recycling, adapter or data-set updates, view or window visibility loss, disabling the view,
+     * software layer switching, {@code SEVERE} thermal pressure, reduced-motion settings, window
+     * detachment, or disabling this option.
+     *
+     * @param enabled {@code true} to enable opt-in fast-fling layer caching, {@code false} to
+     *     disable it and immediately discard any cached display lists
+     */
+    public void setFlingLayerCachingEnabled(final boolean enabled) {
+        if (mFlingLayerCachingEnabled == enabled) {
+            return;
+        }
+        mFlingLayerCachingEnabled = enabled;
+        if (!enabled) {
+            if (mFlingLayerCache != null) {
+                final boolean discarded = mFlingLayerCache.deactivateAndDiscard(true);
+                mFlingLayerCache.detach();
+                mFlingLayerCache = null;
+                if (discarded) {
+                    invalidate();
+                }
+            }
+            return;
+        }
+        if (isAttachedToWindow()) {
+            ensureFlingLayerCacheAttached();
+        }
+    }
+
+    /**
+     * Returns whether opt-in fast-fling {@code RenderNode} layer caching is enabled for this
+     * collection.
+     *
+     * @return {@code true} if fling layer caching is enabled, {@code false} otherwise
+     */
+    public boolean isFlingLayerCachingEnabled() {
+        return mFlingLayerCachingEnabled;
+    }
+
+    /**
+     * Returns the exact count of child views currently holding a live cached fling display list.
+     *
+     * <p>Returns {@code 0} when fling layer caching is disabled, on API levels below 29, while
+     * idle, dragging, snapping, detached, invisible, disabled, under {@code SEVERE} thermal
+     * throttling or reduced-motion settings, or after any teardown trigger.
+     *
+     * @return number of child views currently holding a live cached fling layer
+     */
+    public int getCachedFlingLayerCount() {
+        return mFlingLayerCache == null ? 0 : mFlingLayerCache.getLiveLayerCount();
+    }
+
+    @Override
+    public void onDescendantInvalidated(@NonNull final View child, @NonNull final View target) {
+        if (mFlingLayerCache != null && !(mOffsettingChild == child && child == target)) {
+            if (mFlingLayerCache.onDescendantInvalidated(child)) {
+                invalidate();
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            super.onDescendantInvalidated(child, target);
+        }
+    }
+
+    @Override
+    public void setLayerType(final int layerType, final Paint paint) {
+        super.setLayerType(layerType, paint);
+        if (layerType == View.LAYER_TYPE_SOFTWARE) {
+            discardFlingLayers(false);
+        }
+    }
+
+    private void ensureFlingLayerCacheAttached() {
+        if (!mFlingLayerCachingEnabled) {
+            return;
+        }
+        if (mFlingLayerCache == null) {
+            mFlingLayerCache =
+                    new FlingLayerCache(
+                            getContext(), FlingLayerCache.defaultLayerFactory(), mFlingLayerHost);
+        }
+        mFlingLayerCache.attach();
+        if (!mFlingLayerCache.isSupported()) {
+            return;
+        }
+        final int count = getChildCount();
+        for (int index = 0; index < count; index++) {
+            mFlingLayerCache.onChildAttached(getChildAt(index));
+        }
+    }
+
+    private void detachFlingLayerCache() {
+        if (mFlingLayerCache == null) {
+            return;
+        }
+        mFlingLayerCache.deactivateAndDiscard(true);
+        mFlingLayerCache.detach();
+        mFlingLayerCache = null;
+    }
+
+    private void discardFlingLayers(final boolean clearSlots) {
+        if (mFlingLayerCache == null) {
+            return;
+        }
+        final boolean discarded = mFlingLayerCache.deactivateAndDiscard(clearSlots);
+        if (discarded) {
+            if (mInLayoutFrame) {
+                mChildrenChanged = true;
+            } else {
+                invalidate();
+            }
+        }
+    }
+
     @Override
     public void setOverScrollMode(final int mode) {
         final int previous = getOverScrollMode();
@@ -1935,6 +2095,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             recycler.cancelAllPreparedJobs();
             cancelPrefetch();
             clearDragPredictionAndInvalidateIfNeeded();
+            discardFlingLayers(false);
         }
         final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
         if (forceReset || effective != mEffectivePrefetchCount) {
@@ -2077,6 +2238,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mStagedDragPredictionOffset = 0f;
         mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         clearDragPredictionAndInvalidateIfNeeded();
+        discardFlingLayers(true);
         final LayoutManager<Cell> layoutForReset = mAdapterViewInitializer.getLayoutManager();
         layoutForReset.clearSettlingLandingZone();
         layoutForReset.clearPlannedCandidates();
@@ -2116,6 +2278,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mStagedDragPredictionOffset = 0f;
         mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         setDragPredictionOffset(0f);
+        discardFlingLayers(true);
         final LayoutManager<Cell> layoutForChange = mAdapterViewInitializer.getLayoutManager();
         layoutForChange.setDragAdmissionMargins(0, 0);
         layoutForChange.clearSettlingLandingZone();
@@ -2193,6 +2356,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mTouchPredictionController.reset();
             }
             clearDragPredictionAndInvalidateIfNeeded();
+            discardFlingLayers(false);
             if (mPendingProgrammaticJumpVote) {
                 clearPendingProgrammaticJumpVote();
                 if (mAdapterViewInitializer != null
@@ -2201,6 +2365,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     mFrameRateController.onIdle();
                 }
             }
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(final int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != View.VISIBLE) {
+            discardFlingLayers(false);
         }
     }
 
@@ -2260,6 +2432,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!enabled) {
             if (mEdges != null) mEdges.finish();
             cancelItemInteractions();
+            discardFlingLayers(false);
         }
         super.setEnabled(enabled);
     }
@@ -2276,6 +2449,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mStagedDragPredictionOffset = 0f;
         sceneLayout().setDragAdmissionMargins(0, 0);
         clearDragPredictionAndInvalidateIfNeeded();
+        discardFlingLayers(false);
         if (mItemGestures != null) mItemGestures.cancel();
         mNestedDrag.stopFling();
         final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
@@ -2401,6 +2575,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int bottom,
             final boolean movementFrame) {
         mScrollBarAwakenedThisFrame = false;
+        if (!movementFrame) {
+            discardFlingLayers(false);
+        }
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -2557,6 +2734,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     arrVelocity,
                     frameTimeNanos,
                     thermalTier);
+        }
+        if (mFlingLayerCache != null) {
+            final boolean inactive =
+                    !isEnabled()
+                            || getVisibility() != View.VISIBLE
+                            || getWindowVisibility() != View.VISIBLE
+                            || !isShown();
+            final boolean discarded =
+                    mFlingLayerCache.updateMotionState(
+                            inactive ? AdapterAnimator.State.notMoving : state,
+                            arrVelocity,
+                            getResources().getDisplayMetrics().density,
+                            thermalTier,
+                            mEdges.isActive(),
+                            mPassive,
+                            getLayerType() == View.LAYER_TYPE_SOFTWARE);
+            if (discarded) {
+                mChildrenChanged = true;
+            }
         }
         commitScrollItems(scrollStateAtTheEnd);
         scheduleScrollAccessibilityEvent(frameDisplacement);
@@ -3158,65 +3354,77 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected void dispatchDraw(final Canvas canvas) {
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
-        final boolean passive = mPassive;
-        final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
-        final boolean vertical = layoutManager.isVerticalScroll();
-        final float dx = vertical ? 0f : renderOffset;
-        final float dy = vertical ? renderOffset : 0f;
-        final float pinnedDelta =
-                renderOffset != 0f ? layoutManager.getPinnedHeadingVisualDelta(renderOffset) : 0f;
-        final int save = passive ? canvas.save() : 0;
-        try {
-            if (passive) {
-                layoutManager.clipPassiveScene(canvas);
-            }
-            layoutManager.drawSectionDecorations(canvas, false, dx, dy, pinnedDelta);
-            super.dispatchDraw(canvas);
-            if (renderOffset != 0f) {
-                if (cellDivider.hasDivider()) {
-                    final int divSave = canvas.save();
-                    try {
-                        if (getClipToPadding() && Math.abs(renderOffset) > 0.5f) {
-                            if (vertical) {
-                                canvas.clipRect(
-                                        0,
-                                        getPaddingTop(),
-                                        getWidth(),
-                                        getHeight() - getPaddingBottom());
-                            } else {
-                                canvas.clipRect(
-                                        getPaddingLeft(),
-                                        0,
-                                        getWidth() - getPaddingRight(),
-                                        getHeight());
-                            }
-                        }
-                        canvas.translate(dx, dy);
-                        cellDivider.draw(canvas, layoutManager);
-                    } finally {
-                        canvas.restoreToCount(divSave);
-                    }
-                }
-            } else {
-                cellDivider.draw(canvas, layoutManager);
-            }
-            layoutManager.drawSectionDecorations(canvas, true, dx, dy, pinnedDelta);
-            if (mItemGestures != null) mItemGestures.drawDropTarget(canvas);
-        } finally {
-            if (passive) canvas.restoreToCount(save);
+        final FlingLayerCache flingCache = mFlingLayerCache;
+        if (flingCache != null) {
+            flingCache.beginDispatchDraw();
         }
-        if (!mPassive) mEdges.draw(canvas);
-        if (mPendingProgrammaticJumpVote
-                && currentScrollState() == ScrollState.idle
-                && !mPointerDown) {
-            mPendingProgrammaticJumpVote = false;
-            removeCallbacks(mClearProgrammaticJumpVoteRunnable);
-            if (isAttachedToWindow()) {
-                postOnAnimation(mClearProgrammaticJumpVoteRunnable);
-            } else {
-                mFrameRateController.onIdle();
+        try {
+            final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+            final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
+            final boolean passive = mPassive;
+            final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
+            final boolean vertical = layoutManager.isVerticalScroll();
+            final float dx = vertical ? 0f : renderOffset;
+            final float dy = vertical ? renderOffset : 0f;
+            final float pinnedDelta =
+                    renderOffset != 0f
+                            ? layoutManager.getPinnedHeadingVisualDelta(renderOffset)
+                            : 0f;
+            final int save = passive ? canvas.save() : 0;
+            try {
+                if (passive) {
+                    layoutManager.clipPassiveScene(canvas);
+                }
+                layoutManager.drawSectionDecorations(canvas, false, dx, dy, pinnedDelta);
+                super.dispatchDraw(canvas);
+                if (renderOffset != 0f) {
+                    if (cellDivider.hasDivider()) {
+                        final int divSave = canvas.save();
+                        try {
+                            if (getClipToPadding() && Math.abs(renderOffset) > 0.5f) {
+                                if (vertical) {
+                                    canvas.clipRect(
+                                            0,
+                                            getPaddingTop(),
+                                            getWidth(),
+                                            getHeight() - getPaddingBottom());
+                                } else {
+                                    canvas.clipRect(
+                                            getPaddingLeft(),
+                                            0,
+                                            getWidth() - getPaddingRight(),
+                                            getHeight());
+                                }
+                            }
+                            canvas.translate(dx, dy);
+                            cellDivider.draw(canvas, layoutManager);
+                        } finally {
+                            canvas.restoreToCount(divSave);
+                        }
+                    }
+                } else {
+                    cellDivider.draw(canvas, layoutManager);
+                }
+                layoutManager.drawSectionDecorations(canvas, true, dx, dy, pinnedDelta);
+                if (mItemGestures != null) mItemGestures.drawDropTarget(canvas);
+            } finally {
+                if (passive) canvas.restoreToCount(save);
+            }
+            if (!mPassive) mEdges.draw(canvas);
+            if (mPendingProgrammaticJumpVote
+                    && currentScrollState() == ScrollState.idle
+                    && !mPointerDown) {
+                mPendingProgrammaticJumpVote = false;
+                removeCallbacks(mClearProgrammaticJumpVoteRunnable);
+                if (isAttachedToWindow()) {
+                    postOnAnimation(mClearProgrammaticJumpVoteRunnable);
+                } else {
+                    mFrameRateController.onIdle();
+                }
+            }
+        } finally {
+            if (flingCache != null) {
+                flingCache.endDispatchDraw();
             }
         }
     }
@@ -3224,12 +3432,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
         final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final boolean isPinnedHeading =
+                layoutManager != null && child == layoutManager.getPinnedHeading();
+        if (isPinnedHeading) {
+            if (mFlingLayerCache != null) {
+                mFlingLayerCache.discardChild(child);
+            }
+        } else if (mFlingLayerCache != null
+                && mFlingLayerCache.isActive()
+                && canvas.isHardwareAccelerated()) {
+            final boolean vertical = layoutManager != null && layoutManager.isVerticalScroll();
+            final float dx = vertical ? 0f : renderOffset;
+            final float dy = vertical ? renderOffset : 0f;
+            if (mFlingLayerCache.drawChildCached(canvas, child, dx, dy, getClipChildren())) {
+                return false;
+            }
+        }
         if (renderOffset == 0f) {
             return super.drawChild(canvas, child, drawingTime);
         }
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final float childOffset;
-        if (layoutManager != null && child == layoutManager.getPinnedHeading()) {
+        if (isPinnedHeading) {
             childOffset = layoutManager.getPinnedHeadingVisualDelta(renderOffset);
             if (childOffset == 0f) {
                 return super.drawChild(canvas, child, drawingTime);
@@ -3354,6 +3578,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final long request = layout.viewportRequest();
         mNestedDrag.stopFling();
         cancelPrefetch();
+        discardFlingLayers(false);
         final int generation = layout.bindingGeneration();
         final long before = measurePixels ? layout.exactScrollOffset() : UNKNOWN_SCROLL_OFFSET;
         if (measurePixels
@@ -3707,6 +3932,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mTrajectoryPredictor.reset();
             mTouchPredictionController.reset();
             clearDragPredictionAndInvalidateIfNeeded();
+            discardFlingLayers(false);
             sceneLayout().clearSettlingLandingZone();
             sceneLayout().clearPlannedCandidates();
             mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
@@ -3809,6 +4035,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mTrajectoryPredictor.reset();
                 mTouchPredictionController.reset();
                 clearDragPredictionAndInvalidateIfNeeded();
+                discardFlingLayers(false);
                 sceneLayout().clearSettlingLandingZone();
                 sceneLayout().clearPlannedCandidates();
                 mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
@@ -3907,6 +4134,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
         return (mPassive && layoutManager.isPassiveSceneIsolated())
+                || (mFlingLayerCache != null && mFlingLayerCache.isActive())
                 || cellDivider.hasDivider()
                 || layoutManager.hasVisibleSectionDecorations()
                 || mEdges.isActive()
@@ -4059,6 +4287,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void detachViewForLayout(final View view) {
+        if (mFlingLayerCache != null && mFlingLayerCache.removeChild(view)) {
+            if (mInLayoutFrame) {
+                mChildrenChanged = true;
+            } else {
+                invalidate();
+            }
+        }
         if (mItemGestures != null) {
             mItemGestures.removed(view);
         }
@@ -4171,15 +4406,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int drawPosition = Math.min(index, childCount);
         if (mCheckedItems != null) mCheckedItems.bind(child);
         mChildrenChanged = true;
+        final boolean added;
         if (takeDetachedView(child)) {
             attachViewToParent(child, drawPosition, layoutParams);
-            return true;
+            added = true;
+        } else {
+            added = addViewInLayout(child, drawPosition, layoutParams, true);
         }
-        return addViewInLayout(child, drawPosition, layoutParams, true);
+        if (added && mFlingLayerCache != null) {
+            mFlingLayerCache.onChildAttached(child);
+        }
+        return added;
     }
 
     @Override
     public void removeViewInAdapterView(final View view) {
+        if (mFlingLayerCache != null && mFlingLayerCache.removeChild(view) && !mInLayoutFrame) {
+            invalidate();
+        }
         if (mItemGestures != null) mItemGestures.removed(view);
         if (mCheckedItems != null) view.setActivated(false);
         if (mPassive && view.getAnimation() != null) view.clearAnimation();
@@ -4351,6 +4595,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
+            mView.discardFlingLayers(true);
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
@@ -4465,6 +4710,29 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (!mView.mDetachedViews.isEmpty()) {
                 mView.cleanupPendingDetachedViews();
             }
+        }
+    }
+
+    private static final class FlingLayerHost implements FlingLayerCache.Host {
+        private final AbstractAdapterView<?, ?> mView;
+
+        private FlingLayerHost(final AbstractAdapterView<?, ?> view) {
+            mView = view;
+        }
+
+        @Override
+        public void invalidateHost() {
+            mView.invalidate();
+        }
+
+        @Override
+        public void postDeferredDiscard(final Runnable action) {
+            mView.post(action);
+        }
+
+        @Override
+        public void removeDeferredDiscard(final Runnable action) {
+            mView.removeCallbacks(action);
         }
     }
 }

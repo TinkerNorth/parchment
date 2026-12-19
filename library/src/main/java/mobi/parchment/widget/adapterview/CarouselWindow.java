@@ -4,15 +4,70 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.RenderEffect;
+import android.graphics.RuntimeShader;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 
 /** A real input and drawing window over an adapter row that retains its full measured size. */
 final class CarouselWindow extends ViewGroup implements RowLifecycle {
+    static final int MASK_MODE_NONE = 0;
+    static final int MASK_MODE_AGSL = 1;
+    static final int MASK_MODE_OUTLINE = 2;
+
+    interface ShaderMask {
+        boolean apply(View target, int width, int height, float radiusPx);
+
+        void clearEffect(View target);
+
+        boolean isEffectApplied();
+
+        int applyCount();
+
+        Object shaderInstance();
+
+        Object appliedEffectInstance();
+    }
+
+    interface ShaderMaskFactory {
+        ShaderMask create();
+    }
+
+    static ShaderMaskFactory sShaderMaskFactoryForTest;
+
     private final Rect mVisible = new Rect();
     private View mContent;
+
+    private float mCornerRadiusPx;
+    private boolean mHardwareShaderAllowed = true;
+    private boolean mHostHardwareAccelerated;
+    private Runnable mOnAgslUnavailable;
+
+    private int mActiveMaskMode = MASK_MODE_NONE;
+    private int mAppliedWidth = -1;
+    private int mAppliedHeight = -1;
+    private float mAppliedRadiusPx = Float.NaN;
+
+    private ShaderMask mAgslMask;
+    private RoundedOutlineProvider mOutlineProvider;
+
+    private Path mClipPath;
+    private RectF mClipRect;
+    private int mPathWidth = -1;
+    private int mPathHeight = -1;
+    private float mPathRadiusPx = Float.NaN;
+    private int mPathRebuildCount;
 
     CarouselWindow(final Context context) {
         super(context);
@@ -22,6 +77,48 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
 
     static View contentOf(final View row) {
         return row instanceof CarouselWindow ? ((CarouselWindow) row).mContent : row;
+    }
+
+    static float effectiveRadius(final int width, final int height, final float radiusPx) {
+        if (width <= 0 || height <= 0 || radiusPx <= 0f) {
+            return 0f;
+        }
+        return Math.min(radiusPx, 0.5f * Math.min(width, height));
+    }
+
+    static boolean isAgslRuntimeSupported() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return false;
+        }
+        if (sShaderMaskFactoryForTest != null) {
+            return true;
+        }
+        return Api33AgslMask.isSupported();
+    }
+
+    void updateMaskConfig(
+            final float cornerRadiusPx,
+            final boolean hardwareShaderAllowed,
+            final boolean hostHardwareAccelerated,
+            final Runnable onAgslUnavailable) {
+        mCornerRadiusPx = cornerRadiusPx;
+        mHardwareShaderAllowed = hardwareShaderAllowed;
+        mHostHardwareAccelerated = hostHardwareAccelerated;
+        mOnAgslUnavailable = onAgslUnavailable;
+    }
+
+    void configureMask(
+            final float cornerRadiusPx,
+            final boolean hardwareShaderAllowed,
+            final boolean hostHardwareAccelerated,
+            final Runnable onAgslUnavailable) {
+        updateMaskConfig(
+                cornerRadiusPx, hardwareShaderAllowed, hostHardwareAccelerated, onAgslUnavailable);
+        applyMask(getWidth(), getHeight());
+    }
+
+    void syncMaskToBounds() {
+        applyMask(getWidth(), getHeight());
     }
 
     @Override
@@ -52,6 +149,43 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     }
 
     @Override
+    protected void onSizeChanged(final int w, final int h, final int oldw, final int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (mCornerRadiusPx > 0f) {
+            applyMask(w, h);
+        }
+    }
+
+    @Override
+    public void setLayerType(final int layerType, @Nullable final Paint paint) {
+        super.setLayerType(layerType, paint);
+        if (mCornerRadiusPx > 0f) {
+            applyMask(getWidth(), getHeight());
+        }
+    }
+
+    @Override
+    protected void dispatchDraw(final Canvas canvas) {
+        final int w = getWidth();
+        final int h = getHeight();
+        if (mCornerRadiusPx > 0f && !canvas.isHardwareAccelerated() && w > 0 && h > 0) {
+            final float effective = effectiveRadius(w, h, mCornerRadiusPx);
+            if (effective > 0f) {
+                ensureClipPath(w, h, effective);
+                final int save = canvas.save();
+                try {
+                    canvas.clipPath(mClipPath);
+                    super.dispatchDraw(canvas);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+                return;
+            }
+        }
+        super.dispatchDraw(canvas);
+    }
+
+    @Override
     public void addFocusables(final ArrayList<View> views, final int direction, final int mode) {
         final int start = views.size();
         super.addFocusables(views, direction, mode);
@@ -78,22 +212,427 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         return mContent != null && getWidth() < mContent.getWidth();
     }
 
+    private void applyMask(final int width, final int height) {
+        if (mCornerRadiusPx <= 0f) {
+            clearAllMaskState();
+            return;
+        }
+        final float effective = effectiveRadius(width, height, mCornerRadiusPx);
+        if (effective <= 0f) {
+            if (mActiveMaskMode != MASK_MODE_NONE) {
+                if (mAgslMask != null) {
+                    mAgslMask.clearEffect(this);
+                }
+                if (getClipToOutline()) {
+                    setClipToOutline(false);
+                }
+                mActiveMaskMode = MASK_MODE_NONE;
+                mAppliedWidth = -1;
+                mAppliedHeight = -1;
+                mAppliedRadiusPx = Float.NaN;
+            }
+            return;
+        }
+
+        final boolean useAgsl =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && mHardwareShaderAllowed
+                        && mHostHardwareAccelerated
+                        && getLayerType() != LAYER_TYPE_SOFTWARE;
+        if (useAgsl) {
+            if (mActiveMaskMode == MASK_MODE_AGSL
+                    && mAppliedWidth == width
+                    && mAppliedHeight == height
+                    && Float.compare(mAppliedRadiusPx, effective) == 0) {
+                return;
+            }
+            applyAgslMask(width, height, effective);
+            return;
+        }
+
+        applyOutlineFallback(width, height, effective);
+    }
+
+    private void applyAgslMask(final int width, final int height, final float effective) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            applyOutlineFallback(width, height, effective);
+            return;
+        }
+        if (mAgslMask == null) {
+            final ShaderMaskFactory factory = sShaderMaskFactoryForTest;
+            mAgslMask = factory != null ? factory.create() : Api33AgslMask.create();
+        }
+        if (mAgslMask != null && mAgslMask.apply(this, width, height, effective)) {
+            final boolean geometryChanged =
+                    mAppliedWidth != width
+                            || mAppliedHeight != height
+                            || Float.compare(mAppliedRadiusPx, effective) != 0;
+            final boolean installed = ensureOutlineProvider(effective);
+            if (getClipToOutline()) {
+                setClipToOutline(false);
+            }
+            if (installed || geometryChanged) {
+                invalidateOutline();
+            }
+            mActiveMaskMode = MASK_MODE_AGSL;
+            mAppliedWidth = width;
+            mAppliedHeight = height;
+            mAppliedRadiusPx = effective;
+            return;
+        }
+
+        if (mAgslMask != null) {
+            mAgslMask.clearEffect(this);
+            mAgslMask = null;
+        }
+        mHardwareShaderAllowed = false;
+        applyOutlineFallback(width, height, effective);
+        if (mOnAgslUnavailable != null) {
+            mOnAgslUnavailable.run();
+        }
+    }
+
+    private void applyOutlineFallback(final int width, final int height, final float effective) {
+        if (mActiveMaskMode == MASK_MODE_OUTLINE
+                && mAppliedWidth == width
+                && mAppliedHeight == height
+                && Float.compare(mAppliedRadiusPx, effective) == 0) {
+            return;
+        }
+        if (mAgslMask != null) {
+            mAgslMask.clearEffect(this);
+        }
+        ensureOutlineProvider(effective);
+        if (!getClipToOutline()) {
+            setClipToOutline(true);
+        }
+        invalidateOutline();
+        mActiveMaskMode = MASK_MODE_OUTLINE;
+        mAppliedWidth = width;
+        mAppliedHeight = height;
+        mAppliedRadiusPx = effective;
+    }
+
+    private boolean ensureOutlineProvider(final float effective) {
+        boolean installed = false;
+        if (mOutlineProvider == null) {
+            mOutlineProvider = new RoundedOutlineProvider();
+        }
+        mOutlineProvider.setRadius(effective);
+        if (getOutlineProvider() != mOutlineProvider) {
+            setOutlineProvider(mOutlineProvider);
+            installed = true;
+        }
+        return installed;
+    }
+
+    private void clearAllMaskState() {
+        if (mActiveMaskMode == MASK_MODE_NONE && mOutlineProvider == null && mClipPath == null) {
+            return;
+        }
+        if (mAgslMask != null) {
+            mAgslMask.clearEffect(this);
+        }
+        if (mOutlineProvider != null || getOutlineProvider() != ViewOutlineProvider.BACKGROUND) {
+            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+            mOutlineProvider = null;
+            invalidateOutline();
+        }
+        if (getClipToOutline()) {
+            setClipToOutline(false);
+        }
+        clearSoftwarePath();
+        mActiveMaskMode = MASK_MODE_NONE;
+        mAppliedWidth = -1;
+        mAppliedHeight = -1;
+        mAppliedRadiusPx = Float.NaN;
+    }
+
+    private void clearActiveRenderEffect() {
+        if (mAgslMask != null) {
+            mAgslMask.clearEffect(this);
+        }
+        if (mActiveMaskMode == MASK_MODE_AGSL) {
+            mActiveMaskMode = MASK_MODE_NONE;
+            mAppliedWidth = -1;
+            mAppliedHeight = -1;
+            mAppliedRadiusPx = Float.NaN;
+        }
+    }
+
+    private void releaseMask() {
+        if (mAgslMask != null) {
+            mAgslMask.clearEffect(this);
+            mAgslMask = null;
+        }
+        if (mOutlineProvider != null || getOutlineProvider() != ViewOutlineProvider.BACKGROUND) {
+            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+            mOutlineProvider = null;
+            invalidateOutline();
+        }
+        if (getClipToOutline()) {
+            setClipToOutline(false);
+        }
+        clearSoftwarePath();
+        mCornerRadiusPx = 0f;
+        mHardwareShaderAllowed = true;
+        mHostHardwareAccelerated = false;
+        mOnAgslUnavailable = null;
+        mActiveMaskMode = MASK_MODE_NONE;
+        mAppliedWidth = -1;
+        mAppliedHeight = -1;
+        mAppliedRadiusPx = Float.NaN;
+    }
+
+    private void ensureClipPath(final int w, final int h, final float effective) {
+        if (mClipPath == null) {
+            mClipPath = new Path();
+            mClipRect = new RectF();
+        }
+        if (mPathWidth != w || mPathHeight != h || Float.compare(mPathRadiusPx, effective) != 0) {
+            mClipPath.rewind();
+            mClipRect.set(0f, 0f, (float) w, (float) h);
+            mClipPath.addRoundRect(mClipRect, effective, effective, Path.Direction.CW);
+            mPathWidth = w;
+            mPathHeight = h;
+            mPathRadiusPx = effective;
+            mPathRebuildCount++;
+        }
+    }
+
+    private void clearSoftwarePath() {
+        mClipPath = null;
+        mClipRect = null;
+        mPathWidth = -1;
+        mPathHeight = -1;
+        mPathRadiusPx = Float.NaN;
+    }
+
     private void releaseContent() {
-        if (mContent.getParent() != this) return;
+        if (mContent == null || mContent.getParent() != this) return;
         removeView(mContent);
         mContent.offsetLeftAndRight(-mContent.getLeft());
     }
 
     @Override
     public void onRowUnbound() {
+        clearActiveRenderEffect();
+        mCornerRadiusPx = 0f;
+        mOnAgslUnavailable = null;
         releaseContent();
         if (mContent instanceof RowLifecycle) ((RowLifecycle) mContent).onRowUnbound();
     }
 
     @Override
     public void onRowReleased() {
+        releaseMask();
         releaseContent();
         if (mContent instanceof RowLifecycle) ((RowLifecycle) mContent).onRowReleased();
+    }
+
+    int activeMaskModeForTest() {
+        return mActiveMaskMode;
+    }
+
+    float cornerRadiusForTest() {
+        return mCornerRadiusPx;
+    }
+
+    boolean hasUnavailableCallbackForTest() {
+        return mOnAgslUnavailable != null;
+    }
+
+    boolean hasAgslMaskForTest() {
+        return mAgslMask != null;
+    }
+
+    boolean hasAppliedRenderEffectForTest() {
+        return mAgslMask != null && mAgslMask.isEffectApplied();
+    }
+
+    Object appliedRenderEffectForTest() {
+        return mAgslMask == null ? null : mAgslMask.appliedEffectInstance();
+    }
+
+    Object agslShaderForTest() {
+        return mAgslMask == null ? null : mAgslMask.shaderInstance();
+    }
+
+    int agslApplyCountForTest() {
+        return mAgslMask == null ? 0 : mAgslMask.applyCount();
+    }
+
+    Path softwareClipPathForTest() {
+        return mClipPath;
+    }
+
+    int softwarePathRebuildCountForTest() {
+        return mPathRebuildCount;
+    }
+
+    static ShaderMask createAgslMaskForSourceForTest(final String source) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return null;
+        }
+        return Api33AgslMask.create(source);
+    }
+
+    private static final class RoundedOutlineProvider extends ViewOutlineProvider {
+        private float mRadiusPx;
+
+        void setRadius(final float radiusPx) {
+            mRadiusPx = radiusPx;
+        }
+
+        @Override
+        public void getOutline(final View view, final Outline outline) {
+            final int w = view.getWidth();
+            final int h = view.getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            outline.setRoundRect(0, 0, w, h, effectiveRadius(w, h, mRadiusPx));
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private static final class Api33AgslMask implements ShaderMask {
+        private static final int SUPPORT_UNKNOWN = 0;
+        private static final int SUPPORT_AVAILABLE = 1;
+        private static final int SUPPORT_UNAVAILABLE = -1;
+        private static volatile int sSupportState = SUPPORT_UNKNOWN;
+
+        private static final String SHADER_SOURCE =
+                "uniform shader content;\n"
+                        + "uniform float2 uSize;\n"
+                        + "uniform float uRadius;\n"
+                        + "\n"
+                        + "half4 main(float2 fragCoord) {\n"
+                        + "    float2 halfSize = uSize * 0.5;\n"
+                        + "    float r = min(uRadius, min(halfSize.x, halfSize.y));\n"
+                        + "    float2 p = abs(fragCoord - halfSize) - (halfSize - float2(r));\n"
+                        + "    float d = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - r;\n"
+                        + "    if (d >= 0.5) {\n"
+                        + "        return half4(0.0);\n"
+                        + "    }\n"
+                        + "    half alpha = half(1.0 - smoothstep(-0.5, 0.5, d));\n"
+                        + "    return content.eval(fragCoord) * alpha;\n"
+                        + "}\n";
+
+        private final RuntimeShader mShader;
+        private RenderEffect mAppliedEffect;
+        private int mLastW = -1;
+        private int mLastH = -1;
+        private float mLastR = Float.NaN;
+        private boolean mEffectApplied;
+        private int mApplyCount;
+
+        private Api33AgslMask(final RuntimeShader shader) {
+            mShader = shader;
+        }
+
+        static boolean isSupported() {
+            int state = sSupportState;
+            if (state == SUPPORT_UNKNOWN) {
+                state = probeSupport() ? SUPPORT_AVAILABLE : SUPPORT_UNAVAILABLE;
+                sSupportState = state;
+            }
+            return state == SUPPORT_AVAILABLE;
+        }
+
+        private static boolean probeSupport() {
+            try {
+                final RuntimeShader shader = new RuntimeShader(SHADER_SOURCE);
+                shader.setFloatUniform("uSize", 1f, 1f);
+                shader.setFloatUniform("uRadius", 0.5f);
+                return RenderEffect.createRuntimeShaderEffect(shader, "content") != null;
+            } catch (final RuntimeException unavailable) {
+                return false;
+            }
+        }
+
+        static ShaderMask create() {
+            if (!isSupported()) {
+                return null;
+            }
+            return create(SHADER_SOURCE);
+        }
+
+        static ShaderMask create(final String shaderSource) {
+            try {
+                return new Api33AgslMask(new RuntimeShader(shaderSource));
+            } catch (final RuntimeException unavailable) {
+                return null;
+            }
+        }
+
+        @Override
+        public boolean apply(
+                final View target, final int width, final int height, final float radiusPx) {
+            if (mEffectApplied
+                    && mLastW == width
+                    && mLastH == height
+                    && Float.compare(mLastR, radiusPx) == 0) {
+                return true;
+            }
+            try {
+                mShader.setFloatUniform("uSize", (float) width, (float) height);
+                mShader.setFloatUniform("uRadius", radiusPx);
+                final RenderEffect effect =
+                        RenderEffect.createRuntimeShaderEffect(mShader, "content");
+                if (effect == null) {
+                    clearEffect(target);
+                    return false;
+                }
+                target.setRenderEffect(effect);
+                mAppliedEffect = effect;
+                mLastW = width;
+                mLastH = height;
+                mLastR = radiusPx;
+                mEffectApplied = true;
+                mApplyCount++;
+                return true;
+            } catch (final RuntimeException unavailable) {
+                clearEffect(target);
+                return false;
+            }
+        }
+
+        @Override
+        public void clearEffect(final View target) {
+            if (mEffectApplied) {
+                try {
+                    target.setRenderEffect(null);
+                } catch (final RuntimeException ignored) {
+                    // Best-effort cleanup if the platform cannot clear a RenderEffect.
+                }
+            }
+            mAppliedEffect = null;
+            mEffectApplied = false;
+            mLastW = -1;
+            mLastH = -1;
+            mLastR = Float.NaN;
+        }
+
+        @Override
+        public boolean isEffectApplied() {
+            return mEffectApplied;
+        }
+
+        @Override
+        public int applyCount() {
+            return mApplyCount;
+        }
+
+        @Override
+        public Object shaderInstance() {
+            return mShader;
+        }
+
+        @Override
+        public Object appliedEffectInstance() {
+            return mAppliedEffect;
+        }
     }
 
     static final class Recycler extends AdapterViewManager {
@@ -119,8 +658,15 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
             if (old != null) old.releaseContent();
             final View bound = super.bindView(position, raw, host, width, height, generation);
             if (bound == null) return null;
-            final CarouselWindow window =
-                    bound == raw ? old : new CarouselWindow(host.getContext());
+            final CarouselWindow window;
+            if (bound == raw) {
+                window = old;
+            } else {
+                if (old != null) {
+                    old.releaseMask();
+                }
+                window = new CarouselWindow(host.getContext());
+            }
             window.mContent = bound;
             window.addView(bound);
             return window;

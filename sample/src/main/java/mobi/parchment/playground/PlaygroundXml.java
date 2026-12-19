@@ -85,6 +85,7 @@ public final class PlaygroundXml {
                                 .getOptions()
                                 .getCellSpacing()
                                 .getDimensionResourceId()));
+        parchment(xml, "cardCornerRadius", dp(resources, R.dimen.carousel_card_corner_radius));
         return xml.append(CLOSING_TAG).toString();
     }
 
