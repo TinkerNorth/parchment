@@ -30,8 +30,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private static final int NO_BREADTH = 0;
     private static final int NOT_WRAPPING = -1;
     private static final int MAX_PATCH_RESEEKS = 4;
+    private static final int MAX_PASSIVE_PREFETCH_SCENES = 8;
 
     private final Rect mDescendantBounds = new Rect();
+    private boolean mAllowDisplayListWarmup;
+    private ScrollTrajectoryPredictor mPlannedPredictor;
+    private int mSettlingLandingFirst = INVALID_POSITION;
+    private int mSettlingLandingLast = INVALID_POSITION;
+    private int[] mPassivePrefetchScenes;
+    private int mPassivePrefetchCount;
 
     private SceneGeometry<Cell> mSceneGeometry;
     private PassiveWindow<Cell> mPassiveWindow;
@@ -282,6 +289,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     @Override
     public void destroy() {
         invalidatePixelIndex();
+        mPlannedPredictor = null;
+        mPassivePrefetchCount = 0;
+        mSettlingLandingFirst = INVALID_POSITION;
+        mSettlingLandingLast = INVALID_POSITION;
         mDetached = true;
         if (hasPendingJump()) {
             applyPendingJump(mCellHost, false);
@@ -371,6 +382,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean replaceAdapter(final Adapter adapter, final boolean preserveRecycledViews) {
+        mPlannedPredictor = null;
+        mPassivePrefetchCount = 0;
+        mSettlingLandingFirst = INVALID_POSITION;
+        mSettlingLandingLast = INVALID_POSITION;
         cancelReveal();
         final int pendingPosition = mPendingJumpPosition;
         clearPendingJump();
@@ -578,8 +593,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final Cell probe = getLayoutCell(first);
         final int extent = getCellSize(probe);
         final int count = getCellViewCount(probe);
+        final boolean retainBound =
+                isPassive()
+                        && mAdapterViewManager.getPrefetchCount() > 0
+                        && generation == mAdapterViewManager.bindingGeneration();
         for (int index = 0; index < count; index++) {
-            mAdapterViewManager.recycleMeasured(getCellView(probe, index), generation);
+            final View view = getCellView(probe, index);
+            if (retainBound) {
+                mAdapterViewManager.recycleDetached(view);
+            } else {
+                mAdapterViewManager.recycleMeasured(view, generation);
+            }
         }
         retireCell(probe);
         return extent;
@@ -599,6 +623,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void setPassive(final boolean passive) {
+        mPlannedPredictor = null;
+        mPassivePrefetchCount = 0;
+        mSettlingLandingFirst = INVALID_POSITION;
+        mSettlingLandingLast = INVALID_POSITION;
         cancelReveal();
         clearPendingJump();
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
@@ -846,9 +874,38 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
             }
             final boolean mayReuse = retainedCount < size || usesViewportTiles();
+            int incomingFirst = INVALID_POSITION;
+            int incomingLast = INVALID_POSITION;
+            boolean incomingWraps = false;
+            if (size > 0 && count > 0 && mAdapterViewManager.getPrefetchCount() > 0) {
+                final int adapterCount = getAdapterCount();
+                if (adapterCount > 0) {
+                    final int lastOrdinal = (int) floorMod((long) first + size - 1L, count);
+                    incomingFirst =
+                            Math.max(
+                                    0,
+                                    Math.min(
+                                            adapterCount - 1,
+                                            getFirstAdapterPositionInCell(first)));
+                    incomingLast =
+                            Math.max(
+                                    0,
+                                    Math.min(
+                                            adapterCount - 1,
+                                            getLastAdapterPositionInCell(lastOrdinal)));
+                    incomingWraps = incomingFirst > incomingLast;
+                }
+            }
             while (!outgoing.isEmpty()) {
                 final Cell cell = outgoing.remove(outgoing.size() - 1);
-                removePassiveCell(host, cell, mayReuse, expectedBindingGen);
+                removePassiveCell(
+                        host,
+                        cell,
+                        mayReuse,
+                        expectedBindingGen,
+                        incomingFirst,
+                        incomingLast,
+                        incomingWraps);
                 if (!isPassivePassValid(generation, clearCount, host)) return false;
             }
             // All retained cells are still in sequence except when a wrapping window starts on the
@@ -980,6 +1037,24 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final Cell cell,
             final boolean mayReuse,
             final int expectedBindingGen) {
+        removePassiveCell(
+                host,
+                cell,
+                mayReuse,
+                expectedBindingGen,
+                INVALID_POSITION,
+                INVALID_POSITION,
+                false);
+    }
+
+    private void removePassiveCell(
+            final AdapterViewHandler host,
+            final Cell cell,
+            final boolean mayReuse,
+            final int expectedBindingGen,
+            final int incomingFirst,
+            final int incomingLast,
+            final boolean incomingWraps) {
         for (int member = getCellViewCount(cell) - 1; member >= 0; member--) {
             final View view = getCellView(cell, member);
             final boolean inViewport = mAdapterViewManager.isInViewport(view);
@@ -995,6 +1070,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 } else {
                     mAdapterViewManager.recycle(view);
                 }
+            } else if (incomingFirst >= 0) {
+                mAdapterViewManager.recyclePassiveOutgoing(
+                        view, incomingFirst, incomingLast, incomingWraps);
             } else {
                 mAdapterViewManager.recycleDetached(view);
             }
@@ -4034,9 +4112,311 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return position < getAdapterCount() ? position : INVALID_POSITION;
     }
 
+    final void setDisplayListWarmupEnabled(final boolean enabled) {
+        mAllowDisplayListWarmup = enabled;
+        if (!enabled) {
+            mAdapterViewManager.clearDisplayListWarmupJobs();
+        }
+    }
+
+    final void setSettlingLandingZone(final int first, final int last) {
+        if (first >= 0 && last >= first) {
+            mSettlingLandingFirst = first;
+            mSettlingLandingLast = last;
+        } else {
+            mSettlingLandingFirst = INVALID_POSITION;
+            mSettlingLandingLast = INVALID_POSITION;
+        }
+        syncPendingLandingZone();
+    }
+
+    final void clearSettlingLandingZone() {
+        if (mSettlingLandingFirst == INVALID_POSITION && mSettlingLandingLast == INVALID_POSITION) {
+            return;
+        }
+        mSettlingLandingFirst = INVALID_POSITION;
+        mSettlingLandingLast = INVALID_POSITION;
+        syncPendingLandingZone();
+    }
+
+    final void setPlannedCandidates(final ScrollTrajectoryPredictor predictor) {
+        mPlannedPredictor = predictor;
+    }
+
+    final void clearPlannedCandidates() {
+        mPlannedPredictor = null;
+    }
+
+    final void setPassivePrefetchScenes(final int[] scenes, final int count) {
+        if (scenes == null || count <= 0) {
+            mPassivePrefetchCount = 0;
+            return;
+        }
+        final int limit = Math.min(count, MAX_PASSIVE_PREFETCH_SCENES);
+        if (mPassivePrefetchScenes == null) {
+            mPassivePrefetchScenes = new int[MAX_PASSIVE_PREFETCH_SCENES];
+        }
+        System.arraycopy(scenes, 0, mPassivePrefetchScenes, 0, limit);
+        mPassivePrefetchCount = limit;
+    }
+
+    final void clearPassivePrefetchScenes() {
+        mPassivePrefetchCount = 0;
+    }
+
+    final int physicalToAdapterDirection(final double physicalDelta) {
+        if (physicalDelta == 0.0 || Double.isNaN(physicalDelta)) {
+            return 0;
+        }
+        final int physicalSign = physicalDelta > 0.0 ? 1 : -1;
+        return boundCacheScrollDirection(axisDelta(physicalSign));
+    }
+
+    /**
+     * Resolves the inclusive adapter position span currently intersecting the padded viewport.
+     *
+     * <p>For circular collections whose visible cells straddle the wrap seam, {@code
+     * outFirstLast[0]} may exceed {@code outFirstLast[1]} to preserve both seam edges.
+     *
+     * @param outFirstLast two-element scratch array populated with {@code [first, last]}
+     * @return {@code true} when a valid visible position span was resolved
+     */
+    protected boolean resolveVisibleRange(final int[] outFirstLast) {
+        final int count = getAdapterCount();
+        if (count <= 0 || mCells.isEmpty()) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        int first = getFirstVisibleAdapterPosition();
+        int last = getLastVisibleAdapterPosition();
+        if (first < 0 || last < 0) {
+            first = getFirstPositionInDrawnCell(mCells.get(0));
+            last = getLastPositionInDrawnCell(mCells.get(mCells.size() - 1));
+        }
+        if (first < 0 || last < 0) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        first = Math.max(0, Math.min(count - 1, first));
+        last = Math.max(0, Math.min(count - 1, last));
+        if (!isCircular() && first > last) {
+            last = count - 1;
+        }
+        outFirstLast[0] = first;
+        outFirstLast[1] = last;
+        return true;
+    }
+
+    final boolean isPositionMaterialized(final int position) {
+        return usesViewportTiles()
+                ? getViewForPosition(position) != null
+                : isPositionDrawn(position);
+    }
+
+    /**
+     * Estimates the average scroll-axis pixel extent per adapter item using currently drawn cells.
+     *
+     * @return positive estimated extent in pixels per adapter item, or {@code 0} when unavailable
+     */
+    protected int estimateAverageItemExtent() {
+        final int drawnCells = mCells.size();
+        if (drawnCells == 0) {
+            return 0;
+        }
+        final int spacing = Math.max(0, getCellSpacing());
+        long totalExtent = 0L;
+        long totalItems = 0L;
+        for (int index = 0; index < drawnCells; index++) {
+            final Cell cell = mCells.get(index);
+            totalExtent += Math.max(0, getCellSize(cell)) + (long) spacing;
+            final int first = getFirstPositionInDrawnCell(cell);
+            final int last = getLastPositionInDrawnCell(cell);
+            final int logicalCount =
+                    first >= 0 && last >= first
+                            ? (last - first + 1)
+                            : Math.max(1, getCellViewCount(cell));
+            totalItems += logicalCount;
+        }
+        if (totalExtent <= 0L || totalItems <= 0L) {
+            return 0;
+        }
+        final long perItem = Math.round((double) totalExtent / (double) totalItems);
+        return (int) Math.max(1L, Math.min(Integer.MAX_VALUE, perItem));
+    }
+
+    /**
+     * Resolves the inclusive adapter position range intersecting a content-relative pixel interval
+     * {@code [startDeltaPx, endDeltaPx]} measured from the current padded leading viewport edge,
+     * where positive values advance toward higher adapter positions.
+     *
+     * @param startDeltaPx inclusive start offset from the padded leading viewport edge in pixels
+     * @param endDeltaPx exclusive end offset from the padded leading viewport edge in pixels
+     * @param viewportSize padded viewport extent along the scroll axis in pixels
+     * @param outFirstLast two-element scratch array populated with {@code [first, last]}
+     * @return {@code true} when a valid non-empty position range was resolved
+     */
+    protected boolean resolvePixelRange(
+            final long startDeltaPx,
+            final long endDeltaPx,
+            final int viewportSize,
+            final int[] outFirstLast) {
+        final int count = getAdapterCount();
+        final int cellCount = getCellCount();
+        if (count <= 0 || cellCount <= 0 || mCells.isEmpty() || endDeltaPx < startDeltaPx) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        final int drawnCells = mCells.size();
+        final int spacing = Math.max(0, getCellSpacing());
+        long totalStep = 0L;
+        for (int index = 0; index < drawnCells; index++) {
+            totalStep += Math.max(0, getCellSize(mCells.get(index))) + (long) spacing;
+        }
+        final long avgCellStep = Math.max(1L, totalStep / drawnCells);
+        final long firstCellStartRel = (long) getCellStart(mCells.get(0)) - getStartSizePadding();
+        final long effectiveEnd = Math.max(startDeltaPx, endDeltaPx - 1L);
+        final long firstCellDelta = floorDiv(startDeltaPx - firstCellStartRel, avgCellStep);
+        final long lastCellDelta = floorDiv(effectiveEnd - firstCellStartRel, avgCellStep);
+        final long rawFirstCell = (long) mStartCellPosition + firstCellDelta;
+        final long rawLastCell = (long) mStartCellPosition + lastCellDelta;
+        return resolveCellIntervalToPositions(
+                rawFirstCell, rawLastCell, cellCount, count, outFirstLast);
+    }
+
+    /**
+     * Maps a raw cell ordinal interval {@code [rawFirstCell, rawLastCell]} to inclusive adapter
+     * positions in {@code outFirstLast}, clamping finite overshoot to the collection endpoints and
+     * wrapping circular collections safely.
+     *
+     * @param rawFirstCell raw starting cell ordinal
+     * @param rawLastCell raw ending cell ordinal
+     * @param cellCount total cell count
+     * @param adapterCount total adapter item count
+     * @param outFirstLast two-element scratch array populated with {@code [first, last]}
+     * @return {@code true} when a valid non-empty range was written
+     */
+    protected final boolean resolveCellIntervalToPositions(
+            final long rawFirstCell,
+            final long rawLastCell,
+            final int cellCount,
+            final int adapterCount,
+            final int[] outFirstLast) {
+        if (cellCount <= 0 || adapterCount <= 0) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        final long span = Math.max(0L, rawLastCell - rawFirstCell);
+        final int firstCell;
+        final int lastCell;
+        if (isCircular()) {
+            firstCell = (int) floorMod(rawFirstCell, cellCount);
+            final long wrappedLast = firstCell + Math.min((long) cellCount - 1L, span);
+            lastCell = (int) Math.min((long) cellCount - 1L, wrappedLast);
+        } else if (rawLastCell < 0L) {
+            firstCell = 0;
+            lastCell = (int) Math.min((long) cellCount - 1L, span);
+        } else if (rawFirstCell >= cellCount) {
+            lastCell = cellCount - 1;
+            firstCell = (int) Math.max(0L, lastCell - Math.min((long) lastCell, span));
+        } else {
+            firstCell = (int) Math.max(0L, Math.min((long) cellCount - 1L, rawFirstCell));
+            lastCell = (int) Math.max(firstCell, Math.min((long) cellCount - 1L, rawLastCell));
+        }
+        final int firstPos =
+                Math.max(0, Math.min(adapterCount - 1, getFirstAdapterPositionInCell(firstCell)));
+        final int lastPos =
+                Math.max(
+                        firstPos,
+                        Math.min(adapterCount - 1, getLastAdapterPositionInCell(lastCell)));
+        outFirstLast[0] = firstPos;
+        outFirstLast[1] = lastPos;
+        return true;
+    }
+
+    /**
+     * Returns API-21 safe floor division of {@code dividend} by positive {@code divisor}.
+     *
+     * @param dividend signed dividend
+     * @param divisor positive divisor
+     * @return floor quotient
+     */
+    protected static long floorDiv(final long dividend, final long divisor) {
+        long q = dividend / divisor;
+        if ((dividend ^ divisor) < 0L && q * divisor != dividend) {
+            q--;
+        }
+        return q;
+    }
+
+    /**
+     * Returns API-21 safe non-negative modulo of {@code value} by positive {@code modulus}.
+     *
+     * @param value signed dividend
+     * @param modulus positive divisor
+     * @return remainder in {@code [0, modulus)}
+     */
+    protected static long floorMod(final long value, final long modulus) {
+        final long rem = value % modulus;
+        return rem < 0L ? rem + modulus : rem;
+    }
+
+    /**
+     * Returns the remaining pixel distance from the viewport edge to the start of the first
+     * offscreen item along {@code adapterScrollDirection}.
+     *
+     * @param adapterScrollDirection {@code 1} when advancing toward higher positions, {@code -1}
+     *     toward lower positions
+     * @return non-negative pixel distance until the first offscreen item enters the viewport
+     */
+    protected int leadingEdgeRemainingPx(final int adapterScrollDirection) {
+        if (mCells.isEmpty()) {
+            return 0;
+        }
+        if (adapterScrollDirection >= 0) {
+            final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+            return Math.max(0, mNextCellOffset - viewportEnd);
+        }
+        return Math.max(0, getCellSpacing() - mOffset);
+    }
+
+    /**
+     * Returns the width measure specification used when prefetching {@code position}.
+     *
+     * @param position adapter item position
+     * @return width measure specification
+     */
+    protected int prefetchWidthMeasureSpec(final int position) {
+        return getChildWidthMeasureSpec(position);
+    }
+
+    /**
+     * Returns the height measure specification used when prefetching {@code position}.
+     *
+     * @param position adapter item position
+     * @return height measure specification
+     */
+    protected int prefetchHeightMeasureSpec(final int position) {
+        return getChildHeightMeasureSpec(position);
+    }
+
     final boolean shouldSchedulePrefetch(final int displacement) {
+        if (isPassive()) {
+            return mPassivePrefetchCount > 0
+                    && mAdapterViewManager.getPrefetchCount() > 0
+                    && getAdapterCount() > 0;
+        }
         if (displacement == 0) {
             return false;
+        }
+        if (mPlannedPredictor != null && mPlannedPredictor.candidateCount() > 0) {
+            return true;
+        }
+        if (mAdapterViewManager.hasPendingPreparedJob(mAllowDisplayListWarmup)) {
+            return true;
         }
         if (mCells.isEmpty()) {
             final boolean isAttached = mViewGroup.isAttachedToWindow();
@@ -4070,18 +4450,172 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final void prefetchAdjacent(final int displacement, final long deadline) {
         if (mAdapterViewManager.nanoTime() >= deadline) return;
-        if (hasContiguousWindow() && !approachingAdjacentCell(displacement)) return;
-        final int position = adjacentPosition(displacement);
-        if (position == INVALID_POSITION) return;
-        if (!prefetchPosition(position, deadline)) return;
-        if (mAdapterViewManager.getPrefetchCount() < 2 || !usesViewportTiles()) return;
-        if (mAdapterViewManager.nanoTime() >= deadline || mCells.isEmpty()) return;
-        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
-        if (eviction == position) return;
-        final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
-        final int second =
-                findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
-        if (second != INVALID_POSITION) prefetchPosition(second, deadline);
+        if (isPassive()) {
+            prefetchPassiveScenes(deadline);
+            return;
+        }
+        final ScrollTrajectoryPredictor planned = mPlannedPredictor;
+        if (planned != null && planned.candidateCount() > 0) {
+            prefetchPlanned(planned, deadline);
+            return;
+        }
+        try {
+            final boolean hasPendingJob =
+                    mAdapterViewManager.hasPendingPreparedJob(mAllowDisplayListWarmup);
+            if (hasContiguousWindow() && !approachingAdjacentCell(displacement) && !hasPendingJob) {
+                return;
+            }
+            final int position = adjacentPosition(displacement);
+            if (position == INVALID_POSITION) {
+                if (hasPendingJob) {
+                    mAdapterViewManager.prefetchStep(
+                            mViewGroup, INVALID_POSITION, 0, 0, deadline, mAllowDisplayListWarmup);
+                }
+                return;
+            }
+            if (!prefetchPosition(position, deadline)) return;
+            if (mAdapterViewManager.getPrefetchCount() < 2 || !usesViewportTiles()) return;
+            if (mAdapterViewManager.nanoTime() >= deadline || mCells.isEmpty()) return;
+            final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+            if (eviction == position) return;
+            final int viewportEnd = mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup);
+            final int second =
+                    findSecondAdjacentPosition(displacement, viewportEnd, eviction, position);
+            if (second != INVALID_POSITION) prefetchPosition(second, deadline);
+        } catch (final AdapterViewManager.StaleSceneBinding stale) {
+            // Adapter mutated mid-prefetch; abort cleanly until next layout pass.
+        }
+    }
+
+    private void prefetchPlanned(final ScrollTrajectoryPredictor predictor, final long deadline) {
+        final int candidateCount = predictor.candidateCount();
+        final int adapterCount = getAdapterCount();
+        if (candidateCount <= 0 || adapterCount <= 0) {
+            return;
+        }
+        boolean uiBudgetExhausted = false;
+        try {
+            for (int index = 0; index < candidateCount; index++) {
+                if (mAdapterViewManager.nanoTime() >= deadline) {
+                    return;
+                }
+                final int position = predictor.candidatePosition(index);
+                if (position < 0 || position >= adapterCount || isPositionMaterialized(position)) {
+                    continue;
+                }
+                if (predictor.isCandidateWorkerOnly(index)) {
+                    mAdapterViewManager.prepareWorkerOnly(
+                            position,
+                            prefetchWidthMeasureSpec(position),
+                            prefetchHeightMeasureSpec(position));
+                    continue;
+                }
+                if (uiBudgetExhausted) {
+                    continue;
+                }
+                final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+                if (eviction != INVALID_POSITION
+                        && eviction != position
+                        && isProtectedPlannedCandidate(
+                                predictor, index, predictor.candidateTier(index), eviction)) {
+                    uiBudgetExhausted = true;
+                    continue;
+                }
+                if (!prefetchPosition(position, deadline)) {
+                    uiBudgetExhausted = true;
+                    continue;
+                }
+                if (mAdapterViewManager.hasIncompleteUiJob(position, mAllowDisplayListWarmup)) {
+                    uiBudgetExhausted = true;
+                }
+            }
+        } catch (final AdapterViewManager.StaleSceneBinding stale) {
+            // Adapter mutated mid-prefetch; abort cleanly until next layout pass.
+        }
+    }
+
+    private boolean isProtectedPlannedCandidate(
+            final ScrollTrajectoryPredictor predictor,
+            final int currentIndex,
+            final int currentTier,
+            final int evictionPosition) {
+        for (int prior = 0; prior < currentIndex; prior++) {
+            if (!predictor.isCandidateWorkerOnly(prior)
+                    && predictor.candidatePosition(prior) == evictionPosition) {
+                return true;
+            }
+        }
+        return currentTier >= ScrollTrajectoryPredictor.TIER_LANDING
+                && mSettlingLandingFirst >= 0
+                && evictionPosition >= mSettlingLandingFirst
+                && evictionPosition <= mSettlingLandingLast;
+    }
+
+    private void prefetchPassiveScenes(final long deadline) {
+        final int sceneCount = mPassivePrefetchCount;
+        final int[] scenes = mPassivePrefetchScenes;
+        final int cellCount = getCellCount();
+        final int adapterCount = getAdapterCount();
+        if (sceneCount <= 0 || scenes == null || cellCount <= 0 || adapterCount <= 0) {
+            return;
+        }
+        int preparedCount = 0;
+        try {
+            for (int sceneIndex = 0; sceneIndex < sceneCount; sceneIndex++) {
+                if (mAdapterViewManager.nanoTime() >= deadline) {
+                    return;
+                }
+                final int scene = scenes[sceneIndex];
+                if (scene < 0 || scene >= cellCount || drawnScene(scene) != null) {
+                    continue;
+                }
+                final int firstPos = Math.max(0, getFirstAdapterPositionInCell(scene));
+                final int lastPos = Math.min(adapterCount - 1, getLastAdapterPositionInCell(scene));
+                for (int pos = firstPos; pos <= lastPos; pos++) {
+                    if (mAdapterViewManager.nanoTime() >= deadline) {
+                        return;
+                    }
+                    if (getViewForPosition(pos) != null) {
+                        continue;
+                    }
+                    if (preparedCount > 0) {
+                        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+                        if (eviction != INVALID_POSITION
+                                && eviction != pos
+                                && isUpcomingPassivePosition(scenes, sceneIndex, pos, eviction)) {
+                            return;
+                        }
+                    }
+                    if (!prefetchPosition(pos, deadline)) {
+                        return;
+                    }
+                    preparedCount++;
+                    if (mAdapterViewManager.hasIncompleteUiJob(pos, mAllowDisplayListWarmup)) {
+                        return;
+                    }
+                }
+            }
+        } catch (final AdapterViewManager.StaleSceneBinding stale) {
+            // Adapter mutated mid-prefetch; abort cleanly until next layout pass.
+        }
+    }
+
+    private boolean isUpcomingPassivePosition(
+            final int[] scenes,
+            final int currentSceneIndex,
+            final int currentPosition,
+            final int evictionPosition) {
+        final int adapterCount = getAdapterCount();
+        for (int index = 0; index <= currentSceneIndex; index++) {
+            final int scene = scenes[index];
+            final int first = Math.max(0, getFirstAdapterPositionInCell(scene));
+            final int last = Math.min(adapterCount - 1, getLastAdapterPositionInCell(scene));
+            final int limit = index == currentSceneIndex ? currentPosition - 1 : last;
+            if (evictionPosition >= first && evictionPosition <= limit) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasContiguousWindow() {
@@ -4095,12 +4629,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private boolean prefetchPosition(final int position, final long deadline) {
-        return mAdapterViewManager.prefetch(
-                mViewGroup,
-                position,
-                getChildWidthMeasureSpec(position),
-                getChildHeightMeasureSpec(position),
-                deadline);
+        try {
+            final int widthSpec = prefetchWidthMeasureSpec(position);
+            final int heightSpec = prefetchHeightMeasureSpec(position);
+            if (mAllowDisplayListWarmup) {
+                return mAdapterViewManager.prefetchStep(
+                        mViewGroup, position, widthSpec, heightSpec, deadline, true);
+            }
+            return mAdapterViewManager.prefetch(
+                    mViewGroup, position, widthSpec, heightSpec, deadline);
+        } catch (final AdapterViewManager.StaleSceneBinding stale) {
+            return false;
+        }
     }
 
     private int getNextCellPosition() {
@@ -5320,6 +5860,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         } else if (mPendingReveal != null) {
             final int revealPosition = mPendingReveal.getPosition();
             mAdapterViewManager.setBoundCacheLandingZone(revealPosition, revealPosition);
+        } else if (mSettlingLandingFirst >= 0 && mSettlingLandingLast >= mSettlingLandingFirst) {
+            mAdapterViewManager.setBoundCacheLandingZone(
+                    mSettlingLandingFirst, mSettlingLandingLast);
         } else {
             mAdapterViewManager.clearBoundCacheLandingZone();
         }

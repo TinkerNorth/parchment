@@ -16,11 +16,12 @@ import java.util.Objects;
 /** Runs predicted binds after traversal, against the deadline of the same display frame. */
 class AdjacentPrefetch implements Choreographer.FrameCallback {
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
-    private static final long RESERVED_NANOS = 1_000_000L;
+    static final long RENDER_MARGIN_NANOS = 1_000_000L;
     private final View mView;
     private final LayoutManager<?> mLayout;
     private int mDisplacement;
     private boolean mScheduled;
+    private boolean mFrameCallbackPosted;
     private long mDeadline;
     private ReadyHosts mReadyHosts;
     private long mLastFirstTurn;
@@ -36,28 +37,102 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
     }
 
     static long deadline(final long frameTime, final float refreshRate, final long preferred) {
-        if (refreshRate <= 0) return 0;
-        final long interval = (long) (NANOS_PER_SECOND / (double) refreshRate);
-        return Math.min(preferred, frameTime + interval - RESERVED_NANOS);
+        if (refreshRate <= 0f || Float.isNaN(refreshRate) || Float.isInfinite(refreshRate)) {
+            return 0L;
+        }
+        final double rawInterval = NANOS_PER_SECOND / (double) refreshRate;
+        final long interval =
+                rawInterval >= (double) NANOS_PER_SECOND
+                        ? NANOS_PER_SECOND
+                        : Math.max(1L, (long) rawInterval);
+        final long margin = Math.min(RENDER_MARGIN_NANOS, interval / 4L);
+        final long budget = Math.max(0L, interval - margin);
+        final long fallback =
+                frameTime > Long.MAX_VALUE - budget ? Long.MAX_VALUE : frameTime + budget;
+        if (preferred <= frameTime || preferred == Long.MAX_VALUE) {
+            return fallback;
+        }
+        return Math.max(0L, Math.min(preferred - margin, fallback));
     }
 
     void schedule(final int displacement) {
-        if (displacement == 0 || !mView.isAttachedToWindow()) {
-            cancel();
+        schedule(displacement, true);
+    }
+
+    void schedule(final int displacement, final boolean allowReversalCancel) {
+        if (!prepareSchedule(displacement, allowReversalCancel)) {
             return;
         }
-        if (Integer.signum(displacement) != Integer.signum(mDisplacement)) {
-            cancel();
-        }
-        mDisplacement = displacement;
         if (mScheduled) {
             return;
         }
-        if (!mLayout.shouldSchedulePrefetch(displacement)) {
+        if (!mLayout.shouldSchedulePrefetch(mDisplacement)) {
             return;
         }
         mScheduled = true;
+        mFrameCallbackPosted = true;
         postFrame(Choreographer.getInstance());
+    }
+
+    void scheduleWithDeadline(
+            final int displacement, final long frameTimeNanos, final long preferredDeadlineNanos) {
+        scheduleWithDeadline(displacement, frameTimeNanos, preferredDeadlineNanos, true);
+    }
+
+    void scheduleWithDeadline(
+            final int displacement,
+            final long frameTimeNanos,
+            final long preferredDeadlineNanos,
+            final boolean allowReversalCancel) {
+        if (!prepareSchedule(displacement, allowReversalCancel)) {
+            return;
+        }
+        if (mReadyHosts != null) {
+            return;
+        }
+        if (frameTimeNanos <= 0L) {
+            if (mScheduled) {
+                return;
+            }
+            if (!mLayout.shouldSchedulePrefetch(mDisplacement)) {
+                return;
+            }
+            mScheduled = true;
+            mFrameCallbackPosted = true;
+            postFrame(Choreographer.getInstance());
+            return;
+        }
+        if (mScheduled) {
+            if (mFrameCallbackPosted) {
+                mFrameCallbackPosted = false;
+                removeFrame(Choreographer.getInstance());
+            }
+            afterVsync(frameTimeNanos, preferredDeadlineNanos);
+            return;
+        }
+        if (!mLayout.shouldSchedulePrefetch(mDisplacement)) {
+            return;
+        }
+        mScheduled = true;
+        afterVsync(frameTimeNanos, preferredDeadlineNanos);
+    }
+
+    private boolean prepareSchedule(final int displacement, final boolean allowReversalCancel) {
+        if (displacement == 0 || !mView.isAttachedToWindow()) {
+            cancel();
+            return false;
+        }
+        if (mDisplacement != 0 && Integer.signum(displacement) != Integer.signum(mDisplacement)) {
+            if (allowReversalCancel) {
+                cancel();
+                mDisplacement = displacement;
+            } else {
+                return false;
+            }
+        } else {
+            mDisplacement = displacement;
+        }
+        return true;
     }
 
     void postFrame(final Choreographer clock) {
@@ -74,6 +149,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
     }
 
     final void afterVsync(final long frameTimeNanos, final long preferred) {
+        mFrameCallbackPosted = false;
         if (!mScheduled || mReadyHosts != null) return;
         final Display display = mView.getDisplay();
         mDeadline =
@@ -99,8 +175,12 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
 
     void cancel() {
         mLayout.getAdapterViewManager().cancelPreparedContent();
+        mDisplacement = 0;
         if (!mScheduled) return;
-        removeFrame(Choreographer.getInstance());
+        if (mFrameCallbackPosted) {
+            mFrameCallbackPosted = false;
+            removeFrame(Choreographer.getInstance());
+        }
         if (mReadyHosts != null) {
             mReadyHosts.remove(this);
             mReadyHosts = null;
@@ -139,13 +219,26 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
 
         @Override
         public void run() {
+            if (mWaiting.isEmpty()) {
+                return;
+            }
             final ArrayDeque<AdjacentPrefetch> empty = mRunning;
             mRunning = mWaiting;
             mWaiting = empty;
-            final AdjacentPrefetch first = takeFirst();
-            first.mLastFirstTurn = ++mTurn;
-            first.runAfterTraversal();
-            while (!mRunning.isEmpty()) mRunning.removeFirst().runAfterTraversal();
+            try {
+                final AdjacentPrefetch first = takeFirst();
+                first.mLastFirstTurn = ++mTurn;
+                first.runAfterTraversal();
+                while (!mRunning.isEmpty()) {
+                    mRunning.removeFirst().runAfterTraversal();
+                }
+            } finally {
+                while (!mRunning.isEmpty()) {
+                    final AdjacentPrefetch abandoned = mRunning.removeFirst();
+                    abandoned.mReadyHosts = null;
+                    abandoned.mScheduled = false;
+                }
+            }
         }
 
         private AdjacentPrefetch takeFirst() {

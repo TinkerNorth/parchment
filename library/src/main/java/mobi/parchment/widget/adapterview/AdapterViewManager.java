@@ -17,12 +17,25 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 
 /** Coordinates adapter observation, child view binding, caching, prefetching, and recycling. */
 public class AdapterViewManager {
 
     private static final int MAX_SCRAP_PER_TYPE = 5;
     private static final int NO_BOUND_JUMP = -1;
+    private static final int DEFAULT_PREPARATION_CAPACITY = 2;
+    private static final int MIN_PREPARATION_CAPACITY = 2;
+    private static final int MAX_PREPARATION_CAPACITY = 16;
+    private static final int DEFAULT_PREPARED_JOB_LIMIT = 4;
+    private static final int MAX_PREPARED_JOBS = 16;
+    private static final long COLD_PREPARE_NANOS = 1_000_000L;
+    private static final long COLD_CREATE_NANOS = 1_500_000L;
+    private static final long COLD_BIND_NANOS = 500_000L;
+    private static final long COLD_MEASURE_NANOS = 400_000L;
+    private static final long COLD_WARMUP_NANOS = 500_000L;
+    private static final long COLD_CREATE_AND_BIND_NANOS = 2_000_000L;
+    private static final long COLD_REUSE_BIND_NANOS = 500_000L;
     private final DataSetObserverManager mDataSetObserverManager = new DataSetObserverManager();
     private final Map<View, Entry> mAttached = new IdentityHashMap<>();
     private List<Entry> mViewportEntries = new ArrayList<>();
@@ -48,6 +61,11 @@ public class AdapterViewManager {
     private int mPassiveLayoutPassDepth;
     private final boolean mExactItemDimensions;
     private AbstractAdapterView<?, ?> mDetachedHost;
+    private PreparedRowJob[] mPreparedJobs;
+    private int mPreparedJobLimit = DEFAULT_PREPARED_JOB_LIMIT;
+    private int mPreparationCapacity = DEFAULT_PREPARATION_CAPACITY;
+    private long mPreparedJobSeq;
+    private Executor mStagedPrepareExecutor;
 
     /** Creates a view recycler using standard child layout-parameter measurement. */
     public AdapterViewManager() {
@@ -117,42 +135,151 @@ public class AdapterViewManager {
     private static final class Pool {
         private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
         private int mJumpDonors;
-        private long mCreateCost;
-        private long mReuseCost;
+        private long mPrepareCostNanos = COLD_PREPARE_NANOS;
+        private int mPrepareSamples;
+        private long mCreateCostNanos = COLD_CREATE_NANOS;
+        private int mCreateSamples;
+        private long mBindCostNanos = COLD_BIND_NANOS;
+        private int mBindSamples;
+        private long mMeasureCostNanos = COLD_MEASURE_NANOS;
+        private int mMeasureSamples;
+        private long mWarmupCostNanos = COLD_WARMUP_NANOS;
+        private int mWarmupSamples;
+        private long mCreateAndBindCostNanos = COLD_CREATE_AND_BIND_NANOS;
+        private int mCreateAndBindSamples;
+        private long mReuseBindCostNanos = COLD_REUSE_BIND_NANOS;
+        private int mReuseBindSamples;
 
-        private long estimatedCost() {
-            if (mReuseCost == 0 || mViews.isEmpty()) return mCreateCost;
-            if (!mViews.getFirst().mView.hasTransientState()) return mReuseCost;
+        private boolean hasHealthyScrap() {
+            if (mViews.isEmpty()) return false;
+            if (!mViews.getFirst().mView.hasTransientState()) return true;
             for (final Entry donor : mViews) {
-                if (!donor.mView.hasTransientState()) return mReuseCost;
+                if (!donor.mView.hasTransientState()) return true;
             }
-            return mCreateCost;
+            return false;
         }
 
-        private void record(final boolean reused, final long cost) {
+        private long estimatePrepareCostNanos() {
+            return mPrepareCostNanos;
+        }
+
+        private long estimateCreateCostNanos() {
+            return mCreateCostNanos;
+        }
+
+        private long estimateBindCostNanos() {
+            return mBindCostNanos;
+        }
+
+        private long estimateMeasureCostNanos(final boolean reused) {
+            if (mMeasureSamples > 0) return mMeasureCostNanos;
+            if (reused && mReuseBindSamples > 0) {
+                return Math.min(COLD_MEASURE_NANOS, Math.max(1L, mReuseBindCostNanos / 4L));
+            }
+            if (!reused && mCreateAndBindSamples > 0) {
+                return Math.min(COLD_MEASURE_NANOS, Math.max(1L, mCreateAndBindCostNanos / 4L));
+            }
+            return mMeasureCostNanos;
+        }
+
+        private long estimateWarmupCostNanos() {
+            return mWarmupCostNanos;
+        }
+
+        private long estimateLegacyBindCostNanos(final boolean hasHealthyDonor) {
+            if (hasHealthyDonor) {
+                return mReuseBindSamples > 0 ? mReuseBindCostNanos : COLD_REUSE_BIND_NANOS;
+            }
+            return mCreateAndBindCostNanos;
+        }
+
+        private long estimateLegacyTotalCostNanos(final boolean hasHealthyDonor) {
+            if (hasHealthyDonor) {
+                if (mReuseBindSamples > 0) {
+                    return mReuseBindCostNanos;
+                }
+                return COLD_REUSE_BIND_NANOS + COLD_MEASURE_NANOS;
+            }
+            if (mCreateAndBindSamples > 0) {
+                return mCreateAndBindCostNanos;
+            }
+            return COLD_CREATE_AND_BIND_NANOS + COLD_MEASURE_NANOS;
+        }
+
+        private void recordPrepare(final long cost) {
+            mPrepareCostNanos = updateEwma(mPrepareCostNanos, mPrepareSamples, cost);
+            if (mPrepareSamples < Integer.MAX_VALUE) mPrepareSamples++;
+        }
+
+        private void recordCreate(final long cost) {
+            mCreateCostNanos = updateEwma(mCreateCostNanos, mCreateSamples, cost);
+            if (mCreateSamples < Integer.MAX_VALUE) mCreateSamples++;
+        }
+
+        private void recordBind(final long cost) {
+            mBindCostNanos = updateEwma(mBindCostNanos, mBindSamples, cost);
+            if (mBindSamples < Integer.MAX_VALUE) mBindSamples++;
+        }
+
+        private void recordMeasure(final long cost) {
+            mMeasureCostNanos = updateEwma(mMeasureCostNanos, mMeasureSamples, cost);
+            if (mMeasureSamples < Integer.MAX_VALUE) mMeasureSamples++;
+        }
+
+        private void recordWarmup(final long cost) {
+            mWarmupCostNanos = updateEwma(mWarmupCostNanos, mWarmupSamples, cost);
+            if (mWarmupSamples < Integer.MAX_VALUE) mWarmupSamples++;
+        }
+
+        private void recordLegacy(final boolean reused, final long cost) {
             if (reused) {
-                mReuseCost = updatedEstimate(mReuseCost, cost);
+                mReuseBindCostNanos = updateEwma(mReuseBindCostNanos, mReuseBindSamples, cost);
+                if (mReuseBindSamples < Integer.MAX_VALUE) mReuseBindSamples++;
             } else {
-                mCreateCost = updatedEstimate(mCreateCost, cost);
+                mCreateAndBindCostNanos =
+                        updateEwma(mCreateAndBindCostNanos, mCreateAndBindSamples, cost);
+                if (mCreateAndBindSamples < Integer.MAX_VALUE) mCreateAndBindSamples++;
             }
         }
 
-        private static long updatedEstimate(final long previous, final long observed) {
-            if (observed >= previous) return observed;
-            return previous - (previous - observed) / 4;
+        private static long updateEwma(
+                final long previous, final int previousSamples, final long rawObserved) {
+            final long observed = Math.max(1L, rawObserved);
+            if (previousSamples == 0) {
+                return observed;
+            }
+            if (observed < previous) {
+                final long delta = Math.max(1L, (previous - observed) / 4L);
+                return Math.max(observed, previous - delta);
+            }
+            if (observed == previous) {
+                return previous;
+            }
+            final long effective;
+            if (previousSamples >= 2) {
+                final long maxSpike =
+                        previous > Long.MAX_VALUE / 3L ? Long.MAX_VALUE : previous * 3L;
+                effective = Math.min(observed, maxSpike);
+            } else {
+                effective = observed;
+            }
+            final long delta = (effective - previous) / 4L;
+            return previous + (delta > 0L ? delta : 1L);
         }
     }
 
     private Adapter mAdapter;
     private ItemPreparations<?, ?> mPreparations;
 
-    private static final class Entry implements BoundViewCache.Slot {
-        private final View mView;
+    static final class Entry implements BoundViewCache.Slot {
+        final View mView;
         private final int mType;
         private int mPosition;
         private long mId;
         private boolean mHasId;
         private boolean mMeasured;
+        private boolean mPrefetchMeasured;
+        private boolean mDisplayListWarmed;
         private int mWidthSpec;
         private int mHeightSpec;
         private int mMeasuredWidth;
@@ -488,6 +615,8 @@ public class AdapterViewManager {
             return;
         }
         unbind(entry.mView);
+        entry.mPrefetchMeasured = false;
+        entry.mDisplayListWarmed = false;
         if (!generation.mCurrent) {
             retireUnboundEntry(entry);
             return;
@@ -513,6 +642,30 @@ public class AdapterViewManager {
                 scrap.addLast(entry);
                 return;
             }
+        }
+        retireUnboundEntry(entry);
+    }
+
+    private void addUnboundToScrap(final Entry entry) {
+        final BindingGeneration generation = mBindings;
+        finalizeDetached(entry.mView);
+        entry.mPrefetchMeasured = false;
+        entry.mDisplayListWarmed = false;
+        if (entry.mType < 0
+                || entry.mType >= mScrap.size()
+                || entry.mView.hasTransientState()
+                || !generation.mCurrent) {
+            retireUnboundEntry(entry);
+            return;
+        }
+        if (mPriorBindingBudget == NO_BOUND_JUMP && canOfferToSharedPool(entry)) {
+            entry.mSharedPool.offer(entry.mHostContext, entry.mView);
+            return;
+        }
+        final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
+        if (scrap.size() < mScrapLimit) {
+            scrap.addLast(entry);
+            return;
         }
         retireUnboundEntry(entry);
     }
@@ -624,11 +777,28 @@ public class AdapterViewManager {
         final View content = adapterContent(view);
         final View bound;
         if (payload == null) {
-            bound = mAdapter.getView(position, content, parent);
+            if (mAdapter instanceof StagedAdapter) {
+                ((StagedAdapter) mAdapter).bindView(position, content, parent);
+                bound = content;
+            } else if (mAdapter instanceof SectionAdapter
+                    && ((SectionAdapter) mAdapter).supportsStagedBind(position)) {
+                bound =
+                        ((SectionAdapter) mAdapter)
+                                .bindSectionView(position, content, parent, false, null);
+            } else {
+                bound = mAdapter.getView(position, content, parent);
+            }
         } else {
             bound = ((IncrementalAdapter) mAdapter).getView(position, content, parent, payload);
         }
-        if (bound == content) return true;
+        if (bound == content) {
+            final Entry entry = mAttached.get(view);
+            if (entry != null) {
+                entry.mPrefetchMeasured = false;
+                entry.mDisplayListWarmed = false;
+            }
+            return true;
+        }
         releaseBound(bound);
         return false;
     }
@@ -699,6 +869,320 @@ public class AdapterViewManager {
 
     boolean isAdapterSwapCurrent(final int swapGeneration) {
         return mAdapterSwapGeneration == swapGeneration;
+    }
+
+    int remainingScrapCapacity(final int viewType) {
+        if (mAdapter == null || viewType < 0 || viewType >= mScrap.size()) {
+            return 0;
+        }
+        return Math.max(0, mScrapLimit - mScrap.get(viewType).mViews.size());
+    }
+
+    boolean offerWarmedView(final int viewType, final View view, final int swapGeneration) {
+        if (view == null) return false;
+        if (!isAdapterSwapCurrent(swapGeneration)
+                || mAdapter == null
+                || viewType < 0
+                || viewType >= mScrap.size()
+                || view.getParent() != null
+                || view.isAttachedToWindow()
+                || view.hasTransientState()) {
+            release(view);
+            return false;
+        }
+        final Pool pool = mScrap.get(viewType);
+        if (pool.mViews.size() >= mScrapLimit) {
+            release(view);
+            return false;
+        }
+        pool.mViews.addLast(new Entry(view, viewType));
+        return true;
+    }
+
+    void setStagedPrepareExecutorForTest(final Executor executor) {
+        mStagedPrepareExecutor = executor;
+    }
+
+    void setPreparationCapacity(final int capacity) {
+        final int clamped =
+                Math.max(MIN_PREPARATION_CAPACITY, Math.min(MAX_PREPARATION_CAPACITY, capacity));
+        mPreparationCapacity = clamped;
+        mPreparedJobLimit = Math.max(DEFAULT_PREPARED_JOB_LIMIT, clamped);
+        if (mPreparations != null) {
+            mPreparations.setCapacity(clamped);
+        }
+        if (mPreparedJobs != null) {
+            final int swapGeneration = adapterSwapGeneration();
+            final BindingGeneration generation = mBindings;
+            PreparedJobCleanup cleanup = null;
+            for (int index = mPreparedJobLimit; index < mPreparedJobs.length; index++) {
+                final PreparedRowJob job = mPreparedJobs[index];
+                if (job == null || job.isIdle()) continue;
+                cleanup = collectForCleanup(cleanup, job);
+                job.reset();
+            }
+            if (cleanup != null) {
+                cleanup.retire(this, true, swapGeneration, generation);
+            }
+        }
+    }
+
+    boolean hasPendingPreparedJob() {
+        return hasPendingPreparedJob(true);
+    }
+
+    boolean hasPendingPreparedJob(final boolean allowDisplayListWarmup) {
+        if (mPreparedJobs == null || mAdapter == null) return false;
+        final BindingGeneration generation = mBindings;
+        final int swapGeneration = adapterSwapGeneration();
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job == null || job.isIdle() || !job.matches(generation, swapGeneration)) {
+                continue;
+            }
+            final int stage = job.mStage;
+            if (stage == PreparedRowJob.STAGE_S0_DONE
+                    || stage == PreparedRowJob.STAGE_S1_DONE
+                    || stage == PreparedRowJob.STAGE_S2_DONE) {
+                return true;
+            }
+            if (allowDisplayListWarmup
+                    && stage == PreparedRowJob.STAGE_S3_DONE
+                    && PreparedRowJob.supportsDisplayListWarmup()
+                    && hasUnwarmedBoundEntry(job.mPosition, job.mViewType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void clearDisplayListWarmupJobs() {
+        if (mPreparedJobs == null) return;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job != null && job.mStage == PreparedRowJob.STAGE_S3_DONE) {
+                job.reset();
+            }
+        }
+    }
+
+    boolean hasIncompleteUiJob(final int position) {
+        return hasIncompleteUiJob(position, true);
+    }
+
+    boolean hasIncompleteUiJob(final int position, final boolean allowDisplayListWarmup) {
+        if (mPreparedJobs == null || mAdapter == null || position < 0) return false;
+        final PreparedRowJob job = findPreparedJob(position);
+        if (job == null
+                || job.mGeneration != mBindings
+                || !isAdapterSwapCurrent(job.mSwapGeneration)) {
+            return false;
+        }
+        final int stage = job.mStage;
+        if (stage == PreparedRowJob.STAGE_S1_DONE || stage == PreparedRowJob.STAGE_S2_DONE) {
+            return true;
+        }
+        return allowDisplayListWarmup
+                && stage == PreparedRowJob.STAGE_S3_DONE
+                && PreparedRowJob.supportsDisplayListWarmup()
+                && hasUnwarmedBoundEntry(job.mPosition, job.mViewType);
+    }
+
+    private boolean hasUnwarmedBoundEntry(final int position, final int type) {
+        for (int index = mBound.size() - 1; index >= 0; index--) {
+            final Entry entry = mBound.get(index);
+            if (entry.mPosition == position && entry.mType == type) {
+                return !entry.mDisplayListWarmed
+                        && entry.mMeasured
+                        && !entry.mView.hasTransientState();
+            }
+        }
+        return false;
+    }
+
+    private boolean hasBoundEntry(final int position, final int type) {
+        for (int index = mBound.size() - 1; index >= 0; index--) {
+            final Entry entry = mBound.get(index);
+            if (entry.mPosition == position
+                    && entry.mType == type
+                    && !entry.mView.hasTransientState()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    long estimateRemainingPrepNanos(final int position) {
+        if (mAdapter == null || position < 0 || position >= getAdapterCount()) return 0L;
+        final int type = mAdapter.getItemViewType(position);
+        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || type < 0 || type >= mScrap.size()) return 0L;
+        if (hasBoundEntry(position, type)) return 0L;
+        final Pool pool = mScrap.get(type);
+        final PreparedRowJob job = findCurrentJob(position, type);
+        if (job != null) {
+            switch (job.mStage) {
+                case PreparedRowJob.STAGE_S2_DONE:
+                    return pool.estimateMeasureCostNanos(job.mReusedDonor);
+                case PreparedRowJob.STAGE_S1_DONE:
+                    return pool.estimateBindCostNanos()
+                            + pool.estimateMeasureCostNanos(job.mReusedDonor);
+                case PreparedRowJob.STAGE_S0_DONE:
+                    return estimateUiPrepNanosFor(position, type, pool);
+                case PreparedRowJob.STAGE_S0_PENDING:
+                    final boolean done =
+                            job.mUsesItemPreparations
+                                    ? (mPreparations != null && mPreparations.isReady(position))
+                                    : (job.mAsyncTask != null && job.mAsyncTask.isDone());
+                    final long uiCost = estimateUiPrepNanosFor(position, type, pool);
+                    return done ? uiCost : pool.estimatePrepareCostNanos() + uiCost;
+                default:
+                    break;
+            }
+        }
+        final long uiCost = estimateUiPrepNanosFor(position, type, pool);
+        final boolean needsS0 =
+                (mPreparations != null
+                                && mPreparations.supportsPosition(position)
+                                && !mPreparations.isReady(position))
+                        || supportsStagedAsyncPreparation(position);
+        return needsS0 ? pool.estimatePrepareCostNanos() + uiCost : uiCost;
+    }
+
+    long estimateUiPrepNanos(final int position) {
+        if (mAdapter == null || position < 0 || position >= getAdapterCount()) return 0L;
+        final int type = mAdapter.getItemViewType(position);
+        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || type < 0 || type >= mScrap.size()) return 0L;
+        if (hasBoundEntry(position, type)) return 0L;
+        final Pool pool = mScrap.get(type);
+        final PreparedRowJob job = findCurrentJob(position, type);
+        if (job != null) {
+            if (job.mStage == PreparedRowJob.STAGE_S2_DONE) {
+                return pool.estimateMeasureCostNanos(job.mReusedDonor);
+            }
+            if (job.mStage == PreparedRowJob.STAGE_S1_DONE) {
+                return pool.estimateBindCostNanos()
+                        + pool.estimateMeasureCostNanos(job.mReusedDonor);
+            }
+        }
+        return estimateUiPrepNanosFor(position, type, pool);
+    }
+
+    private long estimateUiPrepNanosFor(final int position, final int type, final Pool pool) {
+        final SharedRowPool shared =
+                mAdapter instanceof SharedRowPoolProvider
+                        ? ((SharedRowPoolProvider) mAdapter).getSharedRowPool(type)
+                        : null;
+        final Context context = mDetachedHost == null ? null : mDetachedHost.getContext();
+        final boolean hasDonor = hasHealthyDonorForPrefetch(pool, shared, type, context);
+        if (supportsStagedViewCreation(position)) {
+            final long createCost = hasDonor ? 0L : pool.estimateCreateCostNanos();
+            return createCost
+                    + pool.estimateBindCostNanos()
+                    + pool.estimateMeasureCostNanos(hasDonor);
+        }
+        return pool.estimateLegacyTotalCostNanos(hasDonor);
+    }
+
+    boolean prepareWorkerOnly(final int position, final int widthSpec, final int heightSpec) {
+        if (mPrefetchCount == 0 || mAdapter == null || position < 0) return false;
+        final BindingGeneration generation = mBindings;
+        final int swapGeneration = adapterSwapGeneration();
+        if (position >= getAdapterCount() || !canPrefetch(generation)) return false;
+        final int type = mAdapter.getItemViewType(position);
+        if (type < 0
+                || type >= mScrap.size()
+                || !canPrefetch(generation)
+                || !isAdapterSwapCurrent(swapGeneration)) {
+            return false;
+        }
+        if (hasBoundEntry(position, type)) return false;
+        if (mPreparations != null) {
+            final boolean ready = mPreparations.readyForView(position, widthSpec, heightSpec);
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) return false;
+            if (!ready) {
+                PreparedRowJob job = findPreparedJob(position);
+                if (job != null
+                        && (!job.matches(generation, swapGeneration) || job.mViewType != type)) {
+                    cancelSingleJob(job, true);
+                    if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                        return false;
+                    }
+                    job = null;
+                }
+                if (job == null) {
+                    job =
+                            acquirePreparedJobSlot(
+                                    position,
+                                    type,
+                                    widthSpec,
+                                    heightSpec,
+                                    generation,
+                                    swapGeneration,
+                                    true);
+                }
+                if (job != null && job.mStage < PreparedRowJob.STAGE_S0_DONE) {
+                    job.mUsesItemPreparations = true;
+                    job.mStage = PreparedRowJob.STAGE_S0_PENDING;
+                }
+                return true;
+            }
+            if (mPreparations.hasPendingOrReady(position)) {
+                return true;
+            }
+        }
+        if (!supportsStagedAsyncPreparation(position)
+                || !canPrefetch(generation)
+                || !isAdapterSwapCurrent(swapGeneration)) {
+            return false;
+        }
+        PreparedRowJob job = findPreparedJob(position);
+        if (job != null) {
+            if (!job.matches(generation, swapGeneration)
+                    || job.mViewType != type
+                    || job.mStage == PreparedRowJob.STAGE_S3_DONE) {
+                cancelSingleJob(job, true);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+                job = null;
+            } else {
+                return true;
+            }
+        }
+        job =
+                acquirePreparedJobSlot(
+                        position, type, widthSpec, heightSpec, generation, swapGeneration, true);
+        if (job == null) return false;
+        final long jobSeq = job.mSeq;
+        if (!dispatchStagedAsyncPrepare(job, position)) {
+            if (isJobSlotMatching(job, jobSeq, generation, swapGeneration)) {
+                job.reset();
+            }
+            return false;
+        }
+        return true;
+    }
+
+    void cancelAllPreparedJobs() {
+        cancelPreparedContent(true);
+    }
+
+    void cancelPreparedJobsOutside(
+            final int keepFirst,
+            final int keepLast,
+            final int landingFirst,
+            final int landingLast) {
+        if (mPreparations != null) {
+            mPreparations.cancelOutside(keepFirst, keepLast, landingFirst, landingLast);
+        }
+        if (mPreparedJobs == null) return;
+        final int swapGeneration = adapterSwapGeneration();
+        final BindingGeneration generation = mBindings;
+        final PreparedJobCleanup cleanup =
+                extractPreparedJobsOutside(keepFirst, keepLast, landingFirst, landingLast);
+        if (cleanup != null) {
+            cleanup.retire(this, true, swapGeneration, generation);
+        }
     }
 
     private void trimScrap(final int budget) {
@@ -1018,6 +1502,29 @@ public class AdapterViewManager {
         }
     }
 
+    void recyclePassiveOutgoing(
+            final View view,
+            final int incomingFirst,
+            final int incomingLast,
+            final boolean incomingWraps) {
+        final int limit = capacity();
+        if (limit > 0 && mBound.size() >= limit && incomingFirst >= 0 && incomingLast >= 0) {
+            final int victim = mBoundCache.selectEvictionIndex(mBound, 0, limit, false);
+            if (victim >= 0 && victim < mBound.size()) {
+                final int victimPos = mBound.get(victim).mPosition;
+                final boolean protectsIncoming =
+                        incomingWraps
+                                ? (victimPos >= incomingFirst || victimPos <= incomingLast)
+                                : (victimPos >= incomingFirst && victimPos <= incomingLast);
+                if (protectsIncoming) {
+                    recycle(view);
+                    return;
+                }
+            }
+        }
+        recycleDetached(view);
+    }
+
     void recycleDetached(final View view) {
         final Entry entry = detachEntry(view);
         if (entry == null) return;
@@ -1110,40 +1617,682 @@ public class AdapterViewManager {
             final int width,
             final int height,
             final long deadline) {
-        if (mPrefetchCount == 0 || position < 0) return false;
+        return prefetchStep(parent, position, width, height, deadline, false);
+    }
+
+    boolean prefetchStep(
+            final ViewGroup parent,
+            final int position,
+            final int widthSpec,
+            final int heightSpec,
+            final long deadlineNanos,
+            final boolean allowDisplayListWarmup) {
+        if (mPrefetchCount == 0 || mAdapter == null) return false;
         final BindingGeneration generation = mBindings;
-        if (position >= getAdapterCount() || !canPrefetch(generation)) return false;
-        final int type = mAdapter.getItemViewType(position);
-        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || !canPrefetch(generation)) return false;
-        final int cached = cachedIndex(position, type, generation);
-        if (!canPrefetch(generation)) return false;
-        if (cached >= 0) return true;
-        if (mPreparations != null) {
-            if (nanoTime() >= deadline) return false;
-            final boolean ready = mPreparations.readyForView(position, width, height);
-            if (!canPrefetch(generation)) return false;
-            if (!ready) return true;
+        final int swapGeneration = adapterSwapGeneration();
+        boolean didWork = false;
+
+        final PreparedRowJob pendingMeasure = findJobByStage(PreparedRowJob.STAGE_S2_DONE);
+        if (pendingMeasure != null) {
+            if (!pendingMeasure.matches(generation, swapGeneration)
+                    || pendingMeasure.mEntry == null
+                    || pendingMeasure.mEntry.mView.hasTransientState()) {
+                cancelSingleJob(pendingMeasure, true);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+            } else {
+                if (position >= 0 && pendingMeasure.mPosition == position) {
+                    pendingMeasure.mWidthSpec = widthSpec;
+                    pendingMeasure.mHeightSpec = heightSpec;
+                }
+                final int pendingResult =
+                        finishMeasureStage(
+                                pendingMeasure,
+                                generation,
+                                swapGeneration,
+                                deadlineNanos,
+                                allowDisplayListWarmup,
+                                0L,
+                                false,
+                                0L);
+                if (pendingResult <= 0) return false;
+                didWork = true;
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+            }
         }
+
+        if (position < 0) {
+            if (allowDisplayListWarmup
+                    && PreparedRowJob.supportsDisplayListWarmup()
+                    && canPrefetch(generation)
+                    && isAdapterSwapCurrent(swapGeneration)
+                    && tryFinishPendingWarmup(generation, swapGeneration, deadlineNanos)) {
+                didWork = true;
+            }
+            return didWork;
+        }
+        if (position >= getAdapterCount()
+                || !canPrefetch(generation)
+                || !isAdapterSwapCurrent(swapGeneration)) {
+            return didWork;
+        }
+        final int type = mAdapter.getItemViewType(position);
+        if (type < 0
+                || type >= mScrap.size()
+                || !canPrefetch(generation)
+                || !isAdapterSwapCurrent(swapGeneration)) {
+            return didWork;
+        }
+
+        final int cached = cachedIndex(position, type, generation);
+        if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) return false;
+        if (cached >= 0) {
+            final PreparedRowJob existing = findPreparedJob(position);
+            if (existing != null && existing.mStage != PreparedRowJob.STAGE_S3_DONE) {
+                cancelSingleJob(existing, true);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+            }
+            if (allowDisplayListWarmup && PreparedRowJob.supportsDisplayListWarmup()) {
+                final int liveIdx = cachedIndex(position, type, generation);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+                if (liveIdx >= 0) {
+                    final Entry bound = mBound.get(liveIdx);
+                    if (!bound.mDisplayListWarmed
+                            && bound.mMeasured
+                            && !bound.mView.hasTransientState()) {
+                        final Pool pool = mScrap.get(type);
+                        final long now = nanoTime();
+                        if (deadlineNanos - now > pool.estimateWarmupCostNanos()) {
+                            clearS3DoneJob(position);
+                            runWarmupStage(bound, pool, now, generation, swapGeneration);
+                        }
+                    } else {
+                        clearS3DoneJob(position);
+                    }
+                }
+                if (canPrefetch(generation) && isAdapterSwapCurrent(swapGeneration)) {
+                    tryFinishPendingWarmup(generation, swapGeneration, deadlineNanos);
+                }
+            } else {
+                clearS3DoneJob(position);
+            }
+            return true;
+        }
+
+        PreparedRowJob job = findPreparedJob(position);
+        long jobSeq = 0L;
+        if (job != null) {
+            if (!job.matches(generation, swapGeneration)
+                    || job.mViewType != type
+                    || job.mStage == PreparedRowJob.STAGE_S3_DONE) {
+                cancelSingleJob(job, true);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+                job = null;
+            } else {
+                job.mWidthSpec = widthSpec;
+                job.mHeightSpec = heightSpec;
+                jobSeq = job.mSeq;
+            }
+        }
+
         final Pool pool = mScrap.get(type);
-        final Entry donor = prefetchEviction(pool, type);
-        final long estimate =
-                donor != null && pool.mReuseCost != 0 ? pool.mReuseCost : pool.estimatedCost();
-        if (estimate == 0 || deadline - nanoTime() <= estimate) return false;
-        if (donor != null && !offerPrefetchEviction(donor, pool, generation)) return false;
-        final View view = obtainView(parent, position, width, height, generation, type);
-        return view != null && cachePrefetched(view, generation);
+
+        // S0 (PREPARE_DATA)
+        if (job == null || job.mStage == PreparedRowJob.STAGE_S0_PENDING) {
+            if (mPreparations != null && (job == null || job.mUsesItemPreparations)) {
+                if (nanoTime() >= deadlineNanos) return didWork;
+                final boolean ready = mPreparations.readyForView(position, widthSpec, heightSpec);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+                if (job != null && !isJobStillOwned(job, jobSeq, generation, swapGeneration)) {
+                    job = null;
+                    jobSeq = 0L;
+                }
+                if (!ready) {
+                    if (job == null) {
+                        job =
+                                acquirePreparedJobSlot(
+                                        position,
+                                        type,
+                                        widthSpec,
+                                        heightSpec,
+                                        generation,
+                                        swapGeneration,
+                                        true);
+                    }
+                    if (job != null) {
+                        job.mUsesItemPreparations = true;
+                        job.mStage = PreparedRowJob.STAGE_S0_PENDING;
+                    }
+                    return true;
+                }
+                if (job != null && job.mUsesItemPreparations) {
+                    job.mStage = PreparedRowJob.STAGE_S0_DONE;
+                }
+            }
+
+            if (job == null || job.mStage == PreparedRowJob.STAGE_S0_PENDING) {
+                final boolean supportsAsync = supportsStagedAsyncPreparation(position);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+                if (job != null && !isJobStillOwned(job, jobSeq, generation, swapGeneration)) {
+                    job = null;
+                    jobSeq = 0L;
+                }
+                if (supportsAsync) {
+                    if (job != null && job.mAsyncTask != null) {
+                        if (!job.mAsyncTask.isDone()) {
+                            return true;
+                        }
+                        harvestStagedAsyncTask(job, pool);
+                    } else {
+                        if (nanoTime() >= deadlineNanos) return didWork;
+                        if (job == null) {
+                            job =
+                                    acquirePreparedJobSlot(
+                                            position,
+                                            type,
+                                            widthSpec,
+                                            heightSpec,
+                                            generation,
+                                            swapGeneration,
+                                            true);
+                            if (job == null) return didWork;
+                            jobSeq = job.mSeq;
+                        }
+                        if (dispatchStagedAsyncPrepare(job, position)) {
+                            return true;
+                        }
+                        if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                            return false;
+                        }
+                        if (!isJobStillOwned(job, jobSeq, generation, swapGeneration)) {
+                            job = null;
+                            jobSeq = 0L;
+                        }
+                    }
+                }
+            }
+        }
+
+        final SharedRowPool shared =
+                mAdapter instanceof SharedRowPoolProvider
+                        ? ((SharedRowPoolProvider) mAdapter).getSharedRowPool(type)
+                        : null;
+        if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) return false;
+
+        final boolean stagedCreate = supportsStagedViewCreation(position);
+        if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) return false;
+        if (job != null && !isJobStillOwned(job, jobSeq, generation, swapGeneration)) {
+            job = null;
+            jobSeq = 0L;
+        }
+
+        if (job != null && job.mStage == PreparedRowJob.STAGE_S1_DONE) {
+            if (job.mEntry == null || job.mEntry.mView.hasTransientState()) {
+                cancelSingleJob(job, true);
+                if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                    return false;
+                }
+                job = null;
+                jobSeq = 0L;
+            }
+        }
+
+        // S1 (CREATE_VIEW)
+        final boolean hasS1Entry = job != null && job.mStage == PreparedRowJob.STAGE_S1_DONE;
+        long cachedNow = 0L;
+        boolean hasCachedNow = false;
+        if (!hasS1Entry && stagedCreate) {
+            final boolean donorAvailable =
+                    hasHealthyDonorForPrefetch(pool, shared, type, parent.getContext());
+            if (!donorAvailable) {
+                final long beforeCreate = nanoTime();
+                if (deadlineNanos - beforeCreate <= pool.estimateCreateCostNanos()) {
+                    return didWork;
+                }
+                final View created = createStagedView(parent, position, type);
+                final long afterCreate = nanoTime();
+                if (created == null) return false;
+                if (!canPrefetch(generation)
+                        || !isAdapterSwapCurrent(swapGeneration)
+                        || created.hasTransientState()) {
+                    finalizeDetached(created);
+                    release(created);
+                    return false;
+                }
+                pool.recordCreate(afterCreate - beforeCreate);
+                if (job != null && !isJobStillOwned(job, jobSeq, generation, swapGeneration)) {
+                    job = null;
+                    jobSeq = 0L;
+                }
+                final Entry s1Entry = new Entry(created, type);
+                s1Entry.mSharedPool = shared;
+                s1Entry.mHostContext = shared == null ? null : parent.getContext();
+                if (job == null) {
+                    if (findPreparedJob(position) != null) {
+                        addUnboundToScrap(s1Entry);
+                        return true;
+                    }
+                    job =
+                            acquirePreparedJobSlot(
+                                    position,
+                                    type,
+                                    widthSpec,
+                                    heightSpec,
+                                    generation,
+                                    swapGeneration,
+                                    true);
+                    if (job == null) {
+                        addUnboundToScrap(s1Entry);
+                        return true;
+                    }
+                    jobSeq = job.mSeq;
+                }
+                job.mEntry = s1Entry;
+                job.mReusedDonor = false;
+                job.mDonorFromLocalScrap = false;
+                job.mStage = PreparedRowJob.STAGE_S1_DONE;
+                didWork = true;
+                cachedNow = afterCreate;
+                hasCachedNow = true;
+            }
+        }
+
+        // S2 (BIND_VIEW)
+        final boolean usingS1Entry = job != null && job.mStage == PreparedRowJob.STAGE_S1_DONE;
+        final Entry evictionDonor;
+        final boolean hasDonorForCost;
+        if (usingS1Entry) {
+            evictionDonor = null;
+            hasDonorForCost = true;
+        } else if (pool.hasHealthyScrap()
+                || (shared != null && shared.hasDonorFor(parent.getContext()))) {
+            evictionDonor = null;
+            hasDonorForCost = true;
+        } else {
+            evictionDonor = prefetchEviction(pool, type);
+            hasDonorForCost = evictionDonor != null;
+        }
+
+        final long s2Estimate =
+                usingS1Entry || (stagedCreate && hasDonorForCost)
+                        ? pool.estimateBindCostNanos()
+                        : pool.estimateLegacyBindCostNanos(hasDonorForCost);
+        final long beforeBind = hasCachedNow ? cachedNow : nanoTime();
+        if (deadlineNanos - beforeBind <= s2Estimate) {
+            return didWork;
+        }
+
+        Entry donorEntry = null;
+        View convert = null;
+        boolean donorFromLocalScrap = false;
+        boolean hasStagedPrepared = false;
+        Object stagedPrepared = null;
+        SectionAdapter.AsyncPreparation sectionPrep = null;
+
+        if (usingS1Entry) {
+            donorEntry = job.mEntry;
+            convert = donorEntry.mView;
+            donorFromLocalScrap = job.mDonorFromLocalScrap;
+            hasStagedPrepared = job.mHasStagedPrepared;
+            stagedPrepared = job.mPreparedPayload;
+            sectionPrep = job.mSectionPrep;
+            job.mEntry = null;
+            job.mHasStagedPrepared = false;
+            job.mPreparedPayload = null;
+            job.mSectionPrep = null;
+            job.mStage = PreparedRowJob.STAGE_S0_DONE;
+        } else {
+            if (job != null && job.mStage == PreparedRowJob.STAGE_S0_DONE) {
+                hasStagedPrepared = job.mHasStagedPrepared;
+                stagedPrepared = job.mPreparedPayload;
+                sectionPrep = job.mSectionPrep;
+                job.mHasStagedPrepared = false;
+                job.mPreparedPayload = null;
+                job.mSectionPrep = null;
+            }
+            if (evictionDonor != null && !offerPrefetchEviction(evictionDonor, pool, generation)) {
+                resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+                return false;
+            }
+            final Entry scrap = takeScrap(pool, type, generation);
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                if (scrap != null) retireUnboundEntry(scrap);
+                resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+                return false;
+            }
+            if (scrap != null) {
+                donorEntry = scrap;
+                convert = scrap.mView;
+                donorFromLocalScrap = true;
+            } else if (shared != null) {
+                convert = shared.take(parent.getContext());
+            }
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                finalizeDetached(convert);
+                release(convert);
+                resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+                return false;
+            }
+        }
+
+        if (sectionPrep != null && !sectionPrep.isCurrent()) {
+            hasStagedPrepared = false;
+            stagedPrepared = null;
+        }
+
+        if (convert == null && stagedCreate) {
+            convert = createStagedView(parent, position, type);
+            if (convert == null
+                    || !canPrefetch(generation)
+                    || !isAdapterSwapCurrent(swapGeneration)) {
+                finalizeDetached(convert);
+                release(convert);
+                resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+                return false;
+            }
+        }
+
+        final boolean isLegacySinglePath = !stagedCreate;
+        final View boundView;
+        try {
+            boundView =
+                    bindStagedView(
+                            position,
+                            convert,
+                            parent,
+                            widthSpec,
+                            heightSpec,
+                            generation,
+                            hasStagedPrepared,
+                            stagedPrepared);
+        } catch (final RuntimeException | Error failure) {
+            finalizeDetached(convert);
+            release(convert);
+            resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+            throw failure;
+        }
+        final long afterBind = nanoTime();
+
+        if (boundView != convert) {
+            finalizeDetached(convert);
+            release(convert);
+        }
+        if (boundView == null
+                || !canPrefetch(generation)
+                || !isAdapterSwapCurrent(swapGeneration)) {
+            if (boundView != null) releaseBound(boundView);
+            resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+            return false;
+        }
+
+        final boolean reused = boundView == convert && !usingS1Entry;
+        final boolean reuseEntryObj = boundView == convert && donorEntry != null;
+        final Entry boundEntry = reuseEntryObj ? donorEntry : new Entry(boundView, type);
+        boundEntry.mSharedPool = shared;
+        boundEntry.mHostContext = shared == null ? null : parent.getContext();
+        boundEntry.mPosition = position;
+        boundEntry.mMeasured = false;
+        boundEntry.mPrefetchMeasured = false;
+        boundEntry.mDisplayListWarmed = false;
+        mBoundCache.onFreshBind(boundEntry, position);
+        final boolean hasStableId = hasStableIdAt(position);
+        boundEntry.mHasId = hasStableId;
+        boundEntry.mId = hasStableId ? mAdapter.getItemId(position) : 0L;
+        if (!canPrefetch(generation)
+                || !isAdapterSwapCurrent(swapGeneration)
+                || boundView.hasTransientState()) {
+            releaseBound(boundView);
+            resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+            return false;
+        }
+
+        if (stagedCreate) {
+            pool.recordBind(afterBind - beforeBind);
+        }
+
+        if (job != null && !isJobStillOwned(job, jobSeq, generation, swapGeneration)) {
+            job = null;
+            jobSeq = 0L;
+        }
+
+        final boolean anotherS2Pending = findJobByStage(PreparedRowJob.STAGE_S2_DONE) != null;
+        if (job == null && !anotherS2Pending && findPreparedJob(position) == null) {
+            job =
+                    acquirePreparedJobSlot(
+                            position,
+                            type,
+                            widthSpec,
+                            heightSpec,
+                            generation,
+                            swapGeneration,
+                            true);
+            if (job != null) {
+                jobSeq = job.mSeq;
+            }
+        }
+        if (job == null || anotherS2Pending) {
+            if (job != null && isJobSlotMatching(job, jobSeq, generation, swapGeneration)) {
+                job.reset();
+            }
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                retireBoundEntry(boundEntry);
+                return false;
+            }
+            try {
+                measureEntry(boundEntry, widthSpec, heightSpec);
+            } catch (final RuntimeException | Error failure) {
+                retireBoundEntry(boundEntry);
+                throw failure;
+            }
+            boundEntry.mPrefetchMeasured = true;
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+                retireBoundEntry(boundEntry);
+                return false;
+            }
+            return cachePrefetchedEntry(boundEntry, generation);
+        }
+        job.mEntry = boundEntry;
+        job.mReusedDonor = reused;
+        job.mDonorFromLocalScrap = donorFromLocalScrap;
+        job.mStage = PreparedRowJob.STAGE_S2_DONE;
+        didWork = true;
+
+        // S3 (MEASURE_VIEW) + optional S4 (WARMUP_DISPLAY_LIST)
+        final int s3Result =
+                finishMeasureStage(
+                        job,
+                        generation,
+                        swapGeneration,
+                        deadlineNanos,
+                        allowDisplayListWarmup,
+                        afterBind,
+                        isLegacySinglePath,
+                        beforeBind);
+        if (s3Result < 0) return false;
+        if (s3Result == 0 && isLegacySinglePath) {
+            pool.recordLegacy(reused, afterBind - beforeBind);
+        }
+        if (allowDisplayListWarmup
+                && PreparedRowJob.supportsDisplayListWarmup()
+                && canPrefetch(generation)
+                && isAdapterSwapCurrent(swapGeneration)) {
+            tryFinishPendingWarmup(generation, swapGeneration, deadlineNanos);
+        }
+        return didWork;
+    }
+
+    /**
+     * Advances a {@link PreparedRowJob#STAGE_S2_DONE} job through {@code S3} (measure + promote to
+     * {@code mBound}) and optionally {@code S4}. Returns {@code 1} when {@code S3} completed,
+     * {@code 0} when budget was insufficient to start {@code S3}, or {@code -1} when prefetch was
+     * invalidated or evicted during promotion.
+     */
+    private int finishMeasureStage(
+            final PreparedRowJob job,
+            final BindingGeneration generation,
+            final int swapGeneration,
+            final long deadlineNanos,
+            final boolean allowDisplayListWarmup,
+            final long suppliedNow,
+            final boolean isLegacySinglePath,
+            final long legacyStart) {
+        final Entry entry = job.mEntry;
+        if (entry == null
+                || entry.mType < 0
+                || entry.mType >= mScrap.size()
+                || entry.mView.hasTransientState()) {
+            cancelSingleJob(job, true);
+            return -1;
+        }
+        final Pool pool = mScrap.get(entry.mType);
+        final long now = suppliedNow != 0L ? suppliedNow : nanoTime();
+        if (deadlineNanos - now <= pool.estimateMeasureCostNanos(job.mReusedDonor)) {
+            return 0;
+        }
+        final int position = job.mPosition;
+        final int type = entry.mType;
+        final int widthSpec = job.mWidthSpec;
+        final int heightSpec = job.mHeightSpec;
+        final boolean reused = job.mReusedDonor;
+        job.mEntry = null;
+        job.reset();
+
+        try {
+            measureEntry(entry, widthSpec, heightSpec);
+        } catch (final RuntimeException | Error failure) {
+            retireBoundEntry(entry);
+            throw failure;
+        }
+        entry.mPrefetchMeasured = true;
+        final long afterMeasure = nanoTime();
+        if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) {
+            retireBoundEntry(entry);
+            return -1;
+        }
+        pool.recordMeasure(afterMeasure - now);
+        if (isLegacySinglePath) {
+            pool.recordLegacy(reused, afterMeasure - legacyStart);
+        }
+        if (!cachePrefetchedEntry(entry, generation)) {
+            return -1;
+        }
+        if (allowDisplayListWarmup && PreparedRowJob.supportsDisplayListWarmup()) {
+            if (deadlineNanos - afterMeasure > pool.estimateWarmupCostNanos()) {
+                final int liveIdx = cachedIndex(position, type, generation);
+                if (canPrefetch(generation)
+                        && isAdapterSwapCurrent(swapGeneration)
+                        && liveIdx >= 0) {
+                    final Entry bound = mBound.get(liveIdx);
+                    if (!bound.mDisplayListWarmed
+                            && bound.mMeasured
+                            && !bound.mView.hasTransientState()) {
+                        runWarmupStage(bound, pool, afterMeasure, generation, swapGeneration);
+                    }
+                }
+            } else {
+                final PreparedRowJob s4Slot =
+                        acquirePreparedJobSlot(
+                                position,
+                                type,
+                                widthSpec,
+                                heightSpec,
+                                generation,
+                                swapGeneration,
+                                false);
+                if (s4Slot != null) {
+                    s4Slot.mStage = PreparedRowJob.STAGE_S3_DONE;
+                }
+            }
+        }
+        return 1;
+    }
+
+    private void runWarmupStage(
+            final Entry bound,
+            final Pool pool,
+            final long startNanos,
+            final BindingGeneration generation,
+            final int swapGeneration) {
+        final View view = bound.mView;
+        final int width = view.getMeasuredWidth();
+        final int height = view.getMeasuredHeight();
+        if (width <= 0 || height <= 0) {
+            if (generation.mCurrent && isAdapterSwapCurrent(swapGeneration)) {
+                bound.mDisplayListWarmed = true;
+            }
+            return;
+        }
+        final boolean warmed = PreparedRowJob.warmupDisplayList(view, width, height);
+        final long afterWarmup = nanoTime();
+        if (warmed && generation.mCurrent && isAdapterSwapCurrent(swapGeneration)) {
+            bound.mDisplayListWarmed = true;
+            bound.mPrefetchMeasured = false;
+            pool.recordWarmup(afterWarmup - startNanos);
+        }
+    }
+
+    private boolean tryFinishPendingWarmup(
+            final BindingGeneration generation,
+            final int swapGeneration,
+            final long deadlineNanos) {
+        if (mPreparedJobs == null) return false;
+        boolean didWarm = false;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job == null || job.mStage != PreparedRowJob.STAGE_S3_DONE) continue;
+            final long jobSeq = job.mSeq;
+            if (!job.matches(generation, swapGeneration)) {
+                job.reset();
+                continue;
+            }
+            final int pos = job.mPosition;
+            final int type = job.mViewType;
+            final int idx = cachedIndex(pos, type, generation);
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) return didWarm;
+            if (idx < 0) {
+                resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+                continue;
+            }
+            final Entry bound = mBound.get(idx);
+            if (bound.mDisplayListWarmed || !bound.mMeasured || bound.mView.hasTransientState()) {
+                resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+                continue;
+            }
+            final Pool pool = mScrap.get(type);
+            final long now = nanoTime();
+            if (deadlineNanos - now <= pool.estimateWarmupCostNanos()) {
+                return didWarm;
+            }
+            resetJobIfMatching(job, jobSeq, generation, swapGeneration);
+            runWarmupStage(bound, pool, now, generation, swapGeneration);
+            didWarm = true;
+            if (!canPrefetch(generation) || !isAdapterSwapCurrent(swapGeneration)) return didWarm;
+        }
+        return didWarm;
     }
 
     private boolean canPrefetch(final BindingGeneration generation) {
         return generation.mCurrent && mPrefetchCount != 0;
     }
 
-    private boolean cachePrefetched(final View view, final BindingGeneration generation) {
+    private boolean cachePrefetchedEntry(final Entry entry, final BindingGeneration generation) {
+        final View view = entry.mView;
         while (canPrefetch(generation) && !view.hasTransientState()) {
             final int limit = capacity();
             if (mBound.size() < limit) {
-                final Entry entry = detachEntry(view);
-                if (entry == null) return false;
                 mBoundCache.onAdmit(mBound, entry, true);
                 return true;
             }
@@ -1153,8 +2302,413 @@ public class AdapterViewManager {
             mBoundCache.recordEviction(evicted.mPosition);
             addToScrap(evicted);
         }
-        discard(view);
+        retireBoundEntry(entry);
         return false;
+    }
+
+    private boolean hasHealthyDonorForPrefetch(
+            final Pool pool, final SharedRowPool shared, final int type, final Context context) {
+        if (pool.hasHealthyScrap()) return true;
+        if (shared != null && context != null && shared.hasDonorFor(context)) return true;
+        return prefetchEviction(pool, type) != null;
+    }
+
+    private boolean supportsStagedViewCreation(final int position) {
+        if (mAdapter instanceof TypedViewFactory) return true;
+        if (mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) mAdapter).supportsStagedViewCreation(position);
+        }
+        return false;
+    }
+
+    private boolean supportsStagedAsyncPreparation(final int position) {
+        if (mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) mAdapter).supportsAsyncPreparation(position);
+        }
+        if (mAdapter instanceof ItemContentAdapter) {
+            return false;
+        }
+        return mAdapter instanceof StagedAdapter
+                && ((StagedAdapter) mAdapter).supportsAsyncPreparation();
+    }
+
+    private View createStagedView(final ViewGroup parent, final int position, final int viewType) {
+        if (mAdapter instanceof TypedViewFactory) {
+            return Objects.requireNonNull(
+                    ((TypedViewFactory) mAdapter)
+                            .createView(parent.getContext(), parent, viewType));
+        }
+        if (mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) mAdapter)
+                    .createSectionView(parent.getContext(), parent, position);
+        }
+        return null;
+    }
+
+    private View bindStagedView(
+            final int position,
+            final View convert,
+            final ViewGroup parent,
+            final int width,
+            final int height,
+            final BindingGeneration generation,
+            final boolean hasStagedPrepared,
+            final Object stagedPrepared) {
+        if (mPreparations != null) {
+            final View prepared =
+                    mPreparations.bindIfReady(position, width, height, convert, parent);
+            if (prepared != null) return prepared;
+            if (!generation.mCurrent) return null;
+        }
+        if (mAdapter instanceof SectionAdapter) {
+            return ((SectionAdapter) mAdapter)
+                    .bindSectionView(position, convert, parent, hasStagedPrepared, stagedPrepared);
+        }
+        if (mAdapter instanceof StagedAdapter) {
+            final StagedAdapter staged = (StagedAdapter) mAdapter;
+            if (hasStagedPrepared) {
+                staged.bindView(position, convert, parent, stagedPrepared);
+            } else {
+                staged.bindView(position, convert, parent);
+            }
+            return convert;
+        }
+        return Objects.requireNonNull(mAdapter.getView(position, convert, parent));
+    }
+
+    private boolean dispatchStagedAsyncPrepare(final PreparedRowJob job, final int position) {
+        final Executor executor =
+                mStagedPrepareExecutor != null
+                        ? mStagedPrepareExecutor
+                        : PrefetchExecutors.workerExecutor();
+        if (mAdapter instanceof SectionAdapter) {
+            final SectionAdapter.AsyncPreparation captured =
+                    ((SectionAdapter) mAdapter).captureAsyncPreparation(position);
+            if (captured == null) {
+                job.mStage = PreparedRowJob.STAGE_S0_DONE;
+                return false;
+            }
+            return job.startAsyncPrepare(null, captured, position, executor);
+        }
+        if (mAdapter instanceof StagedAdapter) {
+            return job.startAsyncPrepare((StagedAdapter) mAdapter, null, position, executor);
+        }
+        job.mStage = PreparedRowJob.STAGE_S0_DONE;
+        return false;
+    }
+
+    private void harvestStagedAsyncTask(final PreparedRowJob job, final Pool pool) {
+        final PreparedRowJob.AsyncPrepareTask task = job.mAsyncTask;
+        job.mAsyncTask = null;
+        if (task != null && task.succeeded()) {
+            job.mHasStagedPrepared = true;
+            job.mPreparedPayload = task.result();
+            if (pool != null && task.elapsedNanos() > 0L) {
+                pool.recordPrepare(task.elapsedNanos());
+            }
+        } else {
+            job.mHasStagedPrepared = false;
+            job.mPreparedPayload = null;
+            job.mSectionPrep = null;
+        }
+        job.mStage = PreparedRowJob.STAGE_S0_DONE;
+    }
+
+    private PreparedRowJob[] ensurePreparedJobPool() {
+        if (mPreparedJobs == null) {
+            mPreparedJobs = new PreparedRowJob[MAX_PREPARED_JOBS];
+        }
+        return mPreparedJobs;
+    }
+
+    private PreparedRowJob findPreparedJob(final int position) {
+        if (mPreparedJobs == null) return null;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job != null && !job.isIdle() && job.mPosition == position) {
+                return job;
+            }
+        }
+        return null;
+    }
+
+    private PreparedRowJob findCurrentJob(final int position, final int type) {
+        final PreparedRowJob job = findPreparedJob(position);
+        if (job == null) return null;
+        if (job.mGeneration == mBindings
+                && isAdapterSwapCurrent(job.mSwapGeneration)
+                && job.mViewType == type) {
+            return job;
+        }
+        return null;
+    }
+
+    private PreparedRowJob findJobByStage(final int stage) {
+        if (mPreparedJobs == null) return null;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job != null && job.mStage == stage) {
+                return job;
+            }
+        }
+        return null;
+    }
+
+    private void clearS3DoneJob(final int position) {
+        if (mPreparedJobs == null) return;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job != null
+                    && job.mStage == PreparedRowJob.STAGE_S3_DONE
+                    && job.mPosition == position) {
+                job.reset();
+            }
+        }
+    }
+
+    private boolean isJobStillOwned(
+            final PreparedRowJob job,
+            final long jobSeq,
+            final BindingGeneration generation,
+            final int swapGeneration) {
+        return job != null
+                && !job.isIdle()
+                && job.mSeq == jobSeq
+                && job.matches(generation, swapGeneration)
+                && canPrefetch(generation)
+                && isAdapterSwapCurrent(swapGeneration);
+    }
+
+    private static boolean isJobSlotMatching(
+            final PreparedRowJob job,
+            final long jobSeq,
+            final BindingGeneration generation,
+            final int swapGeneration) {
+        return job != null
+                && !job.isIdle()
+                && job.mSeq == jobSeq
+                && job.matches(generation, swapGeneration);
+    }
+
+    private static void resetJobIfMatching(
+            final PreparedRowJob job,
+            final long jobSeq,
+            final BindingGeneration generation,
+            final int swapGeneration) {
+        if (isJobSlotMatching(job, jobSeq, generation, swapGeneration)) {
+            job.reset();
+        }
+    }
+
+    private PreparedRowJob acquirePreparedJobSlot(
+            final int position,
+            final int viewType,
+            final int widthSpec,
+            final int heightSpec,
+            final BindingGeneration generation,
+            final int swapGeneration,
+            final boolean allowEvictingWork) {
+        final PreparedRowJob[] jobs = ensurePreparedJobPool();
+        final int limit = Math.min(mPreparedJobLimit, jobs.length);
+        PreparedRowJob idle = null;
+        PreparedRowJob stale = null;
+        PreparedRowJob s3Done = null;
+        PreparedRowJob oldestS0 = null;
+        PreparedRowJob oldestS1 = null;
+
+        for (int index = 0; index < limit; index++) {
+            PreparedRowJob slot = jobs[index];
+            if (slot == null) {
+                slot = new PreparedRowJob();
+                jobs[index] = slot;
+            }
+            if (slot.isIdle()) {
+                idle = slot;
+                break;
+            }
+            if (!slot.matches(generation, swapGeneration)) {
+                stale = slot;
+            } else if (slot.mStage == PreparedRowJob.STAGE_S3_DONE) {
+                if (s3Done == null || slot.mSeq < s3Done.mSeq) s3Done = slot;
+            } else if (allowEvictingWork
+                    && (slot.mStage == PreparedRowJob.STAGE_S0_PENDING
+                            || slot.mStage == PreparedRowJob.STAGE_S0_DONE)) {
+                if (oldestS0 == null || slot.mSeq < oldestS0.mSeq) oldestS0 = slot;
+            } else if (allowEvictingWork && slot.mStage == PreparedRowJob.STAGE_S1_DONE) {
+                if (oldestS1 == null || slot.mSeq < oldestS1.mSeq) oldestS1 = slot;
+            }
+        }
+
+        final PreparedRowJob chosen =
+                idle != null
+                        ? idle
+                        : stale != null
+                                ? stale
+                                : s3Done != null
+                                        ? s3Done
+                                        : allowEvictingWork
+                                                ? (oldestS0 != null ? oldestS0 : oldestS1)
+                                                : null;
+        if (chosen == null) return null;
+        if (!chosen.isIdle()) {
+            cancelSingleJob(chosen, true);
+            if (!canPrefetch(generation)
+                    || !isAdapterSwapCurrent(swapGeneration)
+                    || !chosen.isIdle()) {
+                return null;
+            }
+        }
+        chosen.init(
+                position,
+                viewType,
+                widthSpec,
+                heightSpec,
+                generation,
+                swapGeneration,
+                ++mPreparedJobSeq);
+        return chosen;
+    }
+
+    private void cancelSingleJob(final PreparedRowJob job, final boolean returnToScrap) {
+        if (job == null || job.isIdle()) return;
+        final int jobSwapGen = job.mSwapGeneration;
+        final BindingGeneration jobGen = job.mGeneration;
+        final PreparedRowJob.AsyncPrepareTask task = job.mAsyncTask;
+        final Entry entry = job.mEntry;
+        final int stage = job.mStage;
+        job.reset();
+        if (task != null) {
+            task.cancel();
+        }
+        if (entry == null) return;
+        if (stage == PreparedRowJob.STAGE_S1_DONE) {
+            if (returnToScrap
+                    && isAdapterSwapCurrent(jobSwapGen)
+                    && jobGen != null
+                    && jobGen.mCurrent) {
+                addUnboundToScrap(entry);
+            } else {
+                retireUnboundEntry(entry);
+            }
+        } else if (stage == PreparedRowJob.STAGE_S2_DONE) {
+            if (returnToScrap
+                    && isAdapterSwapCurrent(jobSwapGen)
+                    && jobGen != null
+                    && jobGen.mCurrent) {
+                addToScrap(entry);
+            } else {
+                retireBoundEntry(entry);
+            }
+        }
+    }
+
+    private PreparedJobCleanup extractAllPreparedJobs() {
+        if (mPreparedJobs == null) return null;
+        PreparedJobCleanup cleanup = null;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job == null || job.isIdle()) continue;
+            cleanup = collectForCleanup(cleanup, job);
+            job.reset();
+        }
+        return cleanup;
+    }
+
+    private PreparedJobCleanup extractPreparedJobsOutside(
+            final int keepFirst,
+            final int keepLast,
+            final int landingFirst,
+            final int landingLast) {
+        if (mPreparedJobs == null) return null;
+        PreparedJobCleanup cleanup = null;
+        for (int index = 0; index < mPreparedJobs.length; index++) {
+            final PreparedRowJob job = mPreparedJobs[index];
+            if (job == null || job.isIdle()) continue;
+            final int pos = job.mPosition;
+            final boolean inKeep = keepFirst >= 0 && pos >= keepFirst && pos <= keepLast;
+            final boolean inLanding =
+                    landingFirst >= 0 && pos >= landingFirst && pos <= landingLast;
+            if (inKeep || inLanding) continue;
+            cleanup = collectForCleanup(cleanup, job);
+            job.reset();
+        }
+        return cleanup;
+    }
+
+    private static PreparedJobCleanup collectForCleanup(
+            final PreparedJobCleanup existing, final PreparedRowJob job) {
+        PreparedJobCleanup cleanup = existing;
+        if (job.mAsyncTask != null) {
+            if (cleanup == null) cleanup = new PreparedJobCleanup();
+            cleanup.addTask(job.mAsyncTask);
+        }
+        if (job.mEntry != null) {
+            if (job.mStage == PreparedRowJob.STAGE_S1_DONE) {
+                if (cleanup == null) cleanup = new PreparedJobCleanup();
+                cleanup.addUnbound(job.mEntry);
+            } else if (job.mStage == PreparedRowJob.STAGE_S2_DONE) {
+                if (cleanup == null) cleanup = new PreparedJobCleanup();
+                cleanup.addBound(job.mEntry);
+            }
+        }
+        return cleanup;
+    }
+
+    private static final class PreparedJobCleanup {
+        private List<PreparedRowJob.AsyncPrepareTask> mTasks;
+        private List<Entry> mUnbound;
+        private List<Entry> mBound;
+
+        private void addTask(final PreparedRowJob.AsyncPrepareTask task) {
+            if (mTasks == null) mTasks = new ArrayList<>(4);
+            mTasks.add(task);
+        }
+
+        private void addUnbound(final Entry entry) {
+            if (mUnbound == null) mUnbound = new ArrayList<>(4);
+            mUnbound.add(entry);
+        }
+
+        private void addBound(final Entry entry) {
+            if (mBound == null) mBound = new ArrayList<>(2);
+            mBound.add(entry);
+        }
+
+        private void retire(
+                final AdapterViewManager manager,
+                final boolean returnToScrap,
+                final int swapGeneration,
+                final BindingGeneration generation) {
+            if (mTasks != null) {
+                for (int index = 0; index < mTasks.size(); index++) {
+                    mTasks.get(index).cancel();
+                }
+            }
+            if (mUnbound != null) {
+                for (int index = 0; index < mUnbound.size(); index++) {
+                    final Entry entry = mUnbound.get(index);
+                    if (returnToScrap
+                            && manager.isAdapterSwapCurrent(swapGeneration)
+                            && generation.mCurrent) {
+                        manager.addUnboundToScrap(entry);
+                    } else {
+                        manager.retireUnboundEntry(entry);
+                    }
+                }
+            }
+            if (mBound != null) {
+                for (int index = 0; index < mBound.size(); index++) {
+                    final Entry entry = mBound.get(index);
+                    if (returnToScrap
+                            && manager.isAdapterSwapCurrent(swapGeneration)
+                            && generation.mCurrent) {
+                        manager.addToScrap(entry);
+                    } else {
+                        manager.retireBoundEntry(entry);
+                    }
+                }
+            }
+        }
     }
 
     private Entry prefetchEviction(final Pool pool, final int type) {
@@ -1191,7 +2745,7 @@ public class AdapterViewManager {
     }
 
     long nanoTime() {
-        return System.nanoTime();
+        return ScrollAnimator.defaultNowNanos();
     }
 
     /**
@@ -1272,29 +2826,203 @@ public class AdapterViewManager {
         final int index = cachedIndex(position, type, generation);
         if (!generation.mCurrent) return null;
         if (index >= 0) {
+            clearS3DoneJob(position);
             final Entry bound = removeBound(index);
             mBoundCache.onCacheHit(bound);
             return takeView(bound, widthMeasureSpec, heightMeasureSpec, false);
         }
+
         final Pool pool = type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.get(type);
+        final int swapGeneration = adapterSwapGeneration();
+
+        // Seamless partial pickup from PreparedRowJob (S2 -> S1 -> S0).
+        Entry s1DonorEntry = null;
+        boolean s1DonorFromLocalScrap = false;
+        boolean hasStagedPrepared = false;
+        Object stagedPrepared = null;
+        SectionAdapter.AsyncPreparation sectionPrep = null;
+
+        PreparedRowJob job = findPreparedJob(position);
+        if (job != null) {
+            if (!job.matches(generation, swapGeneration)
+                    || job.mViewType != type
+                    || job.mStage == PreparedRowJob.STAGE_S3_DONE) {
+                cancelSingleJob(job, true);
+                if (!generation.mCurrent) return null;
+                job = null;
+            } else if (job.mStage == PreparedRowJob.STAGE_S2_DONE) {
+                final Entry boundEntry = job.mEntry;
+                job.reset();
+                if (boundEntry != null && !boundEntry.mView.hasTransientState()) {
+                    final long measureStart = pool != null ? nanoTime() : 0L;
+                    final boolean didMeasure =
+                            takeViewMeasured(
+                                    boundEntry, widthMeasureSpec, heightMeasureSpec, false);
+                    if (didMeasure && pool != null) {
+                        pool.recordMeasure(nanoTime() - measureStart);
+                    }
+                    return boundEntry.mView;
+                }
+                if (boundEntry != null) {
+                    releaseBound(boundEntry.mView);
+                    if (!generation.mCurrent) return null;
+                }
+            } else if (job.mStage == PreparedRowJob.STAGE_S1_DONE) {
+                s1DonorEntry = job.mEntry;
+                s1DonorFromLocalScrap = job.mDonorFromLocalScrap;
+                hasStagedPrepared = job.mHasStagedPrepared;
+                stagedPrepared = job.mPreparedPayload;
+                sectionPrep = job.mSectionPrep;
+                job.reset();
+                if (s1DonorEntry != null && s1DonorEntry.mView.hasTransientState()) {
+                    retireUnboundEntry(s1DonorEntry);
+                    s1DonorEntry = null;
+                    if (!generation.mCurrent) return null;
+                }
+            } else if (job.mStage == PreparedRowJob.STAGE_S0_DONE) {
+                hasStagedPrepared = job.mHasStagedPrepared;
+                stagedPrepared = job.mPreparedPayload;
+                sectionPrep = job.mSectionPrep;
+                job.reset();
+            } else if (job.mStage == PreparedRowJob.STAGE_S0_PENDING) {
+                final PreparedRowJob.AsyncPrepareTask task = job.mAsyncTask;
+                final SectionAdapter.AsyncPreparation capturedPrep = job.mSectionPrep;
+                job.reset();
+                if (task != null) {
+                    if (task.isDone() && task.succeeded()) {
+                        hasStagedPrepared = true;
+                        stagedPrepared = task.result();
+                        sectionPrep = capturedPrep;
+                        if (pool != null && task.elapsedNanos() > 0L) {
+                            pool.recordPrepare(task.elapsedNanos());
+                        }
+                    } else {
+                        task.cancel();
+                    }
+                }
+            }
+        }
+
+        if (sectionPrep != null && !sectionPrep.isCurrent()) {
+            hasStagedPrepared = false;
+            stagedPrepared = null;
+        }
+
         final SharedRowPool shared =
                 pool != null && mAdapter instanceof SharedRowPoolProvider
                         ? ((SharedRowPoolProvider) mAdapter).getSharedRowPool(type)
                         : null;
-        if (!generation.mCurrent) return null;
-        final Entry scrap = pool == null ? null : takeScrap(pool, type, generation);
-        final View convert =
-                scrap != null
-                        ? scrap.mView
-                        : shared == null || !generation.mCurrent
-                                ? null
-                                : shared.take(viewGroup.getContext());
+        if (!generation.mCurrent) {
+            if (s1DonorEntry != null) retireUnboundEntry(s1DonorEntry);
+            return null;
+        }
+
+        final Entry scrap;
+        final View convert;
+        final boolean donorFromLocalScrap;
+        if (s1DonorEntry != null) {
+            scrap = s1DonorEntry;
+            convert = s1DonorEntry.mView;
+            donorFromLocalScrap = s1DonorFromLocalScrap;
+        } else {
+            scrap = pool == null ? null : takeScrap(pool, type, generation);
+            donorFromLocalScrap = scrap != null;
+            convert =
+                    scrap != null
+                            ? scrap.mView
+                            : shared == null || !generation.mCurrent
+                                    ? null
+                                    : shared.take(viewGroup.getContext());
+        }
         if (!generation.mCurrent) {
             finalizeDetached(convert);
             release(convert);
             return null;
         }
-        final long start = mPrefetchCount != 0 ? nanoTime() : 0;
+
+        final boolean stagedCreate =
+                type != Adapter.IGNORE_ITEM_VIEW_TYPE && supportsStagedViewCreation(position);
+        if (!generation.mCurrent) {
+            finalizeDetached(convert);
+            release(convert);
+            return null;
+        }
+
+        if (stagedCreate) {
+            final long t0 = pool != null ? nanoTime() : 0L;
+            View target = convert;
+            boolean createdFresh = false;
+            if (target == null) {
+                target = createStagedView(viewGroup, position, type);
+                if (!generation.mCurrent) {
+                    finalizeDetached(target);
+                    release(target);
+                    return null;
+                }
+                if (target != null) {
+                    createdFresh = true;
+                }
+            }
+            if (target != null) {
+                final long afterCreate = createdFresh && pool != null ? nanoTime() : t0;
+                if (createdFresh && pool != null) {
+                    pool.recordCreate(afterCreate - t0);
+                }
+                final View view;
+                try {
+                    view =
+                            bindStagedView(
+                                    position,
+                                    target,
+                                    viewGroup,
+                                    widthMeasureSpec,
+                                    heightMeasureSpec,
+                                    generation,
+                                    hasStagedPrepared,
+                                    stagedPrepared);
+                } catch (final RuntimeException | Error failure) {
+                    finalizeDetached(target);
+                    release(target);
+                    throw failure;
+                }
+                final long afterBind = pool != null ? nanoTime() : 0L;
+                if (view != target) {
+                    finalizeDetached(target);
+                    release(target);
+                }
+                if (view == null) return null;
+                if (!generation.mCurrent) {
+                    releaseBound(view);
+                    return null;
+                }
+                if (pool != null) {
+                    pool.recordBind(afterBind - afterCreate);
+                }
+                final boolean reuseEntry = view == convert && scrap != null;
+                final Entry entry = reuseEntry ? scrap : new Entry(view, type);
+                entry.mSharedPool = shared;
+                entry.mHostContext = shared == null ? null : viewGroup.getContext();
+                entry.mPosition = position;
+                entry.mPrefetchMeasured = false;
+                entry.mDisplayListWarmed = false;
+                mBoundCache.onFreshBind(entry, position);
+                final boolean hasStableId = hasStableIdAt(position);
+                entry.mHasId = hasStableId;
+                entry.mId = hasStableId ? mAdapter.getItemId(position) : 0L;
+                final boolean didMeasure =
+                        takeViewMeasured(
+                                entry,
+                                widthMeasureSpec,
+                                heightMeasureSpec,
+                                !(reuseEntry && donorFromLocalScrap));
+                if (didMeasure && pool != null) {
+                    pool.recordMeasure(nanoTime() - afterBind);
+                }
+                return view;
+            }
+        }
+
+        final long start = pool != null ? nanoTime() : 0L;
         final View view;
         try {
             view =
@@ -1320,17 +3048,19 @@ public class AdapterViewManager {
             return null;
         }
         final boolean reused = view == convert;
-        final boolean localDonor = reused && scrap != null;
-        final Entry entry = localDonor ? scrap : new Entry(view, type);
+        final boolean localDonor = reused && scrap != null && donorFromLocalScrap;
+        final Entry entry = reused && scrap != null ? scrap : new Entry(view, type);
         entry.mSharedPool = shared;
         entry.mHostContext = shared == null ? null : viewGroup.getContext();
         entry.mPosition = position;
+        entry.mPrefetchMeasured = false;
+        entry.mDisplayListWarmed = false;
         mBoundCache.onFreshBind(entry, position);
         final boolean hasStableId = hasStableIdAt(position);
         entry.mHasId = hasStableId;
         entry.mId = hasStableId ? mAdapter.getItemId(position) : 0L;
         takeView(entry, widthMeasureSpec, heightMeasureSpec, !localDonor);
-        if (mPrefetchCount != 0 && pool != null) pool.record(reused, nanoTime() - start);
+        if (pool != null) pool.recordLegacy(reused, nanoTime() - start);
         return view;
     }
 
@@ -1351,10 +3081,24 @@ public class AdapterViewManager {
     }
 
     void cancelPreparedContent() {
+        cancelPreparedContent(true);
+    }
+
+    private void cancelPreparedContent(final boolean returnToScrap) {
         if (mPreparations != null) mPreparations.clear();
+        final PreparedJobCleanup cleanup = extractAllPreparedJobs();
+        if (cleanup != null) {
+            cleanup.retire(this, returnToScrap, adapterSwapGeneration(), mBindings);
+        }
     }
 
     private View takeView(
+            final Entry entry, final int width, final int height, final boolean fresh) {
+        takeViewMeasured(entry, width, height, fresh);
+        return entry.mView;
+    }
+
+    private boolean takeViewMeasured(
             final Entry entry, final int width, final int height, final boolean fresh) {
         entry.mFromUpdateScrap = false;
         final View view = entry.mView;
@@ -1367,9 +3111,48 @@ public class AdapterViewManager {
         mAttached.put(view, entry);
         if (fresh) {
             entry.mMeasured = false;
+            entry.mPrefetchMeasured = false;
         }
-        measureView(view, width, height);
-        return view;
+        return measureEntry(entry, width, height);
+    }
+
+    private boolean measureEntry(
+            final Entry entry, final int widthMeasureSpec, final int heightMeasureSpec) {
+        final View view = entry.mView;
+        LayoutParams layoutParams = view.getLayoutParams();
+
+        if (layoutParams == null) {
+            layoutParams =
+                    new LayoutParams(
+                            defaultLayoutDimension(widthMeasureSpec),
+                            defaultLayoutDimension(heightMeasureSpec));
+            view.setLayoutParams(layoutParams);
+        }
+
+        final int childWidthMeasureSpec = childMeasureSpec(widthMeasureSpec, layoutParams.width);
+        final int childHeightMeasureSpec = childMeasureSpec(heightMeasureSpec, layoutParams.height);
+
+        final boolean alreadyMeasured =
+                entry.mMeasured
+                        && (!view.isLayoutRequested() || entry.mPrefetchMeasured)
+                        && entry.mWidthSpec == childWidthMeasureSpec
+                        && entry.mHeightSpec == childHeightMeasureSpec
+                        && entry.mMeasuredWidth == view.getMeasuredWidth()
+                        && entry.mMeasuredHeight == view.getMeasuredHeight();
+        if (alreadyMeasured) {
+            entry.mPrefetchMeasured = false;
+            return false;
+        }
+
+        view.measure(childWidthMeasureSpec, childHeightMeasureSpec);
+
+        entry.mMeasured = true;
+        entry.mPrefetchMeasured = false;
+        entry.mWidthSpec = childWidthMeasureSpec;
+        entry.mHeightSpec = childHeightMeasureSpec;
+        entry.mMeasuredWidth = view.getMeasuredWidth();
+        entry.mMeasuredHeight = view.getMeasuredHeight();
+        return true;
     }
 
     private int childMeasureSpec(final int parentSpec, final int childDimension) {
@@ -1410,6 +3193,11 @@ public class AdapterViewManager {
      */
     public LayoutParams measureView(
             final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
+        final Entry entry = mAttached.get(view);
+        if (entry != null) {
+            measureEntry(entry, widthMeasureSpec, heightMeasureSpec);
+            return view.getLayoutParams();
+        }
         LayoutParams layoutParams = view.getLayoutParams();
 
         if (layoutParams == null) {
@@ -1423,28 +3211,7 @@ public class AdapterViewManager {
         final int childWidthMeasureSpec = childMeasureSpec(widthMeasureSpec, layoutParams.width);
         final int childHeightMeasureSpec = childMeasureSpec(heightMeasureSpec, layoutParams.height);
 
-        final Entry entry = mAttached.get(view);
-        final boolean alreadyMeasured =
-                entry != null
-                        && entry.mMeasured
-                        && !view.isLayoutRequested()
-                        && entry.mWidthSpec == childWidthMeasureSpec
-                        && entry.mHeightSpec == childHeightMeasureSpec
-                        && entry.mMeasuredWidth == view.getMeasuredWidth()
-                        && entry.mMeasuredHeight == view.getMeasuredHeight();
-        if (alreadyMeasured) {
-            return layoutParams;
-        }
-
         view.measure(childWidthMeasureSpec, childHeightMeasureSpec);
-
-        if (entry != null) {
-            entry.mMeasured = true;
-            entry.mWidthSpec = childWidthMeasureSpec;
-            entry.mHeightSpec = childHeightMeasureSpec;
-            entry.mMeasuredWidth = view.getMeasuredWidth();
-            entry.mMeasuredHeight = view.getMeasuredHeight();
-        }
         return layoutParams;
     }
 
@@ -1490,7 +3257,9 @@ public class AdapterViewManager {
         final int swapGeneration = ++mAdapterSwapGeneration;
         final BindingGeneration generation = advanceBindingGeneration();
         mBoundCache.clearGhost();
-        cancelPreparedContent();
+        final PreparedJobCleanup pendingJobs = extractAllPreparedJobs();
+        final ItemPreparations<?, ?> oldPreparations = mPreparations;
+        mPreparations = null;
 
         final List<Entry> attached = detachAttachedEntriesForSwap();
         final List<Entry> oldScrap = preserveScrap ? null : takeAllScrapEntriesForSwap(typeCount);
@@ -1498,6 +3267,19 @@ public class AdapterViewManager {
         mDataSetObserverManager.setAdapter(adapter);
         mAdapter = adapter;
         mPreparations = ItemPreparations.forAdapter(adapter);
+        if (mPreparations != null && mPreparationCapacity != DEFAULT_PREPARATION_CAPACITY) {
+            mPreparations.setCapacity(mPreparationCapacity);
+        }
+
+        if (oldPreparations != null) oldPreparations.clear();
+        if (pendingJobs != null) {
+            pendingJobs.retire(this, false, swapGeneration, generation);
+        }
+        if (!isAdapterSwapCurrent(swapGeneration)) {
+            retireEntriesUnbound(oldScrap);
+            retireEntriesBound(attached);
+            return false;
+        }
 
         resetJumpState();
         if (preserveScrap) {
@@ -1653,7 +3435,7 @@ public class AdapterViewManager {
         mBoundCache.clearGhost();
         resetJumpState();
         retireUpdateScrap();
-        cancelPreparedContent();
+        cancelPreparedContent(false);
         if (!isAdapterSwapCurrent(swapGeneration)) return;
         if (mJumpTarget != null) {
             final Entry target = mJumpTarget;

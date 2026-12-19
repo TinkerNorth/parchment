@@ -691,13 +691,34 @@ public class AnimationFrameSchedulingTest {
     @Test
     public void prefetchUsesTheEarlierOfThePreferredDeadlineAndTheReservedNextCallback() {
         final long start = 1_000_000_000L;
-        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 3_000_000))
-                .isEqualTo(start + 3_000_000);
-        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 20_000_000))
-                .isEqualTo(start + 9_000_000);
+        // 100 Hz => 10 ms interval, margin = min(1 ms, 2.5 ms) = 1 ms.
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 3_000_000L))
+                .isEqualTo(start + 2_000_000L);
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 20_000_000L))
+                .isEqualTo(start + 9_000_000L);
         assertThat(AdjacentPrefetch.deadline(start, 100f, Long.MAX_VALUE))
-                .isEqualTo(start + 9_000_000);
+                .isEqualTo(start + 9_000_000L);
+        assertThat(AdjacentPrefetch.deadline(start, 100f, 0L)).isEqualTo(start + 9_000_000L);
+        // Unpopulated placeholder deadline <= frameTime falls back to interval - margin.
+        assertThat(AdjacentPrefetch.deadline(start, 100f, 10L)).isEqualTo(start + 9_000_000L);
+        // Tight real deadline inside render margin yields a deadline before frameTime (no budget).
+        assertThat(AdjacentPrefetch.deadline(start, 100f, start + 500_000L))
+                .isEqualTo(start - 500_000L);
+        // 240 Hz => 4_166_666 ns interval, interval/4 = 1_041_666 ns -> margin stays 1 ms.
+        final long interval240 = (long) (1_000_000_000L / 240.0);
+        assertThat(AdjacentPrefetch.deadline(start, 240f, start + 3_000_000L))
+                .isEqualTo(start + 2_000_000L);
+        assertThat(AdjacentPrefetch.deadline(start, 240f, Long.MAX_VALUE))
+                .isEqualTo(start + interval240 - AdjacentPrefetch.RENDER_MARGIN_NANOS);
+        // Ultra-high refresh (400 Hz => 2.5 ms interval): margin clamps to interval / 4 = 625 us.
+        assertThat(AdjacentPrefetch.deadline(start, 400f, start + 1_500_000L))
+                .isEqualTo(start + 875_000L);
+        assertThat(AdjacentPrefetch.deadline(start, 400f, Long.MAX_VALUE))
+                .isEqualTo(start + 1_875_000L);
         assertThat(AdjacentPrefetch.deadline(start, 0f, Long.MAX_VALUE)).isZero();
+        assertThat(AdjacentPrefetch.deadline(start, Float.NaN, Long.MAX_VALUE)).isZero();
+        assertThat(AdjacentPrefetch.deadline(start, Float.POSITIVE_INFINITY, Long.MAX_VALUE))
+                .isZero();
     }
 
     @Test

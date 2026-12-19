@@ -353,6 +353,79 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     }
 
     @Override
+    protected int estimateAverageItemExtent() {
+        if (mIndex != null && mIndex.packedCount() > 0 && mIndex.knownHeight() > 0L) {
+            return (int)
+                    Math.max(
+                            1L,
+                            Math.min(
+                                    Integer.MAX_VALUE,
+                                    Math.round(
+                                            (double) mIndex.knownHeight()
+                                                    / (double) mIndex.packedCount())));
+        }
+        return super.estimateAverageItemExtent();
+    }
+
+    @Override
+    protected int leadingEdgeRemainingPx(final int adapterScrollDirection) {
+        return 0;
+    }
+
+    @Override
+    protected boolean resolvePixelRange(
+            final long startDeltaPx,
+            final long endDeltaPx,
+            final int viewportSize,
+            final int[] outFirstLast) {
+        final int count = getAdapterCount();
+        if (count <= 0 || mContentWidth <= 0 || endDeltaPx < startDeltaPx) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        try {
+            final SpatialIndex geometry = index();
+            final long span = Math.max(1L, endDeltaPx - startDeltaPx);
+            long qStart = mScrollY + startDeltaPx;
+            long qEnd = mScrollY + endDeltaPx;
+            if (qEnd <= 0L) {
+                qStart = 0L;
+                qEnd = span;
+            } else if (qStart < 0L) {
+                qStart = 0L;
+            }
+            geometry.ensureThrough(qEnd, count);
+            if (geometry.packedCount() >= count
+                    && geometry.knownHeight() > 0L
+                    && qStart >= geometry.knownHeight()) {
+                qEnd = geometry.knownHeight();
+                qStart = Math.max(0L, qEnd - span);
+            }
+            final int visible = geometry.collectVisible(qStart, qEnd, count);
+            if (visible <= 0) {
+                outFirstLast[0] = INVALID_POSITION;
+                outFirstLast[1] = INVALID_POSITION;
+                return false;
+            }
+            final int first = geometry.visiblePosition(0);
+            final int last = geometry.visiblePosition(visible - 1);
+            if (first < 0 || last < first) {
+                outFirstLast[0] = INVALID_POSITION;
+                outFirstLast[1] = INVALID_POSITION;
+                return false;
+            }
+            outFirstLast[0] = Math.max(0, Math.min(count - 1, first));
+            outFirstLast[1] = Math.max(outFirstLast[0], Math.min(count - 1, last));
+            return true;
+        } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+    }
+
+    @Override
     protected boolean usesViewportTiles() {
         return true;
     }

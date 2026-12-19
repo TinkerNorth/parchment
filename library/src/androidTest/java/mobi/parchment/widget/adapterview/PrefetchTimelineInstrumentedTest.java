@@ -70,10 +70,10 @@ public final class PrefetchTimelineInstrumentedTest {
 
         @Override
         public void onVsync(final Choreographer.FrameData frame) {
-            final long interval = (long) (1_000_000_000d / mView.getDisplay().getRefreshRate());
             mExpected =
-                    Math.min(
-                            frame.getFrameTimeNanos() + interval - 1_000_000L,
+                    AdjacentPrefetch.deadline(
+                            frame.getFrameTimeNanos(),
+                            mView.getDisplay().getRefreshRate(),
                             frame.getPreferredFrameTimeline().getDeadlineNanos());
         }
     }

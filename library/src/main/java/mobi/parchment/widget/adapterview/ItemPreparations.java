@@ -15,23 +15,30 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
 final class ItemPreparations<K, V> {
-    private static final int CAPACITY = 2;
+    private static final int DEFAULT_CAPACITY = 2;
+    private static final int MIN_CAPACITY = 2;
+    private static final int MAX_CAPACITY = 16;
     private final Source<K, V> mSource;
-    private final ArrayList<Job<K, V>> mItems = new ArrayList<>(CAPACITY);
+    private final SectionAdapter mSections;
+    private final ArrayList<Job<K, V>> mItems = new ArrayList<>(DEFAULT_CAPACITY);
     private final WeakHashMap<Object, Worker> mWorkers = new WeakHashMap<>();
+    private int mCapacity = DEFAULT_CAPACITY;
     private long mRevision;
 
     ItemPreparations(final ItemContentAdapter<K, V> adapter) {
-        this(new Direct<>(adapter));
+        this(new Direct<>(adapter), null);
     }
 
-    private ItemPreparations(final Source<K, V> source) {
+    private ItemPreparations(final Source<K, V> source, final SectionAdapter sections) {
         mSource = source;
+        mSections = sections;
     }
 
     static ItemPreparations<?, ?> forAdapter(final Adapter adapter) {
-        if (adapter instanceof SectionAdapter)
-            return new ItemPreparations<>(new SectionPreparations((SectionAdapter) adapter));
+        if (adapter instanceof SectionAdapter) {
+            final SectionAdapter sections = (SectionAdapter) adapter;
+            return new ItemPreparations<>(new SectionPreparations(sections), sections);
+        }
         if (adapter instanceof ItemContentAdapter)
             return new ItemPreparations<>((ItemContentAdapter<?, ?>) adapter);
         return null;
@@ -58,7 +65,7 @@ final class ItemPreparations<K, V> {
             if (previous != null) {
                 mItems.remove(previous);
                 discarded = previous;
-            } else if (mItems.size() == CAPACITY) {
+            } else if (mItems.size() >= mCapacity) {
                 discarded = mItems.remove(0);
             } else {
                 discarded = null;
@@ -121,7 +128,7 @@ final class ItemPreparations<K, V> {
     }
 
     private void reject(final Worker worker) {
-        final ArrayList<Job<K, V>> rejected = new ArrayList<>(CAPACITY);
+        final ArrayList<Job<K, V>> rejected = new ArrayList<>(mCapacity);
         synchronized (mItems) {
             worker.mScheduled = false;
             for (int index = mItems.size() - 1; index >= 0; index--) {
@@ -139,6 +146,70 @@ final class ItemPreparations<K, V> {
     private void remove(final Job<K, V> job) {
         synchronized (mItems) {
             if (mItems.remove(job)) mRevision++;
+        }
+    }
+
+    void setCapacity(final int capacity) {
+        final int clamped = Math.max(MIN_CAPACITY, Math.min(MAX_CAPACITY, capacity));
+        ArrayList<Job<K, V>> discarded = null;
+        synchronized (mItems) {
+            mCapacity = clamped;
+            if (mItems.size() > clamped) {
+                discarded = new ArrayList<>(mItems.size() - clamped);
+                while (mItems.size() > clamped) {
+                    discarded.add(mItems.remove(0));
+                }
+                mRevision++;
+            }
+        }
+        if (discarded != null) {
+            for (int index = 0; index < discarded.size(); index++) {
+                discarded.get(index).mStop.cancel();
+            }
+        }
+    }
+
+    boolean hasPendingOrReady(final int position) {
+        final Job<K, V> job = jobAt(position);
+        return job != null && !job.mBinding;
+    }
+
+    boolean isReady(final int position) {
+        final Job<K, V> job = jobAt(position);
+        return job != null && !job.mBinding && job.mDone;
+    }
+
+    boolean supportsPosition(final int position) {
+        return mSections == null || mSections.supportsItemContentPreparation(position);
+    }
+
+    void cancelOutside(
+            final int keepFirst,
+            final int keepLast,
+            final int landingFirst,
+            final int landingLast) {
+        ArrayList<Job<K, V>> discarded = null;
+        synchronized (mItems) {
+            for (int index = mItems.size() - 1; index >= 0; index--) {
+                final Job<K, V> job = mItems.get(index);
+                if (job.mBinding) continue;
+                final int pos = job.mPosition;
+                final boolean inKeep = keepFirst >= 0 && pos >= keepFirst && pos <= keepLast;
+                final boolean inLanding =
+                        landingFirst >= 0 && pos >= landingFirst && pos <= landingLast;
+                if (!inKeep && !inLanding) {
+                    if (discarded == null) discarded = new ArrayList<>();
+                    discarded.add(mItems.remove(index));
+                }
+            }
+            if (discarded != null) {
+                mRevision++;
+            }
+        }
+        if (discarded != null) {
+            for (int index = discarded.size() - 1; index >= 0; index--) {
+                discarded.get(index).mStop.cancel();
+            }
         }
     }
 

@@ -749,6 +749,300 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return null;
     }
 
+    /**
+     * Resolves the inclusive adapter position span of in-flow pattern tiles currently intersecting
+     * the padded viewport, excluding out-of-flow pinned or sticky headings.
+     *
+     * @param outFirstLast two-element scratch array populated with {@code [first, last]}
+     * @return {@code true} when a valid visible position span was resolved
+     */
+    @Override
+    protected boolean resolveVisibleRange(final int[] outFirstLast) {
+        final int adapterCount = getAdapterCount();
+        if (adapterCount <= 0 || mCells.isEmpty()) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        final int visibleStart = getStartSizePadding();
+        final int laidOutSize = getScrollDirectionManager().getViewGroupLaidOutSize(mViewGroup);
+        final int visibleEnd = laidOutSize - getEndSizePadding();
+
+        int firstVisible = INVALID_POSITION;
+        int lastVisible = INVALID_POSITION;
+        final int drawnCount = mCells.size();
+        for (int cellIndex = 0; cellIndex < drawnCount; cellIndex++) {
+            final GridPatternGroup group = mCells.get(cellIndex);
+            final int groupStart = getCellStart(group);
+            final int groupEnd = getCellEnd(group);
+            if (groupEnd <= visibleStart || groupStart >= visibleEnd) {
+                continue;
+            }
+            final int groupFirstPos = group.firstPosition();
+            final int logicalCount = group.getLogicalItemCount();
+            if (groupFirstPos < 0 || groupFirstPos >= adapterCount || logicalCount <= 0) {
+                continue;
+            }
+            final int present = Math.min(logicalCount, adapterCount - groupFirstPos);
+            final PatternGeometry geometry = group.geometry();
+            int groupMin = INVALID_POSITION;
+            int groupMax = INVALID_POSITION;
+            if (geometry != null) {
+                for (int tileIndex = 0; tileIndex < present; tileIndex++) {
+                    final PatternGeometry.Tile tile = geometry.tile(tileIndex);
+                    final long tileStart = (long) groupStart + tile.mStart;
+                    final long tileEnd = (long) groupStart + tile.mEnd;
+                    if (tileEnd > visibleStart && tileStart < visibleEnd) {
+                        final int pos = groupFirstPos + tileIndex;
+                        if (groupMin == INVALID_POSITION || pos < groupMin) {
+                            groupMin = pos;
+                        }
+                        if (groupMax == INVALID_POSITION || pos > groupMax) {
+                            groupMax = pos;
+                        }
+                    }
+                }
+            } else {
+                groupMin = groupFirstPos;
+                groupMax = groupFirstPos + present - 1;
+            }
+            if (groupMin != INVALID_POSITION) {
+                if (firstVisible == INVALID_POSITION) {
+                    firstVisible = groupMin;
+                }
+                lastVisible = groupMax;
+            }
+        }
+        if (firstVisible < 0 || lastVisible < 0) {
+            firstVisible = getFirstPositionInDrawnCell(mCells.get(0));
+            lastVisible = getLastPositionInDrawnCell(mCells.get(drawnCount - 1));
+        }
+        if (firstVisible < 0 || lastVisible < 0) {
+            outFirstLast[0] = INVALID_POSITION;
+            outFirstLast[1] = INVALID_POSITION;
+            return false;
+        }
+        firstVisible = Math.max(0, Math.min(adapterCount - 1, firstVisible));
+        lastVisible = Math.max(0, Math.min(adapterCount - 1, lastVisible));
+        if (!mGridPatternLayoutManagerAttributes.isCircularScroll() && firstVisible > lastVisible) {
+            lastVisible = adapterCount - 1;
+        }
+        outFirstLast[0] = firstVisible;
+        outFirstLast[1] = lastVisible;
+        return true;
+    }
+
+    @Override
+    protected int leadingEdgeRemainingPx(final int adapterScrollDirection) {
+        if (mCells.isEmpty()) {
+            return 0;
+        }
+        final int adapterCount = getAdapterCount();
+        final int visibleStart = getStartSizePadding();
+        final int laidOutSize = getScrollDirectionManager().getViewGroupLaidOutSize(mViewGroup);
+        final int visibleEnd = laidOutSize - getEndSizePadding();
+        final int drawnCount = mCells.size();
+        if (adapterScrollDirection >= 0) {
+            long bestGap = Long.MAX_VALUE;
+            for (int cellIndex = 0; cellIndex < drawnCount; cellIndex++) {
+                final GridPatternGroup group = mCells.get(cellIndex);
+                final PatternGeometry geometry = group.geometry();
+                final int groupFirstPos = group.firstPosition();
+                final int logicalCount = group.getLogicalItemCount();
+                if (geometry == null || groupFirstPos < 0 || logicalCount <= 0) {
+                    continue;
+                }
+                final int groupStart = getCellStart(group);
+                final int present = Math.min(logicalCount, adapterCount - groupFirstPos);
+                for (int tileIndex = 0; tileIndex < present; tileIndex++) {
+                    final long tileStart = (long) groupStart + geometry.tile(tileIndex).mStart;
+                    if (tileStart >= visibleEnd) {
+                        final long gap = tileStart - visibleEnd;
+                        if (gap < bestGap) {
+                            bestGap = gap;
+                        }
+                    }
+                }
+            }
+            if (bestGap != Long.MAX_VALUE) {
+                return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, bestGap));
+            }
+            return super.leadingEdgeRemainingPx(adapterScrollDirection);
+        }
+        long bestGap = Long.MAX_VALUE;
+        for (int cellIndex = 0; cellIndex < drawnCount; cellIndex++) {
+            final GridPatternGroup group = mCells.get(cellIndex);
+            final PatternGeometry geometry = group.geometry();
+            final int groupFirstPos = group.firstPosition();
+            final int logicalCount = group.getLogicalItemCount();
+            if (geometry == null || groupFirstPos < 0 || logicalCount <= 0) {
+                continue;
+            }
+            final int groupStart = getCellStart(group);
+            final int present = Math.min(logicalCount, adapterCount - groupFirstPos);
+            for (int tileIndex = 0; tileIndex < present; tileIndex++) {
+                final long tileEnd = (long) groupStart + geometry.tile(tileIndex).mEnd;
+                if (tileEnd <= visibleStart) {
+                    final long gap = visibleStart - tileEnd;
+                    if (gap < bestGap) {
+                        bestGap = gap;
+                    }
+                }
+            }
+        }
+        if (bestGap != Long.MAX_VALUE) {
+            return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, bestGap));
+        }
+        return super.leadingEdgeRemainingPx(adapterScrollDirection);
+    }
+
+    @Override
+    protected int estimateAverageItemExtent() {
+        if (preparePixelIndex()) {
+            final int count = getAdapterCount();
+            final int cellCount = getCellCount();
+            if (count > 0 && cellCount > 0) {
+                final long total = getIndexedCellStart(cellCount);
+                if (total > 0L) {
+                    return (int)
+                            Math.max(
+                                    1L,
+                                    Math.min(
+                                            Integer.MAX_VALUE,
+                                            Math.round((double) total / (double) count)));
+                }
+            }
+        }
+        return super.estimateAverageItemExtent();
+    }
+
+    @Override
+    protected boolean resolvePixelRange(
+            final long startDeltaPx,
+            final long endDeltaPx,
+            final int viewportSize,
+            final int[] outFirstLast) {
+        if (preparePixelIndex()
+                && !mGridPatternLayoutManagerAttributes.isCircularScroll()
+                && !mCells.isEmpty()
+                && endDeltaPx >= startDeltaPx) {
+            final int count = getAdapterCount();
+            final int cellCount = getCellCount();
+            if (count > 0 && cellCount > 0) {
+                final GridPatternGroup firstDrawn = mCells.get(0);
+                final int firstDrawnPos = getFirstPositionInDrawnCell(firstDrawn);
+                if (firstDrawnPos >= 0) {
+                    final int firstGroupOrdinal = getCellPosition(firstDrawnPos);
+                    final long origin = getIndexedCellStart(firstGroupOrdinal);
+                    final long total = getIndexedCellStart(cellCount);
+                    if (origin >= 0L && total > 0L) {
+                        final long currentStart =
+                                origin + getStartSizePadding() - getCellStart(firstDrawn);
+                        final long span = Math.max(0L, endDeltaPx - startDeltaPx);
+                        long absStart = currentStart + startDeltaPx;
+                        long absEnd = currentStart + endDeltaPx;
+                        if (absEnd <= 0L) {
+                            absStart = 0L;
+                            absEnd = Math.max(1L, span);
+                        } else if (absStart < 0L) {
+                            absStart = 0L;
+                        }
+                        if (absStart >= total) {
+                            absEnd = total;
+                            absStart = Math.max(0L, total - Math.max(1L, span));
+                        }
+                        final int firstGroup =
+                                findIndexedCell(Math.max(1L, absStart + 1L), cellCount);
+                        final int lastGroup = findIndexedCell(Math.max(1L, absEnd), cellCount);
+                        if (firstGroup >= 0 && lastGroup >= firstGroup) {
+                            final int firstPos =
+                                    findExtremeIntersectingTilePosition(
+                                            firstGroup, absStart, absEnd, true, count);
+                            final int lastPos =
+                                    findExtremeIntersectingTilePosition(
+                                            lastGroup, absStart, absEnd, false, count);
+                            final int resolvedFirst =
+                                    firstPos >= 0
+                                            ? firstPos
+                                            : Math.max(
+                                                    0,
+                                                    Math.min(
+                                                            count - 1,
+                                                            getFirstAdapterPositionInCell(
+                                                                    firstGroup)));
+                            final int resolvedLast =
+                                    lastPos >= 0
+                                            ? lastPos
+                                            : Math.max(
+                                                    resolvedFirst,
+                                                    Math.min(
+                                                            count - 1,
+                                                            getLastAdapterPositionInCell(
+                                                                    lastGroup)));
+                            outFirstLast[0] = Math.max(0, Math.min(count - 1, resolvedFirst));
+                            outFirstLast[1] =
+                                    Math.max(outFirstLast[0], Math.min(count - 1, resolvedLast));
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return super.resolvePixelRange(startDeltaPx, endDeltaPx, viewportSize, outFirstLast);
+    }
+
+    private int findExtremeIntersectingTilePosition(
+            final int groupOrdinal,
+            final long absStart,
+            final long absEnd,
+            final boolean findFirst,
+            final int adapterCount) {
+        final long groupStart = getIndexedCellStart(groupOrdinal);
+        if (groupStart < 0L) {
+            return INVALID_POSITION;
+        }
+        final int groupFirstPos = getFirstAdapterPositionInCell(groupOrdinal);
+        if (groupFirstPos < 0 || groupFirstPos >= adapterCount) {
+            return INVALID_POSITION;
+        }
+        final PatternGeometry geometry;
+        final int present;
+        if (hasActiveChapters()) {
+            final PatternChapterIndex index = chapters();
+            if (groupOrdinal >= index.groupCount()) {
+                return INVALID_POSITION;
+            }
+            geometry = measuredChapters(index, measuredPatternBreadth()).geometry(groupOrdinal);
+            present =
+                    Math.min(
+                            adapterCount - groupFirstPos,
+                            index.first(groupOrdinal + 1) - groupFirstPos);
+        } else {
+            final GridPatternGroupDefinition definition =
+                    getGridPatternGroupDefinitionForCellPosition(groupOrdinal);
+            geometry =
+                    definition.geometry(
+                            mViewGroup,
+                            getCellSpacing(),
+                            mGridPatternLayoutManagerAttributes.getRatio());
+            present = Math.min(definition.getNumberOfItems(), adapterCount - groupFirstPos);
+        }
+        int matched = INVALID_POSITION;
+        for (int index = 0; index < present; index++) {
+            final PatternGeometry.Tile tile = geometry.tile(index);
+            final long tileStart = groupStart + tile.mStart;
+            final long tileEnd = groupStart + tile.mEnd;
+            if (tileEnd > absStart && tileStart < absEnd) {
+                final int pos = groupFirstPos + index;
+                if (findFirst) {
+                    return pos;
+                }
+                matched = pos;
+            }
+        }
+        return matched;
+    }
+
     @Override
     protected boolean approachingViewportTile(final int displacement) {
         if (!usesViewportTiles() || mCells.isEmpty() || getCellSpacing() < 0) {

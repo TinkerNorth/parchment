@@ -16,6 +16,7 @@ import android.os.Parcelable;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.AbsSavedState;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -32,6 +33,7 @@ import android.widget.Adapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import java.util.ArrayList;
+import java.util.Objects;
 import mobi.parchment.R;
 
 /**
@@ -88,6 +90,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private long mPendingVsyncDeadlineNanos;
     private long mCurrentFrameTimeNanos;
     private long mCurrentDeadlineNanos;
+    private long mCurrentPhysicsTimeNanos;
+    private int mLastPhysicalFrameDisplacement;
+    private boolean mInLayoutFrame;
+    private boolean mWorkingRangeSpecDirtyInLayout;
     private boolean mPointerDown;
     private boolean mPendingProgrammaticJumpVote;
     private final Runnable mClearProgrammaticJumpVoteRunnable =
@@ -96,9 +102,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mSubpixelChanged;
     private FrameRateController mFrameRateController;
     private ThermalGovernor mThermalGovernor;
+    private ThermalGovernor.Tier mLastAppliedThermalTier = ThermalGovernor.Tier.NOMINAL;
     private int mConfiguredPrefetchCount;
     private int mEffectivePrefetchCount;
     private AdjacentPrefetch mPrefetch;
+    private WorkingRangeSpec mWorkingRangeSpec = WorkingRangeSpec.DEFAULT;
+    private final WorkingRangeTracker mWorkingRangeTracker = new WorkingRangeTracker();
+    private ScrollTrajectoryPredictor mTrajectoryPredictor;
+    private final int[] mVisibleRangeScratch = new int[2];
+    private final int[] mLandingRangeScratch = new int[2];
     private ItemGestures mItemGestures;
     private SceneHost mSceneHost;
     private CheckedItems mCheckedItems;
@@ -174,6 +186,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         mFrameRateController = FrameRateController.create(this);
         mThermalGovernor = ThermalGovernor.create(context);
+        final ViewConfiguration viewConfiguration = ViewConfiguration.get(context);
+        final float density = context.getResources().getDisplayMetrics().density;
+        mTrajectoryPredictor =
+                new ScrollTrajectoryPredictor(
+                        ScrollTrajectoryPredictor.defaultHysteresisThresholdPx(
+                                viewConfiguration.getScaledTouchSlop(), density));
         mAdapterViewInitializer = getAdapterViewInitializer(context, attributeSet);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         mNavigation = new CollectionNavigation(this, layout);
@@ -480,6 +498,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
             cancelItemInteractions();
             cancelPrefetch();
+            mTrajectoryPredictor.reset();
+            sceneLayout().clearSettlingLandingZone();
+            sceneLayout().clearPlannedCandidates();
+            sceneLayout().clearPassivePrefetchScenes();
+            mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
+            mWorkingRangeTracker.clear(this);
             cancelScrollAccessibilityEvent();
             mVsyncScheduler.cancel();
             mAnimationFrameRequested = false;
@@ -564,6 +588,207 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final long currentDeadlineNanos() {
         return mCurrentDeadlineNanos;
+    }
+
+    final long currentPhysicsTimeNanos() {
+        return mCurrentPhysicsTimeNanos != 0L ? mCurrentPhysicsTimeNanos : currentFrameTimeNanos();
+    }
+
+    final long activeVsyncFrameTimeNanos() {
+        return mHasActiveVsyncFrame ? mActiveFrameTimeNanos : 0L;
+    }
+
+    final long activeVsyncDeadlineNanos() {
+        return mHasActiveVsyncFrame ? mActiveDeadlineNanos : 0L;
+    }
+
+    final int lastPhysicalFrameDisplacement() {
+        return mLastPhysicalFrameDisplacement;
+    }
+
+    final ScrollTrajectoryPredictor trajectoryPredictor() {
+        return mTrajectoryPredictor;
+    }
+
+    final ScrollAnimator scrollAnimatorOracle() {
+        return mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
+    }
+
+    final double predictRemainingTotalOffset() {
+        return mAdapterViewInitializer.getChildTouchListener().predictRemainingTotalOffset();
+    }
+
+    final long remainingDurationNanos(final long nowNanos) {
+        return mAdapterViewInitializer.getChildTouchListener().remainingDurationNanos(nowNanos);
+    }
+
+    final double predictVelocityAtNanos(final long timeNanos) {
+        return mAdapterViewInitializer.getChildTouchListener().predictVelocityAtNanos(timeNanos);
+    }
+
+    final boolean hasWorkingRangeSubscribers() {
+        return mWorkingRangeTracker.hasSubscribers();
+    }
+
+    final ThermalGovernor.Tier syncPassiveThermalTier(final ThermalGovernor.Tier foregroundTier) {
+        final ThermalGovernor.Tier localTier = mThermalGovernor.update(nowFrameTimeNanos());
+        final ThermalGovernor.Tier effectiveTier =
+                foregroundTier != null && foregroundTier.ordinal() > localTier.ordinal()
+                        ? foregroundTier
+                        : localTier;
+        applyEffectivePrefetchCount(effectiveTier, false);
+        return effectiveTier;
+    }
+
+    final void cancelPassiveScenePrefetch() {
+        sceneLayout().clearPassivePrefetchScenes();
+        cancelPrefetch();
+    }
+
+    final void schedulePassiveScenePrefetch(
+            final int[] scenes,
+            final int count,
+            final int adapterDirection,
+            final long frameTimeNanos,
+            final long preferredDeadlineNanos,
+            final ThermalGovernor.Tier thermalTier) {
+        applyEffectivePrefetchCount(thermalTier, false);
+        if (!mPassive
+                || mPrefetch == null
+                || mEffectivePrefetchCount <= 0
+                || thermalTier == ThermalGovernor.Tier.SEVERE
+                || scenes == null
+                || count <= 0) {
+            cancelPassiveScenePrefetch();
+            return;
+        }
+        sceneLayout().setPassivePrefetchScenes(scenes, count);
+        final int syntheticDisplacement = adapterDirection < 0 ? 1 : -1;
+        mPrefetch.scheduleWithDeadline(
+                syntheticDisplacement, frameTimeNanos, preferredDeadlineNanos, true);
+    }
+
+    final void dispatchPassiveWorkingRange(
+            final ThermalGovernor.Tier thermalTier,
+            final int scrollDirection,
+            final int[] upcomingScenes,
+            final int upcomingCount,
+            final int landingScene) {
+        final LayoutManager<Cell> layout = sceneLayout();
+        final int itemCount = getCount();
+        if (itemCount <= 0 || !layout.resolveVisibleRange(mVisibleRangeScratch)) {
+            mWorkingRangeTracker.clear(this);
+            return;
+        }
+        final int rawVisFirst = mVisibleRangeScratch[0];
+        final int rawVisLast = mVisibleRangeScratch[1];
+        final int visFirst = rawVisFirst;
+        final int visLast = rawVisFirst > rawVisLast ? itemCount - 1 : rawVisLast;
+        final int empty = WorkingRangeSnapshot.EMPTY_POSITION;
+        if (thermalTier == ThermalGovernor.Tier.SEVERE) {
+            mWorkingRangeTracker.publish(
+                    this, visFirst, visLast, empty, empty, empty, empty, empty, empty, empty, empty,
+                    0);
+            return;
+        }
+        final float effDisplay =
+                WorkingRangeTracker.effectiveDisplayScreens(mWorkingRangeSpec, thermalTier);
+        final float effPreload =
+                WorkingRangeTracker.effectivePreloadScreens(mWorkingRangeSpec, thermalTier);
+        final float effTrailing =
+                WorkingRangeTracker.effectiveTrailingScreens(mWorkingRangeSpec, thermalTier);
+
+        final int cellCount = layout.getCellCount();
+        int dispFirst = empty;
+        int dispLast = empty;
+        int preFirst = empty;
+        int preLast = empty;
+        if (upcomingScenes != null && upcomingCount > 0 && cellCount > 0) {
+            final int displayLimit =
+                    effDisplay <= 0f
+                            ? 0
+                            : thermalTier == ThermalGovernor.Tier.MODERATE
+                                    ? 1
+                                    : Math.min(
+                                            upcomingCount,
+                                            Math.max(1, (int) Math.ceil(effDisplay)));
+            final int preloadLimit =
+                    effPreload <= 0f
+                            ? 0
+                            : thermalTier == ThermalGovernor.Tier.MODERATE
+                                    ? Math.min(upcomingCount, 2)
+                                    : upcomingCount;
+            for (int index = 0; index < upcomingCount; index++) {
+                final int scene = upcomingScenes[index];
+                if (scene < 0 || scene >= cellCount) {
+                    continue;
+                }
+                final int sceneFirst =
+                        Math.max(
+                                0,
+                                Math.min(
+                                        itemCount - 1,
+                                        layout.getFirstAdapterPositionInCell(scene)));
+                final int sceneLast =
+                        Math.max(
+                                sceneFirst,
+                                Math.min(
+                                        itemCount - 1, layout.getLastAdapterPositionInCell(scene)));
+                if (index < displayLimit) {
+                    dispFirst = dispFirst == empty ? sceneFirst : Math.min(dispFirst, sceneFirst);
+                    dispLast = dispLast == empty ? sceneLast : Math.max(dispLast, sceneLast);
+                }
+                if (index < preloadLimit) {
+                    preFirst = preFirst == empty ? sceneFirst : Math.min(preFirst, sceneFirst);
+                    preLast = preLast == empty ? sceneLast : Math.max(preLast, sceneLast);
+                }
+            }
+        }
+        int landFirst = empty;
+        int landLast = empty;
+        if (landingScene >= 0 && landingScene < cellCount) {
+            landFirst =
+                    Math.max(
+                            0,
+                            Math.min(
+                                    itemCount - 1,
+                                    layout.getFirstAdapterPositionInCell(landingScene)));
+            landLast =
+                    Math.max(
+                            landFirst,
+                            Math.min(
+                                    itemCount - 1,
+                                    layout.getLastAdapterPositionInCell(landingScene)));
+        }
+        int trailFirst = empty;
+        int trailLast = empty;
+        final int dir = Integer.signum(scrollDirection);
+        if (effTrailing > 0f && dir != 0) {
+            if (dir > 0 && rawVisFirst > 0) {
+                trailFirst = rawVisFirst - 1;
+                trailLast = rawVisFirst - 1;
+            } else if (dir < 0 && rawVisLast + 1 < itemCount) {
+                trailFirst = rawVisLast + 1;
+                trailLast = rawVisLast + 1;
+            }
+        }
+        mWorkingRangeTracker.publish(
+                this,
+                visFirst,
+                visLast,
+                dispFirst,
+                dispLast,
+                preFirst,
+                preLast,
+                trailFirst,
+                trailLast,
+                landFirst,
+                landLast,
+                dir);
+    }
+
+    final void clearPassiveWorkingRange() {
+        mWorkingRangeTracker.clear(this);
     }
 
     final void setSubpixelOffsetForTest(final float nextSubpixel) {
@@ -1060,7 +1285,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /** Stops the current drag, fling, seek or pending reveal at the committed viewport. */
     public void stopScroll() {
         if (mPassive) return;
-        sceneLayout().holdViewport();
+        final LayoutManager<Cell> layout = sceneLayout();
+        layout.holdViewport();
+        layout.clearSettlingLandingZone();
+        layout.clearPlannedCandidates();
+        mTrajectoryPredictor.reset();
+        mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         final ChildTouchGestureListener motion = mAdapterViewInitializer.getChildTouchListener();
         if (motion.isAFingerDown()) cancelTouchMotion();
         else {
@@ -1079,6 +1309,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 invalidate();
             }
             if (mSceneHost != null) mSceneHost.onForegroundCommitted();
+            refreshWorkingRangeAtRest();
         }
         commitScrollItems(state);
         if (state == ScrollState.idle && mScrollAccessibilityEventPending) {
@@ -1357,6 +1588,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelItemInteractions();
         super.onDetachedFromWindow();
         cancelPrefetch();
+        mTrajectoryPredictor.reset();
+        sceneLayout().clearSettlingLandingZone();
+        sceneLayout().clearPlannedCandidates();
+        sceneLayout().clearPassivePrefetchScenes();
+        mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
+        mWorkingRangeTracker.clear(this);
         cancelScrollAccessibilityEvent();
         mThermalGovernor.detach();
         mVsyncScheduler.cancel();
@@ -1473,6 +1710,72 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
+     * Replaces the concentric working-range specification governing speculative preload, display,
+     * trailing, display-list warmup, and background preparation concurrency bounds.
+     *
+     * @param spec immutable working-range configuration
+     * @throws NullPointerException if {@code spec} is {@code null}
+     */
+    public void setWorkingRangeSpec(@NonNull final WorkingRangeSpec spec) {
+        final WorkingRangeSpec validated = Objects.requireNonNull(spec, "spec");
+        mWorkingRangeSpec = validated;
+        mWorkingRangeTracker.setSpec(validated);
+        mAdapterViewInitializer
+                .getAdapterViewManager()
+                .setPreparationCapacity(validated.getMaxConcurrentPreparations());
+        final ThermalGovernor.Tier tier = mThermalGovernor.tier();
+        sceneLayout()
+                .setDisplayListWarmupEnabled(
+                        validated.isDisplayListWarmupEnabled()
+                                && tier == ThermalGovernor.Tier.NOMINAL);
+        if (!mPassive && mInLayoutFrame) {
+            mWorkingRangeSpecDirtyInLayout = true;
+        } else if (!mPassive && (isLaidOut() || hasDrawnCells()) && !isLayoutRequested()) {
+            refreshWorkingRangeNow(tier);
+        }
+    }
+
+    /**
+     * Returns the active concentric working-range specification.
+     *
+     * @return current immutable {@link WorkingRangeSpec}
+     */
+    @NonNull
+    public WorkingRangeSpec getWorkingRangeSpec() {
+        return mWorkingRangeSpec;
+    }
+
+    /**
+     * Subscribes to concentric working-range transitions ({@link WorkingRangeTier#PRELOAD}, {@link
+     * WorkingRangeTier#DISPLAY}, and {@link WorkingRangeTier#TRAILING}) and predicted fling landing
+     * zones. If this collection is already laid out, the current snapshot is delivered immediately
+     * to {@code listener}.
+     *
+     * @param listener working-range observer
+     * @return closeable subscription handle
+     * @throws NullPointerException if {@code listener} is {@code null}
+     */
+    @NonNull
+    public WorkingRangeSubscription observeWorkingRange(
+            @NonNull final OnWorkingRangeListener listener) {
+        Objects.requireNonNull(listener, "listener");
+        final boolean laidOut = (isLaidOut() || hasDrawnCells()) && !isLayoutRequested();
+        if (laidOut && !mWorkingRangeTracker.hasSubscribers()) {
+            if (mPassive) {
+                dispatchPassiveWorkingRange(
+                        mThermalGovernor.tier(), 0, null, 0, WorkingRangeSnapshot.EMPTY_POSITION);
+            } else {
+                refreshWorkingRangeNow(mThermalGovernor.tier());
+            }
+        }
+        final WorkingRangeSubscription subscription = mWorkingRangeTracker.subscribe(listener);
+        if (laidOut) {
+            mWorkingRangeTracker.deliverInitialSnapshot(subscription, this);
+        }
+        return subscription;
+    }
+
+    /**
      * Sets the maximum number of adjacent items to prepare after a frame (0, 1 or 2). A second item
      * is considered only by the built-in patterned viewport and uses the same cache budget.
      *
@@ -1488,17 +1791,38 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void applyEffectivePrefetchCount(
             final ThermalGovernor.Tier tier, final boolean forceReset) {
-        final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
-        if (!forceReset && effective == mEffectivePrefetchCount) {
-            return;
+        final boolean tierChanged = tier != mLastAppliedThermalTier;
+        mLastAppliedThermalTier = tier;
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
+        layout.setDisplayListWarmupEnabled(
+                mWorkingRangeSpec.isDisplayListWarmupEnabled()
+                        && tier == ThermalGovernor.Tier.NOMINAL);
+        if (tier == ThermalGovernor.Tier.SEVERE) {
+            layout.clearPlannedCandidates();
+            layout.clearPassivePrefetchScenes();
+            layout.clearSettlingLandingZone();
+            recycler.cancelAllPreparedJobs();
+            cancelPrefetch();
         }
-        mEffectivePrefetchCount = effective;
-        mAdapterViewInitializer.getAdapterViewManager().setPrefetchCount(effective);
-        cancelPrefetch();
-        mPrefetch =
-                effective == 0
-                        ? null
-                        : AdjacentPrefetch.create(this, mAdapterViewInitializer.getLayoutManager());
+        final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
+        if (forceReset || effective != mEffectivePrefetchCount) {
+            mEffectivePrefetchCount = effective;
+            recycler.setPrefetchCount(effective);
+            if (effective > 0) {
+                recycler.setPreparationCapacity(mWorkingRangeSpec.getMaxConcurrentPreparations());
+            }
+            cancelPrefetch();
+            mPrefetch = effective == 0 ? null : AdjacentPrefetch.create(this, layout);
+        }
+        if (tierChanged
+                && !mPassive
+                && !mInLayoutFrame
+                && (isLaidOut() || hasDrawnCells())
+                && !isLayoutRequested()
+                && (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0)) {
+            refreshWorkingRangeNow(tier);
+        }
     }
 
     /**
@@ -1616,6 +1940,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mNestedDrag.stopFling();
         cancelPrefetch();
+        mTrajectoryPredictor.reset();
+        final LayoutManager<Cell> layoutForReset = mAdapterViewInitializer.getLayoutManager();
+        layoutForReset.clearSettlingLandingZone();
+        layoutForReset.clearPlannedCandidates();
+        layoutForReset.clearPassivePrefetchScenes();
+        mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
+        mWorkingRangeTracker.clear(this);
         cancelScrollAccessibilityEvent();
         cancelItemInteractions();
         clearScrollItems();
@@ -1643,6 +1974,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mCheckedItems != null) mCheckedItems.updated(null);
         mNestedDrag.stopFling();
         cancelPrefetch();
+        mTrajectoryPredictor.reset();
+        final LayoutManager<Cell> layoutForChange = mAdapterViewInitializer.getLayoutManager();
+        layoutForChange.clearSettlingLandingZone();
+        layoutForChange.clearPlannedCandidates();
+        layoutForChange.clearPassivePrefetchScenes();
+        mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         cancelScrollAccessibilityEvent();
         cancelItemInteractions();
         refreshAdapterFocus();
@@ -1873,6 +2210,38 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int right,
             final int bottom,
             final boolean movementFrame) {
+        mInLayoutFrame = true;
+        final int applied;
+        try {
+            applied = layoutFrameInternal(left, top, right, bottom, movementFrame);
+        } finally {
+            mInLayoutFrame = false;
+        }
+        drainWorkingRangeSpecUpdatesAfterLayout();
+        return applied;
+    }
+
+    private boolean consumeWorkingRangeSpecDirtyInLayout() {
+        final boolean dirty = mWorkingRangeSpecDirtyInLayout;
+        mWorkingRangeSpecDirtyInLayout = false;
+        return dirty;
+    }
+
+    private void drainWorkingRangeSpecUpdatesAfterLayout() {
+        int remaining = 4;
+        while (remaining-- > 0 && consumeWorkingRangeSpecDirtyInLayout()) {
+            if (!mPassive) {
+                refreshWorkingRangeNow(mThermalGovernor.tier());
+            }
+        }
+    }
+
+    private int layoutFrameInternal(
+            final int left,
+            final int top,
+            final int right,
+            final int bottom,
+            final boolean movementFrame) {
         mScrollBarAwakenedThisFrame = false;
         final ChildTouchGestureListener childTouchListener =
                 mAdapterViewInitializer.getChildTouchListener();
@@ -1900,6 +2269,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mCurrentFrameTimeNanos = frameTimeNanos;
         mCurrentDeadlineNanos = deadlineNanos;
+        mCurrentPhysicsTimeNanos = physicsTimeNanos;
         final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(frameTimeNanos);
         applyEffectivePrefetchCount(thermalTier, false);
 
@@ -1918,6 +2288,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 stateDuringTheFrame == AdapterAnimator.State.flinging
                         ? childTouchListener.flingVelocity()
                         : 0;
+        final boolean isDragFrame =
+                movementFrame && stateDuringTheFrame == AdapterAnimator.State.scrolling;
         final int frameDisplacement =
                 layOutCells(
                         layoutManager,
@@ -1927,7 +2299,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         top,
                         right,
                         bottom,
-                        movementFrame);
+                        movementFrame,
+                        isDragFrame);
         if (mNestedDrag.afterFlingLayout(offered, frameDisplacement, flingVelocity))
             childTouchListener.onAnimationStopped();
         childTouchListener.onFrameLaidOut();
@@ -1954,14 +2327,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 reportTheSelectionAtRest(layoutManager);
                 break;
         }
-        if (mPrefetch != null) {
-            mPrefetch.schedule(
-                    movementFrame && frameDisplacement != 0
-                            ? layoutManager.getFrameDisplacement()
-                            : 0);
-        }
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
+        final int logicalDisplacement =
+                movementFrame && frameDisplacement != 0 ? layoutManager.getFrameDisplacement() : 0;
+        updatePredictiveStateAndPrefetch(
+                layoutManager,
+                childTouchListener,
+                scrollStateAtTheEnd,
+                logicalDisplacement,
+                frameDisplacement,
+                physicsTimeNanos,
+                frameTimeNanos,
+                deadlineNanos,
+                useActiveVsync,
+                thermalTier);
         final boolean wasMoving = scrollStateDuringTheFrame != ScrollState.idle;
         if (scrollStateAtTheEnd != ScrollState.idle) {
             clearPendingProgrammaticJumpVote();
@@ -1995,6 +2375,459 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return frameDisplacement;
     }
 
+    private void updatePredictiveStateAndPrefetch(
+            final LayoutManager<Cell> layoutManager,
+            final ChildTouchGestureListener animator,
+            final ScrollState scrollState,
+            final int logicalDisplacement,
+            final int physicalDisplacement,
+            final long physicsTimeNanos,
+            final long frameTimeNanos,
+            final long deadlineNanos,
+            final boolean useActiveVsync,
+            final ThermalGovernor.Tier thermalTier) {
+        final boolean trackRanges =
+                mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0;
+        if (scrollState == ScrollState.settling) {
+            final double remainingPhysicalPx = animator.predictRemainingTotalOffset();
+            final long remainingDurationNanos = animator.remainingDurationNanos(physicsTimeNanos);
+            final int adapterDir =
+                    remainingPhysicalPx != 0.0
+                            ? layoutManager.physicalToAdapterDirection(remainingPhysicalPx)
+                            : (physicalDisplacement != 0
+                                    ? layoutManager.physicalToAdapterDirection(physicalDisplacement)
+                                    : 0);
+            final int itemCount = getCount();
+            final boolean hasVisible =
+                    itemCount > 0 && layoutManager.resolveVisibleRange(mVisibleRangeScratch);
+            final int visFirst =
+                    hasVisible ? mVisibleRangeScratch[0] : WorkingRangeSnapshot.EMPTY_POSITION;
+            final int visLast =
+                    hasVisible ? mVisibleRangeScratch[1] : WorkingRangeSnapshot.EMPTY_POSITION;
+            final int viewportPx = Math.max(0, layoutManager.getSizeInsidePadding(this));
+            final int avgExtent = hasVisible ? layoutManager.estimateAverageItemExtent() : 0;
+
+            int landingFirst = WorkingRangeSnapshot.EMPTY_POSITION;
+            int landingLast = WorkingRangeSnapshot.EMPTY_POSITION;
+            if (hasVisible
+                    && remainingPhysicalPx != 0.0
+                    && adapterDir != 0
+                    && thermalTier != ThermalGovernor.Tier.SEVERE) {
+                final long contentShiftPx =
+                        Math.round((double) adapterDir * Math.abs(remainingPhysicalPx));
+                if (layoutManager.resolvePixelRange(
+                        contentShiftPx,
+                        contentShiftPx + viewportPx,
+                        viewportPx,
+                        mLandingRangeScratch)) {
+                    landingFirst = mLandingRangeScratch[0];
+                    landingLast = mLandingRangeScratch[1];
+                }
+            }
+            layoutManager.setSettlingLandingZone(landingFirst, landingLast);
+            if (trackRanges) {
+                mWorkingRangeTracker.update(
+                        this,
+                        thermalTier,
+                        visFirst,
+                        visLast,
+                        itemCount,
+                        viewportPx,
+                        avgExtent,
+                        adapterDir,
+                        landingFirst,
+                        landingLast,
+                        layoutManager.isCircular());
+            }
+            final int effectiveLogicalDisplacement =
+                    logicalDisplacement != 0
+                            ? logicalDisplacement
+                            : (remainingPhysicalPx != 0.0 && remainingDurationNanos > 0L
+                                    ? layoutManager.axisDelta(remainingPhysicalPx > 0.0 ? 1 : -1)
+                                    : 0);
+            if (mPrefetch == null
+                    || thermalTier == ThermalGovernor.Tier.SEVERE
+                    || effectiveLogicalDisplacement == 0) {
+                layoutManager.clearPlannedCandidates();
+                cancelPrefetch();
+                return;
+            }
+            if (hasVisible
+                    && remainingDurationNanos > 0L
+                    && remainingPhysicalPx != 0.0
+                    && avgExtent > 0) {
+                prunePreparedJobsOutsideWorkingRange(landingFirst, landingLast);
+                final int planned =
+                        planSettlingCandidates(
+                                layoutManager,
+                                animator,
+                                physicsTimeNanos,
+                                remainingPhysicalPx,
+                                remainingDurationNanos,
+                                viewportPx,
+                                avgExtent,
+                                adapterDir);
+                if (planned > 0) {
+                    layoutManager.setPlannedCandidates(mTrajectoryPredictor);
+                } else {
+                    layoutManager.clearPlannedCandidates();
+                }
+            } else {
+                layoutManager.clearPlannedCandidates();
+            }
+            mPrefetch.scheduleWithDeadline(
+                    effectiveLogicalDisplacement,
+                    useActiveVsync ? frameTimeNanos : 0L,
+                    useActiveVsync ? deadlineNanos : 0L,
+                    true);
+            return;
+        }
+
+        layoutManager.clearSettlingLandingZone();
+        layoutManager.clearPlannedCandidates();
+
+        if (scrollState == ScrollState.dragging) {
+            final int confirmedDir = mTrajectoryPredictor.confirmedDirection();
+            final int adapterDir =
+                    confirmedDir != 0
+                            ? layoutManager.physicalToAdapterDirection(confirmedDir)
+                            : (physicalDisplacement != 0
+                                    ? layoutManager.physicalToAdapterDirection(physicalDisplacement)
+                                    : 0);
+            if (trackRanges) {
+                updateWorkingRangeFromLayout(layoutManager, thermalTier, adapterDir);
+            }
+            if (mPrefetch != null) {
+                if (thermalTier == ThermalGovernor.Tier.SEVERE || logicalDisplacement == 0) {
+                    cancelPrefetch();
+                } else {
+                    mPrefetch.scheduleWithDeadline(
+                            logicalDisplacement,
+                            useActiveVsync ? frameTimeNanos : 0L,
+                            useActiveVsync ? deadlineNanos : 0L,
+                            mTrajectoryPredictor.shouldCancelOnReversal());
+                }
+            }
+            return;
+        }
+
+        cancelPrefetch();
+        if (trackRanges) {
+            updateWorkingRangeFromLayout(layoutManager, thermalTier, 0);
+        }
+    }
+
+    private void updateWorkingRangeFromLayout(
+            final LayoutManager<Cell> layoutManager,
+            final ThermalGovernor.Tier thermalTier,
+            final int adapterDir) {
+        final int itemCount = getCount();
+        if (itemCount <= 0 || !layoutManager.resolveVisibleRange(mVisibleRangeScratch)) {
+            mWorkingRangeTracker.clear(this);
+            return;
+        }
+        final int viewportPx = Math.max(0, layoutManager.getSizeInsidePadding(this));
+        final int avgExtent = layoutManager.estimateAverageItemExtent();
+        mWorkingRangeTracker.update(
+                this,
+                thermalTier,
+                mVisibleRangeScratch[0],
+                mVisibleRangeScratch[1],
+                itemCount,
+                viewportPx,
+                avgExtent,
+                adapterDir,
+                WorkingRangeSnapshot.EMPTY_POSITION,
+                WorkingRangeSnapshot.EMPTY_POSITION,
+                layoutManager.isCircular());
+    }
+
+    private void refreshWorkingRangeNow(final ThermalGovernor.Tier thermalTier) {
+        final LayoutManager<Cell> layout = sceneLayout();
+        final ScrollState state = currentScrollState();
+        if (state == ScrollState.settling) {
+            final ChildTouchGestureListener animator =
+                    mAdapterViewInitializer.getChildTouchListener();
+            final double remainingPhysicalPx = animator.predictRemainingTotalOffset();
+            final int adapterDir =
+                    remainingPhysicalPx != 0.0
+                            ? layout.physicalToAdapterDirection(remainingPhysicalPx)
+                            : 0;
+            final int itemCount = getCount();
+            final boolean hasVisible =
+                    itemCount > 0 && layout.resolveVisibleRange(mVisibleRangeScratch);
+            final int viewportPx = Math.max(0, layout.getSizeInsidePadding(this));
+            final int avgExtent = hasVisible ? layout.estimateAverageItemExtent() : 0;
+            int landingFirst = WorkingRangeSnapshot.EMPTY_POSITION;
+            int landingLast = WorkingRangeSnapshot.EMPTY_POSITION;
+            if (hasVisible
+                    && remainingPhysicalPx != 0.0
+                    && adapterDir != 0
+                    && thermalTier != ThermalGovernor.Tier.SEVERE) {
+                final long contentShiftPx =
+                        Math.round((double) adapterDir * Math.abs(remainingPhysicalPx));
+                if (layout.resolvePixelRange(
+                        contentShiftPx,
+                        contentShiftPx + viewportPx,
+                        viewportPx,
+                        mLandingRangeScratch)) {
+                    landingFirst = mLandingRangeScratch[0];
+                    landingLast = mLandingRangeScratch[1];
+                }
+            }
+            layout.setSettlingLandingZone(landingFirst, landingLast);
+            mWorkingRangeTracker.update(
+                    this,
+                    thermalTier,
+                    hasVisible ? mVisibleRangeScratch[0] : WorkingRangeSnapshot.EMPTY_POSITION,
+                    hasVisible ? mVisibleRangeScratch[1] : WorkingRangeSnapshot.EMPTY_POSITION,
+                    itemCount,
+                    viewportPx,
+                    avgExtent,
+                    adapterDir,
+                    landingFirst,
+                    landingLast,
+                    layout.isCircular());
+            return;
+        }
+        final int dir =
+                state == ScrollState.dragging && mTrajectoryPredictor.confirmedDirection() != 0
+                        ? layout.physicalToAdapterDirection(
+                                mTrajectoryPredictor.confirmedDirection())
+                        : 0;
+        updateWorkingRangeFromLayout(layout, thermalTier, dir);
+    }
+
+    private void refreshWorkingRangeAtRest() {
+        if (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0) {
+            updateWorkingRangeFromLayout(sceneLayout(), mThermalGovernor.tier(), 0);
+        }
+    }
+
+    private void prunePreparedJobsOutsideWorkingRange(
+            final int landingFirst, final int landingLast) {
+        final int empty = WorkingRangeSnapshot.EMPTY_POSITION;
+        int keepFirst = empty;
+        int keepLast = empty;
+        final int visFirst = mWorkingRangeTracker.visibleFirst();
+        final int visLast = mWorkingRangeTracker.visibleLast();
+        if (visFirst >= 0 && visLast >= visFirst) {
+            keepFirst = visFirst;
+            keepLast = visLast;
+        }
+        final int dispFirst = mWorkingRangeTracker.displayFirst();
+        final int dispLast = mWorkingRangeTracker.displayLast();
+        if (dispFirst >= 0 && dispLast >= dispFirst) {
+            keepFirst = keepFirst == empty ? dispFirst : Math.min(keepFirst, dispFirst);
+            keepLast = keepLast == empty ? dispLast : Math.max(keepLast, dispLast);
+        }
+        final int preFirst = mWorkingRangeTracker.preloadFirst();
+        final int preLast = mWorkingRangeTracker.preloadLast();
+        if (preFirst >= 0 && preLast >= preFirst) {
+            keepFirst = keepFirst == empty ? preFirst : Math.min(keepFirst, preFirst);
+            keepLast = keepLast == empty ? preLast : Math.max(keepLast, preLast);
+        }
+        final int trailFirst = mWorkingRangeTracker.trailingFirst();
+        final int trailLast = mWorkingRangeTracker.trailingLast();
+        if (trailFirst >= 0 && trailLast >= trailFirst) {
+            keepFirst = keepFirst == empty ? trailFirst : Math.min(keepFirst, trailFirst);
+            keepLast = keepLast == empty ? trailLast : Math.max(keepLast, trailLast);
+        }
+        mAdapterViewInitializer
+                .getAdapterViewManager()
+                .cancelPreparedJobsOutside(keepFirst, keepLast, landingFirst, landingLast);
+    }
+
+    private int planSettlingCandidates(
+            final LayoutManager<Cell> layoutManager,
+            final ChildTouchGestureListener animator,
+            final long physicsTimeNanos,
+            final double remainingPhysicalPx,
+            final long remainingDurationNanos,
+            final int viewportPx,
+            final int averageItemExtentPx,
+            final int adapterDir) {
+        mTrajectoryPredictor.beginPlan();
+        final WorkingRangeSnapshot snapshot = mWorkingRangeTracker.getCurrentSnapshot();
+        if (snapshot.isEmpty() || averageItemExtentPx <= 0) {
+            return 0;
+        }
+        final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
+        final ScrollAnimator oracle = animator.scrollAnimator();
+        final double currentSpeed = Math.abs(animator.predictVelocityAtNanos(physicsTimeNanos));
+        final long frameIntervalNanos = displayFrameIntervalNanos();
+        final int leadingRemainingPx = layoutManager.leadingEdgeRemainingPx(adapterDir);
+        final boolean forward = adapterDir >= 0;
+        final boolean circular = layoutManager.isCircular();
+        final int itemCount = getCount();
+        final int visFirst =
+                mVisibleRangeScratch[0] >= 0 ? mVisibleRangeScratch[0] : snapshot.getVisibleFirst();
+        final int visLast =
+                mVisibleRangeScratch[1] >= 0 ? mVisibleRangeScratch[1] : snapshot.getVisibleLast();
+
+        offerSettlingRange(
+                layoutManager,
+                recycler,
+                snapshot,
+                snapshot.getLandingFirst(),
+                snapshot.getLandingLast(),
+                visFirst,
+                visLast,
+                forward,
+                circular,
+                itemCount,
+                leadingRemainingPx,
+                averageItemExtentPx,
+                viewportPx,
+                physicsTimeNanos,
+                remainingPhysicalPx,
+                remainingDurationNanos,
+                currentSpeed,
+                oracle,
+                frameIntervalNanos);
+        offerSettlingRange(
+                layoutManager,
+                recycler,
+                snapshot,
+                snapshot.getDisplayFirst(),
+                snapshot.getDisplayLast(),
+                visFirst,
+                visLast,
+                forward,
+                circular,
+                itemCount,
+                leadingRemainingPx,
+                averageItemExtentPx,
+                viewportPx,
+                physicsTimeNanos,
+                remainingPhysicalPx,
+                remainingDurationNanos,
+                currentSpeed,
+                oracle,
+                frameIntervalNanos);
+        offerSettlingRange(
+                layoutManager,
+                recycler,
+                snapshot,
+                snapshot.getPreloadFirst(),
+                snapshot.getPreloadLast(),
+                visFirst,
+                visLast,
+                forward,
+                circular,
+                itemCount,
+                leadingRemainingPx,
+                averageItemExtentPx,
+                viewportPx,
+                physicsTimeNanos,
+                remainingPhysicalPx,
+                remainingDurationNanos,
+                currentSpeed,
+                oracle,
+                frameIntervalNanos);
+        return mTrajectoryPredictor.candidateCount();
+    }
+
+    private void offerSettlingRange(
+            final LayoutManager<Cell> layoutManager,
+            final AdapterViewManager recycler,
+            final WorkingRangeSnapshot snapshot,
+            final int rangeFirst,
+            final int rangeLast,
+            final int visFirst,
+            final int visLast,
+            final boolean forward,
+            final boolean circular,
+            final int itemCount,
+            final int leadingRemainingPx,
+            final int averageItemExtentPx,
+            final int viewportPx,
+            final long physicsTimeNanos,
+            final double remainingPhysicalPx,
+            final long remainingDurationNanos,
+            final double currentSpeed,
+            final ScrollAnimator oracle,
+            final long frameIntervalNanos) {
+        if (rangeFirst < 0 || rangeLast < rangeFirst) {
+            return;
+        }
+        final int landFirst = snapshot.getLandingFirst();
+        final int landLast = snapshot.getLandingLast();
+        final int dispFirst = snapshot.getDisplayFirst();
+        final int dispLast = snapshot.getDisplayLast();
+        final int preFirst = snapshot.getPreloadFirst();
+        final int preLast = snapshot.getPreloadLast();
+        final double absRemaining = Math.abs(remainingPhysicalPx);
+
+        final int start = forward ? rangeFirst : rangeLast;
+        final int step = forward ? 1 : -1;
+        final int count = rangeLast - rangeFirst + 1;
+        for (int index = 0; index < count; index++) {
+            final int pos = start + index * step;
+            if (layoutManager.isPositionMaterialized(pos)) {
+                continue;
+            }
+            final int stepsAhead =
+                    ScrollTrajectoryPredictor.computeStepsAhead(
+                            pos, visFirst, visLast, forward, circular, itemCount);
+            if (stepsAhead < 0) {
+                continue;
+            }
+            final boolean inLanding = landFirst >= 0 && pos >= landFirst && pos <= landLast;
+            final boolean inDisplay = dispFirst >= 0 && pos >= dispFirst && pos <= dispLast;
+            final boolean inPreload = preFirst >= 0 && pos >= preFirst && pos <= preLast;
+
+            double leadDistancePx =
+                    Math.max(
+                            0.0,
+                            (double) leadingRemainingPx
+                                    + (double) stepsAhead * (double) averageItemExtentPx);
+            if (inLanding && leadDistancePx > absRemaining) {
+                leadDistancePx = absRemaining;
+            }
+            final long enterNanos =
+                    ScrollTrajectoryPredictor.estimateEntryTimeNanos(
+                            leadDistancePx,
+                            physicsTimeNanos,
+                            remainingPhysicalPx,
+                            remainingDurationNanos,
+                            oracle);
+            final long exitNanos =
+                    ScrollTrajectoryPredictor.estimateExitTimeNanos(
+                            leadDistancePx,
+                            averageItemExtentPx,
+                            viewportPx,
+                            physicsTimeNanos,
+                            remainingPhysicalPx,
+                            remainingDurationNanos,
+                            oracle);
+            final long totalPrepNanos = recycler.estimateRemainingPrepNanos(pos);
+            final long uiPrepNanos = recycler.estimateUiPrepNanos(pos);
+            mTrajectoryPredictor.offerCandidate(
+                    pos,
+                    enterNanos,
+                    exitNanos,
+                    totalPrepNanos,
+                    uiPrepNanos,
+                    frameIntervalNanos,
+                    currentSpeed,
+                    viewportPx,
+                    remainingDurationNanos,
+                    inLanding,
+                    inDisplay,
+                    inPreload);
+        }
+    }
+
+    private long displayFrameIntervalNanos() {
+        final Display display = getDisplay();
+        final float rate = display == null ? 0f : display.getRefreshRate();
+        if (rate > 0f && !Float.isNaN(rate) && !Float.isInfinite(rate)) {
+            return (long) (1_000_000_000.0 / (double) rate);
+        }
+        return 16_666_667L;
+    }
+
     private void reportTheSelectionAtRest(final LayoutManager<Cell> layoutManager) {
         if (layoutManager == null) return;
 
@@ -2009,7 +2842,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int top,
             final int right,
             final int bottom,
-            final boolean movementFrame) {
+            final boolean movementFrame,
+            final boolean isDragFrame) {
         if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
 
         final float previousSubpixel = mSubpixelOffset;
@@ -2044,6 +2878,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemTransitions != null) mItemTransitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
         final int physicalApplied = layoutManager.axisDelta(applied);
+        mLastPhysicalFrameDisplacement = physicalApplied;
+        if (!mPassive && isDragFrame && physicalApplied != 0) {
+            mTrajectoryPredictor.observeDrag(physicalApplied, mCurrentFrameTimeNanos);
+        }
         final boolean clampedOrConsumed =
                 requestedDisplacement != 0 && physicalApplied != requestedDisplacement;
         final float finalSubpixel =
@@ -2294,7 +3132,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         getTop(),
                         getRight(),
                         getBottom(),
-                        !isLayoutRequested());
+                        !isLayoutRequested(),
+                        false);
+        layout.clearSettlingLandingZone();
+        layout.clearPlannedCandidates();
+        if (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0) {
+            updateWorkingRangeFromLayout(layout, thermalTier, 0);
+        }
         final long after =
                 before == UNKNOWN_SCROLL_OFFSET || generation != layout.bindingGeneration()
                         ? UNKNOWN_SCROLL_OFFSET
@@ -2380,6 +3224,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (action == MotionEvent.ACTION_DOWN) {
             mPointerDown = true;
             clearPendingProgrammaticJumpVote();
+            mTrajectoryPredictor.reset();
+            sceneLayout().clearSettlingLandingZone();
+            sceneLayout().clearPlannedCandidates();
             mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
         }
         mDispatchingTouch = true;
@@ -2401,6 +3248,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mEdges.release();
             stopNestedScroll();
             if (currentScrollState() == ScrollState.idle) {
+                cancelPrefetch();
+                final LayoutManager<Cell> layout = sceneLayout();
+                layout.clearSettlingLandingZone();
+                layout.clearPlannedCandidates();
+                refreshWorkingRangeAtRest();
                 mFrameRateController.onIdle();
                 if (mSceneHost != null) mSceneHost.onForegroundCommitted();
                 if (mScrollAccessibilityEventPending) {
@@ -2425,6 +3277,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!mDispatchingTouch && action == MotionEvent.ACTION_DOWN) {
             mPointerDown = true;
             clearPendingProgrammaticJumpVote();
+            mTrajectoryPredictor.reset();
+            sceneLayout().clearSettlingLandingZone();
+            sceneLayout().clearPlannedCandidates();
             mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
         }
         mHandledOwnTouch = true;
@@ -2433,6 +3288,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
             mPointerDown = false;
             if (currentScrollState() == ScrollState.idle) {
+                cancelPrefetch();
+                final LayoutManager<Cell> layout = sceneLayout();
+                layout.clearSettlingLandingZone();
+                layout.clearPlannedCandidates();
+                refreshWorkingRangeAtRest();
                 mFrameRateController.onIdle();
                 if (mSceneHost != null) mSceneHost.onForegroundCommitted();
             }
@@ -2901,6 +3761,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
+            mView.mTrajectoryPredictor.reset();
+            final LayoutManager<?> layout = mView.mAdapterViewInitializer.getLayoutManager();
+            layout.clearSettlingLandingZone();
+            layout.clearPlannedCandidates();
+            layout.clearPassivePrefetchScenes();
+            mView.mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
             mView.mAdapterViewInitializer
                     .getChildTouchListener()
                     .updateTrackedPosition(mView, update);

@@ -33,7 +33,8 @@ public final class AdjacentPrefetchHostsTest {
     private static final int SINGLE_ITEM_COUNT = 1;
     private static final int EMPTY_ITEM_COUNT = 0;
     private static final int INTERIOR_STEP = 6;
-    private static final int COST = 10;
+    private static final int COST = 2_500_000;
+    private static final long SINGLE_BIND_BUDGET_NANOS = COST + 500_000L;
     private static final long FRAME_BUDGET_NANOS = 1_000_000L;
     private final Clock mClock = new Clock();
     private FrameLayout mRoot;
@@ -232,7 +233,8 @@ public final class AdjacentPrefetchHostsTest {
         view.setVisibility(View.GONE);
         view.mPrefetch.removeFrame(Choreographer.getInstance());
         final long frameStart = mClock.mNow;
-        view.mPrefetch.afterVsync(frameStart, frameStart + FRAME_BUDGET_NANOS);
+        view.mPrefetch.afterVsync(
+                frameStart, frameStart + AdjacentPrefetch.RENDER_MARGIN_NANOS + FRAME_BUDGET_NANOS);
         shadowOf(Looper.getMainLooper()).idle();
 
         assertThat(view.isLayoutRequested()).isTrue();
@@ -260,6 +262,53 @@ public final class AdjacentPrefetchHostsTest {
 
         assertThat(view.mRecycler.mPrefetchCalls).isOne();
         assertThat(view.mRecycler.mLastPosition).isEqualTo(2);
+        assertThat(view.mPrefetch.isScheduled()).isFalse();
+    }
+
+    @Test
+    public void scheduleWithDeadline_preservesMultiHostFairnessWithoutChoreographerDoublePost() {
+        int first = 0;
+        int second = 0;
+        for (int frame = 0; frame < 4; frame++) {
+            mFirst.move();
+            mSecond.move();
+            final long start = mClock.mNow;
+            final long preferred =
+                    start + AdjacentPrefetch.RENDER_MARGIN_NANOS + SINGLE_BIND_BUDGET_NANOS;
+            if (frame % 2 == 1) {
+                mSecond.mPrefetch.scheduleWithDeadline(-CELL, start, preferred);
+                mFirst.mPrefetch.scheduleWithDeadline(-CELL, start, preferred);
+            } else {
+                mFirst.mPrefetch.scheduleWithDeadline(-CELL, start, preferred);
+                mSecond.mPrefetch.scheduleWithDeadline(-CELL, start, preferred);
+            }
+            assertThat(mFirst.mPrefetch.isScheduled()).isTrue();
+            assertThat(mSecond.mPrefetch.isScheduled()).isTrue();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(mFirst.mRows.mBinds + mSecond.mRows.mBinds).isOne();
+            first += mFirst.mRows.mBinds;
+            second += mSecond.mRows.mBinds;
+        }
+        assertThat(first).isEqualTo(2);
+        assertThat(second).isEqualTo(2);
+    }
+
+    @Test
+    public void schedule_suppressesReversalCancellationWhenHysteresisDisallowsIt() {
+        final ProbeListView view = new ProbeListView(mRoot.getContext());
+        view.setAdapter(new FixedRows(PROBE_ITEM_COUNT, VIEWPORT, CELL));
+        mRoot.addView(view, VIEWPORT, VIEWPORT);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        view.mPrefetch.schedule(-VIEWPORT, true);
+        assertThat(view.mPrefetch.isScheduled()).isTrue();
+
+        // Single-frame jitter opposite sign with allowReversalCancel=false keeps schedule intact.
+        view.mPrefetch.schedule(1, false);
+        assertThat(view.mPrefetch.isScheduled()).isTrue();
+
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(view.mRecycler.mPrefetchCalls).isOne();
         assertThat(view.mPrefetch.isScheduled()).isFalse();
     }
 
@@ -399,18 +448,18 @@ public final class AdjacentPrefetchHostsTest {
         }
 
         void schedule(final long start) {
-            schedule(start, COST + 1);
+            schedule(start, SINGLE_BIND_BUDGET_NANOS);
         }
 
         void schedule(final long start, final long budget) {
             mPrefetch.schedule(-CELL);
             mPrefetch.removeFrame(Choreographer.getInstance());
-            mPrefetch.afterVsync(start, start + budget);
+            mPrefetch.afterVsync(start, start + AdjacentPrefetch.RENDER_MARGIN_NANOS + budget);
         }
     }
 
     private static final class Clock {
-        long mNow = 1_000_000L;
+        long mNow = 10_000_000L;
     }
 
     private static final class TimedRecycler extends AdapterViewManager {

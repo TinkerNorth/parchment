@@ -376,6 +376,35 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return mLaneCount;
     }
 
+    @Override
+    protected int prefetchWidthMeasureSpec(final int position) {
+        return mSpans != null ? getChildWidthMeasureSpec(position) : getChildWidthMeasureSpec();
+    }
+
+    @Override
+    protected int prefetchHeightMeasureSpec(final int position) {
+        return mSpans != null ? getChildHeightMeasureSpec(position) : getChildHeightMeasureSpec();
+    }
+
+    @Override
+    protected int estimateAverageItemExtent() {
+        if (mSpans == null && !mCells.isEmpty()) {
+            final int drawn = mCells.size();
+            final int spacing = Math.max(0, getCellSpacing());
+            long totalBandStep = 0L;
+            for (int index = 0; index < drawn; index++) {
+                totalBandStep += Math.max(0, getCellSize(mCells.get(index))) + (long) spacing;
+            }
+            if (totalBandStep > 0L) {
+                final double avgBandStep = (double) totalBandStep / (double) drawn;
+                final double perItem =
+                        avgBandStep / (double) Math.max(1, getNumberOfViewsPerCell());
+                return (int) Math.max(1L, Math.min(Integer.MAX_VALUE, Math.round(perItem)));
+            }
+        }
+        return super.estimateAverageItemExtent();
+    }
+
     private int getChildWidthMeasureSpec() {
         final int widthMeasureSpec = getWidthMeasureSpec();
         if (isVerticalScroll()) {

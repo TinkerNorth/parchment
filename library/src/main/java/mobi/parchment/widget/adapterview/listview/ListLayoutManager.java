@@ -371,6 +371,82 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected int estimateAverageItemExtent() {
+        if (getClass() == ListLayoutManager.class) {
+            if (mItemStep > 0L) {
+                return (int) Math.min(Integer.MAX_VALUE, mItemStep);
+            }
+            if (mExtents != null && mExtents.isKnown() && mExtents.hasFastTotalExtent()) {
+                final int count = getAdapterCount();
+                if (count > 0) {
+                    final long total = mExtents.start(count);
+                    if (total > 0L) {
+                        return (int)
+                                Math.max(
+                                        1L,
+                                        Math.min(
+                                                Integer.MAX_VALUE,
+                                                Math.round((double) total / (double) count)));
+                    }
+                }
+            }
+        }
+        return super.estimateAverageItemExtent();
+    }
+
+    @Override
+    protected boolean resolvePixelRange(
+            final long startDeltaPx,
+            final long endDeltaPx,
+            final int viewportSize,
+            final int[] outFirstLast) {
+        if (getClass() == ListLayoutManager.class
+                && !isCircularScroll()
+                && !mCells.isEmpty()
+                && endDeltaPx >= startDeltaPx) {
+            final int count = getAdapterCount();
+            final boolean indexed =
+                    mItemStep > 0L
+                            || (mExtents != null
+                                    && mExtents.isKnown()
+                                    && mExtents.isReadyForSeek());
+            if (count > 0 && indexed) {
+                final View firstDrawn = mCells.get(0);
+                final int firstPos = getPosition(firstDrawn);
+                final long origin = firstPos >= 0 ? getIndexedCellStart(firstPos) : -1L;
+                if (origin >= 0L) {
+                    final long currentStart =
+                            origin + getStartSizePadding() - getCellStart(firstDrawn);
+                    final long span = Math.max(0L, endDeltaPx - startDeltaPx);
+                    long absStart = currentStart + startDeltaPx;
+                    long absEnd = currentStart + endDeltaPx;
+                    if (absEnd <= 0L) {
+                        absStart = 0L;
+                        absEnd = Math.max(1L, span);
+                    } else if (absStart < 0L) {
+                        absStart = 0L;
+                    }
+                    if (hasFastTotalExtent()) {
+                        final long total = getIndexedCellStart(count);
+                        if (total > 0L && absStart >= total) {
+                            absEnd = total;
+                            absStart = Math.max(0L, total - Math.max(1L, span));
+                        }
+                    }
+                    final int first = findIndexedCell(Math.max(1L, absStart + 1L), count);
+                    final int last = findIndexedCell(Math.max(1L, absEnd), count);
+                    if (first >= 0 && last >= 0) {
+                        outFirstLast[0] = Math.max(0, Math.min(count - 1, first));
+                        outFirstLast[1] = Math.max(outFirstLast[0], Math.min(count - 1, last));
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.resolvePixelRange(startDeltaPx, endDeltaPx, viewportSize, outFirstLast);
+    }
+
+    @Override
     protected View readingRow(final int viewportEnd) {
         final View first = mCells.get(0);
         final int leading = getStartSizePadding();
