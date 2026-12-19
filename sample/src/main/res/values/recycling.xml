@@ -13,6 +13,10 @@
     <string name="recycling_cache_hint">Go back a day or two. A cached view can return with its original bind number.</string>
     <string name="recycling_prefetch">Prefetch the next chart</string>
     <string name="recycling_prefetch_hint">Swipe slowly to let a worker draw ahead. Prepared shows how many binds used those charts. Prefetch keeps at least one cache slot.</string>
+    <string name="recycling_fling_layers">Fling layer cache (API 29+)</string>
+    <string name="recycling_fling_layers_hint">Caches eligible child RenderNodes during fast flings and discards them immediately on rest, touch, or invalidation.</string>
+    <string name="recycling_fling_layers_off">Off — direct View draw</string>
+    <string name="recycling_fling_layers_active">Cached layers %1$d · peak %2$d</string>
     <string name="recycling_replace">Replace adapter</string>
     <string name="recycling_replace_hint">Unbinding clears a chart for reuse. Replacing the adapter releases the old views, including cached ones.</string>
     <string name="recycling_day">Day %1$02d</string>

@@ -9,4 +9,5 @@
     android:descendantFocusability="afterDescendants"
     parchment:parchment_carouselPreset="hero"
     parchment:parchment_preferredCardWidth="@dimen/carousel_preferred_width"
+    parchment:parchment_cardCornerRadius="@dimen/carousel_card_corner_radius"
     parchment:parchment_cellSpacing="?attr/playground_cellSpacing" />

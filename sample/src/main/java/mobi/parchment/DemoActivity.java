@@ -22,6 +22,7 @@ import android.view.ViewStub;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import mobi.parchment.playground.OrientationOption;
@@ -54,6 +55,7 @@ public final class DemoActivity extends Activity {
     private static final String STATE_FIELD_NOTES = "fieldNotes";
     private FieldNotes mFieldNotes;
     private static final String STATE_MULTI_BROWSE = "carouselMultiBrowse";
+    private static final String STATE_CAROUSEL_AGSL_MASK = "carouselAgslMask";
     private static final String STATE_VIEWED_PRINTS = "viewedCoastalPrints";
     private ViewedPrints mViewedPrints;
     private UpcomingPrints mUpcomingPrints;
@@ -225,8 +227,10 @@ public final class DemoActivity extends Activity {
         if (mGallerySections != null)
             outState.putBoolean(STATE_CONTACT_SHEET, mGallerySections.usesContactSheet());
         if (mSnapLine != null) outState.putBoolean(STATE_READING_LINE, mSnapLine.mQuarter);
-        if (mCoastalCarousel != null)
+        if (mCoastalCarousel != null) {
             outState.putBoolean(STATE_MULTI_BROWSE, mCoastalCarousel.multiBrowse());
+            outState.putBoolean(STATE_CAROUSEL_AGSL_MASK, mCoastalCarousel.agslMaskEnabled());
+        }
         if (mViewedPrints != null) outState.putLongArray(STATE_VIEWED_PRINTS, mViewedPrints.save());
         if (mCoastalShelves != null) outState.putBundle(STATE_SHELVES, mCoastalShelves.saveState());
         if (mChapterPrints != null) {
@@ -297,12 +301,20 @@ public final class DemoActivity extends Activity {
             return mFieldNotes;
         }
         if (preset == Preset.coastalCarousel) {
+            final ViewStub stub = findViewById(R.id.demo_carousel_controls);
+            final LinearLayout controls = (LinearLayout) stub.inflate();
+            final boolean agslEnabled =
+                    state == null || state.getBoolean(STATE_CAROUSEL_AGSL_MASK, true);
             mCoastalCarousel =
                     new CoastalCarousel(
                             findViewById(R.id.parchment_view),
                             findViewById(R.id.demo_edit_chapter),
                             findViewById(R.id.demo_status),
-                            state != null && state.getBoolean(STATE_MULTI_BROWSE));
+                            controls,
+                            controls.findViewById(R.id.carousel_agsl_mask),
+                            controls.findViewById(R.id.carousel_mask_status),
+                            state != null && state.getBoolean(STATE_MULTI_BROWSE),
+                            agslEnabled);
             return mCoastalCarousel;
         }
         if (preset == Preset.coastalShelves) {

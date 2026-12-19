@@ -1894,8 +1894,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     && view.getHeight() == height) {
                 final int dx = left - view.getLeft();
                 final int dy = top - view.getTop();
-                if (dx != 0) view.offsetLeftAndRight(dx);
-                if (dy != 0) view.offsetTopAndBottom(dy);
+                direction.offsetView(view, dx, dy);
                 return;
             }
             if (!measured) {

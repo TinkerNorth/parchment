@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="carousel_card_corner_radius">20dp</dimen>
+    <string name="carousel_agsl_mask_toggle">AGSL SDF mask</string>
+    <string name="carousel_mask_status_agsl">AGSL SDF · %1$ddp</string>
+    <string name="carousel_mask_status_fallback_disabled">Outline fallback · %1$ddp</string>
+    <string name="carousel_mask_status_fallback_unsupported">Outline (API 33+ HW) · %1$ddp</string>
+</resources>

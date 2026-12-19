@@ -39,6 +39,12 @@
         android:layout_height="wrap_content"
         android:layout="@layout/pixel_scroll_controls" />
 
+    <ViewStub
+        android:id="@+id/demo_carousel_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout="@layout/carousel_mask_controls" />
+
     <FrameLayout
         android:id="@+id/demo_container"
         android:layout_width="match_parent"
