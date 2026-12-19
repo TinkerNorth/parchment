@@ -218,41 +218,104 @@ class MavenRetryTest(unittest.TestCase):
         "* Try:\n"
         "> Run with --stacktrace option.\n"
     )
+    MULTILINE_429 = (
+        "* What went wrong:\n"
+        "   > Could not HEAD 'https://repo.maven.apache.org/maven2/example.pom'.\n"
+        "      > Received status code 429 from server: Too Many Requests\n"
+        "* Try:\n"
+    )
 
-    def test_detects_single_maven_central_429(self):
+    def test_detects_single_and_parallel_pure_maven_central_429s(self):
         self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_429))
+        self.assertTrue(check.is_maven_central_rate_limit(self.MULTILINE_429))
+        # Two parallel Gradle workers hitting pure Maven Central 429s should still retry.
+        self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_429 + "\n" + self.MULTILINE_429))
+        # Multiple pure Maven Central 429 downloads within one failure block should still retry.
+        double_in_one = (
+            "* What went wrong:\n"
+            "   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.\n"
+            "      > Received status code 429 from server: Too Many Requests\n"
+            "   > Could not HEAD 'https://repo.maven.apache.org/maven2/second.pom'.\n"
+            "      > Received status code 429 from server: Too Many Requests\n"
+            "* Try:\n"
+        )
+        self.assertTrue(check.is_maven_central_rate_limit(double_in_one))
 
-    def test_ignores_non_central_or_multiple_failures(self):
+    def test_ignores_non_central_mixed_and_unrelated_failures(self):
         other_host = self.CENTRAL_429.replace("repo.maven.apache.org/maven2/", "dl.google.com/dl/android/maven2/")
-        self.assertFalse(check.is_maven_central_rate_limit(other_host))
-        self.assertFalse(check.is_maven_central_rate_limit(self.CENTRAL_429 + "\n" + self.CENTRAL_429))
-        self.assertFalse(check.is_maven_central_rate_limit("* What went wrong:\nCompilation failed\n* Try:\n"))
+        compile_failure = "* What went wrong:\nExecution failed for task ':client:compileJava'.\n* Try:\n"
+        timeout_then_429 = (
+            "* What went wrong:\n"
+            "   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.\n"
+            "      > Read timed out\n"
+            "   > Could not GET 'https://repo.maven.apache.org/maven2/second.pom'.\n"
+            "      > Received status code 429 from server: Too Many Requests\n"
+            "* Try:\n"
+        )
+        rate_limit_then_timeout = (
+            "* What went wrong:\n"
+            "   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.\n"
+            "      > Received status code 429 from server: Too Many Requests\n"
+            "   > Could not GET 'https://repo.maven.apache.org/maven2/second.pom'.\n"
+            "      > Read timed out\n"
+            "* Try:\n"
+        )
+        cases = (
+            other_host,
+            self.CENTRAL_429.replace("429", "403"),
+            self.CENTRAL_429 + "\n" + compile_failure,
+            self.CENTRAL_429 + "\n" + other_host,
+            "* What went wrong:\nCompilation failed\n* Try:\n",
+            timeout_then_429,
+            rate_limit_then_timeout,
+            self.MULTILINE_429.replace("* Try:", "   > Received status code 403 from server: Forbidden\n* Try:"),
+            self.MULTILINE_429.replace("* Try:", "   > Could not HEAD 'https://elsewhere.example/a'.\n* Try:"),
+            self.MULTILINE_429.replace("* Try:", "   > There were failing tests.\n* Try:"),
+            self.MULTILINE_429.replace("* Try:", "   > Compilation failed; see output.\n* Try:"),
+            "Received status code 429 from server: Too Many Requests\n",
+        )
+        for sample in cases:
+            with self.subTest(sample=sample):
+                self.assertFalse(check.is_maven_central_rate_limit(sample))
 
     @patch("check.time.sleep")
     @patch("check._run_gradle_once")
     def test_retries_central_429_until_success(self, run_once, sleep):
         run_once.side_effect = [(1, self.CENTRAL_429), (0, "BUILD SUCCESSFUL\n")]
-        check.gradle(Path("."), False, ":client:assembleRelease")
+        stderr = io.StringIO()
+        with patch("check.sys.stderr", stderr):
+            check.gradle(Path("."), False, ":client:assembleRelease")
         self.assertEqual(run_once.call_count, 2)
         sleep.assert_called_once_with(30)
+        self.assertIn("attempt 2 of 5 in 30s", stderr.getvalue())
 
     @patch("check.time.sleep")
     @patch("check._run_gradle_once")
     def test_stops_after_max_attempts_on_repeated_429(self, run_once, sleep):
-        run_once.side_effect = [(1, self.CENTRAL_429)] * 3
-        with self.assertRaises(subprocess.CalledProcessError):
-            check.gradle(Path("."), False, ":client:assembleRelease")
-        self.assertEqual(run_once.call_count, 3)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [30, 60])
+        run_once.side_effect = [(1, self.CENTRAL_429)] * check.MAX_GRADLE_ATTEMPTS
+        stderr = io.StringIO()
+        with patch("check.sys.stderr", stderr):
+            with self.assertRaises(subprocess.CalledProcessError):
+                check.gradle(Path("."), False, ":client:assembleRelease")
+        self.assertEqual(run_once.call_count, 5)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [30, 60, 60, 60])
 
     @patch("check.time.sleep")
     @patch("check._run_gradle_once")
-    def test_does_not_retry_offline_or_compile_error(self, run_once, sleep):
+    def test_does_not_retry_offline_signal_or_compile_error(self, run_once, sleep):
         run_once.return_value = (1, "* What went wrong:\nCompilation failed\n* Try:\n")
         with self.assertRaises(subprocess.CalledProcessError):
             check.gradle(Path("."), False, ":client:assembleRelease")
         self.assertEqual(run_once.call_count, 1)
         sleep.assert_not_called()
+
+        for signal_code in (130, 143, -2):
+            run_once.reset_mock()
+            run_once.return_value = (signal_code, self.CENTRAL_429)
+            with self.assertRaises(subprocess.CalledProcessError):
+                check.gradle(Path("."), False, ":client:assembleRelease")
+            self.assertEqual(run_once.call_count, 1)
+            sleep.assert_not_called()
 
         run_once.reset_mock()
         run_once.return_value = (1, self.CENTRAL_429)

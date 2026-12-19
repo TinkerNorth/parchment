@@ -35,7 +35,8 @@ WORKLOADS = (
 
 ENVIRONMENTS = ("host-jvm", "emulator", "physical-hardware")
 RUN_KINDS = ("cold", "warm")
-ARTIFACT_TRACKS = ("candidate", "baseline-2.4.0", "recycler-control")
+BASELINE_TRACKS = ("baseline-2.4.0", "baseline-3.0.0")
+ARTIFACT_TRACKS = ("candidate", "baseline-3.0.0", "baseline-2.4.0", "recycler-control")
 CONTENT_PROFILES = ("fixed", "variable-text")
 LAYOUT_DIRECTIONS = ("ltr", "rtl")
 MOTION_MODES = ("host-jvm-deterministic", "ci-deterministic", "real-motion")
@@ -47,6 +48,51 @@ DEFAULT_AXIS_MATRIX = (
     {"contentProfile": "variable-text", "layoutDirection": "rtl", "fontScale": 1.0},
     {"contentProfile": "variable-text", "layoutDirection": "ltr", "fontScale": 1.5},
     {"contentProfile": "variable-text", "layoutDirection": "ltr", "fontScale": 2.0},
+)
+
+RELEASE_AXIS_SCENARIOS = (
+    {
+        "workload": "drag-reversal",
+        "contentProfile": "variable-text",
+        "layoutDirection": "ltr",
+        "fontScale": 1.0,
+    },
+    {
+        "workload": "drag-reversal",
+        "contentProfile": "variable-text",
+        "layoutDirection": "rtl",
+        "fontScale": 1.0,
+    },
+    {
+        "workload": "drag-reversal",
+        "contentProfile": "variable-text",
+        "layoutDirection": "ltr",
+        "fontScale": 1.5,
+    },
+    {
+        "workload": "drag-reversal",
+        "contentProfile": "variable-text",
+        "layoutDirection": "ltr",
+        "fontScale": 2.0,
+    },
+    {
+        "workload": "paged-release",
+        "contentProfile": "variable-text",
+        "layoutDirection": "rtl",
+        "fontScale": 1.0,
+    },
+    {
+        "workload": "sticky-headers-mutation",
+        "contentProfile": "variable-text",
+        "layoutDirection": "ltr",
+        "fontScale": 1.5,
+    },
+    {
+        "workload": "variable-height-jump",
+        "contentProfile": "variable-text",
+        "layoutDirection": "ltr",
+        "fontScale": 2.0,
+    },
 )
 
 ANIMATION_SETTINGS = (
@@ -210,12 +256,16 @@ def classify_hardware_slot(record):
     raise ValueError(f"Unsupported environment: {env!r}")
 
 
-def resolve_android_tracks(*, candidate_apk=None, baseline_apk=None):
+def resolve_android_tracks(
+    *, candidate_apk=None, baseline_apk=None, baseline_track="baseline-2.4.0"
+):
+    if baseline_track not in BASELINE_TRACKS:
+        raise ValueError(f"Unsupported baseline track: {baseline_track!r}")
     if candidate_apk and baseline_apk:
-        tracks = ["candidate", "baseline-2.4.0", "recycler-control"]
+        tracks = ["candidate", baseline_track, "recycler-control"]
         apk_map = {
             "candidate": candidate_apk,
-            "baseline-2.4.0": baseline_apk,
+            baseline_track: baseline_apk,
             "recycler-control": candidate_apk,
         }
         return tracks, apk_map
@@ -227,9 +277,9 @@ def resolve_android_tracks(*, candidate_apk=None, baseline_apk=None):
         }
         return tracks, apk_map
     if baseline_apk:
-        tracks = ["baseline-2.4.0", "recycler-control"]
+        tracks = [baseline_track, "recycler-control"]
         apk_map = {
-            "baseline-2.4.0": baseline_apk,
+            baseline_track: baseline_apk,
             "recycler-control": baseline_apk,
         }
         return tracks, apk_map
@@ -296,7 +346,15 @@ def resolve_axes(
     return resolved
 
 
-def build_execution_plan(*, tracks, workloads, iterations, run_kinds=("cold", "warm"), axes=None):
+def build_execution_plan(
+    *,
+    tracks,
+    workloads,
+    iterations,
+    run_kinds=("cold", "warm"),
+    axes=None,
+    include_release_axes=False,
+):
     """Build a counterbalanced alternating execution plan across iterations."""
     if not tracks:
         raise ValueError("At least one artifact track is required")
@@ -306,26 +364,48 @@ def build_execution_plan(*, tracks, workloads, iterations, run_kinds=("cold", "w
         {"contentProfile": "fixed", "layoutDirection": "ltr", "fontScale": 1.0}
     ]
     plan = []
+    seen_scenarios = set()
     track_count = len(tracks)
+
+    def append_scenario(workload, axis, run_kind):
+        key = (
+            workload,
+            axis["contentProfile"],
+            axis["layoutDirection"],
+            float(axis["fontScale"]),
+            run_kind,
+        )
+        if key in seen_scenarios:
+            raise ValueError(f"Duplicate scenario in execution plan: {key}")
+        seen_scenarios.add(key)
+        for iteration in range(iterations):
+            offset = iteration % track_count
+            rotated = list(tracks[offset:]) + list(tracks[:offset])
+            for order_index, track in enumerate(rotated):
+                plan.append(
+                    {
+                        "workload": workload,
+                        "contentProfile": axis["contentProfile"],
+                        "layoutDirection": axis["layoutDirection"],
+                        "fontScale": float(axis["fontScale"]),
+                        "runKind": run_kind,
+                        "iteration": iteration,
+                        "orderIndex": order_index,
+                        "track": track,
+                    }
+                )
+
     for workload in workloads:
         for axis in axis_list:
             for run_kind in run_kinds:
-                for iteration in range(iterations):
-                    offset = iteration % track_count
-                    rotated = list(tracks[offset:]) + list(tracks[:offset])
-                    for order_index, track in enumerate(rotated):
-                        plan.append(
-                            {
-                                "workload": workload,
-                                "contentProfile": axis["contentProfile"],
-                                "layoutDirection": axis["layoutDirection"],
-                                "fontScale": float(axis["fontScale"]),
-                                "runKind": run_kind,
-                                "iteration": iteration,
-                                "orderIndex": order_index,
-                                "track": track,
-                            }
-                        )
+                append_scenario(workload, axis, run_kind)
+
+    if include_release_axes:
+        workload_set = set(workloads)
+        for scenario in RELEASE_AXIS_SCENARIOS:
+            if scenario["workload"] in workload_set:
+                append_scenario(scenario["workload"], scenario, "warm")
+
     return plan
 
 
@@ -851,9 +931,11 @@ def _ordered_tracks(tracks_dict):
     priority = {
         "candidate": 0,
         "recycler-control (candidate pair)": 1,
-        "baseline-2.4.0": 2,
-        "recycler-control (baseline-2.4.0 pair)": 3,
-        "recycler-control": 4,
+        "recycler-control": 2,
+        "baseline-3.0.0": 3,
+        "recycler-control (baseline-3.0.0 pair)": 4,
+        "baseline-2.4.0": 5,
+        "recycler-control (baseline-2.4.0 pair)": 6,
     }
     return sorted(tracks_dict.keys(), key=lambda name: (priority.get(name, 99), name))
 
@@ -1327,7 +1409,25 @@ def _cmd_analyze(args):
     return 0
 
 
+def _validate_axis_args(args):
+    if args.release_axes and (
+        args.include_axes
+        or args.content_profile
+        or args.layout_direction
+        or args.font_scale
+    ):
+        raise ValueError(
+            "--release-axes cannot be combined with --include-axes or explicit "
+            "--content-profile / --layout-direction / --font-scale filters"
+        )
+
+
 def _cmd_plan(args):
+    try:
+        _validate_axis_args(args)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     tracks = args.track or ["candidate", "recycler-control"]
     workloads = args.workload or list(WORKLOADS)
     axes = resolve_axes(
@@ -1342,6 +1442,7 @@ def _cmd_plan(args):
         iterations=args.iterations,
         run_kinds=tuple(args.run_kind or RUN_KINDS),
         axes=axes,
+        include_release_axes=args.release_axes,
     )
     print(json.dumps(plan, indent=2, sort_keys=True))
     return 0
@@ -1349,9 +1450,11 @@ def _cmd_plan(args):
 
 def _cmd_run_android(args):
     try:
+        _validate_axis_args(args)
         tracks, apk_map = resolve_android_tracks(
             candidate_apk=args.candidate_apk,
             baseline_apk=args.baseline_apk,
+            baseline_track=args.baseline_track,
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
@@ -1403,6 +1506,7 @@ def _cmd_run_android(args):
         iterations=args.iterations,
         run_kinds=tuple(args.run_kind or RUN_KINDS),
         axes=axes,
+        include_release_axes=args.release_axes,
     )
 
     installed_apk = None
@@ -1456,6 +1560,14 @@ def _add_axis_arguments(subparser):
         action="store_true",
         help="Include the default variable-text, RTL, and 1.5x/2.0x large-font axis matrix",
     )
+    subparser.add_argument(
+        "--release-axes",
+        action="store_true",
+        help=(
+            "Append the 7 warm release axis scenarios matching ReleaseSuiteExportTest "
+            "alongside core workloads in one pass"
+        ),
+    )
 
 
 def build_parser():
@@ -1497,7 +1609,16 @@ def build_parser():
     run_p.add_argument(
         "--baseline-apk",
         type=Path,
-        help="Parchment 2.4.0 baseline APK (alone runs baseline-2.4.0 vs recycler-control with one install; combined runs all 3 tracks)",
+        help=(
+            "Parchment baseline APK (alone runs baseline vs recycler-control with one install; "
+            "combined runs all 3 tracks)"
+        ),
+    )
+    run_p.add_argument(
+        "--baseline-track",
+        choices=BASELINE_TRACKS,
+        default="baseline-2.4.0",
+        help="Artifact track expected from --baseline-apk (default: baseline-2.4.0)",
     )
     run_p.add_argument(
         "--motion-mode",

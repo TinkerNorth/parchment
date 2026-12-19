@@ -1242,6 +1242,311 @@ class RunnerAndPlanTests(unittest.TestCase):
             self.assertFalse(locked_out.exists())
             self.assertFalse(any(cmd[:3] == ("shell", "settings", "put") for cmd in locked_commands))
 
+    def test_baseline_3_0_0_track_resolution_strict_validation_and_ordering(self):
+        self.assertIn("baseline-3.0.0", suite.ARTIFACT_TRACKS)
+        self.assertEqual(suite.BASELINE_TRACKS, ("baseline-2.4.0", "baseline-3.0.0"))
+
+        cand = Path("/tmp/cand.apk")
+        base3 = Path("/tmp/base-3.0.0.apk")
+        self.assertEqual(
+            suite.resolve_android_tracks(baseline_apk=base3, baseline_track="baseline-3.0.0"),
+            (["baseline-3.0.0", "recycler-control"], {"baseline-3.0.0": base3, "recycler-control": base3}),
+        )
+        self.assertEqual(
+            suite.resolve_android_tracks(
+                candidate_apk=cand, baseline_apk=base3, baseline_track="baseline-3.0.0"
+            ),
+            (
+                ["candidate", "baseline-3.0.0", "recycler-control"],
+                {"candidate": cand, "baseline-3.0.0": base3, "recycler-control": cand},
+            ),
+        )
+        with self.assertRaises(ValueError):
+            suite.resolve_android_tracks(baseline_apk=base3, baseline_track="baseline-1.0.0")
+
+        # Strict validation: ZERO capability waivers for baseline-3.0.0 across G/F/A/S.
+        strict_failures = (
+            (
+                "geometryParity",
+                make_host_record(
+                    artifact_track="baseline-3.0.0",
+                    layout_direction="rtl",
+                    geometry_parity=False,
+                    capabilities={"logicalRtlSupported": False},
+                ),
+            ),
+            (
+                "focusParity",
+                make_host_record(
+                    workload="resize-lane-boundary",
+                    artifact_track="baseline-3.0.0",
+                    focus_parity=False,
+                    capabilities={
+                        "adaptiveLanesSupported": False,
+                        "focusPreservedAcrossResize": False,
+                    },
+                ),
+            ),
+            (
+                "accessibilityParity",
+                make_host_record(
+                    artifact_track="baseline-3.0.0",
+                    accessibility_parity=False,
+                ),
+            ),
+            (
+                "settled",
+                make_host_record(
+                    artifact_track="baseline-3.0.0",
+                    settled=False,
+                ),
+            ),
+        )
+        for field, bad_record in strict_failures:
+            with self.subTest(field=field):
+                report = suite.validate_records([bad_record])
+                self.assertFalse(report["valid"], f"Expected baseline-3.0.0 to reject {field}=False")
+                self.assertEqual(report["warnings"], [])
+                self.assertTrue(any(field in err for err in report["errors"]), report["errors"])
+
+        # Ordering priority: candidate, recycler-control, baseline-3.0.0, baseline-2.4.0.
+        self.assertEqual(
+            suite._ordered_tracks(
+                {
+                    "baseline-2.4.0": {},
+                    "baseline-3.0.0": {},
+                    "recycler-control": {},
+                    "candidate": {},
+                }
+            ),
+            ["candidate", "recycler-control", "baseline-3.0.0", "baseline-2.4.0"],
+        )
+        self.assertEqual(
+            suite._ordered_tracks(
+                {
+                    "recycler-control (baseline-2.4.0 pair)": {},
+                    "baseline-2.4.0": {},
+                    "recycler-control (baseline-3.0.0 pair)": {},
+                    "baseline-3.0.0": {},
+                    "recycler-control (candidate pair)": {},
+                    "candidate": {},
+                }
+            ),
+            [
+                "candidate",
+                "recycler-control (candidate pair)",
+                "baseline-3.0.0",
+                "recycler-control (baseline-3.0.0 pair)",
+                "baseline-2.4.0",
+                "recycler-control (baseline-2.4.0 pair)",
+            ],
+        )
+
+        # Paired analysis & markdown/JSON serialization with baseline-3.0.0.
+        cand_rows = [
+            dict(
+                make_host_record(iteration=0, order_index=0, artifact_track="candidate", binds=4),
+                _source="host-jvm-candidate-and-recycler.jsonl",
+            ),
+            dict(
+                make_host_record(
+                    iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler", binds=6
+                ),
+                _source="host-jvm-candidate-and-recycler.jsonl",
+            ),
+            dict(
+                make_host_record(
+                    iteration=1, order_index=0, artifact_track="recycler-control", engine="recycler", binds=6
+                ),
+                _source="host-jvm-candidate-and-recycler.jsonl",
+            ),
+            dict(
+                make_host_record(iteration=1, order_index=1, artifact_track="candidate", binds=4),
+                _source="host-jvm-candidate-and-recycler.jsonl",
+            ),
+        ]
+        base3_rows = [
+            dict(
+                make_host_record(iteration=0, order_index=0, artifact_track="baseline-3.0.0", binds=5),
+                _source="host-jvm-baseline-3.0.0.jsonl",
+            ),
+            dict(
+                make_host_record(
+                    iteration=0, order_index=1, artifact_track="recycler-control", engine="recycler", binds=6
+                ),
+                _source="host-jvm-baseline-3.0.0.jsonl",
+            ),
+            dict(
+                make_host_record(
+                    iteration=1, order_index=0, artifact_track="recycler-control", engine="recycler", binds=6
+                ),
+                _source="host-jvm-baseline-3.0.0.jsonl",
+            ),
+            dict(
+                make_host_record(iteration=1, order_index=1, artifact_track="baseline-3.0.0", binds=5),
+                _source="host-jvm-baseline-3.0.0.jsonl",
+            ),
+        ]
+        summary = suite.analyze_records(cand_rows + base3_rows)
+        self.assertTrue(summary["validation"]["valid"], summary["validation"]["errors"])
+        self.assertEqual(summary["validation"]["warnings"], [])
+        markdown = suite.render_markdown(summary)
+        idx_cand = markdown.index("| `drag-reversal` | `candidate` |")
+        idx_rc_cand = markdown.index("| `drag-reversal` | `recycler-control (candidate pair)` |")
+        idx_b3 = markdown.index("| `drag-reversal` | `baseline-3.0.0` |")
+        idx_rc_b3 = markdown.index("| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` |")
+        self.assertLess(idx_cand, idx_rc_cand)
+        self.assertLess(idx_rc_cand, idx_b3)
+        self.assertLess(idx_b3, idx_rc_b3)
+        serialized = suite.serialize_summary_json(summary)
+        self.assertIn(
+            "baseline-3.0.0",
+            serialized["environments"]["host-jvm"]["warm"]["drag-reversal|fixed|ltr|1.0"],
+        )
+
+    def test_release_axes_plan_matches_export_suite_and_runs_baseline_3_0_0(self):
+        plan = suite.build_execution_plan(
+            tracks=["baseline-3.0.0", "recycler-control"],
+            workloads=list(suite.WORKLOADS),
+            iterations=5,
+            run_kinds=("cold", "warm"),
+            include_release_axes=True,
+        )
+        # 10 workloads * 2 runKinds * 5 iters * 2 tracks = 200 core + 7 warm axes * 5 * 2 = 70 => 270
+        self.assertEqual(len(plan), 270)
+        axis_steps = [
+            (s["workload"], s["contentProfile"], s["layoutDirection"], s["fontScale"], s["runKind"])
+            for s in plan
+            if (s["contentProfile"], s["layoutDirection"], s["fontScale"]) != ("fixed", "ltr", 1.0)
+        ]
+        expected_axis_scenarios = [
+            ("drag-reversal", "variable-text", "ltr", 1.0, "warm"),
+            ("drag-reversal", "variable-text", "rtl", 1.0, "warm"),
+            ("drag-reversal", "variable-text", "ltr", 1.5, "warm"),
+            ("drag-reversal", "variable-text", "ltr", 2.0, "warm"),
+            ("paged-release", "variable-text", "rtl", 1.0, "warm"),
+            ("sticky-headers-mutation", "variable-text", "ltr", 1.5, "warm"),
+            ("variable-height-jump", "variable-text", "ltr", 2.0, "warm"),
+        ]
+        unique_axis_scenarios = list(dict.fromkeys(axis_steps))
+        self.assertEqual(unique_axis_scenarios, expected_axis_scenarios)
+        self.assertEqual(len(axis_steps), 7 * 5 * 2)
+
+        # Filtered workload only appends matching release axis scenarios.
+        filtered = suite.build_execution_plan(
+            tracks=["candidate", "recycler-control"],
+            workloads=["drag-reversal"],
+            iterations=2,
+            run_kinds=("warm",),
+            include_release_axes=True,
+        )
+        # 1 core warm + 4 drag-reversal warm axes = 5 scenarios * 2 iters * 2 tracks = 20
+        self.assertEqual(len(filtered), 20)
+
+        # Reject conflicting --release-axes combinations in plan & run-android.
+        self.assertEqual(suite.main(["plan", "--include-axes", "--release-axes"]), 2)
+        self.assertEqual(
+            suite.main(["plan", "--content-profile", "variable-text", "--release-axes"]),
+            2,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "conflict.jsonl"
+            rc = suite.main(
+                [
+                    "run-android",
+                    "--candidate-apk",
+                    "/tmp/a.apk",
+                    "--include-axes",
+                    "--release-axes",
+                    "--output",
+                    str(out_path),
+                ]
+            )
+            self.assertEqual(rc, 2)
+            self.assertFalse(out_path.exists())
+
+            # End-to-end mock run-android with --baseline-track baseline-3.0.0 --release-axes.
+            base3_apk = Path(tmp) / "baseline-3.0.0.apk"
+            base3_apk.write_bytes(b"fake-3.0.0-apk")
+            run_out = Path(tmp) / "physical-120hz-baseline-3.0.0.jsonl"
+
+            class FakeAdbDevice:
+                def __init__(self, serial):
+                    self.serial = serial
+                    self.command = ["adb", "-s", serial]
+
+                def run(self, *args, timeout=90):
+                    if args == ("shell", "getprop", "ro.kernel.qemu"):
+                        return "0"
+                    if args == ("shell", "getprop", "ro.product.model"):
+                        return "Pixel 8"
+                    if args == ("shell", "getprop", "ro.build.fingerprint"):
+                        return "google/shiba/shiba:17/BP2A/123:user/release-keys"
+                    if args == ("shell", "dumpsys", "power"):
+                        return "  mWakefulness=Awake"
+                    if args == ("shell", "dumpsys", "trust"):
+                        return ' User "Owner" (id=0): deviceLocked=0'
+                    if args == ("shell", "dumpsys", "window", "policy"):
+                        return "  KeyguardServiceDelegate\n    showing=false"
+                    if args[:4] == ("shell", "settings", "get", "global"):
+                        return "1.0"
+                    if args[:4] == ("shell", "settings", "get", "system"):
+                        return "null"
+                    return ""
+
+            def fake_trial(device, step, *, motion_mode, timeout=45):
+                rec = make_android_record(
+                    environment="physical-hardware",
+                    device_model="Pixel 8",
+                    refresh_rate_hz=120.0,
+                    animation_scale=1.0,
+                    motion_mode=motion_mode,
+                    workload=step["workload"],
+                    artifact_track=step["track"],
+                    engine="recycler" if step["track"] == "recycler-control" else "parchment",
+                    run_kind=step["runKind"],
+                    iteration=step["iteration"],
+                    order_index=step["orderIndex"],
+                )
+                rec["contentProfile"] = step["contentProfile"]
+                rec["layoutDirection"] = step["layoutDirection"]
+                rec["fontScale"] = step["fontScale"]
+                return rec
+
+            with mock.patch.object(suite, "AdbDevice", FakeAdbDevice), mock.patch.object(
+                suite, "_run_android_trial", side_effect=fake_trial
+            ):
+                rc = suite.main(
+                    [
+                        "run-android",
+                        "--serial",
+                        "PIXEL8SERIAL",
+                        "--baseline-apk",
+                        str(base3_apk),
+                        "--baseline-track",
+                        "baseline-3.0.0",
+                        "--refresh-rate",
+                        "120",
+                        "--workload",
+                        "paged-release",
+                        "--run-kind",
+                        "warm",
+                        "--release-axes",
+                        "--iterations",
+                        "2",
+                        "--output",
+                        str(run_out),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            rows = suite.load_jsonl([run_out])
+            # paged-release warm fixed/ltr/1.0 + paged-release warm variable-text/rtl/1.0 = 2 * 2 * 2 = 8
+            self.assertEqual(len(rows), 8)
+            self.assertEqual({r["artifactTrack"] for r in rows}, {"baseline-3.0.0", "recycler-control"})
+            report = suite.validate_records(rows, expected_refresh_rate_hz=120)
+            self.assertTrue(report["valid"], report["errors"])
+            self.assertEqual(report["warnings"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

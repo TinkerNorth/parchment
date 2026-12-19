@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from reference import ARTIFACT_GROUP, MODULES, NEXT, SITE, STABLE
 
@@ -24,9 +24,11 @@ CHECKSUMS = {
     "parchment-recyclerview-3.0.0-sources.jar": "bce2386f31103d26b041aeae6e36d649a6b13d1904706af4b1d563a4aa553940",
 }
 GRADLE_RETRY = SITE.parent / "scripts" / "gradle-with-maven-retry.sh"
-MAX_DOWNLOAD_ATTEMPTS = 4
+MAX_DOWNLOAD_ATTEMPTS = 6
 BASE_RETRY_SECONDS = 5.0
+MAX_BACKOFF_SECONDS = 60.0
 MAX_RETRY_AFTER_SECONDS = 120.0
+USER_AGENT = "Parchment-Docs-Reference/1.0 (+https://github.com/TinkerNorth/parchment)"
 TRANSIENT_ERRORS = (HTTPError, URLError, TimeoutError, http.client.HTTPException, ConnectionError)
 
 
@@ -51,7 +53,7 @@ def retry_delay(error, attempt, base_delay, *, now=None):
                     delta = (target - current).total_seconds()
                     if delta > 0:
                         return min(delta, MAX_RETRY_AFTER_SECONDS)
-    return base_delay * attempt
+    return min(base_delay * (2 ** (attempt - 1)), MAX_BACKOFF_SECONDS)
 
 
 def is_transient_error(error):
@@ -71,7 +73,8 @@ def download_with_retry(
 ):
     for attempt in range(1, max_attempts + 1):
         try:
-            with opener(url, timeout=60) as response:
+            request = Request(url, headers={"User-Agent": USER_AGENT})
+            with opener(request, timeout=60) as response:
                 return response.read()
         except TRANSIENT_ERRORS as error:
             if attempt >= max_attempts or not is_transient_error(error):

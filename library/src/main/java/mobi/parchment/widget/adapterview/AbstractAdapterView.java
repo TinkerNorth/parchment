@@ -1572,6 +1572,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         refreshAdapterFocus();
         updateTheEmptyViewVisibility();
         if (mAnimationFrameRequested && !mPassive) {
+            if (!isInLayout()) {
+                requestLayoutForCollection();
+            }
             mVsyncScheduler.requestFrame();
         }
     }
@@ -2187,6 +2190,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int right,
             final int bottom) {
         if (!mPassive) {
+            if (mAnimationFrameRequested) {
+                mAnimationFrameRequested = false;
+                mVsyncScheduler.cancel();
+            }
             layoutFrame(left, top, right, bottom, false);
             consumeChildrenChanged();
             consumeSubpixelChanged();

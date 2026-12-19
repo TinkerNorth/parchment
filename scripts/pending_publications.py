@@ -1,18 +1,178 @@
 """Find missing Maven Central publications and compare existing files with the signed bundle."""
 import argparse
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import filecmp
+import http.client
+import math
 from pathlib import Path
-import subprocess
+import sys
 import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 
-def fetch_file(url, destination):
-    status = subprocess.run(
-        ["curl", "--retry", "3", "--silent", "--show-error", "--output", str(destination),
-         "--write-out", "%{http_code}", url],
-        check=True, stdout=subprocess.PIPE, text=True,
-    )
-    return int(status.stdout)
+USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
+RETRYABLE_TRANSPORT_ERRORS = (
+    URLError,
+    TimeoutError,
+    http.client.HTTPException,
+    ConnectionError,
+)
+
+
+def _current_time(now):
+    current = now() if callable(now) else now
+    if current is None:
+        return datetime.now(timezone.utc)
+    if isinstance(current, (int, float)) and not isinstance(current, bool):
+        return datetime.fromtimestamp(current, tz=timezone.utc)
+    if current.tzinfo is None:
+        return current.replace(tzinfo=timezone.utc)
+    return current.astimezone(timezone.utc)
+
+
+def _get_header(headers, name):
+    if headers is None:
+        return None
+    value = headers.get(name)
+    if value is not None:
+        return value
+    target = name.lower()
+    if hasattr(headers, "items"):
+        for key, candidate in headers.items():
+            if key.lower() == target:
+                return candidate
+    return None
+
+
+def _parse_retry_after(header_value, *, max_retry_after, now=None):
+    if header_value is None:
+        return None
+    raw = str(header_value).strip()
+    if not raw:
+        return None
+    seconds = None
+    if "_" not in raw:
+        try:
+            seconds = float(raw)
+        except ValueError:
+            seconds = None
+    if seconds is not None:
+        if not math.isfinite(seconds) or seconds < 0.0:
+            return None
+        return min(seconds, float(max_retry_after))
+    try:
+        retry_at = parsedate_to_datetime(raw)
+    except (TypeError, ValueError, OverflowError, IndexError):
+        return None
+    if retry_at is None:
+        return None
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=timezone.utc)
+    else:
+        retry_at = retry_at.astimezone(timezone.utc)
+    delta = (retry_at - _current_time(now)).total_seconds()
+    if not math.isfinite(delta) or delta < 0.0:
+        return None
+    return min(delta, float(max_retry_after))
+
+
+def _retry_delay(
+    attempt,
+    *,
+    base_delay,
+    max_backoff,
+    retry_after=None,
+    max_retry_after=120.0,
+    now=None,
+):
+    parsed = _parse_retry_after(retry_after, max_retry_after=max_retry_after, now=now)
+    if parsed is not None:
+        return parsed
+    return min(float(base_delay) * (2 ** (attempt - 1)), float(max_backoff))
+
+
+def _is_retryable_status(status):
+    return status == 429 or 500 <= status < 600
+
+
+def fetch_file(
+    url,
+    destination,
+    *,
+    opener=urlopen,
+    sleep=time.sleep,
+    max_attempts=6,
+    base_delay=5.0,
+    max_backoff=60.0,
+    max_retry_after=120.0,
+    timeout=60,
+    now=None,
+):
+    if max_attempts < 1:
+        raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
+    destination = Path(destination)
+    for attempt in range(1, max_attempts + 1):
+        request = Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with opener(request, timeout=timeout) as response:
+                status = getattr(response, "status", None)
+                if status is None:
+                    status = response.getcode()
+                status = int(status)
+                if status == 200:
+                    payload = response.read()
+                    destination.write_bytes(payload)
+                    return 200
+                if not _is_retryable_status(status):
+                    return status
+                retry_after = _get_header(getattr(response, "headers", None), "Retry-After")
+        except HTTPError as error:
+            try:
+                status = int(error.code)
+                retry_after = _get_header(error.headers, "Retry-After")
+            finally:
+                error.close()
+            if not _is_retryable_status(status):
+                return status
+        except RETRYABLE_TRANSPORT_ERRORS as error:
+            if attempt == max_attempts:
+                raise ValueError(
+                    f"Failed to fetch {url} after {max_attempts} attempts: {error}"
+                ) from error
+            delay = _retry_delay(
+                attempt,
+                base_delay=base_delay,
+                max_backoff=max_backoff,
+            )
+            print(
+                f"Maven Central request failed for {url} ({error}); "
+                f"retrying (attempt {attempt + 1}/{max_attempts}) in {delay:g}s.",
+                file=sys.stderr,
+                flush=True,
+            )
+            sleep(delay)
+            continue
+
+        if attempt == max_attempts:
+            return status
+        delay = _retry_delay(
+            attempt,
+            base_delay=base_delay,
+            max_backoff=max_backoff,
+            retry_after=retry_after,
+            max_retry_after=max_retry_after,
+            now=now,
+        )
+        print(
+            f"Maven Central returned HTTP {status} for {url}; "
+            f"retrying (attempt {attempt + 1}/{max_attempts}) in {delay:g}s.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sleep(delay)
 
 
 def pending_tasks(bundle, version, fetch):

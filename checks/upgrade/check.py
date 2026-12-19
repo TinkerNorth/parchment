@@ -32,8 +32,9 @@ EXPECTED_HOST_SUITES = {
     "UpgradeTest": 6,
     "RecreationTrackerTest": 42,
 }
-MAX_GRADLE_ATTEMPTS = 3
+MAX_GRADLE_ATTEMPTS = 5
 RETRY_BASE_DELAY_SECONDS = 30
+MAX_RETRY_DELAY_SECONDS = 60
 MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
 CLIENT_CLASSES = {
     "core": (
@@ -65,22 +66,50 @@ def digest(file):
 
 
 def is_maven_central_rate_limit(output):
-    failure = False
+    in_failure = False
     failures = 0
-    maven = False
-    limited = False
+    block_maven = False
+    block_limited = False
+    unrelated = False
+
+    def close_block():
+        nonlocal unrelated, block_maven, block_limited
+        if not block_limited or block_maven:
+            unrelated = True
+        block_maven = False
+        block_limited = False
+
     for line in output.splitlines():
         if line.startswith("* What went wrong:"):
-            failure = True
+            if in_failure:
+                close_block()
+            in_failure = True
             failures += 1
+            block_maven = False
+            block_limited = False
         elif line.startswith("* Try:"):
-            failure = False
-        elif failure:
+            if in_failure:
+                close_block()
+                in_failure = False
+        elif in_failure:
             if re.search(r"Could not (GET|HEAD) ", line):
-                maven = MAVEN_CENTRAL_URL in line
-            if maven and "Received status code 429 from server:" in line:
-                limited = True
-    return limited and failures == 1
+                if block_maven:
+                    unrelated = True
+                block_maven = MAVEN_CENTRAL_URL in line
+                if not block_maven:
+                    unrelated = True
+            if "Received status code" in line:
+                if block_maven and "Received status code 429 from server:" in line:
+                    block_limited = True
+                else:
+                    unrelated = True
+                block_maven = False
+            if "There were failing tests" in line or "Compilation failed" in line:
+                unrelated = True
+
+    if in_failure:
+        close_block()
+    return failures > 0 and not unrelated
 
 
 def _run_gradle_once(command, directory):
@@ -118,11 +147,18 @@ def gradle(directory, offline, *args):
         returncode, output = _run_gradle_once(full, directory)
         if returncode == 0:
             return
-        if offline or attempt == MAX_GRADLE_ATTEMPTS or not is_maven_central_rate_limit(output):
+        if (
+            offline
+            or attempt == MAX_GRADLE_ATTEMPTS
+            or returncode < 0
+            or returncode >= 128
+            or not is_maven_central_rate_limit(output)
+        ):
             raise subprocess.CalledProcessError(returncode, full, output=output)
-        delay = RETRY_BASE_DELAY_SECONDS * attempt
+        delay = min(RETRY_BASE_DELAY_SECONDS * attempt, MAX_RETRY_DELAY_SECONDS)
         print(
-            f"Maven Central rate-limited the Gradle build. Retrying in {delay}s.",
+            f"Maven Central rate-limited the Gradle build. "
+            f"Starting attempt {attempt + 1} of {MAX_GRADLE_ATTEMPTS} in {delay}s.",
             file=sys.stderr,
             flush=True,
         )

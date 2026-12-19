@@ -820,6 +820,116 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void preAttachDragFrame_runsBeforeNextChoreographerCallbackAfterAttach() {
+        final Context context = mContent.getContext();
+        final CountingListView detached =
+                (CountingListView) View.inflate(context, R.layout.counting_list_view, null);
+        detached.setAdapter(new FixedSizeAdapter(context));
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        assertThat(detached.isAttachedToWindow()).isFalse();
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(100);
+        detached.reset();
+
+        final int[] firstChildLeftAtNextFrame = {Integer.MIN_VALUE};
+        final boolean[] scheduledImmediatelyAfterAttach = {false};
+        android.view.Choreographer.getInstance()
+                .postFrameCallback(frame1Nanos -> {
+                    detached.mGestureListener.onDown(down());
+                    detached.mGestureListener.onScroll(down(), moveTo(155f), 45f, 0f);
+                    android.view.Choreographer.getInstance()
+                            .postFrameCallback(frame2Nanos ->
+                                    firstChildLeftAtNextFrame[0] =
+                                            detached.getChildAt(0).getLeft());
+                    mContent.addView(detached, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+                    scheduledImmediatelyAfterAttach[0] =
+                            ((AbstractAdapterView<?, ?>) detached)
+                                    .vsyncSchedulerForTest()
+                                    .isScheduled();
+                });
+
+        idleMainLooper();
+
+        assertThat(scheduledImmediatelyAfterAttach[0]).isTrue();
+        assertThat(((AbstractAdapterView<?, ?>) detached).vsyncSchedulerForTest().isScheduled())
+                .isFalse();
+        assertThat(detached.mFramesRun).isEqualTo(0);
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(55);
+        assertThat(firstChildLeftAtNextFrame[0]).isEqualTo(55);
+    }
+
+    @Test
+    public void attachingDuringLayoutWithPendingAnimationFrame_skipsRequestLayoutAndDrainsFrame() {
+        final Context context = mContent.getContext();
+        final CountingListView detached =
+                (CountingListView) View.inflate(context, R.layout.counting_list_view, null);
+        detached.setAdapter(new FixedSizeAdapter(context));
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        assertThat(detached.isAttachedToWindow()).isFalse();
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(100);
+        detached.reset();
+
+        detached.mGestureListener.onDown(down());
+        detached.mGestureListener.onScroll(down(), moveTo(155f), 45f, 0f);
+        assertThat(((AbstractAdapterView<?, ?>) detached).vsyncSchedulerForTest().isScheduled())
+                .isFalse();
+        assertThat(detached.mLayoutRequests).isEqualTo(0);
+
+        final boolean[] attachedDuringLayout = {false};
+        final boolean[] inLayoutAtAttach = {false};
+        final int[] layoutRequestsRightAfterAttach = {-1};
+        final boolean[] scheduledRightAfterAttach = {false};
+        final FrameLayout host =
+                new FrameLayout(context) {
+                    private boolean mAttachedChild;
+
+                    @Override
+                    protected void onLayout(
+                            final boolean changed,
+                            final int left,
+                            final int top,
+                            final int right,
+                            final int bottom) {
+                        super.onLayout(changed, left, top, right, bottom);
+                        if (!mAttachedChild) {
+                            mAttachedChild = true;
+                            addViewInLayout(
+                                    detached,
+                                    -1,
+                                    new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE),
+                                    true);
+                            attachedDuringLayout[0] = detached.isAttachedToWindow();
+                            inLayoutAtAttach[0] = detached.isInLayout();
+                            layoutRequestsRightAfterAttach[0] = detached.mLayoutRequests;
+                            scheduledRightAfterAttach[0] =
+                                    ((AbstractAdapterView<?, ?>) detached)
+                                            .vsyncSchedulerForTest()
+                                            .isScheduled();
+                        }
+                    }
+                };
+        mContent.addView(host, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+        host.requestLayout();
+
+        idleMainLooper();
+
+        assertThat(attachedDuringLayout[0]).isTrue();
+        assertThat(inLayoutAtAttach[0]).isTrue();
+        assertThat(layoutRequestsRightAfterAttach[0]).isEqualTo(0);
+        assertThat(scheduledRightAfterAttach[0]).isTrue();
+        assertThat(detached.mLayoutRequests).isEqualTo(0);
+        assertThat(detached.mFramesRun).isEqualTo(1);
+        assertThat(((AbstractAdapterView<?, ?>) detached).vsyncSchedulerForTest().isScheduled())
+                .isFalse();
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(55);
+    }
+
+    @Test
     public void aDrag_movesTheCellsOnTheNextFrameWithoutRequestingLayoutDuringLayout() {
         mListView.mGestureListener.onDown(down());
         mListView.mGestureListener.onScroll(down(), moveTo(155f), 45f, 0f);

@@ -14,7 +14,7 @@ each APK, runs the activity and removes its own fixture. It refuses to replace a
 existing fixture. Omitting `--serial` builds all 12 APKs and runs the host tests only.
 `--offline` selects cached Gradle dependencies. Robolectric also needs its three
 Android runtime images available locally when disconnected. Online Gradle invocations
-retry boundedly (up to three attempts with 30 s / 60 s backoff) when Maven Central
+retry boundedly (up to five attempts with bounded 30 s / 60 s backoff) when Maven Central
 returns HTTP 429.
 
 ## What the check proves

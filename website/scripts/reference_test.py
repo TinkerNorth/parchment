@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.request import Request
 from zipfile import ZipFile
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
@@ -18,7 +19,11 @@ if _SCRIPT_DIR not in sys.path:
 
 import check_reference
 from check_reference import (
+    BASE_RETRY_SECONDS,
     GRADLE_RETRY,
+    MAX_BACKOFF_SECONDS,
+    MAX_DOWNLOAD_ATTEMPTS,
+    USER_AGENT,
     assemble_preview,
     download_with_retry,
     verify_release,
@@ -56,11 +61,11 @@ class _BytesResponse:
         return self.payload
 
 
-def _http_error(code, retry_after=None):
+def _http_error(code, retry_after=None, fp=None):
     headers = Message()
     if retry_after is not None:
         headers["Retry-After"] = str(retry_after)
-    return HTTPError("https://repo.maven.apache.org/maven2/test", code, f"HTTP {code}", headers, None)
+    return HTTPError("https://repo.maven.apache.org/maven2/test", code, f"HTTP {code}", headers, fp)
 
 
 def _write_aar(path, values_xml, r_txt):
@@ -354,10 +359,22 @@ class CheckReferenceTest(unittest.TestCase):
                 verify_release(Path(folder), download=False)
 
     def test_download_with_retry_handles_429_5xx_and_fails_fast_on_404(self):
-        sleeps = []
-        outcomes = [_http_error(429, retry_after="7"), _http_error(503), _BytesResponse(b"ok")]
+        self.assertEqual(MAX_DOWNLOAD_ATTEMPTS, 6)
+        self.assertEqual(BASE_RETRY_SECONDS, 5.0)
+        self.assertEqual(MAX_BACKOFF_SECONDS, 60.0)
+        self.assertTrue(USER_AGENT.startswith("Parchment-Docs-Reference/"))
 
-        def fake_open(url, timeout=60):
+        sleeps = []
+        seen_requests = []
+        retried_fp = io.BytesIO(b"rate limited")
+        outcomes = [_http_error(429, retry_after="7", fp=retried_fp), _http_error(503), _BytesResponse(b"ok")]
+
+        def fake_open(request, timeout=60):
+            self.assertIsInstance(request, Request)
+            self.assertEqual(request.full_url, "https://repo.maven.apache.org/maven2/test")
+            self.assertEqual(request.get_header("User-agent"), USER_AGENT)
+            self.assertEqual(timeout, 60)
+            seen_requests.append(request)
             outcome = outcomes.pop(0)
             if isinstance(outcome, Exception):
                 raise outcome
@@ -373,6 +390,8 @@ class CheckReferenceTest(unittest.TestCase):
             )
         self.assertEqual(payload, b"ok")
         self.assertEqual(sleeps, [7.0, 6.0])
+        self.assertEqual(len(seen_requests), 3)
+        self.assertTrue(retried_fp.closed)
 
         # Clamp excessive Retry-After values.
         clamped_sleeps = []
@@ -380,7 +399,7 @@ class CheckReferenceTest(unittest.TestCase):
         with patch("sys.stderr", new=io.StringIO()):
             payload = download_with_retry(
                 "https://repo.maven.apache.org/maven2/test",
-                opener=lambda url, timeout=60: (_ for _ in ()).throw(clamped.pop(0))
+                opener=lambda req, timeout=60: (_ for _ in ()).throw(clamped.pop(0))
                 if isinstance(clamped[0], Exception)
                 else clamped.pop(0),
                 sleep=clamped_sleeps.append,
@@ -394,26 +413,35 @@ class CheckReferenceTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as not_found:
             download_with_retry(
                 "https://repo.maven.apache.org/maven2/missing",
-                opener=lambda url, timeout=60: (_ for _ in ()).throw(_http_error(404)),
+                opener=lambda req, timeout=60: (_ for _ in ()).throw(_http_error(404)),
                 sleep=not_found_sleeps.append,
                 max_attempts=4,
             )
         not_found.exception.close()
         self.assertEqual(not_found_sleeps, [])
 
-        # Exhausted transient retries raise after max_attempts - 1 sleeps.
+        # Default retry policy uses 6 attempts with bounded exponential backoff [5, 10, 20, 40, 60].
         exhausted_sleeps = []
+        exhausted_requests = []
+
+        def busy_open(request, timeout=60):
+            self.assertIsInstance(request, Request)
+            self.assertEqual(request.full_url, "https://repo.maven.apache.org/maven2/busy")
+            self.assertEqual(request.get_header("User-agent"), USER_AGENT)
+            self.assertEqual(timeout, 60)
+            exhausted_requests.append(request)
+            raise _http_error(429)
+
         with self.assertRaises(HTTPError) as exhausted:
             with patch("sys.stderr", new=io.StringIO()):
                 download_with_retry(
                     "https://repo.maven.apache.org/maven2/busy",
-                    opener=lambda url, timeout=60: (_ for _ in ()).throw(_http_error(429)),
+                    opener=busy_open,
                     sleep=exhausted_sleeps.append,
-                    max_attempts=3,
-                    base_delay=2.0,
                 )
         exhausted.exception.close()
-        self.assertEqual(exhausted_sleeps, [2.0, 4.0])
+        self.assertEqual(len(exhausted_requests), 6)
+        self.assertEqual(exhausted_sleeps, [5.0, 10.0, 20.0, 40.0, 60.0])
 
     def test_download_with_retry_parses_http_date_invalid_headers_and_midstream_errors(self):
         fixed_now = datetime(2026, 12, 13, 21, 0, 0, tzinfo=timezone.utc)
@@ -425,12 +453,19 @@ class CheckReferenceTest(unittest.TestCase):
             _http_error(429, retry_after="Sun, 13 Dec 2026 21:10:00 GMT"),
             _BytesResponse(b"dated"),
         ]
+
+        def date_open(req, timeout=60):
+            self.assertIsInstance(req, Request)
+            self.assertEqual(req.get_header("User-agent"), USER_AGENT)
+            outcome = date_outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
         with patch("sys.stderr", new=io.StringIO()):
             payload = download_with_retry(
                 "https://repo.maven.apache.org/maven2/test",
-                opener=lambda url, timeout=60: (_ for _ in ()).throw(date_outcomes.pop(0))
-                if isinstance(date_outcomes[0], Exception)
-                else date_outcomes.pop(0),
+                opener=date_open,
                 sleep=date_sleeps.append,
                 max_attempts=4,
                 base_delay=4.0,
@@ -439,7 +474,7 @@ class CheckReferenceTest(unittest.TestCase):
         self.assertEqual(payload, b"dated")
         self.assertEqual(date_sleeps, [15.0, 120.0])
 
-        # Past HTTP-date, negative number, and invalid Retry-After fall back to linear backoff.
+        # Past HTTP-date, negative number, and invalid Retry-After fall back to bounded exponential backoff.
         fallback_sleeps = []
         fallback_outcomes = [
             _http_error(429, retry_after="Sun, 13 Dec 2026 20:59:00 GMT"),
@@ -450,7 +485,7 @@ class CheckReferenceTest(unittest.TestCase):
         with patch("sys.stderr", new=io.StringIO()):
             payload = download_with_retry(
                 "https://repo.maven.apache.org/maven2/test",
-                opener=lambda url, timeout=60: (_ for _ in ()).throw(fallback_outcomes.pop(0))
+                opener=lambda req, timeout=60: (_ for _ in ()).throw(fallback_outcomes.pop(0))
                 if isinstance(fallback_outcomes[0], Exception)
                 else fallback_outcomes.pop(0),
                 sleep=fallback_sleeps.append,
@@ -459,7 +494,7 @@ class CheckReferenceTest(unittest.TestCase):
                 now=fixed_now,
             )
         self.assertEqual(payload, b"fallback")
-        self.assertEqual(fallback_sleeps, [3.0, 6.0, 9.0])
+        self.assertEqual(fallback_sleeps, [3.0, 6.0, 12.0])
 
         # Transient URLError, TimeoutError, ConnectionError, and mid-stream IncompleteRead all retry.
         class _BrokenStreamResponse(_BytesResponse):
@@ -475,7 +510,9 @@ class CheckReferenceTest(unittest.TestCase):
             _BytesResponse(b"recovered"),
         ]
 
-        def stream_open(url, timeout=60):
+        def stream_open(request, timeout=60):
+            self.assertIsInstance(request, Request)
+            self.assertEqual(request.get_header("User-agent"), USER_AGENT)
             outcome = stream_outcomes.pop(0)
             if isinstance(outcome, Exception):
                 raise outcome
@@ -490,7 +527,7 @@ class CheckReferenceTest(unittest.TestCase):
                 base_delay=1.0,
             )
         self.assertEqual(payload, b"recovered")
-        self.assertEqual(stream_sleeps, [1.0, 2.0, 3.0, 4.0])
+        self.assertEqual(stream_sleeps, [1.0, 2.0, 4.0, 8.0])
 
     def test_assemble_preview_uses_retry_wrapper_with_no_daemon_and_windows_branch(self):
         calls = []
@@ -629,6 +666,8 @@ class PublishedDataTest(unittest.TestCase):
                     "MaskedCarouselView",
                 ):
                     self.assertEqual(types[view]["supertypes"], ["AbstractAdapterView"])
+        next_types = {entry["name"]: entry for entry in self.api["next"]}
+        self.assertEqual(next_types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
 
     def test_attributes_and_shared_attributes_match_the_channel(self):
         for channel, cards in self.api.items():
@@ -719,6 +758,36 @@ class PublishedDataTest(unittest.TestCase):
                 ]
                 self.assertIn("IllegalArgumentException", span)
 
+        next_types = {entry["name"]: entry for entry in self.api["next"]}
+        warmer_docs = next_types["AsyncPoolWarmer"]["methodDescriptions"]
+        ctor_theme = warmer_docs["public AsyncPoolWarmer(Context, int, Executor)"]
+        self.assertIn("NullPointerException", ctor_theme)
+        self.assertIn("null for executor", ctor_theme)
+        for signature in (
+            "public void warm(SharedRowPool, TypedViewFactory, int, int)",
+            "public void warm(AbstractAdapterView<?, ?>, TypedViewFactory, int, int)",
+            "public void warm(AbstractAdapterView<?, ?>, int, int)",
+        ):
+            doc = warmer_docs[signature]
+            self.assertIn("Call on the main thread", doc, signature)
+            self.assertIn("off the main thread", doc, signature)
+            self.assertIn("on the main thread", doc, signature)
+            self.assertNotIn("unbound views for viewType on the main thread", doc, signature)
+            self.assertIn("NullPointerException", doc, signature)
+            self.assertIn("IllegalArgumentException", doc, signature)
+        self.assertIn(
+            "IllegalStateException",
+            warmer_docs["public void warm(AbstractAdapterView<?, ?>, int, int)"],
+        )
+
+        matches_doc = next_types["WorkingRangeSnapshot"]["methodDescriptions"][
+            "public boolean matches(int, int, int, int, int, int, int, int, int, int, int)"
+        ]
+        self.assertIn(
+            "visible, display, preload, trailing and landing ranges followed by scrollDirection",
+            matches_doc,
+        )
+
     def test_shipped_3_0_0_features_and_unreleased_channel_boundary(self):
         def index(channel):
             return {item["name"]: item for item in self.api[channel]}
@@ -726,6 +795,10 @@ class PublishedDataTest(unittest.TestCase):
         stable, candidate = index("stable"), index("next")
         self.assertRegex(NEXT, r"^[a-f0-9]{40}$")
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(len(self.api["stable"]), 70)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 340)
+        self.assertEqual(len(self.api["next"]), 79)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 407)
         for types in (stable, candidate):
             self.assertIn("ParallaxView", types)
             self.assertIn("RecyclerParallaxView", types)
@@ -742,6 +815,43 @@ class PublishedDataTest(unittest.TestCase):
             )
             self.assertNotIn("LayoutManager", types)
             self.assertNotIn("PatternLayoutManager.CommittedScenes", types)
+
+        # Next-only types and members must stay absent from published 3.0.0 stable docs.
+        next_only_types = {
+            "TypedViewFactory",
+            "StagedAdapter",
+            "AsyncPoolWarmer",
+            "WorkingRangeTier",
+            "WorkingRangeSpec",
+            "WorkingRangeSpec.Builder",
+            "WorkingRangeSnapshot",
+            "OnWorkingRangeListener",
+            "WorkingRangeSubscription",
+        }
+        self.assertEqual(set(candidate) - set(stable), next_only_types)
+        self.assertEqual(set(stable) - set(candidate), set())
+        self.assertEqual(candidate["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
+
+        next_only_members = (
+            ("AbstractAdapterView", "public void swapAdapter(ADAPTER, boolean)"),
+            ("AbstractAdapterView", "public void setWorkingRangeSpec(WorkingRangeSpec)"),
+            ("AbstractAdapterView", "public WorkingRangeSpec getWorkingRangeSpec()"),
+            ("AbstractAdapterView", "public WorkingRangeSubscription observeWorkingRange(OnWorkingRangeListener)"),
+            ("ShelfStateStore", "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A, boolean)"),
+        )
+        for owner, member in next_only_members:
+            self.assertNotIn(member, stable[owner]["members"], (owner, member))
+            self.assertIn(member, candidate[owner]["members"], (owner, member))
+            self.assertTrue(candidate[owner]["methodDescriptions"][member].strip(), (owner, member))
+
+        bind_three = "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A)"
+        bind_four = "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A, boolean)"
+        self.assertIn(bind_three, stable["ShelfStateStore"]["members"])
+        self.assertIn(bind_three, candidate["ShelfStateStore"]["members"])
+        self.assertNotEqual(
+            candidate["ShelfStateStore"]["methodDescriptions"][bind_three],
+            candidate["ShelfStateStore"]["methodDescriptions"][bind_four],
+        )
 
         # Regression boundary: a feature added with stable=False is only expected on Next.
         preview_catalog = {
