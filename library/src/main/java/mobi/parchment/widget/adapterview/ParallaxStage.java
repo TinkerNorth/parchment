@@ -4,11 +4,13 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import androidx.annotation.NonNull;
 import java.util.ArrayList;
 import java.util.Objects;
 
@@ -32,6 +34,14 @@ abstract class ParallaxStage extends FrameLayout {
     private boolean mLayingOut;
     private boolean mProjecting;
     private boolean mMotionEnabled = true;
+    private boolean mHardwareBackgroundPlaneEnabled;
+    private HardwareParallaxPlane mHardwarePlane;
+    private HardwareParallaxPlane.Backend mHardwareBackendForTest;
+    private HardwareParallaxPlane.ParallaxSurfaceHost mSurfaceHost;
+    private boolean mMutatingSurfaceHost;
+    private boolean mInHardwarePreDraw;
+    private boolean mDeferredSurfaceHostSyncPosted;
+    private final Runnable mDeferredSurfaceHostSyncRunnable = this::syncDeferredSurfaceHost;
     private boolean mRetryPosted;
     private boolean mHasLastBackgroundPose;
     private int mLastBackgroundScene;
@@ -65,6 +75,9 @@ abstract class ParallaxStage extends FrameLayout {
     public void setOptions(final ParallaxOptions options) {
         if (mOptions == Objects.requireNonNull(options, "options")) return;
         mOptions = options;
+        if (mHardwarePlane != null) {
+            mHardwarePlane.markContentDirty();
+        }
         resetProjection();
         dataChanged();
     }
@@ -88,7 +101,282 @@ abstract class ParallaxStage extends FrameLayout {
         if (mMotionEnabled == enabled) return;
         mMotionEnabled = enabled;
         mConfigurationGeneration++;
+        if (mHardwarePlane != null) {
+            if (!enabled) {
+                mHardwarePlane.fallbackToCanvas();
+            } else {
+                mHardwarePlane.markContentDirty();
+            }
+        }
         dataChanged();
+    }
+
+    /**
+     * Enables or disables the opt-in API 34+ hardware composer (DPU) background parallax plane.
+     *
+     * <p>Disabled ({@code false}) by default. On Android versions below API 34, or whenever the
+     * host or background plane does not meet hardware composition eligibility requirements, the
+     * stage transparently falls back to normal Canvas rendering.
+     *
+     * @param enabled {@code true} to opt in to hardware background plane composition, {@code false}
+     *     to render the background exclusively through the standard View Canvas pipeline
+     */
+    public void setHardwareBackgroundPlaneEnabled(final boolean enabled) {
+        if (mHardwareBackgroundPlaneEnabled == enabled) {
+            return;
+        }
+        mHardwareBackgroundPlaneEnabled = enabled;
+        if (enabled) {
+            final HardwareParallaxPlane plane = ensureHardwarePlane();
+            if (plane != null && isAttachedToWindow()) {
+                plane.onStageAttached();
+            }
+        } else {
+            final HardwareParallaxPlane plane = mHardwarePlane;
+            mHardwarePlane = null;
+            if (plane != null) {
+                plane.onDisabled();
+            }
+            invalidate();
+        }
+    }
+
+    /**
+     * Returns whether the opt-in hardware composer background parallax plane is enabled.
+     *
+     * @return {@code true} if hardware background plane composition has been requested via {@link
+     *     #setHardwareBackgroundPlaneEnabled(boolean)}, {@code false} otherwise
+     */
+    public boolean isHardwareBackgroundPlaneEnabled() {
+        return mHardwareBackgroundPlaneEnabled;
+    }
+
+    /**
+     * Returns whether the hardware composer background parallax plane is currently active and
+     * presenting a latched hardware buffer on screen.
+     *
+     * @return {@code true} when a hardware background buffer is actively composited behind the
+     *     foreground plane, {@code false} when disabled, unsupported, cold-starting, or fallen back
+     *     to Canvas
+     */
+    public boolean isHardwareBackgroundPlaneActive() {
+        return mHardwarePlane != null && mHardwarePlane.isActive();
+    }
+
+    final void setHardwareParallaxBackendForTest(final HardwareParallaxPlane.Backend backend) {
+        mHardwareBackendForTest = backend;
+        if (mHardwarePlane != null) {
+            mHardwarePlane.onDisabled();
+            mHardwarePlane = null;
+        }
+        if (mHardwareBackgroundPlaneEnabled) {
+            final HardwareParallaxPlane plane = ensureHardwarePlane();
+            if (plane != null && isAttachedToWindow()) {
+                plane.onStageAttached();
+            }
+        }
+    }
+
+    final HardwareParallaxPlane hardwareParallaxPlaneForTest() {
+        return mHardwarePlane;
+    }
+
+    final HardwareParallaxPlane.ParallaxSurfaceHost surfaceHostForTest() {
+        return mSurfaceHost;
+    }
+
+    final boolean isChildrenDrawingOrderEnabledForTest() {
+        return isChildrenDrawingOrderEnabled();
+    }
+
+    final boolean isInternalHardwareHost(final View view) {
+        return mSurfaceHost != null && view == mSurfaceHost;
+    }
+
+    final AbstractAdapterView<?, ?> backgroundPlaneView() {
+        return mBackground;
+    }
+
+    final View foregroundPlaneView() {
+        return mForeground;
+    }
+
+    final boolean isMotionEnabledForHardwarePlane() {
+        return mMotionEnabled && mMotion.isEnabled();
+    }
+
+    void syncForegroundBeforePreDraw() {}
+
+    final void setInHardwarePreDraw(final boolean inPreDraw) {
+        mInHardwarePreDraw = inPreDraw;
+    }
+
+    private HardwareParallaxPlane ensureHardwarePlane() {
+        if (mHardwarePlane != null) {
+            return mHardwarePlane;
+        }
+        final HardwareParallaxPlane.Backend backend =
+                mHardwareBackendForTest != null
+                        ? mHardwareBackendForTest
+                        : HardwareParallaxPlane.defaultBackend(getContext());
+        if (backend == null) {
+            return null;
+        }
+        mHardwarePlane = new HardwareParallaxPlane(this, backend);
+        return mHardwarePlane;
+    }
+
+    final void attachInternalSurfaceHost(final HardwareParallaxPlane.ParallaxSurfaceHost host) {
+        cancelDeferredSurfaceHostDetach();
+        if (mSurfaceHost == host && host.getParent() == this) {
+            layoutInternalSurfaceHost();
+            return;
+        }
+        if (mInHardwarePreDraw) {
+            scheduleDeferredSurfaceHostSync();
+            return;
+        }
+        if (mSurfaceHost != null && mSurfaceHost != host) {
+            detachSurfaceHostNow(mSurfaceHost);
+        }
+        mSurfaceHost = host;
+        mMutatingSurfaceHost = true;
+        try {
+            super.addView(host, getChildCount(), new LayoutParams(0, 0));
+        } finally {
+            mMutatingSurfaceHost = false;
+        }
+        setChildrenDrawingOrderEnabled(true);
+        layoutInternalSurfaceHost();
+        invalidate();
+    }
+
+    final void detachInternalSurfaceHost(final HardwareParallaxPlane.ParallaxSurfaceHost host) {
+        if (host == null) {
+            return;
+        }
+        if (mInHardwarePreDraw) {
+            scheduleDeferredSurfaceHostSync();
+            return;
+        }
+        detachSurfaceHostNow(host);
+    }
+
+    final void cancelDeferredSurfaceHostDetach() {
+        if (mDeferredSurfaceHostSyncPosted) {
+            removeCallbacks(mDeferredSurfaceHostSyncRunnable);
+            mDeferredSurfaceHostSyncPosted = false;
+        }
+    }
+
+    private void scheduleDeferredSurfaceHostSync() {
+        if (mDeferredSurfaceHostSyncPosted) {
+            return;
+        }
+        mDeferredSurfaceHostSyncPosted = true;
+        post(mDeferredSurfaceHostSyncRunnable);
+    }
+
+    private void syncDeferredSurfaceHost() {
+        mDeferredSurfaceHostSyncPosted = false;
+        final HardwareParallaxPlane.ParallaxSurfaceHost desired =
+                mHardwareBackgroundPlaneEnabled && isAttachedToWindow() && mHardwarePlane != null
+                        ? mHardwarePlane.surfaceHost()
+                        : null;
+        if (mSurfaceHost != null && mSurfaceHost != desired) {
+            detachSurfaceHostNow(mSurfaceHost);
+        }
+        if (desired != null && desired.getParent() != this) {
+            attachInternalSurfaceHost(desired);
+        }
+    }
+
+    private void detachSurfaceHostNow(final HardwareParallaxPlane.ParallaxSurfaceHost host) {
+        cancelDeferredSurfaceHostDetach();
+        if (host == null) {
+            return;
+        }
+        if (mSurfaceHost == host) {
+            mSurfaceHost = null;
+        }
+        setChildrenDrawingOrderEnabled(mSurfaceHost != null);
+        if (host.getParent() == this) {
+            mMutatingSurfaceHost = true;
+            try {
+                removeView(host);
+            } finally {
+                mMutatingSurfaceHost = false;
+            }
+        }
+    }
+
+    final void layoutInternalSurfaceHost() {
+        final HardwareParallaxPlane.ParallaxSurfaceHost host = mSurfaceHost;
+        if (host == null || host.getParent() != this) {
+            return;
+        }
+        if (mBackground != null && mBackground.getVisibility() != GONE) {
+            final int width = Math.max(0, mBackground.getRight() - mBackground.getLeft());
+            final int height = Math.max(0, mBackground.getBottom() - mBackground.getTop());
+            if (host.getMeasuredWidth() != width || host.getMeasuredHeight() != height) {
+                host.measure(
+                        MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            }
+            host.layout(
+                    mBackground.getLeft(),
+                    mBackground.getTop(),
+                    mBackground.getRight(),
+                    mBackground.getBottom());
+        } else {
+            if (host.getMeasuredWidth() != 0 || host.getMeasuredHeight() != 0) {
+                host.measure(
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY));
+            }
+            host.layout(0, 0, 0, 0);
+        }
+    }
+
+    private int planeChildCount() {
+        final int total = getChildCount();
+        if (mSurfaceHost != null && mSurfaceHost.getParent() == this) {
+            return Math.max(0, total - 1);
+        }
+        return total;
+    }
+
+    private View planeChildAt(final int logicalIndex) {
+        int seen = 0;
+        final int total = getChildCount();
+        for (int i = 0; i < total; i++) {
+            final View child = getChildAt(i);
+            if (child == mSurfaceHost) {
+                continue;
+            }
+            if (seen == logicalIndex) {
+                return child;
+            }
+            seen++;
+        }
+        return null;
+    }
+
+    private boolean onInternalHierarchyChange(final View child, final boolean added) {
+        if (mMutatingSurfaceHost) {
+            return true;
+        }
+        if (child == mSurfaceHost) {
+            if (!added) {
+                mSurfaceHost = null;
+                setChildrenDrawingOrderEnabled(false);
+                if (mHardwarePlane != null) {
+                    mHardwarePlane.onSurfaceHostRemovedExternally();
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -98,12 +386,17 @@ abstract class ParallaxStage extends FrameLayout {
         else if (!acceptsLoneForeground(child))
             throw new IllegalArgumentException(
                     "Each parallax plane must be a Parchment collection");
-        final int count = getChildCount();
+        final int count = planeChildCount();
         if (count == 2)
             throw new IllegalStateException("A pair accepts a background and a foreground");
-        final boolean first = index == 0 || count == 0;
-        final View background = first ? child : getChildAt(0);
-        final View foreground = count == 0 ? null : first ? getChildAt(0) : child;
+        if (index > count) {
+            throw new IndexOutOfBoundsException("index=" + index + " count=" + count);
+        }
+        final int insertIndex = index < 0 ? count : index;
+        final boolean first = insertIndex == 0 || count == 0;
+        final View existingFirst = planeChildAt(0);
+        final View background = first ? child : existingFirst;
+        final View foreground = count == 0 ? null : first ? existingFirst : child;
         if (!(background instanceof AbstractAdapterView)) {
             if (count != 0 || !acceptsLoneForeground(background))
                 throw new IllegalArgumentException(
@@ -111,7 +404,7 @@ abstract class ParallaxStage extends FrameLayout {
         }
         if (foreground != null)
             validateForeground((AbstractAdapterView<?, ?>) background, foreground);
-        super.addView(child, index, params);
+        super.addView(child, insertIndex, params);
     }
 
     final void validateBackground(final AbstractAdapterView<?, ?> background) {
@@ -142,6 +435,48 @@ abstract class ParallaxStage extends FrameLayout {
         super.addChildrenForAccessibility(children);
         // Inspector services can request normally unimportant nodes, including the passive plane.
         if (mBackground != null) children.remove(mBackground);
+        if (mSurfaceHost != null) children.remove(mSurfaceHost);
+    }
+
+    @Override
+    protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
+        if (mSurfaceHost != null && childCount > 1 && getChildAt(childCount - 1) == mSurfaceHost) {
+            if (drawingPosition == 0) {
+                return childCount - 1;
+            }
+            return drawingPosition - 1;
+        }
+        return super.getChildDrawingOrder(childCount, drawingPosition);
+    }
+
+    @Override
+    protected boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
+        if (child == mSurfaceHost) {
+            if (!canvas.isHardwareAccelerated()) {
+                return false;
+            }
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        if (child == mBackground
+                && canvas.isHardwareAccelerated()
+                && mHardwarePlane != null
+                && mHardwarePlane.shouldSkipCanvasBackgroundDraw()) {
+            return false;
+        }
+        return super.drawChild(canvas, child, drawingTime);
+    }
+
+    @Override
+    public void onDescendantInvalidated(@NonNull final View child, @NonNull final View target) {
+        if (child == mBackground
+                && mHardwarePlane != null
+                && !mBackground.isOffsettingDescendant(target)) {
+            mHardwarePlane.markContentDirty();
+            invalidate();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            super.onDescendantInvalidated(child, target);
+        }
     }
 
     @Override
@@ -150,10 +485,10 @@ abstract class ParallaxStage extends FrameLayout {
     }
 
     private void updatePlanes() {
-        final View first = getChildAt(0);
+        final View first = planeChildAt(0);
         final AbstractAdapterView<?, ?> background =
                 first instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) first : null;
-        final View foreground = background == null ? first : getChildAt(1);
+        final View foreground = background == null ? first : planeChildAt(1);
         if (background == mBackground && foreground == mForeground) return;
         resetProjection();
         if (mForeground != null) disconnectForeground(mForeground);
@@ -169,6 +504,9 @@ abstract class ParallaxStage extends FrameLayout {
             background.setSceneHost(mEvents, true);
         }
         if (foreground != null) connectForeground(foreground);
+        if (mHardwarePlane != null) {
+            mHardwarePlane.onPlanesChanged();
+        }
         requestLayout();
     }
 
@@ -232,6 +570,19 @@ abstract class ParallaxStage extends FrameLayout {
                     MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY);
             measureChildWithMargins(mBackground, boundedWidth, 0, boundedHeight, 0);
         }
+        if (mSurfaceHost != null && mSurfaceHost.getParent() == this) {
+            final int hostWidth =
+                    mBackground != null && mBackground.getVisibility() != GONE
+                            ? mBackground.getMeasuredWidth()
+                            : 0;
+            final int hostHeight =
+                    mBackground != null && mBackground.getVisibility() != GONE
+                            ? mBackground.getMeasuredHeight()
+                            : 0;
+            mSurfaceHost.measure(
+                    MeasureSpec.makeMeasureSpec(hostWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(hostHeight, MeasureSpec.EXACTLY));
+        }
     }
 
     private void fitForegroundToHost(final View foreground) {
@@ -273,6 +624,7 @@ abstract class ParallaxStage extends FrameLayout {
         mLayingOut = true;
         try {
             super.onLayout(changed, left, top, right, bottom);
+            layoutInternalSurfaceHost();
         } finally {
             mLayingOut = false;
         }
@@ -926,10 +1278,20 @@ abstract class ParallaxStage extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mMotion.observe();
+        if (mHardwareBackgroundPlaneEnabled) {
+            final HardwareParallaxPlane plane = ensureHardwarePlane();
+            if (plane != null) {
+                plane.onStageAttached();
+            }
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        if (mHardwarePlane != null) {
+            mHardwarePlane.onStageDetached();
+        }
+        detachSurfaceHostNow(mSurfaceHost);
         mMotion.stop();
         clearBackgroundMotion(mBackground, ThermalGovernor.Tier.NOMINAL);
         if (mBackground != null) {
@@ -938,6 +1300,30 @@ abstract class ParallaxStage extends FrameLayout {
         removeCallbacks(mEvents);
         mRetryPosted = false;
         super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(final int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (mHardwarePlane != null) {
+            if (visibility != VISIBLE) {
+                mHardwarePlane.onStageHidden();
+            } else {
+                invalidate();
+            }
+        }
+    }
+
+    @Override
+    protected void onVisibilityChanged(final View changedView, final int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (mHardwarePlane != null) {
+            if (!isShown()) {
+                mHardwarePlane.onStageHidden();
+            } else {
+                invalidate();
+            }
+        }
     }
 
     private static final class PlaneEvents
@@ -960,6 +1346,7 @@ abstract class ParallaxStage extends FrameLayout {
 
         @Override
         public void onChildViewAdded(final View parent, final View child) {
+            if (mHost.onInternalHierarchyChange(child, true)) return;
             mHost.updatePlanes();
             if (mHost.mHierarchyListener != null)
                 mHost.mHierarchyListener.onChildViewAdded(parent, child);
@@ -967,6 +1354,7 @@ abstract class ParallaxStage extends FrameLayout {
 
         @Override
         public void onChildViewRemoved(final View parent, final View child) {
+            if (mHost.onInternalHierarchyChange(child, false)) return;
             mHost.updatePlanes();
             if (mHost.mHierarchyListener != null)
                 mHost.mHierarchyListener.onChildViewRemoved(parent, child);

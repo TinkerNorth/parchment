@@ -8,6 +8,11 @@
     <TextView android:id="@+id/atlas_mode" style="@style/SuiteCaption"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:textColor="@color/suite_accent" />
+    <TextView android:id="@+id/atlas_plane_status" style="@style/SuiteCaption"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/suite_space_xs"
+        android:textColor="@color/suite_accent"
+        android:visibility="gone" />
     <Button android:id="@+id/atlas_navigate" style="@style/SuiteSecondaryButton"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/suite_space_sm"

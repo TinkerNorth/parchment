@@ -270,11 +270,14 @@ public class AdapterViewManager {
 
     private Adapter mAdapter;
     private ItemPreparations<?, ?> mPreparations;
+    private long mNextBindGeneration;
+    private long mViewportBindGeneration;
 
     static final class Entry implements BoundViewCache.Slot {
         final View mView;
         private final int mType;
         private int mPosition;
+        private long mBindGeneration;
         private long mId;
         private boolean mHasId;
         private boolean mMeasured;
@@ -424,12 +427,17 @@ public class AdapterViewManager {
                 removeViewportEntry(orphan);
             }
             entry = new Entry(view, Adapter.IGNORE_ITEM_VIEW_TYPE);
+            entry.mBindGeneration = ++mNextBindGeneration;
             mAttached.put(view, entry);
         }
+        final boolean positionChanged = entry.mPosition != position;
         entry.mPosition = position;
         if (entry.mViewportSlot < 0) {
             entry.mViewportSlot = mViewportEntries.size();
             mViewportEntries.add(entry);
+            mViewportBindGeneration++;
+        } else if (positionChanged) {
+            mViewportBindGeneration++;
         }
     }
 
@@ -470,6 +478,21 @@ public class AdapterViewManager {
         return entry != null && entry.mViewportSlot >= 0
                 ? entry.mPosition
                 : LayoutManager.INVALID_POSITION;
+    }
+
+    long bindGenerationForView(final View view) {
+        if (view == null) {
+            return 0L;
+        }
+        Entry entry = mAttached.get(view);
+        if (entry == null) {
+            entry = findOrphanViewportEntry(view);
+        }
+        return entry != null ? entry.mBindGeneration : 0L;
+    }
+
+    long viewportBindGeneration() {
+        return mViewportBindGeneration;
     }
 
     int viewportCount() {
@@ -794,6 +817,10 @@ public class AdapterViewManager {
         if (bound == content) {
             final Entry entry = mAttached.get(view);
             if (entry != null) {
+                entry.mBindGeneration = ++mNextBindGeneration;
+                if (entry.mViewportSlot >= 0) {
+                    mViewportBindGeneration++;
+                }
                 entry.mPrefetchMeasured = false;
                 entry.mDisplayListWarmed = false;
             }
@@ -2044,6 +2071,7 @@ public class AdapterViewManager {
         boundEntry.mSharedPool = shared;
         boundEntry.mHostContext = shared == null ? null : parent.getContext();
         boundEntry.mPosition = position;
+        boundEntry.mBindGeneration = ++mNextBindGeneration;
         boundEntry.mMeasured = false;
         boundEntry.mPrefetchMeasured = false;
         boundEntry.mDisplayListWarmed = false;
@@ -3003,6 +3031,7 @@ public class AdapterViewManager {
                 entry.mSharedPool = shared;
                 entry.mHostContext = shared == null ? null : viewGroup.getContext();
                 entry.mPosition = position;
+                entry.mBindGeneration = ++mNextBindGeneration;
                 entry.mPrefetchMeasured = false;
                 entry.mDisplayListWarmed = false;
                 mBoundCache.onFreshBind(entry, position);
@@ -3053,6 +3082,7 @@ public class AdapterViewManager {
         entry.mSharedPool = shared;
         entry.mHostContext = shared == null ? null : viewGroup.getContext();
         entry.mPosition = position;
+        entry.mBindGeneration = ++mNextBindGeneration;
         entry.mPrefetchMeasured = false;
         entry.mDisplayListWarmed = false;
         mBoundCache.onFreshBind(entry, position);
@@ -3375,10 +3405,12 @@ public class AdapterViewManager {
                 final Entry previous = mViewportEntries.get(index);
                 final Entry orphan = new Entry(previous.mView, Adapter.IGNORE_ITEM_VIEW_TYPE);
                 orphan.mPosition = previous.mPosition;
+                orphan.mBindGeneration = ++mNextBindGeneration;
                 orphan.mViewportSlot = index;
                 previous.mViewportSlot = -1;
                 mViewportEntries.set(index, orphan);
             }
+            mViewportBindGeneration++;
             mHasOrphanViewportEntries = true;
         }
         return attached;

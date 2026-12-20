@@ -50,6 +50,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private boolean mSceneIsolated;
     private int mSceneClipStart;
     private int mSceneClipEnd;
+    private int mSceneBaseClipStart;
+    private int mSceneBaseClipEnd;
     private ItemTransitions mItemTransitions;
     private TailFollow<Cell> mTailFollow;
     private boolean mIsFirstLayout = true;
@@ -711,8 +713,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int admitClipStart = mPassiveWindow.admitClipStart();
         final int admitClipEnd = mPassiveWindow.admitClipEnd();
         final boolean sameClip = admitClipStart == mSceneClipStart && admitClipEnd == mSceneClipEnd;
+        final boolean baseClipChanged =
+                clipStart != mSceneBaseClipStart || clipEnd != mSceneBaseClipEnd;
         if (!mSceneNeedsLayout
                 && sameClip
+                && !baseClipChanged
                 && mCells.size() == mPassiveWindow.size()
                 && mStartCellPosition == mPassiveWindow.first()
                 && mOffset == mPassiveWindow.start()) {
@@ -721,6 +726,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         mSceneClipStart = admitClipStart;
         mSceneClipEnd = admitClipEnd;
+        mSceneBaseClipStart = clipStart;
+        mSceneBaseClipEnd = clipEnd;
         mCellHost = host;
         mSceneOrderChanged = false;
         final boolean neededLayout = mSceneNeedsLayout;
@@ -759,7 +766,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         if (window != mPassiveWindow) return;
         final boolean forceRedraw =
-                clipModeChanged || !sameClip || neededLayout || mSceneOrderChanged;
+                clipModeChanged || baseClipChanged || neededLayout || mSceneOrderChanged;
         invalidatePassiveView(forceRedraw, moved);
     }
 
@@ -796,6 +803,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int to = mScrollDirectionManager.end(mOffset, end);
         if (isVerticalScroll()) canvas.clipRect(0, from, mViewGroup.getWidth(), to);
         else canvas.clipRect(from, 0, to, mViewGroup.getHeight());
+    }
+
+    final boolean resolvePassiveSceneClip(final Rect out) {
+        if (!mSceneIsolated || mCells.isEmpty()) {
+            return false;
+        }
+        final int end = mOffset + getCellSize(mCells.get(0));
+        final int from = mScrollDirectionManager.start(mOffset, end);
+        final int to = mScrollDirectionManager.end(mOffset, end);
+        if (isVerticalScroll()) {
+            out.set(0, from, mViewGroup.getWidth(), to);
+        } else {
+            out.set(from, 0, to, mViewGroup.getHeight());
+        }
+        return true;
     }
 
     private int sceneClipEnd() {

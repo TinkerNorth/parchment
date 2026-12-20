@@ -59,4 +59,43 @@ public final class ParallaxView extends ParallaxStage {
     public void setMotionEnabled(final boolean enabled) {
         super.setMotionEnabled(enabled);
     }
+
+    /**
+     * Enables or disables the opt-in API 34+ hardware composer (DPU) background parallax plane.
+     *
+     * <p>Disabled ({@code false}) by default. On Android versions below API 34, or whenever the
+     * host or background plane does not meet hardware composition eligibility requirements, the
+     * stage transparently falls back to normal Canvas rendering.
+     *
+     * @param enabled {@code true} to opt in to hardware background plane composition, {@code false}
+     *     to render the background exclusively through the standard View Canvas pipeline
+     */
+    @Override
+    public void setHardwareBackgroundPlaneEnabled(final boolean enabled) {
+        super.setHardwareBackgroundPlaneEnabled(enabled);
+    }
+
+    /**
+     * Returns whether the opt-in hardware composer background parallax plane is enabled.
+     *
+     * @return {@code true} if hardware background plane composition has been requested, {@code
+     *     false} otherwise
+     */
+    @Override
+    public boolean isHardwareBackgroundPlaneEnabled() {
+        return super.isHardwareBackgroundPlaneEnabled();
+    }
+
+    /**
+     * Returns whether the hardware composer background parallax plane is currently active and
+     * presenting a latched hardware buffer on screen.
+     *
+     * @return {@code true} when a hardware background buffer is actively composited behind the
+     *     foreground plane, {@code false} when disabled, unsupported, cold-starting, or fallen back
+     *     to Canvas
+     */
+    @Override
+    public boolean isHardwareBackgroundPlaneActive() {
+        return super.isHardwareBackgroundPlaneActive();
+    }
 }

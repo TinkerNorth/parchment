@@ -82,6 +82,7 @@ public final class RecyclerParallaxView extends ParallaxStage {
         mInstallation = installation;
         for (int i = getChildCount() - 1; i >= 0; i--) {
             final View child = getChildAt(i);
+            if (isInternalHardwareHost(child)) continue;
             if (child != background && child != foreground) removeView(child);
             if (!installation.mCurrent) return;
         }
@@ -122,6 +123,53 @@ public final class RecyclerParallaxView extends ParallaxStage {
     public void setMotionEnabled(final boolean enabled) {
         checkThread();
         super.setMotionEnabled(enabled);
+    }
+
+    /**
+     * Enables or disables the opt-in API 34+ hardware composer (DPU) background parallax plane.
+     *
+     * <p>Disabled ({@code false}) by default. On Android versions below API 34, or whenever the
+     * host or background plane does not meet hardware composition eligibility requirements, the
+     * stage transparently falls back to normal Canvas rendering.
+     *
+     * @param enabled {@code true} to opt in to hardware background plane composition, {@code false}
+     *     to render the background exclusively through the standard View Canvas pipeline
+     */
+    @Override
+    public void setHardwareBackgroundPlaneEnabled(final boolean enabled) {
+        checkThread();
+        super.setHardwareBackgroundPlaneEnabled(enabled);
+    }
+
+    /**
+     * Returns whether the opt-in hardware composer background parallax plane is enabled.
+     *
+     * @return {@code true} if hardware background plane composition has been requested, {@code
+     *     false} otherwise
+     */
+    @Override
+    public boolean isHardwareBackgroundPlaneEnabled() {
+        checkThread();
+        return super.isHardwareBackgroundPlaneEnabled();
+    }
+
+    /**
+     * Returns whether the hardware composer background parallax plane is currently active and
+     * presenting a latched hardware buffer on screen.
+     *
+     * @return {@code true} when a hardware background buffer is actively composited behind the
+     *     foreground plane, {@code false} when disabled, unsupported, cold-starting, or fallen back
+     *     to Canvas
+     */
+    @Override
+    public boolean isHardwareBackgroundPlaneActive() {
+        checkThread();
+        return super.isHardwareBackgroundPlaneActive();
+    }
+
+    @Override
+    void syncForegroundBeforePreDraw() {
+        mEvents.syncForeground();
     }
 
     @Override
@@ -345,14 +393,14 @@ public final class RecyclerParallaxView extends ParallaxStage {
             changed();
         }
 
-        @Override
-        public boolean onPreDraw() {
-            if (mRecycler == null || mDetached) return true;
+        void syncForeground() {
+            if (mRecycler == null || mDetached) return;
             final Front front = (Front) scenes(mRecycler);
             final int group = front == null ? -1 : front.anchor();
             final SnapPosition alignment = front == null ? null : front.alignment();
             final long start = front == null ? 0 : front.anchorStart();
-            final int visibility = getChildCount() == 2 ? getChildAt(0).getVisibility() : GONE;
+            final View background = backgroundPlaneView();
+            final int visibility = background != null ? background.getVisibility() : GONE;
             if (front != mLastFront
                     || alignment != mLastAlignment
                     || group != mLastGroup
@@ -367,6 +415,11 @@ public final class RecyclerParallaxView extends ParallaxStage {
                 mLastVisibility = visibility;
                 project();
             }
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            syncForeground();
             return true;
         }
     }
