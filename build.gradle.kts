@@ -14,6 +14,7 @@ spotless {
             "adpf/src/**/*.java",
             "website/recipes/*.java",
             "checks/upgrade/**/src/**/*.java",
+            "layout-compiler/src/**/*.java",
         )
         targetExclude("**/build/**")
         googleJavaFormat(libs.versions.googleJavaFormat.get()).aosp().reflowLongStrings()

@@ -144,6 +144,7 @@ jobs:
             sample/build/reports/tests/
             recyclerview/build/reports/tests/
             adpf/build/reports/tests/
+            layout-compiler/build/reports/tests/
           retention-days: 7
 
   devices:

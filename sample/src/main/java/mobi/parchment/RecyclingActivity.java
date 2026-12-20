@@ -20,10 +20,12 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import mobi.parchment.generated.RecyclingCardFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ItemContentAdapter;
@@ -31,6 +33,7 @@ import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.OnWorkingRangeListener;
 import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.StagedAdapter;
+import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.WorkingRangeSnapshot;
 import mobi.parchment.widget.adapterview.WorkingRangeSubscription;
 import mobi.parchment.widget.adapterview.WorkingRangeTier;
@@ -42,11 +45,16 @@ public final class RecyclingActivity extends Activity
                 OnScrollListener,
                 ViewTreeObserver.OnPreDrawListener {
     private static final String STATE_PEAK_FLING_LAYERS = "peakFlingLayers";
+    private static final String STATE_COMPILED_FACTORY = "compiledFactory";
     private static final int CACHE_SLOTS = 4;
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
+    private View mPage;
     private ListView<Tides> mCharts;
     private CheckBox mFlingLayers;
     private TextView mFlingLayersStatus;
+    private CheckBox mCompiledFactory;
+    private TextView mCompiledFactoryStatus;
+    private boolean mUseCompiledFactory;
     private Totals mTotals;
     private WorkingRangeObserver mRangeObserver;
     private WorkingRangeSubscription mWorkingRange;
@@ -70,18 +78,25 @@ public final class RecyclingActivity extends Activity
         if (state != null) {
             mPeakFlingLayers = Math.max(0, state.getInt(STATE_PEAK_FLING_LAYERS, 0));
         }
+        mUseCompiledFactory = state != null && state.getBoolean(STATE_COMPILED_FACTORY, false);
+        mPage = findViewById(R.id.recycling_page);
         mCharts = findViewById(R.id.parchment_view);
         mFlingLayers = findViewById(R.id.recycling_fling_layers);
         mFlingLayersStatus = findViewById(R.id.recycling_fling_layers_status);
-        mTotals = new Totals(findViewById(R.id.recycling_page));
-        mCharts.setAdapter(new Tides(mWorker, mTotals));
+        mCompiledFactory = findViewById(R.id.recycling_compiled_factory);
+        mCompiledFactoryStatus = findViewById(R.id.recycling_compiled_factory_status);
+        mTotals = new Totals(mPage);
+        mCharts.setAdapter(newTidesAdapter());
         mCharts.addOnScrollListener(this);
         mCharts.getViewTreeObserver().addOnPreDrawListener(this);
         mRangeObserver = new WorkingRangeObserver(mCharts);
         mWorkingRange = mCharts.observeWorkingRange(mRangeObserver);
+        mCompiledFactory.setChecked(mUseCompiledFactory);
+        renderCompiledFactoryStatus();
         this.<CheckBox>findViewById(R.id.recycling_cache).setOnCheckedChangeListener(this);
         this.<CheckBox>findViewById(R.id.recycling_prefetch).setOnCheckedChangeListener(this);
         mFlingLayers.setOnCheckedChangeListener(this);
+        mCompiledFactory.setOnCheckedChangeListener(this);
         findViewById(R.id.recycling_replace).setOnClickListener(this);
         mCharts.setFlingLayerCachingEnabled(mFlingLayers.isChecked());
         updateFlingLayerStatus(mCharts, true);
@@ -94,6 +109,7 @@ public final class RecyclingActivity extends Activity
             mPeakFlingLayers = Math.max(mPeakFlingLayers, mCharts.getCachedFlingLayerCount());
         }
         outState.putInt(STATE_PEAK_FLING_LAYERS, mPeakFlingLayers);
+        outState.putBoolean(STATE_COMPILED_FACTORY, mUseCompiledFactory);
     }
 
     @Override
@@ -117,12 +133,23 @@ public final class RecyclingActivity extends Activity
             mCharts.setItemPrefetchEnabled(checked);
         } else if (id == R.id.recycling_fling_layers) {
             applyFlingLayerCaching(checked);
+        } else if (id == R.id.recycling_compiled_factory) {
+            if (checked == mUseCompiledFactory) {
+                return;
+            }
+            mUseCompiledFactory = checked;
+            mTotals.detach();
+            mTotals = new Totals(mPage);
+            mTotals.changed();
+            mCharts.setAdapter(newTidesAdapter());
+            renderCompiledFactoryStatus();
+            updateFlingLayerStatus(mCharts, false);
         }
     }
 
     @Override
     public void onClick(final View control) {
-        mCharts.setAdapter(new Tides(mWorker, mTotals));
+        mCharts.setAdapter(newTidesAdapter());
         updateFlingLayerStatus(mCharts, false);
     }
 
@@ -152,6 +179,9 @@ public final class RecyclingActivity extends Activity
             if (mWorkingRange != null) {
                 mWorkingRange.close();
             }
+            if (mTotals != null) {
+                mTotals.detach();
+            }
             if (mCharts != null) {
                 mCharts.removeOnScrollListener(this);
                 final ViewTreeObserver observer = mCharts.getViewTreeObserver();
@@ -160,13 +190,25 @@ public final class RecyclingActivity extends Activity
                 }
                 mCharts.setAdapter(null);
             }
-            if (mTotals != null) {
-                mTotals.cancel();
-            }
         } finally {
             mWorker.shutdownNow();
             super.onDestroy();
         }
+    }
+
+    private Tides newTidesAdapter() {
+        return new Tides(
+                mWorker, mTotals, mUseCompiledFactory ? RecyclingCardFactory.INSTANCE : null);
+    }
+
+    private void renderCompiledFactoryStatus() {
+        if (mCompiledFactoryStatus == null) {
+            return;
+        }
+        mCompiledFactoryStatus.setText(
+                mUseCompiledFactory
+                        ? R.string.recycling_compiled_factory_on
+                        : R.string.recycling_compiled_factory_off);
     }
 
     private void applyFlingLayerCaching(final boolean enabled) {
@@ -340,10 +382,23 @@ public final class RecyclingActivity extends Activity
         private static final int SEA = 0xff537285;
         private final Executor mWorker;
         private final Totals mTotals;
+        private final TypedViewFactory mViewFactory;
 
         Tides(final Executor worker, final Totals totals) {
+            this(worker, totals, null);
+        }
+
+        Tides(
+                final Executor worker,
+                final Totals totals,
+                @Nullable final TypedViewFactory viewFactory) {
             mWorker = worker;
             mTotals = totals;
+            mViewFactory = viewFactory;
+        }
+
+        boolean usesCompiledFactory() {
+            return mViewFactory != null;
         }
 
         @Override
@@ -389,12 +444,14 @@ public final class RecyclingActivity extends Activity
             if (viewType != 0) {
                 throw new IllegalArgumentException("Unsupported viewType: " + viewType);
             }
-            final LayoutInflater inflater = LayoutInflater.from(context);
-            final TideCard card =
-                    (TideCard) inflater.inflate(R.layout.recycling_card, parent, false);
-            mTotals.mCreated++;
-            card.register(mTotals, mTotals.mCreated);
-            mTotals.changed();
+            final TideCard card;
+            if (mViewFactory != null) {
+                card = (TideCard) mViewFactory.createView(context, parent, viewType);
+            } else {
+                final LayoutInflater inflater = LayoutInflater.from(context);
+                card = (TideCard) inflater.inflate(R.layout.recycling_card, parent, false);
+            }
+            card.register(mTotals, mTotals.created());
             return card;
         }
 
@@ -415,14 +472,13 @@ public final class RecyclingActivity extends Activity
             final boolean hasPrepared = prepared instanceof Bitmap;
             final Bitmap chart = hasPrepared ? (Bitmap) prepared : chart(day, null);
             if (hasPrepared) {
-                mTotals.mPrepared++;
+                mTotals.prepared();
             }
             final TideCard card = (TideCard) view;
             if (card.markBound()) {
-                mTotals.mReused++;
+                mTotals.reused();
             }
-            card.show(day, chart, mTotals.binds());
-            mTotals.changed();
+            card.show(day, chart, mTotals.bound());
         }
 
         @Override
@@ -471,6 +527,7 @@ public final class RecyclingActivity extends Activity
     static final class Totals implements Runnable {
         private final View mPage;
         private boolean mPending;
+        private boolean mDetached;
         private int mCreated;
         private int mReused;
         private int mPrepared;
@@ -481,17 +538,57 @@ public final class RecyclingActivity extends Activity
             mPage = page;
         }
 
+        int created() {
+            if (mDetached) {
+                return 0;
+            }
+            mCreated++;
+            changed();
+            return mCreated;
+        }
+
+        void reused() {
+            if (mDetached) {
+                return;
+            }
+            mReused++;
+            changed();
+        }
+
+        int bound() {
+            if (mDetached) {
+                return 0;
+            }
+            changed();
+            return binds();
+        }
+
+        void prepared() {
+            if (mDetached) {
+                return;
+            }
+            mPrepared++;
+            changed();
+        }
+
         void unbound() {
+            if (mDetached) {
+                return;
+            }
             mUnbound++;
             changed();
         }
 
         void released() {
+            if (mDetached) {
+                return;
+            }
             mReleased++;
             changed();
         }
 
-        void cancel() {
+        void detach() {
+            mDetached = true;
             mPending = false;
             mPage.removeCallbacks(this);
         }
@@ -500,8 +597,10 @@ public final class RecyclingActivity extends Activity
             return mCreated + mReused;
         }
 
-        private void changed() {
-            if (mPending) return;
+        void changed() {
+            if (mDetached || mPending) {
+                return;
+            }
             mPending = true;
             mPage.post(this);
         }
@@ -509,6 +608,9 @@ public final class RecyclingActivity extends Activity
         @Override
         public void run() {
             mPending = false;
+            if (mDetached) {
+                return;
+            }
             display(R.id.recycling_created, R.string.recycling_created, mCreated);
             display(R.id.recycling_reused, R.string.recycling_reused, mReused);
             display(R.id.recycling_binds, R.string.recycling_binds, binds());

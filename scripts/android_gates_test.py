@@ -95,6 +95,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertIn(":adpf:assembleRelease", calls[2])
         self.assertIn(":adpf:releaseJavadocJar", calls[2])
         self.assertIn("spotlessCheck", calls[2])
+        self.assertIn(":layout-compiler:check", calls[2])
         self.assertEqual(calls[2], calls[3])
         self.assertNotIn("--refresh-dependencies", calls[3])
         self.assertEqual(

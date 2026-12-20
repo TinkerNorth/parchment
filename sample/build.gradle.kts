@@ -2,6 +2,7 @@ import java.time.Duration
 
 plugins {
     alias(libs.plugins.android.application)
+    id("mobi.parchment.layout-compiler")
 }
 
 val usbArtwork = providers.gradleProperty("parchmentUsbArtwork").map(String::toBooleanStrict).orElse(false)
@@ -88,6 +89,11 @@ android {
         warningsAsErrors = true
         checkReleaseBuilds = true
     }
+}
+
+parchmentLayoutCompiler {
+    packageName.set("mobi.parchment.generated")
+    layout("recycling_card", "RecyclingCardFactory")
 }
 
 dependencies {

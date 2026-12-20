@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderNode;
 import android.graphics.drawable.BitmapDrawable;
@@ -15,23 +16,31 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.generated.RecyclingCardFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.StagedAdapter;
+import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.WorkingRangeSnapshot;
 import mobi.parchment.widget.adapterview.WorkingRangeTier;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Test;
@@ -41,6 +50,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
@@ -452,6 +462,524 @@ public final class RecyclingTest {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledViewFactoryMatchesInflatedTideCardStructureLayoutAndPixels() {
+        final RecyclingActivity screen = mController.get();
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        final TypedViewFactory singletonFactory = RecyclingCardFactory.INSTANCE;
+        final LayoutInflater inflater = LayoutInflater.from(screen);
+
+        final TideCard compiled = assertCompiledMatchesInflatedCard(screen, strip);
+
+        // AsyncPoolWarmer invokes TypedViewFactory with parent == null for standalone pools.
+        final View detachedFromSingleton =
+                RecyclingCardFactory.INSTANCE.createView(screen, null, 0);
+        assertThat(detachedFromSingleton).isInstanceOf(TideCard.class);
+        assertThat(((ViewGroup) detachedFromSingleton).getChildCount()).isEqualTo(3);
+        assertThat(detachedFromSingleton.getLayoutParams()).isNotNull();
+        assertThat(detachedFromSingleton.getLayoutParams().width)
+                .isEqualTo(compiled.getLayoutParams().width);
+        assertThat(detachedFromSingleton.getLayoutParams().height)
+                .isEqualTo(compiled.getLayoutParams().height);
+
+        final View detachedFromConstructor = new RecyclingCardFactory().createView(screen, null, 0);
+        assertThat(detachedFromConstructor).isInstanceOf(TideCard.class);
+        assertThat(((ViewGroup) detachedFromConstructor).getChildCount()).isEqualTo(3);
+
+        final ViewGroup[] extraParents =
+                new ViewGroup[] {
+                    new LinearLayout(screen),
+                    new FrameLayout(screen),
+                    new RelativeLayout(screen),
+                    new GridPatternView<RecyclingActivity.Tides>(screen),
+                };
+        for (final ViewGroup parent : extraParents) {
+            final View inflatedForParent = inflater.inflate(R.layout.recycling_card, parent, false);
+            final View compiledForParent = singletonFactory.createView(screen, parent, 0);
+            assertSameLayoutParams(compiledForParent, inflatedForParent);
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledViewFactoryMatchesInflatedTideCardAtTwiceNormalFontScale() {
+        RuntimeEnvironment.setFontScale(2f);
+        mController.recreate();
+        final RecyclingActivity screen = mController.get();
+        assertThat(screen.getResources().getConfiguration().fontScale).isEqualTo(2f);
+        assertCompiledMatchesInflatedCard(screen, charts());
+    }
+
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledViewFactoryMatchesInflatedTideCardInRtl() {
+        final RecyclingActivity screen = mController.get();
+        assertThat(screen.getResources().getConfiguration().getLayoutDirection())
+                .isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        final TideCard compiled = assertCompiledMatchesInflatedCard(screen, charts());
+        assertThat(compiled.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        for (int index = 0; index < compiled.getChildCount(); index++) {
+            assertThat(compiled.getChildAt(index).getLayoutDirection())
+                    .isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        }
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.VANILLA_ICE_CREAM, qualifiers = "w320dp-h640dp-mdpi")
+    public void compiledViewFactoryAndFlingLayerCacheCoordinateAcrossToggleReplaceAndRecreation() {
+        final RecyclingActivity screen = mController.get();
+        final String compiledOffText = screen.getString(R.string.recycling_compiled_factory_off);
+        final String compiledOnText = screen.getString(R.string.recycling_compiled_factory_on);
+        final String zeroActiveText =
+                screen.getString(R.string.recycling_fling_layers_active, 0, 0);
+
+        click(R.id.recycling_fling_layers);
+        click(R.id.recycling_compiled_factory);
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        markWindowVisible(strip);
+        assertThat(checked(R.id.recycling_fling_layers)).isTrue();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(strip.isFlingLayerCachingEnabled()).isTrue();
+        assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
+        assertThat(compiledFactoryStatus()).isEqualTo(compiledOnText);
+        assertThat(flingLayerStatus()).isEqualTo(zeroActiveText);
+
+        final boolean wasPaused = ShadowChoreographer.isPaused();
+        final Duration previousFrameDelay = ShadowChoreographer.getFrameDelay();
+        ShadowChoreographer.setPaused(true);
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16));
+        int expectedPeak = 0;
+        try {
+            final int compiledPeak = flingAndDrawHardwareFrame(strip);
+            assertThat(compiledPeak).isPositive();
+            final int compiledLive = strip.getCachedFlingLayerCount();
+            assertThat(compiledLive).isPositive();
+            expectedPeak = compiledPeak;
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(flingLayerStatus())
+                    .isEqualTo(
+                            screen.getString(
+                                    R.string.recycling_fling_layers_active,
+                                    compiledLive,
+                                    expectedPeak));
+
+            // Toggling compiled factory OFF while layers are live discards them and keeps peak.
+            click(R.id.recycling_compiled_factory);
+            assertThat(checked(R.id.recycling_compiled_factory)).isFalse();
+            assertThat(strip.getAdapter().usesCompiledFactory()).isFalse();
+            assertThat(compiledFactoryStatus()).isEqualTo(compiledOffText);
+            assertThat(strip.isFlingLayerCachingEnabled()).isTrue();
+            assertThat(strip.getCachedFlingLayerCount()).isZero();
+            assertThat(flingLayerStatus())
+                    .isEqualTo(
+                            screen.getString(
+                                    R.string.recycling_fling_layers_active, 0, expectedPeak));
+
+            strip.stopScroll();
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(strip.getChildCount()).isGreaterThan(1);
+
+            final int xmlPeak = flingAndDrawHardwareFrame(strip);
+            assertThat(xmlPeak).isPositive();
+            assertThat(strip.getCachedFlingLayerCount()).isPositive();
+            expectedPeak = Math.max(expectedPeak, xmlPeak);
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            shadowOf(Looper.getMainLooper()).idle();
+
+            // Toggling compiled factory back ON while layers are live discards them and keeps peak.
+            click(R.id.recycling_compiled_factory);
+            assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+            assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
+            assertThat(compiledFactoryStatus()).isEqualTo(compiledOnText);
+            assertThat(strip.isFlingLayerCachingEnabled()).isTrue();
+            assertThat(strip.getCachedFlingLayerCount()).isZero();
+            assertThat(flingLayerStatus())
+                    .isEqualTo(
+                            screen.getString(
+                                    R.string.recycling_fling_layers_active, 0, expectedPeak));
+
+            strip.stopScroll();
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(strip.getChildCount()).isGreaterThan(1);
+
+            final int secondCompiledPeak = flingAndDrawHardwareFrame(strip);
+            assertThat(secondCompiledPeak).isPositive();
+            final int secondCompiledLive = strip.getCachedFlingLayerCount();
+            assertThat(secondCompiledLive).isPositive();
+            expectedPeak = Math.max(expectedPeak, secondCompiledPeak);
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(flingLayerStatus())
+                    .isEqualTo(
+                            screen.getString(
+                                    R.string.recycling_fling_layers_active,
+                                    secondCompiledLive,
+                                    expectedPeak));
+
+            // Replacing the adapter while compiled layers are live drops live count and keeps peak.
+            click(R.id.recycling_replace);
+            assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+            assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
+            assertThat(compiledFactoryStatus()).isEqualTo(compiledOnText);
+            assertThat(strip.isFlingLayerCachingEnabled()).isTrue();
+            assertThat(strip.getCachedFlingLayerCount()).isZero();
+            assertThat(flingLayerStatus())
+                    .isEqualTo(
+                            screen.getString(
+                                    R.string.recycling_fling_layers_active, 0, expectedPeak));
+            strip.stopScroll();
+            strip.getViewTreeObserver().dispatchOnPreDraw();
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16));
+            shadowOf(Looper.getMainLooper()).idle();
+        } finally {
+            ShadowChoreographer.setFrameDelay(previousFrameDelay);
+            ShadowChoreographer.setPaused(wasPaused);
+        }
+        shadowOf(Looper.getMainLooper()).idle();
+
+        final String retainedPeakText =
+                screen.getString(R.string.recycling_fling_layers_active, 0, expectedPeak);
+        mController.recreate();
+        final ListView<RecyclingActivity.Tides> restored = charts();
+        assertThat(checked(R.id.recycling_fling_layers)).isTrue();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(restored.isFlingLayerCachingEnabled()).isTrue();
+        assertThat(restored.getCachedFlingLayerCount()).isZero();
+        assertThat(restored.getAdapter().usesCompiledFactory()).isTrue();
+        assertThat(compiledFactoryStatus()).isEqualTo(compiledOnText);
+        assertThat(flingLayerStatus()).isEqualTo(retainedPeakText);
+    }
+
+    @Test
+    public void compiledViewFactoryDefaultsToOffWithLayoutInflaterStatus() {
+        final RecyclingActivity screen = mController.get();
+        assertThat(checked(R.id.recycling_compiled_factory)).isFalse();
+        assertThat(charts().getAdapter().usesCompiledFactory()).isFalse();
+        assertThat(compiledFactoryStatus())
+                .isEqualTo(screen.getString(R.string.recycling_compiled_factory_off))
+                .isEqualTo("Factory: LayoutInflater (XML)");
+    }
+
+    @Test
+    public void compiledViewFactoryToggleResetsCountersSurvivesReplaceAndRecreationAndTurnsOff() {
+        final RecyclingActivity screen = mController.get();
+        final String offText = screen.getString(R.string.recycling_compiled_factory_off);
+        final String onText = screen.getString(R.string.recycling_compiled_factory_on);
+
+        // Drive XML counters and releases above zero so toggling ON exercises detached Totals.
+        final ListView<RecyclingActivity.Tides> initialStrip = charts();
+        final int initialStep =
+                initialStrip.getChildAt(1).getLeft() - initialStrip.getChildAt(0).getLeft();
+        initialStrip.scrollByPixels(initialStep);
+        initialStrip.scrollByPixels(initialStep);
+        click(R.id.recycling_replace);
+        assertThat(total(R.id.recycling_unbound)).isPositive();
+        assertThat(total(R.id.recycling_released)).isPositive();
+
+        // Toggle ON: counters reset cleanly without stale onRowReleased() leakage.
+        click(R.id.recycling_compiled_factory);
+        final ListView<RecyclingActivity.Tides> compiledStrip = charts();
+        final int compiledVisible = compiledStrip.getChildCount();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(compiledStrip.getAdapter().usesCompiledFactory()).isTrue();
+        assertThat(compiledFactoryStatus())
+                .isEqualTo(onText)
+                .isEqualTo("Factory: RecyclingCardFactory (compiled)");
+        assertThat(compiledVisible).isGreaterThan(1);
+        assertThat(total(R.id.recycling_created)).isEqualTo(compiledVisible);
+        assertThat(total(R.id.recycling_released)).isZero();
+        assertThat(total(R.id.recycling_prepared)).isZero();
+        assertThat(total(R.id.recycling_binds))
+                .isEqualTo(total(R.id.recycling_created) + total(R.id.recycling_reused));
+        assertThat(compiledStrip.getChildAt(0)).isInstanceOf(TideCard.class);
+        assertThat(day(compiledStrip.getChildAt(0))).isEqualTo("Day 03");
+        assertThat(chart(compiledStrip.getChildAt(0))).isNotNull();
+
+        // Scroll, reuse, unbind, and reject unknown viewType under the compiled factory.
+        final int unboundBefore = total(R.id.recycling_unbound);
+        final int reusedBefore = total(R.id.recycling_reused);
+        final int step =
+                compiledStrip.getChildAt(1).getLeft() - compiledStrip.getChildAt(0).getLeft();
+        for (int index = 0; index < 4; index++) {
+            assertThat(compiledStrip.scrollByPixels(step)).isEqualTo(step);
+        }
+        assertThat(total(R.id.recycling_unbound)).isEqualTo(unboundBefore + 4);
+        assertThat(total(R.id.recycling_reused)).isGreaterThan(reusedBefore);
+        assertThat(total(R.id.recycling_binds))
+                .isEqualTo(total(R.id.recycling_created) + total(R.id.recycling_reused));
+        assertThat(day(compiledStrip.getChildAt(0))).isEqualTo("Day 07");
+        final RecyclingActivity.Tides adapterBeforeReplace = compiledStrip.getAdapter();
+        assertThatThrownBy(() -> adapterBeforeReplace.createView(screen, compiledStrip, 1))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Replace adapter preserves compiled factory mode and accumulates into current totals.
+        final int createdBeforeReplace = total(R.id.recycling_created);
+        click(R.id.recycling_replace);
+        final ListView<RecyclingActivity.Tides> replacedStrip = charts();
+        assertThat(replacedStrip.getAdapter()).isNotSameAs(adapterBeforeReplace);
+        assertThat(replacedStrip.getAdapter().usesCompiledFactory()).isTrue();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(compiledFactoryStatus()).isEqualTo(onText);
+        assertThat(day(replacedStrip.getChildAt(0))).isEqualTo("Day 07");
+        assertThat(total(R.id.recycling_released)).isEqualTo(createdBeforeReplace);
+        assertThat(total(R.id.recycling_created)).isGreaterThan(createdBeforeReplace);
+
+        // Activity recreation restores compiled mode before initial adapter setup.
+        mController.recreate();
+        final ListView<RecyclingActivity.Tides> restoredStrip = charts();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(restoredStrip.getAdapter().usesCompiledFactory()).isTrue();
+        assertThat(compiledFactoryStatus()).isEqualTo(onText);
+        assertThat(day(restoredStrip.getChildAt(0))).isEqualTo("Day 07");
+        assertThat(total(R.id.recycling_created)).isEqualTo(restoredStrip.getChildCount());
+        assertThat(total(R.id.recycling_released)).isZero();
+
+        // Toggling back OFF cleanly resets counters and returns to LayoutInflater.
+        click(R.id.recycling_compiled_factory);
+        final ListView<RecyclingActivity.Tides> xmlStrip = charts();
+        assertThat(checked(R.id.recycling_compiled_factory)).isFalse();
+        assertThat(xmlStrip.getAdapter().usesCompiledFactory()).isFalse();
+        assertThat(compiledFactoryStatus()).isEqualTo(offText);
+        assertThat(total(R.id.recycling_created)).isEqualTo(xmlStrip.getChildCount());
+        assertThat(total(R.id.recycling_released)).isZero();
+        final int xmlStep = xmlStrip.getChildAt(1).getLeft() - xmlStrip.getChildAt(0).getLeft();
+        assertThat(xmlStrip.scrollByPixels(xmlStep)).isEqualTo(xmlStep);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void largeTypeWithCompiledFactoryKeepsTheChartAndFullBindLabelInView() {
+        click(R.id.recycling_compiled_factory);
+        RuntimeEnvironment.setFontScale(2f);
+        mController.recreate();
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
+        final View card = strip.getChildAt(0);
+        final TextView dayLabel = card.findViewById(R.id.recycling_day);
+        final TextView label = card.findViewById(R.id.recycling_label);
+        assertThat(dayLabel.getLayout()).isNotNull();
+        assertThat(label.getLayout()).isNotNull();
+        assertThat(image(card).getHeight()).isGreaterThanOrEqualTo(64);
+        assertThat(dayLabel.getHeight()).isGreaterThanOrEqualTo(dayLabel.getLayout().getHeight());
+        assertThat(label.getHeight()).isGreaterThanOrEqualTo(label.getLayout().getHeight());
+        assertThat(label.getBottom()).isLessThanOrEqualTo(strip.getHeight());
+        assertThat(strip.canScrollHorizontally(1)).isTrue();
+        assertThat(mController.get().findViewById(R.id.recycling_page).canScrollVertically(1))
+                .isTrue();
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void shortLandscapeWithCompiledFactoryAndLargeTypeStaysScrollableAndUnclipped() {
+        click(R.id.recycling_compiled_factory);
+        RuntimeEnvironment.setFontScale(2f);
+        mController.recreate();
+        final ListView<RecyclingActivity.Tides> strip = charts();
+        assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
+        assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
+        final View card = strip.getChildAt(0);
+        final TextView dayLabel = card.findViewById(R.id.recycling_day);
+        final TextView label = card.findViewById(R.id.recycling_label);
+        assertThat(dayLabel.getLayout()).isNotNull();
+        assertThat(label.getLayout()).isNotNull();
+        assertThat(image(card).getHeight()).isGreaterThanOrEqualTo(64);
+        assertThat(dayLabel.getHeight()).isGreaterThanOrEqualTo(dayLabel.getLayout().getHeight());
+        assertThat(label.getHeight()).isGreaterThanOrEqualTo(label.getLayout().getHeight());
+        assertThat(label.getBottom()).isLessThanOrEqualTo(strip.getHeight());
+        assertThat(strip.canScrollHorizontally(1)).isTrue();
+        assertThat(mController.get().findViewById(R.id.recycling_page).canScrollVertically(1))
+                .isTrue();
+    }
+
+    private static TideCard assertCompiledMatchesInflatedCard(
+            final RecyclingActivity screen, final ListView<RecyclingActivity.Tides> strip) {
+        final TypedViewFactory singletonFactory = RecyclingCardFactory.INSTANCE;
+        final LayoutInflater inflater = LayoutInflater.from(screen);
+        final TideCard inflated =
+                (TideCard) inflater.inflate(R.layout.recycling_card, strip, false);
+        final View compiledView = singletonFactory.createView(screen, strip, 0);
+        assertThat(compiledView).isInstanceOf(TideCard.class);
+        final TideCard compiled = (TideCard) compiledView;
+
+        final Bitmap tideChart = (Bitmap) strip.getAdapter().prepareItem(6);
+        assertThat(tideChart).isNotNull();
+        inflated.show(7, tideChart, 3);
+        compiled.show(7, tideChart, 3);
+
+        assertThat(compiled.getClass()).isEqualTo(TideCard.class);
+        assertThat(inflated.getClass()).isEqualTo(TideCard.class);
+        assertThat(compiled.getId()).isEqualTo(inflated.getId());
+        assertSameLayoutParams(compiled, inflated);
+        assertThat(compiled.getOrientation()).isEqualTo(LinearLayout.VERTICAL);
+        assertThat(compiled.getOrientation()).isEqualTo(inflated.getOrientation());
+        assertSamePaddings(compiled, inflated);
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(inflated.getImportantForAccessibility());
+        assertThat(compiled.getBackground()).isNotNull();
+        assertThat(inflated.getBackground()).isNotNull();
+
+        assertThat(compiled.getChildCount()).isEqualTo(3);
+        assertThat(inflated.getChildCount()).isEqualTo(3);
+
+        final View inflatedDayView = inflated.getChildAt(0);
+        final View compiledDayView = compiled.getChildAt(0);
+        assertThat(compiledDayView.getClass()).isEqualTo(TextView.class);
+        assertThat(compiledDayView.getClass()).isEqualTo(inflatedDayView.getClass());
+        assertThat(compiledDayView.getId()).isEqualTo(R.id.recycling_day);
+        assertThat(compiledDayView.getId()).isEqualTo(inflatedDayView.getId());
+        assertSameLayoutParams(compiledDayView, inflatedDayView);
+        assertSamePaddings(compiledDayView, inflatedDayView);
+        assertSameTextViewStyle((TextView) compiledDayView, (TextView) inflatedDayView);
+
+        final View inflatedChartView = inflated.getChildAt(1);
+        final View compiledChartView = compiled.getChildAt(1);
+        assertThat(compiledChartView.getClass()).isEqualTo(ImageView.class);
+        assertThat(compiledChartView.getClass()).isEqualTo(inflatedChartView.getClass());
+        assertThat(compiledChartView.getId()).isEqualTo(R.id.recycling_chart);
+        assertThat(compiledChartView.getId()).isEqualTo(inflatedChartView.getId());
+        assertSameLayoutParams(compiledChartView, inflatedChartView);
+        assertThat(compiledChartView.getLayoutParams())
+                .isInstanceOf(LinearLayout.LayoutParams.class);
+        final LinearLayout.LayoutParams chartMargins =
+                (LinearLayout.LayoutParams) compiledChartView.getLayoutParams();
+        assertThat(chartMargins.topMargin).isPositive();
+        assertThat(chartMargins.bottomMargin).isPositive();
+        assertSamePaddings(compiledChartView, inflatedChartView);
+        final ImageView compiledChart = (ImageView) compiledChartView;
+        final ImageView inflatedChart = (ImageView) inflatedChartView;
+        assertThat(compiledChart.getScaleType()).isEqualTo(ImageView.ScaleType.FIT_XY);
+        assertThat(compiledChart.getScaleType()).isEqualTo(inflatedChart.getScaleType());
+        assertThat(compiledChart.getImportantForAccessibility())
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        assertThat(compiledChart.getImportantForAccessibility())
+                .isEqualTo(inflatedChart.getImportantForAccessibility());
+
+        final View inflatedLabelView = inflated.getChildAt(2);
+        final View compiledLabelView = compiled.getChildAt(2);
+        assertThat(compiledLabelView.getClass()).isEqualTo(TextView.class);
+        assertThat(compiledLabelView.getClass()).isEqualTo(inflatedLabelView.getClass());
+        assertThat(compiledLabelView.getId()).isEqualTo(R.id.recycling_label);
+        assertThat(compiledLabelView.getId()).isEqualTo(inflatedLabelView.getId());
+        assertSameLayoutParams(compiledLabelView, inflatedLabelView);
+        assertSamePaddings(compiledLabelView, inflatedLabelView);
+        assertSameTextViewStyle((TextView) compiledLabelView, (TextView) inflatedLabelView);
+
+        final int layoutDirection = screen.getResources().getConfiguration().getLayoutDirection();
+        inflated.setLayoutDirection(layoutDirection);
+        compiled.setLayoutDirection(layoutDirection);
+
+        final int cardWidth = inflated.getLayoutParams().width;
+        assertThat(cardWidth).isPositive();
+        final int widthSpec = View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY);
+        final int heightSpec = View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.AT_MOST);
+
+        inflated.measure(widthSpec, heightSpec);
+        compiled.measure(widthSpec, heightSpec);
+        assertThat(compiled.getMeasuredWidth()).isEqualTo(inflated.getMeasuredWidth());
+        assertThat(compiled.getMeasuredHeight()).isEqualTo(inflated.getMeasuredHeight());
+        assertThat(inflated.getMeasuredWidth()).isEqualTo(cardWidth);
+        assertThat(inflated.getMeasuredHeight()).isPositive();
+
+        inflated.layout(0, 0, inflated.getMeasuredWidth(), inflated.getMeasuredHeight());
+        compiled.layout(0, 0, compiled.getMeasuredWidth(), compiled.getMeasuredHeight());
+        assertThat(compiled.getLayoutDirection()).isEqualTo(inflated.getLayoutDirection());
+        for (int index = 0; index < inflated.getChildCount(); index++) {
+            final View compiledChild = compiled.getChildAt(index);
+            final View inflatedChild = inflated.getChildAt(index);
+            assertThat(compiledChild.getLayoutDirection())
+                    .isEqualTo(inflatedChild.getLayoutDirection());
+            assertThat(compiledChild.getLeft()).isEqualTo(inflatedChild.getLeft());
+            assertThat(compiledChild.getTop()).isEqualTo(inflatedChild.getTop());
+            assertThat(compiledChild.getRight()).isEqualTo(inflatedChild.getRight());
+            assertThat(compiledChild.getBottom()).isEqualTo(inflatedChild.getBottom());
+        }
+
+        final Bitmap inflatedBitmap = drawToBitmap(inflated);
+        final Bitmap compiledBitmap = drawToBitmap(compiled);
+        assertThat(hasNonBlankPixels(inflatedBitmap)).isTrue();
+        assertThat(compiledBitmap.sameAs(inflatedBitmap)).isTrue();
+        return compiled;
+    }
+
+    private static void assertSameLayoutParams(final View compiled, final View inflated) {
+        final ViewGroup.LayoutParams compiledLp = compiled.getLayoutParams();
+        final ViewGroup.LayoutParams inflatedLp = inflated.getLayoutParams();
+        assertThat(compiledLp).isNotNull();
+        assertThat(inflatedLp).isNotNull();
+        assertThat(compiledLp.getClass()).isEqualTo(inflatedLp.getClass());
+        assertThat(compiledLp.width).isEqualTo(inflatedLp.width);
+        assertThat(compiledLp.height).isEqualTo(inflatedLp.height);
+        if (inflatedLp instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams compiledMargins =
+                    (ViewGroup.MarginLayoutParams) compiledLp;
+            final ViewGroup.MarginLayoutParams inflatedMargins =
+                    (ViewGroup.MarginLayoutParams) inflatedLp;
+            assertThat(compiledMargins.leftMargin).isEqualTo(inflatedMargins.leftMargin);
+            assertThat(compiledMargins.topMargin).isEqualTo(inflatedMargins.topMargin);
+            assertThat(compiledMargins.rightMargin).isEqualTo(inflatedMargins.rightMargin);
+            assertThat(compiledMargins.bottomMargin).isEqualTo(inflatedMargins.bottomMargin);
+        }
+    }
+
+    private static void assertSamePaddings(final View compiled, final View inflated) {
+        assertThat(compiled.getPaddingLeft()).isEqualTo(inflated.getPaddingLeft());
+        assertThat(compiled.getPaddingTop()).isEqualTo(inflated.getPaddingTop());
+        assertThat(compiled.getPaddingRight()).isEqualTo(inflated.getPaddingRight());
+        assertThat(compiled.getPaddingBottom()).isEqualTo(inflated.getPaddingBottom());
+    }
+
+    private static void assertSameTextViewStyle(final TextView compiled, final TextView inflated) {
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(inflated.getImportantForAccessibility());
+        assertThat(compiled.getTextSize()).isEqualTo(inflated.getTextSize());
+        assertThat(compiled.getCurrentTextColor()).isEqualTo(inflated.getCurrentTextColor());
+        assertThat(compiled.getHintTextColors()).isNotNull();
+        assertThat(inflated.getHintTextColors()).isNotNull();
+        assertThat(compiled.getHintTextColors().getDefaultColor())
+                .isEqualTo(inflated.getHintTextColors().getDefaultColor());
+        assertThat(compiled.getLinkTextColors()).isNotNull();
+        assertThat(inflated.getLinkTextColors()).isNotNull();
+        assertThat(compiled.getLinkTextColors().getDefaultColor())
+                .isEqualTo(inflated.getLinkTextColors().getDefaultColor());
+        assertThat(compiled.getHighlightColor()).isEqualTo(inflated.getHighlightColor());
+        assertThat(compiled.getTypeface()).isEqualTo(inflated.getTypeface());
+        assertThat(compiled.getText().toString()).isEqualTo(inflated.getText().toString());
+    }
+
+    private static Bitmap drawToBitmap(final View view) {
+        final Bitmap bitmap =
+                Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+        final Canvas canvas = new Canvas(bitmap);
+        view.draw(canvas);
+        return bitmap;
+    }
+
+    private static boolean hasNonBlankPixels(final Bitmap bitmap) {
+        int first = 0;
+        boolean sawNonZero = false;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+            for (int x = 0; x < bitmap.getWidth(); x++) {
+                final int pixel = bitmap.getPixel(x, y);
+                if (pixel != 0) {
+                    if (!sawNonZero) {
+                        first = pixel;
+                        sawNonZero = true;
+                    } else if (pixel != first) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private static void markWindowVisible(final View view) {
         final Object attachment = ReflectionHelpers.getField(view, "mAttachInfo");
         if (attachment != null) {
@@ -515,6 +1043,14 @@ public final class RecyclingTest {
         return mController
                 .get()
                 .<TextView>findViewById(R.id.recycling_fling_layers_status)
+                .getText()
+                .toString();
+    }
+
+    private String compiledFactoryStatus() {
+        return mController
+                .get()
+                .<TextView>findViewById(R.id.recycling_compiled_factory_status)
                 .getText()
                 .toString();
     }
