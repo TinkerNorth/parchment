@@ -26,18 +26,19 @@ The check downloads both published AARs and their source archives from Maven Cen
 Use Python 3.11 or later and put a JDK with `javap` on your path. No Python packages are required. The generator reads local artifacts and runs offline.
 
 1. Set `STABLE_DIR` to a directory containing the published core and bridge AARs and matching sources JARs for `stable.version` in [versions.json](../versions.json). Keep Maven Central’s `<artifact>-<version>.aar` and `<artifact>-<version>-sources.jar` filenames matching `artifacts.core` and `artifacts.bridge` (for example, `parchment-3.0.0.aar` and `parchment-recyclerview-3.0.0.aar`).
-2. Set `NEXT_DIR` to a checkout of the full commit in `next.commit` from [versions.json](../versions.json). Build its two release AARs or use matching CI outputs. Verify the revision before generating links. Source links for a nested type point to the file containing the outer declaration.
+2. Set `NEXT_DIR` to a checkout of the full commit in `next.commit` from [versions.json](../versions.json). Build its three preview release AARs (`:library`, `:recyclerview`, and `:adpf`) or use matching CI outputs. Verify the revision before generating links. Source links for a nested type point to the file containing the outer declaration.
 
 ## Generate and verify
 
-Run from the repository root with both directory variables set. Skip the build step if the two AARs already exist at the paths shown.
+Run from the repository root with both directory variables set. Skip the build step if the three preview AARs already exist at the paths shown.
 
 ```sh
-(cd "$NEXT_DIR" && ./gradlew --no-daemon :library:assembleRelease :recyclerview:assembleRelease)
+(cd "$NEXT_DIR" && ./gradlew --no-daemon :library:assembleRelease :recyclerview:assembleRelease :adpf:assembleRelease)
 python3 -B website/scripts/reference.py \
     --stable "$STABLE_DIR" \
     --next-core "$NEXT_DIR/library/build/outputs/aar/library-release.aar" \
     --next-bridge "$NEXT_DIR/recyclerview/build/outputs/aar/recyclerview-release.aar" \
+    --next-adpf "$NEXT_DIR/adpf/build/outputs/aar/adpf-release.aar" \
     --next-source "$NEXT_DIR"
 python3 -B -m unittest discover -s website/scripts -p '*_test.py' -v
 ```

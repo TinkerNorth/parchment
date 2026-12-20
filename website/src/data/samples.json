@@ -5,315 +5,315 @@
       "topic": "Layouts",
       "detail": "Choose a fixed count or let rows and columns fit the window.",
       "terms": "configure settings column row adaptive fixed 120dp",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/SetupPage.java#L13"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/SetupPage.java#L13"
     },
     {
       "title": "Design a mosaic",
       "topic": "Layouts",
       "detail": "Set a tile ratio and try Pinwheel for an open center.",
       "terms": "configure settings Pinwheel sparse holes leading space partial groups pattern",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/SetupPage.java#L18"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/SetupPage.java#L18"
     },
     {
       "title": "Linear list",
       "topic": "Layouts",
       "detail": "Swipe sideways or hold Shift and use a mouse wheel.",
       "terms": "ListView horizontal list wheel trackpad rotary orientation start snap",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L9"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L9"
     },
     {
       "title": "Column grid",
       "topic": "Layouts",
       "detail": "On Android 12 or newer, take a screenshot and try Capture more where available.",
       "terms": "GridView vertical scroll capture long screenshot GridView vertical two columns",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L16"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L16"
     },
     {
       "title": "Adaptive grid",
       "topic": "Layouts",
       "detail": "Resize the window to change the column count. View XML shows the minimum width.",
       "terms": "responsive lanes span count GridView setMinLaneSize parchment_minLaneSize resize adaptive columns",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L74"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L74"
     },
     {
       "title": "Featured prints",
       "topic": "Layouts",
       "detail": "Browse a full-width heading, a featured print, and smaller prints in the same grid.",
       "terms": "GridSpanSizeLookup item spans setSpanSizeLookup featured tiles heading",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/FeaturedPrints.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/FeaturedPrints.java"
     },
     {
       "title": "Pattern grid",
       "topic": "Layouts",
       "detail": "Swipe through staggered columns, wide bands, and tall portraits.",
       "terms": "GridPatternView mosaic pattern tile sequence GridPatternGroupDefinition GridPatternItemDefinition 4 2 3 mosaic",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L21"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L21"
     },
     {
       "title": "Masonry prints",
       "topic": "Layouts",
       "detail": "Coastal prints join the shorter column. Keep at least half of a print in view for 0.6 seconds to count it.",
       "terms": "staggered visibility exposure dwell impressions MasonryGridView MasonryItemAspectRatios TileExposure observeTileExposure",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/ViewedPrints.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/ViewedPrints.java"
     },
     {
       "title": "Justified prints",
       "topic": "Layouts",
       "detail": "Rows fit the gallery width. Scroll to see which print is being prepared and the size it needs.",
       "terms": "upcoming media glide prefetch dimensions JustifiedGridView ItemAspectRatios observeUpcomingMedia MediaTarget",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/UpcomingPrints.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/UpcomingPrints.java"
     },
     {
       "title": "Coastal carousel",
       "topic": "Layouts",
       "detail": "Swipe to open the next print. Tap its information button to read the field note.",
-      "terms": "masked hero multi browse MaskedCarouselView multiBrowse preview",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/CoastalCarousel.java"
+      "terms": "masked hero multi browse MaskedCarouselView multiBrowse preview parchment_cardCornerRadius setCardCornerRadius setHardwareShaderMaskingEnabled AGSL SDF mask",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/CoastalCarousel.java"
     },
     {
       "title": "Dividers",
       "topic": "Layouts",
       "detail": "Follow the lines between neighboring prints.",
       "terms": "spacing divider color spacing border",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L109"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L109"
     },
     {
       "title": "Custom setup",
       "topic": "Layouts",
       "detail": "Build a collection or pair it with a background.",
       "terms": "XML designer",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/PlaygroundActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/PlaygroundActivity.java"
     },
     {
       "title": "Gallery sections",
       "topic": "Sections & shelves",
       "detail": "Switch between chapter layouts and a four-column contact sheet as you browse the coastal prints.",
       "terms": "SectionAdapter SectionLayoutLookup reflow switch mixed layouts runtime SectionLayout contact sheet",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/GallerySections.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/GallerySections.java"
     },
     {
       "title": "Chapter mosaics",
       "topic": "Sections & shelves",
       "detail": "Drag the chapter scrubber. Add a print to Autumn and check that Spruce Reach still opens Winter.",
       "terms": "SectionScrubber SnapAlignment smoothScrollToItemId fast scroll insert stable id jump setPatternChapterStarts stable key winter",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/ChapterPrints.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/ChapterPrints.java"
     },
     {
       "title": "Pinned gallery titles",
       "topic": "Sections & shelves",
       "detail": "Tap a title for its field notes. Use the collection’s Next chapter and Previous chapter accessibility actions to jump between titles.",
       "terms": "sticky headers headings TalkBack accessibility withPinnedHeader section header previous next accessibility",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/GalleryChapters.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/GalleryChapters.java"
     },
     {
       "title": "Chapter field guide",
       "topic": "Sections & shelves",
       "detail": "Browse the prints on each chapter’s contact sheet. Open its field notes below the last row.",
       "terms": "SectionAdapter SectionDecoration header footer",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/GalleryChapters.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/GalleryChapters.java"
     },
     {
       "title": "Coastal shelves",
       "topic": "Sections & shelves",
       "detail": "Use a D-pad or swipe across a shelf. Leave and return to find the same print.",
       "terms": "SnapAlignment nested focus d-pad dpad keyboard TV shared pool keyline ShelfStateStore SharedRowPool setFocusAlignment",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/CoastalShelves.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/CoastalShelves.java"
     },
     {
       "title": "Paired layout",
       "topic": "Parallax",
       "detail": "Choose the background, alignment and transition for a horizontal list.",
       "terms": "configure layers",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/AtlasSetupActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/AtlasSetupActivity.java"
     },
     {
       "title": "Headland passage",
       "topic": "Parallax",
       "detail": "Swipe sideways and compare the speed of the captions and the prints.",
-      "terms": "Tidal atlas ParallaxView continuous strip center horizontal unequal widths tidal atlas strip reduced motion",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/res/layout/atlas_passage.xml"
+      "terms": "Tidal atlas ParallaxView continuous strip center horizontal unequal widths tidal atlas strip reduced motion setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/res/layout/atlas_passage.xml"
     },
     {
       "title": "Collector’s notes",
       "topic": "Parallax",
       "detail": "Swipe up through the patterned notes and watch the background reach the same end.",
-      "terms": "Tidal atlas ParallaxView vertical start align ends pattern pattern",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/res/layout/atlas_field_cards.xml"
+      "terms": "Tidal atlas ParallaxView vertical start align ends pattern pattern setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/res/layout/atlas_field_cards.xml"
     },
     {
       "title": "Contact sheets",
       "topic": "Parallax",
       "detail": "Swipe up one caption at a time to switch the collage behind it.",
-      "terms": "Tidal atlas ParallaxView snap one scene collage cut scene",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/res/layout/atlas_contact.xml"
+      "terms": "Tidal atlas ParallaxView snap one scene collage cut scene setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/res/layout/atlas_contact.xml"
     },
     {
       "title": "Tide pool descent",
       "topic": "Parallax",
       "detail": "Swipe up through the notes to pan down one oversized print.",
-      "terms": "Tidal atlas ParallaxView oversized pan single scene depth oversized",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/res/layout/atlas_soundings.xml"
+      "terms": "Tidal atlas ParallaxView oversized pan single scene depth oversized setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/res/layout/atlas_soundings.xml"
     },
     {
       "title": "Shoreline field log",
       "topic": "Parallax",
       "detail": "Open a note in the RecyclerView foreground and follow the matching background print.",
-      "terms": "Tidal atlas ParallaxView RecyclerParallaxView RecyclerView scene mapping AndroidX bridge androidx recyclerview bridge scene mapping",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/AtlasFieldLog.java"
+      "terms": "Tidal atlas ParallaxView RecyclerParallaxView RecyclerView scene mapping AndroidX bridge androidx recyclerview bridge scene mapping setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/AtlasFieldLog.java"
     },
     {
       "title": "Configure paging",
       "topic": "Scrolling & paging",
       "detail": "Page by one or more cells or fill the viewport. Choose a snap position.",
       "terms": "configure settings snap ViewPager interval viewport fling",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/SetupPage.java#L23"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/SetupPage.java#L23"
     },
     {
       "title": "Order & direction",
       "topic": "Scrolling & paging",
       "detail": "Combine reverse order, end anchoring and logical scrolling in RTL layouts.",
       "terms": "configure settings RTL LTR reverse stackFromEnd setUseLogicalDirection",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/SetupPage.java#L29"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/SetupPage.java#L29"
     },
     {
       "title": "Center snap",
       "topic": "Scrolling & paging",
       "detail": "Release a print at the center or place it on the quarter line.",
       "terms": "setSnapAlignment custom quarter line",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L93"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L93"
     },
     {
       "title": "Paging",
       "topic": "Scrolling & paging",
       "detail": "Fling up or down to advance one print.",
       "terms": "fling current target settled position Go to print Reveal now ViewPager page interval ScrollItemState",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L84"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L84"
     },
     {
       "title": "Circular scroll",
       "topic": "Scrolling & paging",
       "detail": "Swipe past the last print to center the first one again.",
       "terms": "loop infinite wrap parchment_alignCircularItems seam wrap",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L100"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L100"
     },
     {
       "title": "Pixel controls",
       "topic": "Scrolling & paging",
       "detail": "Nudge the prints, place print 6 at 24 px below the top, or stop a moving print.",
       "terms": "offset delta seek stop scrollByPixels scrollToPositionWithOffset getScrollOffsetPixels stopScroll",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/PixelScrollControls.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/PixelScrollControls.java"
     },
     {
       "title": "Scroll listener",
       "topic": "Scrolling & paging",
       "detail": "Pause the visible range or use Go to print. Compare Reveal now with Go, then interrupt a moving print.",
       "terms": "listeners observer viewport state smooth jump completion OnScrollListener ScrollCompletion OnViewportChangedListener addOnScrollListener",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/VisiblePrintRange.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/VisiblePrintRange.java"
     },
     {
       "title": "Motion and edges",
       "topic": "Scrolling & paging",
       "detail": "Compare fling friction, switch off edge effects or let the outer page take over.",
-      "terms": "setFlingFriction setOverScrollMode setNestedScrollingEnabled feedback physics drag mouse wheel rotary Short flings Last print Handoff Stop Back to the first print",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/MotionActivity.java"
+      "terms": "setFlingFriction setOverScrollMode setNestedScrollingEnabled feedback physics drag mouse wheel rotary Short flings Last print Handoff Stop Back to the first print setTouchPredictionEnabled 240Hz drag prediction WorkloadHintSink AdpfWorkloadHintSink ADPF API 36",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/MotionActivity.java"
     },
     {
       "title": "Configure selection",
       "topic": "Touch & focus",
       "detail": "Compare selection while scrolling with selection after a snap.",
       "terms": "configure settings select while scrolling snap",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/SetupPage.java#L34"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/SetupPage.java#L34"
     },
     {
       "title": "Live selection",
       "topic": "Touch & focus",
       "detail": "Swipe slowly to move the selected print.",
       "terms": "snap selectWhileScrolling selectOnSnap",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/playground/Preset.java#L122"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/playground/Preset.java#L122"
     },
     {
       "title": "Archive prints",
       "topic": "Touch & focus",
       "detail": "Turn on Animate edits. Swipe left to reveal Archive, then tap it. Try Undo or drag the grip to reorder.",
       "terms": "swipe drag reorder move undo animations transitions",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/ArchivePrintsActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/ArchivePrintsActivity.java"
     },
     {
       "title": "Editable field notes",
       "topic": "Touch & focus",
       "detail": "Write a field note, scroll away and return to your draft.",
       "terms": "restore text cursor keyboard state draft restoration stable IDs",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/FieldNotes.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/FieldNotes.java"
     },
     {
       "title": "Print selection",
       "topic": "Touch & focus",
       "detail": "Tap a print, then hold another to select a range. Try Shift and the arrow keys with a keyboard.",
       "terms": "setMultiSelectEnabled setItemChecked multi select keyboard range Ctrl Shift Clear Selection help and keyboard shortcuts",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/PrintSelectionActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/PrintSelectionActivity.java"
     },
     {
       "title": "Collection load states",
       "topic": "Data & recycling",
       "detail": "Choose a simulated response, load prints and retry a failed request.",
       "terms": "empty error loading refresh retry",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/CollectionLoadStatesActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/CollectionLoadStatesActivity.java"
     },
     {
       "title": "Coastal dispatches",
       "topic": "Data & recycling",
       "detail": "Load older reports, then receive a new one while reading the archive.",
       "terms": "AsyncListAdapter submitList setFollowTailThreshold feed history prepend chat new messages anchor snapshot stable Jump to the latest report",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/DispatchesActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/DispatchesActivity.java"
     },
     {
       "title": "Row recycling",
       "topic": "Data & recycling",
       "detail": "Swipe through tide charts and back. Compare binds, reuse and release with caching or prefetch.",
-      "terms": "RowLifecycle ItemContentAdapter setItemViewCacheSize setItemPrefetchEnabled release bind background preparation Cache up to four bound views Prefetch the next chart Replace adapter",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/RecyclingActivity.java"
+      "terms": "RowLifecycle ItemContentAdapter setItemViewCacheSize setItemPrefetchEnabled release bind background preparation Cache up to four bound views Prefetch the next chart Replace adapter setFlingLayerCachingEnabled RenderNode fling layer cache WorkingRange RecyclingCardFactory layout compiler codegen TypedViewFactory",
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/RecyclingActivity.java"
     },
     {
       "title": "Survey index",
       "topic": "Data & recycling",
       "detail": "Jump across 100,000 tide readings, then swap two stations without losing your marks.",
       "terms": "SectionAdapter FixedItemExtentProvider IncrementalAdapter StableIdLookup large collection metadata known extents payload composite identity key partial updates long pixel jump Jump to reading 90,001 Jump to the first reading Swap the order of the two stations",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/src/main/java/mobi/parchment/SurveyIndexActivity.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/src/main/java/mobi/parchment/SurveyIndexActivity.java"
     },
     {
       "title": "Compose shelves",
       "topic": "Code guides",
       "detail": "Keep each shelf’s position and selection inside AndroidView.",
       "terms": "AndroidView shelf reuse Android 24",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
     },
     {
       "title": "Paging and placeholders",
       "topic": "Code guides",
       "detail": "Load tiles into an AndroidX RecyclerView as you scroll.",
       "terms": "PagingDataAdapter PatternLayoutManager PagingBridgeTest unloaded tiles",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java"
     },
     {
       "title": "Fragment pages and tabs",
       "topic": "Code guides",
       "detail": "Give each tab its own collection and scroll position.",
       "terms": "ViewPager2 FragmentStateAdapter stable keys restoration",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java#L3673"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java#L4788"
     },
     {
       "title": "Espresso actions",
       "topic": "Code guides",
       "detail": "Seek a stable ID, wait for settling and check tile visibility.",
       "terms": "ParchmentActions PatternActions awaitSettled androidTest",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/androidTest/java/mobi/parchment/testing/ParchmentActions.java"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/androidTest/java/mobi/parchment/testing/ParchmentActions.java"
     },
     {
       "title": "Build and install",
       "topic": "Code guides",
       "detail": "Check runtime requirements and install this sample.",
       "terms": "Gradle Maven Central SDK requirements sample installDebug Java",
-      "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/sample/build.gradle.kts"
+      "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/sample/build.gradle.kts"
     }
   ],
   "stable": [

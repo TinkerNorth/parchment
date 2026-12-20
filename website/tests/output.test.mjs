@@ -1677,3 +1677,29 @@ test("interactive motion lab builds cleanly on both tracks without bloating home
         );
     }
 });
+
+test("Next-only Phase 14 APIs and cardCornerRadius XML attr render on Next only", () => {
+    for (const [type, guide] of [
+        ["WorkloadHintSink", "finite-edges-and-fling-friction/"],
+        ["WorkloadHintSink.Reason", "finite-edges-and-fling-friction/"],
+        ["AdpfWorkloadHintSink", "finite-edges-and-fling-friction/"],
+        ["BlurEffects", "masked-photo-carousels/"],
+        ["BlurEffects.DownsampledBlur", "masked-photo-carousels/"],
+    ]) {
+        assert.ok(!pages.has(`api/${type}/`), `Stable must not expose Next-only /api/${type}/`);
+        const nextPage = pages.get(`next/api/${type}/`);
+        assert.ok(nextPage, `Missing /next/api/${type}/`);
+        assert.ok(
+            nextPage.links.has(site.pathname + "next/guides/" + guide),
+            `/next/api/${type}/ must link to /next/guides/${guide}`,
+        );
+    }
+
+    const adpfPage = pages.get("next/api/AdpfWorkloadHintSink/");
+    assert.ok(adpfPage.html.includes("Inherited API"));
+    assert.ok(adpfPage.links.has(site.pathname + "next/api/WorkloadHintSink/"));
+    assert.ok(adpfPage.links.has(site.pathname + "next/api/WorkloadHintSink.Reason/"));
+
+    assert.ok(!pages.get("api/MaskedCarouselView/").ids.has("attr-parchment_cardCornerRadius"));
+    assert.ok(pages.get("next/api/MaskedCarouselView/").ids.has("attr-parchment_cardCornerRadius"));
+});

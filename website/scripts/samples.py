@@ -45,6 +45,12 @@ PRESET_TERMS = {
     "selection": "selectWhileScrolling selectOnSnap",
     "dividers": "divider color spacing border",
 }
+NEXT_PRESET_TERMS = {
+    "coastalCarousel": (
+        "parchment_cardCornerRadius setCardCornerRadius "
+        "setHardwareShaderMaskingEnabled AGSL SDF mask"
+    ),
+}
 DEMO_FILES = {
     "featuredPrints": "FeaturedPrints",
     "masonryPrints": "ViewedPrints",
@@ -72,6 +78,20 @@ WALK_TERMS = {
     "CONTACT_SHEETS": "snap one scene collage cut",
     "SOUNDINGS": "oversized pan single scene depth",
     "FIELD_LOG": "RecyclerParallaxView RecyclerView scene mapping AndroidX bridge",
+}
+NEXT_WALK_TERMS = {
+    key: "setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane"
+    for key in WALK_TERMS
+}
+NEXT_ACTIVITY_TERMS = {
+    "MotionActivity": (
+        "setTouchPredictionEnabled 240Hz drag prediction "
+        "WorkloadHintSink AdpfWorkloadHintSink ADPF API 36"
+    ),
+    "RecyclingActivity": (
+        "setFlingLayerCachingEnabled RenderNode fling layer cache "
+        "WorkingRange RecyclingCardFactory layout compiler codegen TypedViewFactory"
+    ),
 }
 WALK_DETAIL = {
     "PASSAGE": "Swipe sideways and compare the speed of the captions and the prints.",
@@ -218,7 +238,10 @@ class Gallery:
     def walk(self, topic, key, terms):
         walk = self.walks[key]
         path = java("AtlasFieldLog") if key == "FIELD_LOG" else f"{APP}/res/layout/{walk.layout}.xml"
+        extra = NEXT_WALK_TERMS.get(key, "") if self.ref == NEXT else ""
         keywords = f"Tidal atlas ParallaxView {WALK_TERMS[key]} {terms}"
+        if extra:
+            keywords = f"{keywords} {extra}"
         self.add(topic, walk.title, WALK_DETAIL[key], keywords, path)
 
     def catalog(self):
@@ -235,7 +258,10 @@ class Gallery:
             for kind, spec in calls:
                 if kind == "example":
                     name = argument(spec, r"Preset\.(\w+)")
-                    terms = f"{self.terms(spec)} {PRESET_TERMS.get(name, '')}".strip()
+                    extra = NEXT_PRESET_TERMS.get(name, "") if self.ref == NEXT else ""
+                    terms = " ".join(
+                        part for part in (self.terms(spec), PRESET_TERMS.get(name, ""), extra) if part
+                    )
                     self.demo(topic, name, terms)
                 elif kind == "configure":
                     name = argument(spec, r"SetupPage\.(\w+)")
@@ -250,7 +276,10 @@ class Gallery:
                 else:
                     title, detail = re.findall(r"R\.string\.(\w+)", spec)[:2]
                     activity = argument(spec, r"(\w+Activity)(?:\.intentFor|\.class)")
+                    extra = NEXT_ACTIVITY_TERMS.get(activity, "") if self.ref == NEXT else ""
                     terms = self.terms(spec[spec.index(activity):])
+                    if extra:
+                        terms = f"{terms} {extra}"
                     self.add(topic, title, self.labels[detail], terms, java(activity))
         return self.checked([12, 5, 6, 8, 5, 4, 5])
 

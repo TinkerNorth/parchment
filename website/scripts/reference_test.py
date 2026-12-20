@@ -31,6 +31,7 @@ from check_reference import (
 from reference import (
     MODULES,
     NEXT,
+    NEXT_ONLY_MODULES,
     OUTPUT,
     STABLE,
     WEBSITE,
@@ -38,13 +39,14 @@ from reference import (
     card,
     connect_types,
     declarations,
+    inspect_aar,
     title,
     verified_source,
     verify_pinned,
     verify_xml,
     xml_attributes,
 )
-from reference_catalog import CATALOG, Entry, XML_CONTRACTS
+from reference_catalog import ADPF, CATALOG, Entry, XML_CONTRACTS
 
 
 class _BytesResponse:
@@ -345,6 +347,19 @@ public class mobi.parchment.Empty extends java.lang.Object
             with self.assertRaisesRegex(ValueError, "Unverified published artifact"):
                 verify_release(root, download=False)
 
+    def test_inspect_aar_enforces_three_way_module_ownership(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            jar_buf = io.BytesIO()
+            with ZipFile(jar_buf, "w") as jar:
+                jar.writestr("mobi/parchment/adpf/AdpfWorkloadHintSink.class", b"")
+            aar = root / "adpf-release.aar"
+            with ZipFile(aar, "w") as archive:
+                archive.writestr("classes.jar", jar_buf.getvalue())
+            for wrong_module in ("library", "recyclerview"):
+                with self.assertRaisesRegex(ValueError, "Unexpected module"):
+                    inspect_aar(aar, wrong_module, {}, {})
+
 
 class CheckReferenceTest(unittest.TestCase):
     def test_offline_requires_stable_directory(self):
@@ -550,6 +565,7 @@ class CheckReferenceTest(unittest.TestCase):
                     "--max-workers=2",
                     ":library:assembleRelease",
                     ":recyclerview:assembleRelease",
+                    ":adpf:assembleRelease",
                 ],
                 preview,
                 True,
@@ -571,6 +587,7 @@ class CheckReferenceTest(unittest.TestCase):
                     "--offline",
                     ":library:assembleRelease",
                     ":recyclerview:assembleRelease",
+                    ":adpf:assembleRelease",
                 ],
                 preview,
                 True,
@@ -668,8 +685,11 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertEqual(types[view]["supertypes"], ["AbstractAdapterView"])
         next_types = {entry["name"]: entry for entry in self.api["next"]}
         self.assertEqual(next_types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
+        self.assertEqual(next_types["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
 
     def test_attributes_and_shared_attributes_match_the_channel(self):
+        all_xml_names = {"parchment_" + key for key in XML_CONTRACTS}
+        next_only_xml_names = {"parchment_cardCornerRadius"}
         for channel, cards in self.api.items():
             types = {entry["name"]: entry for entry in cards}
             attributes = {}
@@ -686,8 +706,16 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertEqual(attributes[name]["owner"], owner)
                     self.assertNotEqual(owner, card_entry["name"])
                     self.assertNotIn(name, card_entry.get("attributes", {}))
-            self.assertEqual(len(attributes), 23)
-            self.assertEqual(set(attributes), {"parchment_" + key for key in XML_CONTRACTS})
+            if channel == "stable":
+                self.assertEqual(len(attributes), 23)
+                self.assertEqual(set(attributes), all_xml_names - next_only_xml_names)
+                self.assertNotIn("parchment_cardCornerRadius", types["MaskedCarouselView"].get("attributes", {}))
+            else:
+                self.assertEqual(len(attributes), 24)
+                self.assertEqual(set(attributes), all_xml_names)
+                corner = types["MaskedCarouselView"]["attributes"]["parchment_cardCornerRadius"]
+                self.assertEqual(corner["owner"], "MaskedCarouselView")
+                self.assertEqual(corner["format"], "dimension")
             self.assertEqual(
                 types["MasonryGridView"]["sharedAttributes"],
                 {
@@ -788,6 +816,58 @@ class PublishedDataTest(unittest.TestCase):
             matches_doc,
         )
 
+        # Phase 14 contracts: corner radius, AGSL masking, HWC parallax threading, blur, and ADPF.
+        carousel_docs = next_types["MaskedCarouselView"]["methodDescriptions"]
+        self.assertIn("IllegalArgumentException", carousel_docs["public void setCardCornerRadius(float)"])
+        self.assertIn("API 33+", carousel_docs["public boolean isHardwareShaderMaskingActive()"])
+
+        recycler_parallax_docs = next_types["RecyclerParallaxView"]["methodDescriptions"]
+        for signature in (
+            "public void setHardwareBackgroundPlaneEnabled(boolean)",
+            "public boolean isHardwareBackgroundPlaneEnabled()",
+            "public boolean isHardwareBackgroundPlaneActive()",
+        ):
+            doc = recycler_parallax_docs[signature]
+            self.assertIn("UI thread", doc, signature)
+            self.assertIn("IllegalStateException", doc, signature)
+
+        blur_docs = next_types["BlurEffects"]["methodDescriptions"]
+        self.assertIn("NullPointerException", blur_docs["public static boolean apply(View, float)"])
+        self.assertIn("IllegalArgumentException", blur_docs["public static boolean apply(View, float)"])
+        self.assertIn("NullPointerException", blur_docs["public static void clear(View)"])
+
+        downsampled_docs = next_types["BlurEffects.DownsampledBlur"]["methodDescriptions"]
+        self.assertIn("IllegalArgumentException", downsampled_docs["public DownsampledBlur(float)"])
+        draw_doc = downsampled_docs["public boolean draw(Canvas, View, float)"]
+        self.assertIn("NullPointerException", draw_doc)
+        self.assertIn("IllegalArgumentException", draw_doc)
+        self.assertIn("RenderThread", draw_doc)
+        self.assertIn("same draw pass", downsampled_docs["public void discard()"])
+        self.assertIn("same draw pass", downsampled_docs["public void close()"])
+
+        adpf = next_types["AdpfWorkloadHintSink"]
+        self.assertEqual(adpf["group"], ADPF)
+        self.assertIn("/adpf/src/main/java/mobi/parchment/adpf/AdpfWorkloadHintSink.java", adpf["source"])
+        adpf_docs = adpf["methodDescriptions"]
+        self.assertIn("API 36", adpf_docs["public static boolean isAvailable()"])
+        self.assertIn("UI thread", adpf_docs["public static AdpfWorkloadHintSink create()"])
+        self.assertIn(
+            "NullPointerException",
+            adpf_docs["public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"],
+        )
+        self.assertEqual(
+            adpf["memberTypes"]["public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"],
+            ["WorkloadHintSink.Reason"],
+        )
+        self.assertEqual(
+            next_types["AbstractAdapterView"]["memberTypes"]["public void setWorkloadHintSink(WorkloadHintSink)"],
+            ["WorkloadHintSink"],
+        )
+        self.assertEqual(
+            next_types["AbstractAdapterView"]["memberTypes"]["public WorkloadHintSink getWorkloadHintSink()"],
+            ["WorkloadHintSink"],
+        )
+
     def test_shipped_3_0_0_features_and_unreleased_channel_boundary(self):
         def index(channel):
             return {item["name"]: item for item in self.api[channel]}
@@ -797,8 +877,8 @@ class PublishedDataTest(unittest.TestCase):
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
         self.assertEqual(len(self.api["stable"]), 70)
         self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 340)
-        self.assertEqual(len(self.api["next"]), 79)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 407)
+        self.assertEqual(len(self.api["next"]), 84)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 457)
         for types in (stable, candidate):
             self.assertIn("ParallaxView", types)
             self.assertIn("RecyclerParallaxView", types)
@@ -827,16 +907,41 @@ class PublishedDataTest(unittest.TestCase):
             "WorkingRangeSnapshot",
             "OnWorkingRangeListener",
             "WorkingRangeSubscription",
+            "WorkloadHintSink",
+            "WorkloadHintSink.Reason",
+            "BlurEffects",
+            "BlurEffects.DownsampledBlur",
+            "AdpfWorkloadHintSink",
         }
         self.assertEqual(set(candidate) - set(stable), next_only_types)
         self.assertEqual(set(stable) - set(candidate), set())
         self.assertEqual(candidate["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
+        self.assertEqual(candidate["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
 
         next_only_members = (
             ("AbstractAdapterView", "public void swapAdapter(ADAPTER, boolean)"),
             ("AbstractAdapterView", "public void setWorkingRangeSpec(WorkingRangeSpec)"),
             ("AbstractAdapterView", "public WorkingRangeSpec getWorkingRangeSpec()"),
             ("AbstractAdapterView", "public WorkingRangeSubscription observeWorkingRange(OnWorkingRangeListener)"),
+            ("AbstractAdapterView", "public void setTouchPredictionEnabled(boolean)"),
+            ("AbstractAdapterView", "public boolean isTouchPredictionEnabled()"),
+            ("AbstractAdapterView", "public float getVisualDragPredictionOffsetPx()"),
+            ("AbstractAdapterView", "public void setFlingLayerCachingEnabled(boolean)"),
+            ("AbstractAdapterView", "public boolean isFlingLayerCachingEnabled()"),
+            ("AbstractAdapterView", "public int getCachedFlingLayerCount()"),
+            ("AbstractAdapterView", "public void setWorkloadHintSink(WorkloadHintSink)"),
+            ("AbstractAdapterView", "public WorkloadHintSink getWorkloadHintSink()"),
+            ("MaskedCarouselView", "public float getCardCornerRadius()"),
+            ("MaskedCarouselView", "public void setCardCornerRadius(float)"),
+            ("MaskedCarouselView", "public boolean isHardwareShaderMaskingEnabled()"),
+            ("MaskedCarouselView", "public void setHardwareShaderMaskingEnabled(boolean)"),
+            ("MaskedCarouselView", "public boolean isHardwareShaderMaskingActive()"),
+            ("ParallaxView", "public void setHardwareBackgroundPlaneEnabled(boolean)"),
+            ("ParallaxView", "public boolean isHardwareBackgroundPlaneEnabled()"),
+            ("ParallaxView", "public boolean isHardwareBackgroundPlaneActive()"),
+            ("RecyclerParallaxView", "public void setHardwareBackgroundPlaneEnabled(boolean)"),
+            ("RecyclerParallaxView", "public boolean isHardwareBackgroundPlaneEnabled()"),
+            ("RecyclerParallaxView", "public boolean isHardwareBackgroundPlaneActive()"),
             ("ShelfStateStore", "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A, boolean)"),
         )
         for owner, member in next_only_members:
@@ -878,6 +983,7 @@ class PublishedDataTest(unittest.TestCase):
             MODULES,
             (("library", manifest["artifacts"]["core"]), ("recyclerview", manifest["artifacts"]["bridge"])),
         )
+        self.assertEqual(NEXT_ONLY_MODULES, (("adpf", "parchment-adpf"),))
 
 
 if __name__ == "__main__":

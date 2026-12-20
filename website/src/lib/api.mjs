@@ -4,7 +4,12 @@ const examples = {
     "xml-attributes": ["GridSpanSizeLookup"],
     "masonry-photo-grids": ["MasonryGridView", "MasonryItemAspectRatios"],
     "justified-photo-rows": ["JustifiedGridView", "ItemAspectRatios"],
-    "masked-photo-carousels": ["MaskedCarouselView", "MaskedCarouselView.Preset"],
+    "masked-photo-carousels": [
+        "MaskedCarouselView",
+        "MaskedCarouselView.Preset",
+        "BlurEffects",
+        "BlurEffects.DownsampledBlur",
+    ],
     "different-layouts-in-one-collection": ["SectionLayout", "SectionLayoutLookup"],
     "give-a-chapter-a-header-footer-and-background": ["SectionDecoration", "SectionDrawBounds"],
     "scrub-to-a-named-chapter": [
@@ -50,7 +55,12 @@ const examples = {
     "lists-with-known-variable-row-sizes": ["ItemExtentProvider", "FixedItemExtentProvider"],
     snapping: ["SnapAlignment"],
     "check-multiple-rows": ["AbstractAdapterView.OnCheckedItemsChangedListener"],
-    "finite-edges-and-fling-friction": ["CollectionEdgeEffectFactory"],
+    "finite-edges-and-fling-friction": [
+        "CollectionEdgeEffectFactory",
+        "WorkloadHintSink",
+        "WorkloadHintSink.Reason",
+        "AdpfWorkloadHintSink",
+    ],
     "scroll-listener": ["OnScrollListener", "ScrollState"],
     "current-target-and-settled-items": ["ScrollItemState"],
     "completion-for-an-animated-request": ["ScrollCompletion", "ScrollCompletion.Outcome"],

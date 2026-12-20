@@ -13,7 +13,7 @@ from pathlib import Path
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
-from reference_catalog import BRIDGE, CATALOG, INHERITED_STYLEABLES, XML_CONTRACTS
+from reference_catalog import ADPF, BRIDGE, CATALOG, INHERITED_STYLEABLES, XML_CONTRACTS
 
 
 WEBSITE = Path(__file__).resolve().parents[1]
@@ -28,6 +28,9 @@ ARTIFACT_GROUP = VERSIONS["artifacts"]["group"]
 MODULES = (
     ("library", VERSIONS["artifacts"]["core"]),
     ("recyclerview", VERSIONS["artifacts"]["bridge"]),
+)
+NEXT_ONLY_MODULES = (
+    ("adpf", "parchment-adpf"),
 )
 CLASS = re.compile(r"^public .*?\b(?:class|interface) ([^<\s]+)([^\n]*)", re.MULTILINE)
 MEMBER = re.compile(
@@ -111,7 +114,9 @@ def inspect_aar(aar, module, references, supertypes):
     if not wanted:
         raise ValueError(f"Missing Parchment classes in {aar}")
     for name in wanted:
-        if (CATALOG[short_name(name)].group == BRIDGE) != (module == "recyclerview"):
+        group = CATALOG[short_name(name)].group
+        expected_module = "recyclerview" if group == BRIDGE else "adpf" if group == ADPF else "library"
+        if module != expected_module:
             raise ValueError(f"Unexpected module for {name} in {aar}")
     with tempfile.TemporaryDirectory() as scratch:
         jar = Path(scratch) / "classes.jar"
@@ -293,7 +298,13 @@ def catalog(args, revision):
     supertypes = {}
     used = set()
     attributes = {}
-    for module, artifact in MODULES:
+    next_aars = {
+        "library": args.next_core,
+        "recyclerview": args.next_bridge,
+        "adpf": args.next_adpf,
+    }
+    modules = MODULES if revision == STABLE else (*MODULES, *NEXT_ONLY_MODULES)
+    for module, artifact in modules:
         if revision == STABLE:
             root = args.stable / f"{artifact}-{revision}"
             aar = Path(f"{root}.aar")
@@ -305,7 +316,7 @@ def catalog(args, revision):
 
                 links = {name: verified_source(name, module, revision, read_java) for name in records}
         else:
-            aar = args.next_core if module == "library" else args.next_bridge
+            aar = next_aars[module]
             records = inspect_aar(aar, module, references, supertypes)
 
             def read_java(path):
@@ -339,6 +350,7 @@ def main():
     parser.add_argument("--stable", required=True, type=Path, help="Directory of release AARs and sources JARs")
     parser.add_argument("--next-core", required=True, type=Path, help="Core release AAR from the pinned commit")
     parser.add_argument("--next-bridge", required=True, type=Path, help="Bridge release AAR from the pinned commit")
+    parser.add_argument("--next-adpf", required=True, type=Path, help="Optional ADPF companion release AAR from the pinned commit")
     parser.add_argument("--next-source", required=True, type=Path, help="Pinned repository checkout")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--check", action="store_true", help="Compare the existing JSON without writing")

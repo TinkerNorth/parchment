@@ -170,3 +170,29 @@ test("AsyncListAdapter, SectionAdapter, and MasonryItemAspectRatios render dynam
         await expect(page.locator(":target")).toContainText("width-to-height ratio");
     }
 });
+
+test("Next-only ADPF, WorkloadHintSink, and BlurEffects API pages render cleanly with links", async ({
+    page,
+}) => {
+    await page.goto("/next/api/AdpfWorkloadHintSink/");
+    await expect(
+        page.getByRole("heading", { level: 1, name: "AdpfWorkloadHintSink" }),
+    ).toBeVisible();
+    await expect(
+        page.locator(".article").getByRole("heading", { name: "Inherited API" }),
+    ).toBeVisible();
+    const supertypeLink = page
+        .locator(".article")
+        .getByRole("link", { name: "WorkloadHintSink", exact: true })
+        .first();
+    await expect(supertypeLink).toHaveAttribute("href", "/next/api/WorkloadHintSink/");
+    await supertypeLink.click();
+    await expect(page).toHaveURL(/\/next\/api\/WorkloadHintSink\/$/);
+    await expect(page.locator(".members")).toContainText("notifyWorkloadIncrease");
+
+    await page.goto("/next/api/BlurEffects/");
+    await expect(page.getByRole("heading", { level: 1, name: "BlurEffects" })).toBeVisible();
+    await expect(page.locator(".members")).toContainText("DEFAULT_DOWNSAMPLE_SCALE");
+    await page.getByRole("link", { name: "Open the guide" }).click();
+    await expect(page).toHaveURL(/\/next\/guides\/masked-photo-carousels\/$/);
+});

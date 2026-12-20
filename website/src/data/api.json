@@ -2057,7 +2057,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.listview",
             "blurb": "Build a list or shelf and optionally follow new rows near the end.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/listview/ListView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/listview/ListView.java",
             "members": [
                 "public ListView(Context)",
                 "public ListView(Context, AttributeSet)",
@@ -2232,7 +2232,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.gridview",
             "blurb": "Use a fixed or adaptive lane count and let individual items span multiple lanes.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridview/GridView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridview/GridView.java",
             "members": [
                 "public GridView(Context)",
                 "public GridView(Context, AttributeSet)",
@@ -2338,7 +2338,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Repeat groups of differently sized tiles across a collection.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternView.java",
             "members": [
                 "public GridPatternView(Context)",
                 "public GridPatternView(Context, AttributeSet)",
@@ -2422,7 +2422,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Shared collection methods for binding an adapter, changing selection and controlling scroll position.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
             "members": [
                 "public static final long UNKNOWN_SCROLL_OFFSET",
                 "public void setFocusAlignment(SnapAlignment)",
@@ -2458,6 +2458,14 @@
                 "public void setSelection(int)",
                 "public void setEdgeEffectFactory(CollectionEdgeEffectFactory)",
                 "public void setFlingFriction(float)",
+                "public void setTouchPredictionEnabled(boolean)",
+                "public boolean isTouchPredictionEnabled()",
+                "public float getVisualDragPredictionOffsetPx()",
+                "public void setFlingLayerCachingEnabled(boolean)",
+                "public boolean isFlingLayerCachingEnabled()",
+                "public int getCachedFlingLayerCount()",
+                "public void setWorkloadHintSink(WorkloadHintSink)",
+                "public WorkloadHintSink getWorkloadHintSink()",
                 "public void setOverScrollMode(int)",
                 "public void setItemViewCacheSize(int)",
                 "public void setItemPrefetchEnabled(boolean)",
@@ -2512,6 +2520,14 @@
                 "public void setSelection(int)": "Set the primary adapter position. Use scrolling APIs to move independently of selection.",
                 "public void setEdgeEffectFactory(CollectionEdgeEffectFactory)": "Customize feedback at finite edges. Pass null to restore the platform effect.",
                 "public void setFlingFriction(float)": "Set a positive finite friction coefficient for subsequent user flings. The default is Android’s ViewConfiguration.getScrollFriction(). Zero, negative, NaN and infinite values throw IllegalArgumentException.",
+                "public void setTouchPredictionEnabled(boolean)": "Enable or disable unbuffered high-rate touch ingestion, single-layout-per-VSYNC drag coalescing and velocity-gated ephemeral canvas drag prediction during single-pointer drags. Disabled by default; disabling immediately clears any active prediction offset and flushes pending coalesced displacement.",
+                "public boolean isTouchPredictionEnabled()": "Return whether unbuffered touch ingestion and visual drag prediction are enabled. Defaults to false.",
+                "public float getVisualDragPredictionOffsetPx()": "Read the current ephemeral visual drag prediction offset in physical pixels along the active scroll axis, or 0 when disabled or inactive.",
+                "public void setFlingLayerCachingEnabled(boolean)": "Enable or disable opt-in API 29+ ephemeral RenderNode compositing layer caching for eligible child views during fast flings (>= 600 dp/s enter, >= 250 dp/s sustain, capped at 24 layers, requiring clipChildren). Disabled by default; cached display lists are discarded immediately at rest, on touch-down, invalidation, thermal pressure or disable.",
+                "public boolean isFlingLayerCachingEnabled()": "Return whether opt-in fast-fling RenderNode layer caching is enabled. Defaults to false.",
+                "public int getCachedFlingLayerCount()": "Read the exact number of child views currently holding a live cached fling display list, or 0 when disabled, unsupported, idle or torn down.",
+                "public void setWorkloadHintSink(WorkloadHintSink)": "Install or clear an optional WorkloadHintSink notified of transient scroll bursts (post-idle touch-downs, fast fling launches and programmatic jumps). Defaults to null; the caller owns the sink lifecycle, including closing native resources on teardown.",
+                "public WorkloadHintSink getWorkloadHintSink()": "Read the currently installed WorkloadHintSink, or null if none is set.",
                 "public void setOverScrollMode(int)": "Choose Android edge feedback for always, only when scrollable or never.",
                 "public void setItemViewCacheSize(int)": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
                 "public void setItemPrefetchEnabled(boolean)": "Allow row preparation when the current frame has enough time left.",
@@ -2562,6 +2578,12 @@
                 ],
                 "public void setEdgeEffectFactory(CollectionEdgeEffectFactory)": [
                     "CollectionEdgeEffectFactory"
+                ],
+                "public void setWorkloadHintSink(WorkloadHintSink)": [
+                    "WorkloadHintSink"
+                ],
+                "public WorkloadHintSink getWorkloadHintSink()": [
+                    "WorkloadHintSink"
                 ],
                 "public void setWorkingRangeSpec(WorkingRangeSpec)": [
                     "WorkingRangeSpec"
@@ -2633,7 +2655,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Specify a tile’s top, left, height and width in grid units.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternItemDefinition.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternItemDefinition.java",
             "members": [
                 "public GridPatternItemDefinition(int, int, int, int)",
                 "public int getTop()",
@@ -2650,7 +2672,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Describe a repeating group of tiles and inspect its grid dimensions.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroupDefinition.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroupDefinition.java",
             "members": [
                 "public GridPatternGroupDefinition(boolean, List<GridPatternItemDefinition>)",
                 "public int getNumberOfItems()",
@@ -2678,7 +2700,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.gridview",
             "blurb": "Choose how many lanes an item occupies for the current lane count.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridview/GridSpanSizeLookup.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridview/GridSpanSizeLookup.java",
             "members": [
                 "public abstract int getSpanSize(int, int)"
             ],
@@ -2691,7 +2713,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.masonrygridview",
             "blurb": "Place the next photo in the shortest column of a vertical gallery.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/masonrygridview/MasonryGridView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/masonrygridview/MasonryGridView.java",
             "members": [
                 "public MasonryGridView(Context)",
                 "public MasonryGridView(Context, AttributeSet)",
@@ -2715,7 +2737,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.justifiedgridview",
             "blurb": "Fit neighboring photos to a common row height using their aspect ratios.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView.java",
             "members": [
                 "public JustifiedGridView(Context)",
                 "public JustifiedGridView(Context, AttributeSet)",
@@ -2750,7 +2772,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Supply photo width divided by height without binding a view.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ItemAspectRatios.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ItemAspectRatios.java",
             "members": [
                 "public abstract float getItemAspectRatio(int)"
             ],
@@ -2763,7 +2785,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview.masonrygridview",
             "blurb": "Supply masonry photo width divided by height before views are bound. Extends ItemAspectRatios without adding new methods.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/masonrygridview/MasonryItemAspectRatios.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/masonrygridview/MasonryItemAspectRatios.java",
             "members": [],
             "methodDescriptions": {},
             "supertypes": [
@@ -2775,7 +2797,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Show a horizontal strip with clipped previews that open as you scroll.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/MaskedCarouselView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/MaskedCarouselView.java",
             "members": [
                 "public MaskedCarouselView(Context)",
                 "public MaskedCarouselView(Context, AttributeSet)",
@@ -2783,12 +2805,22 @@
                 "public MaskedCarouselView.Preset getPreset()",
                 "public void setPreset(MaskedCarouselView.Preset)",
                 "public int getPreferredCardWidth()",
-                "public void setPreferredCardWidth(int)"
+                "public void setPreferredCardWidth(int)",
+                "public float getCardCornerRadius()",
+                "public void setCardCornerRadius(float)",
+                "public boolean isHardwareShaderMaskingEnabled()",
+                "public void setHardwareShaderMaskingEnabled(boolean)",
+                "public boolean isHardwareShaderMaskingActive()"
             ],
             "methodDescriptions": {
                 "public void setPreset(MaskedCarouselView.Preset)": "Switch between the hero and multi-browse arrangements while keeping the adapter. The default is HERO. Passing null throws NullPointerException.",
                 "public int getPreferredCardWidth()": "Read the preferred multi-browse card width in pixels. The default is 180dp.",
-                "public void setPreferredCardWidth(int)": "Set a positive width in pixels to determine how many large multi-browse cards fit. Values <= 0 throw IllegalArgumentException."
+                "public void setPreferredCardWidth(int)": "Set a positive width in pixels to determine how many large multi-browse cards fit. Values <= 0 throw IllegalArgumentException.",
+                "public float getCardCornerRadius()": "Read the card corner radius in pixels used to mask each carousel card window. Defaults to 0 (rectangular clipping with zero mask overhead).",
+                "public void setCardCornerRadius(float)": "Set the finite nonnegative card corner radius in pixels without modifying adapter child clip bounds; 0 disables rounded corner masking. Negative, NaN and infinite values throw IllegalArgumentException.",
+                "public boolean isHardwareShaderMaskingEnabled()": "Return whether API 33+ hardware AGSL rounded-rectangle shader masking is enabled when supported. Defaults to true.",
+                "public void setHardwareShaderMaskingEnabled(boolean)": "Enable or disable API 33+ hardware AGSL rounded-rectangle shader masking. When disabled or unsupported, rounded corners fall back to outline clipping and software path clipping.",
+                "public boolean isHardwareShaderMaskingActive()": "Return true when running on API 33+ with shader masking enabled, a positive card corner radius, hardware acceleration with no software layer on this view or an ancestor, and working AGSL shader compilation."
             },
             "memberTypes": {
                 "public MaskedCarouselView.Preset getPreset()": [
@@ -2802,6 +2834,15 @@
                 "AbstractAdapterView"
             ],
             "attributes": {
+                "parchment_cardCornerRadius": {
+                    "owner": "MaskedCarouselView",
+                    "format": "dimension",
+                    "values": {},
+                    "styleables": [
+                        "MaskedCarouselView"
+                    ],
+                    "description": "Set the rounded card corner radius for a masked carousel. Defaults to 0 (rectangular clipping)."
+                },
                 "parchment_carouselPreset": {
                     "owner": "MaskedCarouselView",
                     "format": "enum",
@@ -2833,7 +2874,7 @@
             "group": "Layouts",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose a single hero card or a wider multi-card arrangement.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/MaskedCarouselView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/MaskedCarouselView.java",
             "members": [
                 "public static final MaskedCarouselView.Preset HERO",
                 "public static final MaskedCarouselView.Preset MULTI_BROWSE"
@@ -2848,7 +2889,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Combine child adapters while controlling how stable IDs and view types are shared.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
             "members": [
                 "public static final int NO_SECTION_KEY",
                 "public SectionAdapter(int, boolean)",
@@ -2903,7 +2944,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose how the composite identifies rows across its child adapters.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
             "members": [
                 "public static final SectionAdapter.StableIdMode NONE",
                 "public static final SectionAdapter.StableIdMode SHARED",
@@ -2920,7 +2961,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Keep child view types separate or share compatible rows.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
             "members": [
                 "public static final SectionAdapter.ViewTypeMode ISOLATED",
                 "public static final SectionAdapter.ViewTypeMode SHARED"
@@ -2935,7 +2976,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Choose rows, a grid or a mosaic for each section and configure its headings and decoration.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionLayout.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionLayout.java",
             "members": [
                 "public static SectionLayout rows()",
                 "public static SectionLayout grid(int)",
@@ -2968,7 +3009,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Select a layout for each immediate child adapter.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionLayoutLookup.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionLayoutLookup.java",
             "members": [
                 "public abstract SectionLayout layoutFor(A)"
             ],
@@ -2986,7 +3027,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Draw a background or overlay across the occupied area of a section.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionDecoration.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionDecoration.java",
             "members": [
                 "public default void drawBackground(Canvas, SectionDrawBounds)",
                 "public default void drawOverlay(Canvas, SectionDrawBounds)"
@@ -3009,7 +3050,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Read the visible rectangle in host pixels and the section’s range in content pixels.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionDrawBounds.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/SectionDrawBounds.java",
             "members": [
                 "public int getFirstPosition()",
                 "public int getItemCount()",
@@ -3039,7 +3080,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Navigate named chapters by dragging a thumb or using the keyboard.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SectionScrubber.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SectionScrubber.java",
             "members": [
                 "public SectionScrubber(Context)",
                 "public SectionScrubber(Context, AttributeSet)",
@@ -3074,7 +3115,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Associate a chapter key and label with its first adapter position.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SectionScrubber.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SectionScrubber.java",
             "members": [
                 "public Section(long, String, int)",
                 "public long getKey()",
@@ -3091,7 +3132,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Handle a request to navigate to a selected chapter.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SectionScrubber.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SectionScrubber.java",
             "members": [
                 "public abstract void onScrubTo(SectionScrubber.Section)"
             ],
@@ -3109,7 +3150,7 @@
             "group": "Sections and shelves",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Remember and restore the reading position, selection and focus of each nested shelf.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ShelfStateStore.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ShelfStateStore.java",
             "members": [
                 "public ShelfStateStore()",
                 "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A)",
@@ -3140,19 +3181,25 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Let one native foreground collection drive a decorative background collection.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxView.java",
             "members": [
                 "public ParallaxView(Context)",
                 "public ParallaxView(Context, AttributeSet)",
                 "public ParallaxView(Context, AttributeSet, int)",
                 "public void setOptions(ParallaxOptions)",
                 "public ParallaxOptions getOptions()",
-                "public void setMotionEnabled(boolean)"
+                "public void setMotionEnabled(boolean)",
+                "public void setHardwareBackgroundPlaneEnabled(boolean)",
+                "public boolean isHardwareBackgroundPlaneEnabled()",
+                "public boolean isHardwareBackgroundPlaneActive()"
             ],
             "methodDescriptions": {
                 "public void setOptions(ParallaxOptions)": "Apply an immutable set of presentation and scene mapping rules.",
                 "public ParallaxOptions getOptions()": "Read the current placement policies and scene map.",
-                "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply."
+                "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply.",
+                "public void setHardwareBackgroundPlaneEnabled(boolean)": "Enable or disable the opt-in API 34+ hardware composer (DPU) background parallax plane. Disabled by default; falls back transparently to Canvas rendering below API 34 or whenever hardware composition requirements are unmet.",
+                "public boolean isHardwareBackgroundPlaneEnabled()": "Return whether the opt-in hardware composer background parallax plane has been requested. Defaults to false.",
+                "public boolean isHardwareBackgroundPlaneActive()": "Return true when a hardware background buffer is actively composited behind the foreground plane, or false when disabled, unsupported, cold-starting or fallen back to Canvas."
             },
             "memberTypes": {
                 "public void setOptions(ParallaxOptions)": [
@@ -3168,7 +3215,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose how foreground scenes and background artwork move together.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions DEFAULT"
             ],
@@ -3181,7 +3228,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Set scene alignment, edge handling and mapping. Each enum setter rejects null. Configure one builder at a time and share only the immutable result.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public Builder()",
                 "public ParallaxOptions.Builder presentation(ParallaxOptions.Presentation)",
@@ -3247,7 +3294,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose which background scenes can be visible at once.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Presentation STRIP",
                 "public static final ParallaxOptions.Presentation ONE_SCENE"
@@ -3262,7 +3309,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Match the reading line in each padded viewport.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Alignment SNAP",
                 "public static final ParallaxOptions.Alignment START",
@@ -3281,7 +3328,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Control the endpoints of a finite background strip.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Edges CONTENT",
                 "public static final ParallaxOptions.Edges GUTTERS",
@@ -3298,7 +3345,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Place the whole background strip, gaps included, when it fits inside its viewport.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Gravity START",
                 "public static final ParallaxOptions.Gravity CENTER",
@@ -3315,7 +3362,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose how to obtain geometry between distant scenes.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Fallback LOCAL",
                 "public static final ParallaxOptions.Fallback MEASURE"
@@ -3330,7 +3377,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose the transition as a circular foreground wraps past its last scene.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Seam WRAP",
                 "public static final ParallaxOptions.Seam CUT",
@@ -3347,7 +3394,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose how a scene larger than the viewport moves between its edges.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Interior PAN",
                 "public static final ParallaxOptions.Interior LANDMARK"
@@ -3362,7 +3409,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Interpolate between consecutive landmarks. Both curves reach the same endpoints.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxOptions.java",
             "members": [
                 "public static final ParallaxOptions.Curve LINEAR",
                 "public static final ParallaxOptions.Curve SMOOTHSTEP"
@@ -3377,7 +3424,7 @@
             "group": "Parallax",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Pair foreground and background scenes using stable IDs or a positional mapping.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxSceneMap.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ParallaxSceneMap.java",
             "members": [
                 "public ParallaxSceneMap(long[], long[])",
                 "public static ParallaxSceneMap byPosition(int[])"
@@ -3392,7 +3439,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Notify the collection about inserts, removals, moves and content changes.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/IncrementalAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/IncrementalAdapter.java",
             "members": [
                 "public final void notifyItemRangeChanged(int, int, Object)",
                 "public final void notifyItemRangeInserted(int, int)",
@@ -3413,7 +3460,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Submit immutable snapshots for comparison on a worker and publication on the main thread.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/AsyncListAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/AsyncListAdapter.java",
             "members": [
                 "protected AsyncListAdapter(Executor)",
                 "protected abstract long getStableId(T)",
@@ -3448,7 +3495,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Find the current adapter position of a model by its stable ID.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/StableIdLookup.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/StableIdLookup.java",
             "members": [
                 "public abstract int positionForStableId(long)"
             ],
@@ -3461,7 +3508,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Prepare reusable row content on a worker before binding the view.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ItemContentAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ItemContentAdapter.java",
             "members": [
                 "public abstract Executor getItemPreparationExecutor()",
                 "public abstract K getItemPreparationKey(int, int, int)",
@@ -3480,7 +3527,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Create unbound item views for a view type independently of binding, on the main thread or a background warmer.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/TypedViewFactory.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/TypedViewFactory.java",
             "members": [
                 "public abstract View createView(Context, ViewGroup, int)"
             ],
@@ -3493,7 +3540,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Split row creation, optional worker preparation and main-thread binding so prefetch can pause between frame slices.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/StagedAdapter.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/StagedAdapter.java",
             "members": [
                 "public abstract void bindView(int, View, ViewGroup)",
                 "public default void bindView(int, View, ViewGroup, Object)",
@@ -3515,7 +3562,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Pre-inflate unbound item views on a background thread and deliver them to a host scrap pool or SharedRowPool.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/AsyncPoolWarmer.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/AsyncPoolWarmer.java",
             "members": [
                 "public AsyncPoolWarmer(Context)",
                 "public AsyncPoolWarmer(Context, Executor)",
@@ -3555,7 +3602,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Release row resources when the view is unbound or leaves the recycler.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/RowLifecycle.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/RowLifecycle.java",
             "members": [
                 "public default void onRowUnbound()",
                 "public default void onRowReleased()"
@@ -3570,7 +3617,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Share compatible unbound rows across collections on the same screen.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SharedRowPool.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SharedRowPool.java",
             "members": [
                 "public SharedRowPool(int)",
                 "public void clear()",
@@ -3587,7 +3634,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Choose a shared pool for an adapter view type.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SharedRowPoolProvider.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SharedRowPoolProvider.java",
             "members": [
                 "public abstract SharedRowPool getSharedRowPool(int)"
             ],
@@ -3605,7 +3652,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview.listview",
             "blurb": "Supply a uniform row extent for direct list positioning.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/listview/FixedItemExtentProvider.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/listview/FixedItemExtentProvider.java",
             "members": [
                 "public abstract int getFixedItemExtent(ViewGroup, boolean)"
             ],
@@ -3618,7 +3665,7 @@
             "group": "Adapters and recycling",
             "package": "mobi.parchment.widget.adapterview.listview",
             "blurb": "Report row sizes so the list can calculate distances without binding every row.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/listview/ItemExtentProvider.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/listview/ItemExtentProvider.java",
             "members": [
                 "public abstract int getItemExtent(int, ViewGroup, boolean)",
                 "public default long getItemExtentPrefix(int, ViewGroup, boolean)",
@@ -3637,7 +3684,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Align a fractional point on the item with a fractional point in the viewport.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/SnapAlignment.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/SnapAlignment.java",
             "members": [
                 "public SnapAlignment(double, double)",
                 "public SnapAlignment(double, double, int)"
@@ -3652,7 +3699,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Control which items can be dragged or swiped and handle the resulting action.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/OnItemGestureListener.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/OnItemGestureListener.java",
             "members": [
                 "public abstract boolean canDrag(int)",
                 "public default View getDragHandle(View, int)",
@@ -3677,7 +3724,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Receive changes to the collection’s checked items.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
             "members": [
                 "public abstract void onCheckedItemsChanged(AbstractAdapterView<?, ?>)"
             ],
@@ -3695,7 +3742,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Create Android edge feedback for a collection.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/CollectionEdgeEffectFactory.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/CollectionEdgeEffectFactory.java",
             "members": [
                 "public abstract EdgeEffect createEdgeEffect(AbstractAdapterView<?, ?>, int)"
             ],
@@ -3713,7 +3760,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Share the non-touch frames of a user fling with a parent. Set the connection on the collection’s UI thread. Replacing it or passing null ends the previous session.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/NestedFlingConnection.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/NestedFlingConnection.java",
             "members": [
                 "public abstract boolean start(int)",
                 "public abstract int preScroll(int)",
@@ -3732,7 +3779,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Observe content movement and changes in the scroll state.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/OnScrollListener.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/OnScrollListener.java",
             "members": [
                 "public default void onScrollItemsChanged(AbstractAdapterView<?, ?>, ScrollItemState)",
                 "public abstract void onScrolled(AbstractAdapterView<?, ?>, int)",
@@ -3762,7 +3809,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Distinguish an idle collection, a drag and settling motion.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ScrollState.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ScrollState.java",
             "members": [
                 "public static final ScrollState idle",
                 "public static final ScrollState dragging",
@@ -3779,7 +3826,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Read the current, target and most recently settled item positions.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ScrollItemState.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ScrollItemState.java",
             "members": [
                 "public static final ScrollItemState EMPTY",
                 "public int getCurrentPosition()",
@@ -3804,7 +3851,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Receive the terminal outcome of an accepted animated scroll request.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ScrollCompletion.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ScrollCompletion.java",
             "members": [
                 "public abstract void onFinished(ScrollCompletion.Outcome)"
             ],
@@ -3822,7 +3869,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Distinguish a completed seek from interruption, replacement or target removal.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ScrollCompletion.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ScrollCompletion.java",
             "members": [
                 "public static final ScrollCompletion.Outcome COMPLETED",
                 "public static final ScrollCompletion.Outcome INTERRUPTED",
@@ -3841,7 +3888,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Observe viewport changes caused by scrolling, resizing or layout.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/OnViewportChangedListener.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/OnViewportChangedListener.java",
             "members": [
                 "public abstract void onViewportChanged(View, ViewportState)"
             ],
@@ -3859,7 +3906,7 @@
             "group": "Scrolling and input",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Inspect visible positions, viewport size, offset and motion in one snapshot.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/ViewportState.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/ViewportState.java",
             "members": [
                 "public static final ViewportState EMPTY",
                 "public int getFirstVisiblePosition()",
@@ -3889,11 +3936,46 @@
             }
         },
         {
+            "name": "WorkloadHintSink",
+            "group": "Scrolling and input",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Receive transient scroll-burst workload-increase hints from a Parchment collection without native core dependencies.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkloadHintSink.java",
+            "members": [
+                "public abstract void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"
+            ],
+            "methodDescriptions": {
+                "public abstract void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)": "Called on the UI thread for an upcoming transient workload increase with cpu and gpu flags and the triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints subject to cooldown, visibility and thermal guards."
+            },
+            "memberTypes": {
+                "public abstract void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)": [
+                    "WorkloadHintSink.Reason"
+                ]
+            }
+        },
+        {
+            "name": "WorkloadHintSink.Reason",
+            "group": "Scrolling and input",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Identify the scroll lifecycle transition that triggered a transient workload-increase hint.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkloadHintSink.java",
+            "members": [
+                "public static final WorkloadHintSink.Reason TOUCH_DOWN",
+                "public static final WorkloadHintSink.Reason FLING_START",
+                "public static final WorkloadHintSink.Reason PROGRAMMATIC_JUMP"
+            ],
+            "methodDescriptions": {
+                "public static final WorkloadHintSink.Reason TOUCH_DOWN": "User touched down on an idle collection after sufficient idle dwell.",
+                "public static final WorkloadHintSink.Reason FLING_START": "User launched a fast fling meeting or exceeding the burst velocity threshold.",
+                "public static final WorkloadHintSink.Reason PROGRAMMATIC_JUMP": "Application initiated a programmatic scroll, jump or selection seek."
+            }
+        },
+        {
             "name": "OnTileExposureListener",
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Handle tiles entering and leaving the configured visibility and dwell conditions.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/OnTileExposureListener.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/OnTileExposureListener.java",
             "members": [
                 "public abstract void onTileEntered(TileExposure)",
                 "public abstract void onTileExited(TileExposure)"
@@ -3916,7 +3998,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Read a visible tile’s position, stable ID, clipped bounds and visible fraction.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/TileExposure.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/TileExposure.java",
             "members": [
                 "public int getPosition()",
                 "public Long getStableId()",
@@ -3934,7 +4016,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Manage a tile visibility observation.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/TileExposureSubscription.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/TileExposureSubscription.java",
             "members": [
                 "public void close()"
             ],
@@ -3947,7 +4029,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Request media for upcoming tiles and cancel work that no longer applies.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/OnUpcomingMediaListener.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/OnUpcomingMediaListener.java",
             "members": [
                 "public abstract void onMediaRequested(MediaTarget)",
                 "public abstract void onMediaCancelled(MediaTarget)"
@@ -3970,7 +4052,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Inspect the item ID, adapter position and target image size for a media request.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/MediaTarget.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/MediaTarget.java",
             "members": [
                 "public static final int UNKNOWN_SIZE",
                 "public long getItemId()",
@@ -3991,7 +4073,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Manage upcoming media work for a collection.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/MediaForecastSubscription.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/MediaForecastSubscription.java",
             "members": [
                 "public void close()"
             ],
@@ -4004,7 +4086,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Identify the concentric speculative preparation tiers surrounding the visible viewport.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeTier.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeTier.java",
             "members": [
                 "public static final WorkingRangeTier PRELOAD",
                 "public static final WorkingRangeTier DISPLAY",
@@ -4021,7 +4103,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Configure concentric working-range horizons in viewport screens, display-list warmup and preparation concurrency.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSpec.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSpec.java",
             "members": [
                 "public static final float DEFAULT_PRELOAD_LEADING_SCREENS",
                 "public static final float DEFAULT_DISPLAY_LEADING_SCREENS",
@@ -4071,7 +4153,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Build an immutable WorkingRangeSpec with validated horizons, warmup opt-in and concurrency bounds.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSpec.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSpec.java",
             "members": [
                 "public Builder()",
                 "public Builder(WorkingRangeSpec)",
@@ -4106,7 +4188,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Inspect the visible, concentric speculative, and predicted fling landing-zone position ranges in one snapshot.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSnapshot.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSnapshot.java",
             "members": [
                 "public static final int EMPTY_POSITION",
                 "public static final WorkingRangeSnapshot EMPTY",
@@ -4154,7 +4236,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Receive concentric working-range snapshots and per-tier item entry and exit callbacks on the main thread.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/OnWorkingRangeListener.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/OnWorkingRangeListener.java",
             "members": [
                 "public abstract void onWorkingRangeChanged(View, WorkingRangeSnapshot)",
                 "public default void onItemEnteredRange(int, WorkingRangeTier)",
@@ -4182,7 +4264,7 @@
             "group": "Visibility and media",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Manage a main-thread concentric working-range observation and release its listener on close.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSubscription.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeSubscription.java",
             "members": [
                 "public boolean isClosed()",
                 "public void close()"
@@ -4193,11 +4275,53 @@
             }
         },
         {
+            "name": "BlurEffects",
+            "group": "Visibility and media",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Apply or clear API 31+ RenderEffect Gaussian blurs on views with safe no-op fallbacks on earlier Android releases.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/BlurEffects.java",
+            "members": [
+                "public static final float DEFAULT_DOWNSAMPLE_SCALE",
+                "public static boolean isBlurSupported()",
+                "public static boolean apply(View, float)",
+                "public static void clear(View)"
+            ],
+            "methodDescriptions": {
+                "public static final float DEFAULT_DOWNSAMPLE_SCALE": "Default quarter-resolution downsample scale (0.25f) for BlurEffects.DownsampledBlur.",
+                "public static boolean isBlurSupported()": "Return true on Android 12 (API 31) and newer when hardware RenderEffect blur creation is supported.",
+                "public static boolean apply(View, float)": "Apply a symmetric Gaussian blur in pixels to target on API 31+, or clear any blur when radiusPx is 0; returns true only when a positive blur was applied. Throws NullPointerException for a null target and IllegalArgumentException for negative, NaN or infinite radiusPx.",
+                "public static void clear(View)": "Clear any RenderEffect attached to target on API 31+; safe no-op on earlier Android releases. Passing a null target throws NullPointerException."
+            }
+        },
+        {
+            "name": "BlurEffects.DownsampledBlur",
+            "group": "Visibility and media",
+            "package": "mobi.parchment.widget.adapterview",
+            "blurb": "Draw a reusable downsampled API 31+ offscreen RenderNode blur onto a hardware recording canvas.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/library/src/main/java/mobi/parchment/widget/adapterview/BlurEffects.java",
+            "members": [
+                "public DownsampledBlur()",
+                "public DownsampledBlur(float)",
+                "public float getScale()",
+                "public boolean draw(Canvas, View, float)",
+                "public void discard()",
+                "public void close()"
+            ],
+            "methodDescriptions": {
+                "public DownsampledBlur()": "Create a downsampled blur helper using BlurEffects.DEFAULT_DOWNSAMPLE_SCALE (0.25f).",
+                "public DownsampledBlur(float)": "Create a downsampled blur helper with a finite resolution scale factor in (0, 1]. Non-finite, <= 0 or > 1 values throw IllegalArgumentException.",
+                "public float getScale()": "Read the configured resolution scale factor in (0, 1].",
+                "public boolean draw(Canvas, View, float)": "Draw a downsampled blurred rendering of source onto a hardware-accelerated recording destination canvas on API 31+; returns false and discards cached state when unsupported, non-hardware, zero-sized or zero-radius. Call at most once per instance per frame before RenderThread sync, and never call discard() or close() in the same draw pass after returning true. Rejects null canvas or source with NullPointerException and negative, NaN or infinite radiusPx with IllegalArgumentException.",
+                "public void discard()": "Discard the cached offscreen display list and blur effect so no persistent GPU memory is retained while idle. Call only when hidden, detached, destroyed or falling back—never in the same draw pass after draw() returns true.",
+                "public void close()": "Release cached offscreen display-list and blur resources when tearing down or hiding the blurred layer. Never call in the same draw pass after draw() returns true."
+            }
+        },
+        {
             "name": "PatternLayoutManager",
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Arrange AndroidX RecyclerView holders in repeating tile groups.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternLayoutManager.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternLayoutManager.java",
             "members": [
                 "public PatternLayoutManager(int, int, float, List<GridPatternGroupDefinition>)",
                 "public void setPatternChapterStarts(int...)",
@@ -4261,7 +4385,7 @@
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Snap a patterned RecyclerView to a group boundary.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternSnapHelper.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternSnapHelper.java",
             "members": [
                 "public PatternSnapHelper()",
                 "public void attachToRecyclerView(RecyclerView)",
@@ -4288,7 +4412,7 @@
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.widget.adapterview",
             "blurb": "Pair an AndroidX patterned foreground with a native Parchment background.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/widget/adapterview/RecyclerParallaxView.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/widget/adapterview/RecyclerParallaxView.java",
             "members": [
                 "public RecyclerParallaxView(Context)",
                 "public RecyclerParallaxView(Context, AttributeSet)",
@@ -4296,13 +4420,19 @@
                 "public void setPlanes(AbstractAdapterView<?, ?>, RecyclerView)",
                 "public void setOptions(ParallaxOptions)",
                 "public ParallaxOptions getOptions()",
-                "public void setMotionEnabled(boolean)"
+                "public void setMotionEnabled(boolean)",
+                "public void setHardwareBackgroundPlaneEnabled(boolean)",
+                "public boolean isHardwareBackgroundPlaneEnabled()",
+                "public boolean isHardwareBackgroundPlaneActive()"
             ],
             "methodDescriptions": {
                 "public void setPlanes(AbstractAdapterView<?, ?>, RecyclerView)": "Supply the native background first and RecyclerView foreground second. Keep the axes aligned. Null removes a plane.",
                 "public void setOptions(ParallaxOptions)": "Apply an immutable set of presentation and scene mapping rules.",
                 "public ParallaxOptions getOptions()": "Read the current placement policies and scene map.",
-                "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply."
+                "public void setMotionEnabled(boolean)": "Disable interpolation to keep each scene still until handoff. System motion preferences still apply.",
+                "public void setHardwareBackgroundPlaneEnabled(boolean)": "Enable or disable the opt-in API 34+ hardware composer (DPU) background parallax plane on the UI thread. Disabled by default; falls back transparently to Canvas rendering below API 34 or when ineligible, and throws IllegalStateException off the UI thread.",
+                "public boolean isHardwareBackgroundPlaneEnabled()": "Return on the UI thread whether the opt-in hardware composer background parallax plane has been requested. Defaults to false and throws IllegalStateException off the UI thread.",
+                "public boolean isHardwareBackgroundPlaneActive()": "Return on the UI thread whether a hardware background buffer is actively composited behind the foreground plane, or false when disabled, unsupported, cold-starting or fallen back to Canvas. Throws IllegalStateException off the UI thread."
             },
             "memberTypes": {
                 "public void setPlanes(AbstractAdapterView<?, ?>, RecyclerView)": [
@@ -4321,7 +4451,7 @@
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Observe the visible fraction and dwell time of attached RecyclerView tiles.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/RecyclerTileExposure.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/RecyclerTileExposure.java",
             "members": [
                 "public static TileExposureSubscription observe(RecyclerView, double, long, OnTileExposureListener)"
             ],
@@ -4340,7 +4470,7 @@
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.widget.adapterview.gridpatternview",
             "blurb": "Forecast media for upcoming stable items in a patterned RecyclerView.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/RecyclerUpcomingMedia.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/RecyclerUpcomingMedia.java",
             "members": [
                 "public static MediaForecastSubscription observe(RecyclerView, OnUpcomingMediaListener)"
             ],
@@ -4359,7 +4489,7 @@
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.recyclerview",
             "blurb": "Connect a native Parchment collection to an AndroidX nested scrolling parent.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/recyclerview/AndroidXNestedFling.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/recyclerview/AndroidXNestedFling.java",
             "members": [
                 "public static void install(AbstractAdapterView<?, ?>)"
             ],
@@ -4380,7 +4510,7 @@
             "group": "RecyclerView bridge",
             "package": "mobi.parchment.recyclerview",
             "blurb": "Host pooling-aware content such as a ComposeView in a recyclable row.",
-            "source": "https://github.com/TinkerNorth/parchment/blob/232a5953db894999bd880fd7a912478fd521e1d2/recyclerview/src/main/java/mobi/parchment/recyclerview/PooledRowLayout.java",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/recyclerview/src/main/java/mobi/parchment/recyclerview/PooledRowLayout.java",
             "members": [
                 "public PooledRowLayout(Context)",
                 "public PooledRowLayout(Context, AttributeSet)",
@@ -4391,6 +4521,59 @@
             },
             "supertypes": [
                 "RowLifecycle"
+            ]
+        },
+        {
+            "name": "AdpfWorkloadHintSink",
+            "group": "ADPF companion",
+            "package": "mobi.parchment.adpf",
+            "blurb": "Forward Parchment workload-increase hints to Android 16 (API 36)+ ADPF via the optional parchment-adpf companion.",
+            "source": "https://github.com/TinkerNorth/parchment/blob/5eecea0a647ca7d0fa25902664e2fa0c378299ee/adpf/src/main/java/mobi/parchment/adpf/AdpfWorkloadHintSink.java",
+            "members": [
+                "public static final int RESULT_OK",
+                "public static final int RESULT_UNAVAILABLE",
+                "public static final int RESULT_INVALID_HANDLE",
+                "public static final int RESULT_RATE_LIMITED",
+                "public static final int RESULT_NOT_SUPPORTED",
+                "public static final int RESULT_PIPE",
+                "public static final int RESULT_INVALID_ARG",
+                "public static final int RESULT_UNKNOWN",
+                "public static boolean isAvailable()",
+                "public static AdpfWorkloadHintSink create()",
+                "public boolean isActive()",
+                "public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)",
+                "public int getDispatchedHintCount()",
+                "public int getAcceptedHintCount()",
+                "public int getRateLimitedHintCount()",
+                "public int getLastResultCode()",
+                "public void close()"
+            ],
+            "methodDescriptions": {
+                "public static final int RESULT_OK": "Native hint was accepted by the ADPF HAL (0).",
+                "public static final int RESULT_UNAVAILABLE": "Native ADPF workload-increase symbols are unavailable on this runtime or device (−1).",
+                "public static final int RESULT_INVALID_HANDLE": "Native ADPF session handle was invalid or already closed (−2).",
+                "public static final int RESULT_RATE_LIMITED": "ADPF HAL rate-limited the workload hint (EBUSY, −3).",
+                "public static final int RESULT_NOT_SUPPORTED": "Device Power HAL does not support workload-increase hints (ENOTSUP, −4).",
+                "public static final int RESULT_PIPE": "IPC communication with the Power HAL failed (EPIPE, −5).",
+                "public static final int RESULT_INVALID_ARG": "Hint request carried an invalid argument (EINVAL, −6).",
+                "public static final int RESULT_UNKNOWN": "Unrecognized error status returned by the native ADPF call (−7).",
+                "public static boolean isAvailable()": "Return true on Android 16 (API 36) and newer when native ADPF workload-increase symbols resolve cleanly. Returns false immediately below API 36 without loading libparchment_adpf.so.",
+                "public static AdpfWorkloadHintSink create()": "Call on the UI thread to create an active ADPF performance-hint session bound to the calling thread (with initial target work duration 0), or a safe inactive no-op sink when unavailable. Never throws.",
+                "public boolean isActive()": "Return true while this sink holds an open native ADPF session and close() has not been called.",
+                "public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)": "Forward a workload-increase hint to the open native ADPF session and update dispatch counters and last result code. Rejects a null reason with NullPointerException; becomes a no-op when inactive, closed or both cpu and gpu are false.",
+                "public int getDispatchedHintCount()": "Read the total number of workload-increase hints forwarded to the native ADPF session.",
+                "public int getAcceptedHintCount()": "Read the number of dispatched hints accepted with RESULT_OK.",
+                "public int getRateLimitedHintCount()": "Read the number of dispatched hints rejected due to HAL rate limiting (RESULT_RATE_LIMITED).",
+                "public int getLastResultCode()": "Read the native RESULT_* status code from the most recent dispatched hint, or RESULT_UNAVAILABLE before any hint is dispatched.",
+                "public void close()": "Close the underlying native ADPF performance-hint session if active. Subsequent close() and notifyWorkloadIncrease() calls are safe no-ops."
+            },
+            "memberTypes": {
+                "public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)": [
+                    "WorkloadHintSink.Reason"
+                ]
+            },
+            "supertypes": [
+                "WorkloadHintSink"
             ]
         }
     ]
