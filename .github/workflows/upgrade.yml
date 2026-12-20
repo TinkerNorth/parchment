@@ -24,7 +24,7 @@ jobs:
   clients:
     name: Verify published bytecode and recompiled clients
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +49,7 @@ jobs:
     name: Unmodified and recompiled Android clients (API ${{ matrix.sdk }})
     needs: clients
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

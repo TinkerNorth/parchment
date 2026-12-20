@@ -7,6 +7,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.SparseArray;
 import android.view.Gravity;
@@ -23,6 +24,7 @@ import mobi.parchment.widget.adapterview.CheckedItemsState;
 import mobi.parchment.widget.adapterview.CollectionEdgeEffectFactory;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.SectionScrubber;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -45,11 +47,13 @@ final class CandidateProbes {
     private static final long FIRST_SECTION_KEY = 10L;
     private static final long SECOND_SECTION_KEY = 20L;
     private static final int SECOND_SECTION_START = 20;
+    private static final long SHELF_KEY = 42L;
 
     private CandidateProbes() {}
 
     static void verifyCore(final Activity activity) {
         verifyCheckedItemsState(activity);
+        verifyShelfStateStore(activity);
         verifyEdgeEffectFactory(activity);
         verifyHorizontalRtlMirroredGeometry(activity);
         verifyCandidateXmlViews(activity);
@@ -107,6 +111,59 @@ final class CandidateProbes {
                         + savedAnchor
                         + " after CheckedItemsState restore, got "
                         + restoredAnchor);
+    }
+
+    private static void verifyShelfStateStore(final Activity activity) {
+        final FrameLayout host = new FrameLayout(activity);
+        activity.setContentView(host);
+        final LayoutInflater inflater = activity.getLayoutInflater();
+        final View shelfRoot = inflater.inflate(R.layout.horizontal_list, host, false);
+        final ListView<Rows> shelf = shelfRoot.findViewById(R.id.horizontal_list);
+        final Rows rows = new Rows(HORIZONTAL_ITEM_WIDTH, HORIZONTAL_ITEM_HEIGHT, true);
+        host.addView(shelf);
+        final ShelfStateStore store = new ShelfStateStore();
+        store.bind(SHELF_KEY, shelf, rows);
+        JavaContractProbe.measureAndLayout(shelf, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        final int scrollForward = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD;
+        final boolean scrolled = shelf.performAccessibilityAction(scrollForward, null);
+        JavaContractProbe.check(scrolled, "Expected shelf ListView to scroll forward");
+        final int savedAnchor = shelf.getFirstVisiblePosition();
+        JavaContractProbe.check(
+                savedAnchor > 0, "Expected non-zero shelf anchor before ShelfStateStore save");
+        final Bundle saved = store.saveState();
+        final ClassLoader loader = activity.getClassLoader();
+        final Bundle restoredBundle = Parcels.roundTripBundle(saved, loader);
+        host.removeView(shelf);
+
+        final ShelfStateStore restoredStore = new ShelfStateStore();
+        restoredStore.restoreState(restoredBundle);
+        final View restoredRoot = inflater.inflate(R.layout.horizontal_list, host, false);
+        final ListView<Rows> restoredShelf = restoredRoot.findViewById(R.id.horizontal_list);
+        final Rows restoredRows = new Rows(HORIZONTAL_ITEM_WIDTH, HORIZONTAL_ITEM_HEIGHT, true);
+        host.addView(restoredShelf);
+        restoredStore.bind(SHELF_KEY, restoredShelf, restoredRows);
+        JavaContractProbe.measureAndLayout(restoredShelf, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        final int restoredAnchor = restoredShelf.getFirstVisiblePosition();
+        final boolean anchorMatches = restoredAnchor == savedAnchor;
+        JavaContractProbe.check(
+                anchorMatches,
+                "Expected shelf anchor "
+                        + savedAnchor
+                        + " after ShelfStateStore restore, got "
+                        + restoredAnchor);
+        restoredStore.forget(SHELF_KEY);
+        host.removeView(restoredShelf);
+
+        final View forgottenRoot = inflater.inflate(R.layout.horizontal_list, host, false);
+        final ListView<Rows> forgottenShelf = forgottenRoot.findViewById(R.id.horizontal_list);
+        final Rows forgottenRows = new Rows(HORIZONTAL_ITEM_WIDTH, HORIZONTAL_ITEM_HEIGHT, true);
+        host.addView(forgottenShelf);
+        restoredStore.bind(SHELF_KEY, forgottenShelf, forgottenRows);
+        JavaContractProbe.measureAndLayout(forgottenShelf, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        final int forgottenAnchor = forgottenShelf.getFirstVisiblePosition();
+        JavaContractProbe.check(
+                forgottenAnchor == 0,
+                "Expected forgotten shelf to start at position 0, got " + forgottenAnchor);
     }
 
     private static void verifyEdgeEffectFactory(final Activity activity) {

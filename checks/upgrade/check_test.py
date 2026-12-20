@@ -32,7 +32,7 @@ class InputTest(unittest.TestCase):
             files[name] = folder / f"{name}.aar"
             files[name].write_text(name, encoding="utf-8")
         hashes = {key: check.digest(path) for key, path in files.items()}
-        self.library = ("trial", {key: hashes[key] for key in check.PUBLISHED}, folder)
+        self.library = ("trial", {key: hashes[key] for key in check.ARTIFACTS}, folder)
         self.clients = {key: hashes[key] for key in ("core", "bridge")}
         records = []
         client_only_records = []
@@ -99,11 +99,12 @@ class CompileAndRunTest(unittest.TestCase):
                     build / f"outputs/aar/client-{surface}-release.aar",
                     classes,
                 )
-            with patch("check.project", return_value=build):
+            with patch("check.project", return_value=build) as mock_project:
                 clients = check.compile_clients(
-                    Path(scratch), ("2.4.0", check.PUBLISHED, None), True
+                    Path(scratch), ("2.4.0", dict(check.BASELINES[0][2]), None), True
                 )
             self.assertEqual(set(clients), set(check.SURFACES))
+            self.assertEqual(mock_project.call_args.kwargs["api_level"], "2.4.0")
 
     def test_compile_clients_rejects_missing_class(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -118,7 +119,9 @@ class CompileAndRunTest(unittest.TestCase):
             )
             with patch("check.project", return_value=build):
                 with self.assertRaises(KeyError):
-                    check.compile_clients(Path(scratch), ("2.4.0", check.PUBLISHED, None), True)
+                    check.compile_clients(
+                        Path(scratch), ("3.0.0", dict(check.BASELINES[1][2]), None), True, api_level="3.0.0"
+                    )
 
     def _prepare_app_build(
         self, root, *, xml_attrs=None, suite_counts=None, mapping_text="a -> b\n"
@@ -162,7 +165,12 @@ class CompileAndRunTest(unittest.TestCase):
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
                 with self.assertRaisesRegex(ValueError, "Missing R8 mapping"):
-                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+                    check.run_apps(
+                        root / "control-2.4.0",
+                        ("2.4.0", dict(check.BASELINES[0][2]), None),
+                        clients,
+                        args,
+                    )
 
     def test_run_apps_rejects_failed_xml_test_case(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -173,7 +181,12 @@ class CompileAndRunTest(unittest.TestCase):
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
                 with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
-                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+                    check.run_apps(
+                        root / "control-2.4.0",
+                        ("2.4.0", dict(check.BASELINES[0][2]), None),
+                        clients,
+                        args,
+                    )
 
     def test_run_apps_rejects_incomplete_testcase_count(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -184,7 +197,12 @@ class CompileAndRunTest(unittest.TestCase):
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
                 with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
-                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+                    check.run_apps(
+                        root / "control-2.4.0",
+                        ("2.4.0", dict(check.BASELINES[0][2]), None),
+                        clients,
+                        args,
+                    )
 
     def test_run_apps_rejects_incomplete_recreation_tracker_suite(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -195,7 +213,12 @@ class CompileAndRunTest(unittest.TestCase):
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
                 with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
-                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+                    check.run_apps(
+                        root / "control-2.4.0",
+                        ("2.4.0", dict(check.BASELINES[0][2]), None),
+                        clients,
+                        args,
+                    )
 
     def test_run_apps_rejects_skipped_xml_test_case(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -206,7 +229,118 @@ class CompileAndRunTest(unittest.TestCase):
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
                 with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
-                    check.run_apps(root / "control", ("2.4.0", check.PUBLISHED, None), clients, args)
+                    check.run_apps(
+                        root / "control-2.4.0",
+                        ("2.4.0", dict(check.BASELINES[0][2]), None),
+                        clients,
+                        args,
+                    )
+
+
+class MainOrchestrationTest(unittest.TestCase):
+    def test_phases_and_baselines_align_between_check_and_device(self):
+        self.assertEqual(
+            check.PHASES,
+            ("control-2.4.0", "binary-2.4.0", "control-3.0.0", "binary-3.0.0", "source"),
+        )
+        self.assertEqual(check.PHASES, device.PHASES)
+        self.assertEqual([version for version, _, _ in check.BASELINES], ["2.4.0", "3.0.0"])
+        for version, api_level, digests in check.BASELINES:
+            self.assertEqual(api_level, version)
+            self.assertEqual(set(digests), set(check.ARTIFACTS))
+            for sha in digests.values():
+                self.assertEqual(len(sha), 64)
+                int(sha, 16)
+
+    def test_main_runs_five_phases_in_order_and_writes_manifest(self):
+        candidate = (
+            "0.0.0-upgrade",
+            {"parchment": "cand-core", "parchment-recyclerview": "cand-bridge"},
+            Path("/tmp/staged"),
+        )
+        compile_calls = []
+        run_calls = []
+
+        def fake_compile(work, library, offline, api_level="2.4.0"):
+            compile_calls.append((work.name, library, offline, api_level))
+            return {
+                "core": Path(f"/tmp/{work.name}-core.aar"),
+                "bridge": Path(f"/tmp/{work.name}-bridge.aar"),
+            }
+
+        def fake_run_apps(work, library, clients, args):
+            run_calls.append((work.name, library, dict(clients)))
+            return {
+                "versions": library[1],
+                "clients": {surface: str(path) for surface, path in clients.items()},
+            }
+
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "bundle"
+            stdout = io.StringIO()
+            with (
+                patch("check.stage", return_value=candidate),
+                patch("check.compile_clients", side_effect=fake_compile),
+                patch("check.run_apps", side_effect=fake_run_apps),
+                patch("sys.stdout", stdout),
+            ):
+                check.main(["--offline", "--output", str(output)])
+
+            self.assertEqual(
+                [(name, lib[0], offline, api) for name, lib, offline, api in compile_calls],
+                [
+                    ("published-clients-2.4.0", "2.4.0", True, "2.4.0"),
+                    ("published-clients-3.0.0", "3.0.0", True, "3.0.0"),
+                    ("rebuilt-clients", "0.0.0-upgrade", True, "candidate"),
+                ],
+            )
+            self.assertEqual([name for name, _, _ in run_calls], list(check.PHASES))
+            self.assertEqual(
+                [lib[0] for _, lib, _ in run_calls],
+                ["2.4.0", "0.0.0-upgrade", "3.0.0", "0.0.0-upgrade", "0.0.0-upgrade"],
+            )
+            self.assertEqual(run_calls[0][2], run_calls[1][2])
+            self.assertEqual(run_calls[2][2], run_calls[3][2])
+            self.assertNotEqual(run_calls[0][2], run_calls[2][2])
+            self.assertNotEqual(run_calls[2][2], run_calls[4][2])
+
+            manifest = json.loads((output / "results.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(manifest.keys()), set(device.PHASES))
+            self.assertIn(
+                "Verified 2.4.0 and 3.0.0 published, binary-swap, and recompiled clients.",
+                stdout.getvalue(),
+            )
+
+    def test_main_rejects_client_digest_mismatch_for_each_baseline(self):
+        candidate = (
+            "0.0.0-upgrade",
+            {"parchment": "cand-core", "parchment-recyclerview": "cand-bridge"},
+            Path("/tmp/staged"),
+        )
+        for bad_version in ("2.4.0", "3.0.0"):
+            with self.subTest(bad_version=bad_version):
+
+                def fake_compile(work, library, offline, api_level="2.4.0"):
+                    return {
+                        "core": Path(f"/tmp/{work.name}-core.aar"),
+                        "bridge": Path(f"/tmp/{work.name}-bridge.aar"),
+                    }
+
+                def fake_run_apps(work, library, clients, args):
+                    client_digests = {surface: str(path) for surface, path in clients.items()}
+                    if work.name == f"binary-{bad_version}":
+                        client_digests["core"] = "mutated"
+                    return {"versions": library[1], "clients": client_digests}
+
+                with (
+                    patch("check.stage", return_value=candidate),
+                    patch("check.compile_clients", side_effect=fake_compile),
+                    patch("check.run_apps", side_effect=fake_run_apps),
+                ):
+                    with self.assertRaisesRegex(
+                        ValueError, f"The {bad_version} client changed during the runtime swap"
+                    ):
+                        check.main(["--offline"])
 
 
 class MavenRetryTest(unittest.TestCase):
@@ -214,6 +348,14 @@ class MavenRetryTest(unittest.TestCase):
         "* What went wrong:\n"
         "Could not resolve all files for configuration ':client:coreReleaseCompileClasspath'.\n"
         "> Could not GET 'https://repo.maven.apache.org/maven2/mobi/parchment/parchment/2.4.0/parchment-2.4.0.pom'. "
+        "Received status code 429 from server: Too Many Requests\n"
+        "* Try:\n"
+        "> Run with --stacktrace option.\n"
+    )
+    CENTRAL_300_429 = (
+        "* What went wrong:\n"
+        "Could not resolve all files for configuration ':client:bridgeReleaseCompileClasspath'.\n"
+        "> Could not GET 'https://repo.maven.apache.org/maven2/mobi/parchment/parchment-recyclerview/3.0.0/parchment-recyclerview-3.0.0.aar'. "
         "Received status code 429 from server: Too Many Requests\n"
         "* Try:\n"
         "> Run with --stacktrace option.\n"
@@ -227,10 +369,10 @@ class MavenRetryTest(unittest.TestCase):
 
     def test_detects_single_and_parallel_pure_maven_central_429s(self):
         self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_429))
+        self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_300_429))
         self.assertTrue(check.is_maven_central_rate_limit(self.MULTILINE_429))
-        # Two parallel Gradle workers hitting pure Maven Central 429s should still retry.
+        self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_429 + "\n" + self.CENTRAL_300_429))
         self.assertTrue(check.is_maven_central_rate_limit(self.CENTRAL_429 + "\n" + self.MULTILINE_429))
-        # Multiple pure Maven Central 429 downloads within one failure block should still retry.
         double_in_one = (
             "* What went wrong:\n"
             "   > Could not GET 'https://repo.maven.apache.org/maven2/first.pom'.\n"
@@ -281,13 +423,17 @@ class MavenRetryTest(unittest.TestCase):
     @patch("check.time.sleep")
     @patch("check._run_gradle_once")
     def test_retries_central_429_until_success(self, run_once, sleep):
-        run_once.side_effect = [(1, self.CENTRAL_429), (0, "BUILD SUCCESSFUL\n")]
-        stderr = io.StringIO()
-        with patch("check.sys.stderr", stderr):
-            check.gradle(Path("."), False, ":client:assembleRelease")
-        self.assertEqual(run_once.call_count, 2)
-        sleep.assert_called_once_with(30)
-        self.assertIn("attempt 2 of 5 in 30s", stderr.getvalue())
+        for payload in (self.CENTRAL_429, self.CENTRAL_300_429):
+            with self.subTest(payload=payload):
+                run_once.reset_mock()
+                sleep.reset_mock()
+                run_once.side_effect = [(1, payload), (0, "BUILD SUCCESSFUL\n")]
+                stderr = io.StringIO()
+                with patch("check.sys.stderr", stderr):
+                    check.gradle(Path("."), False, ":client:assembleRelease")
+                self.assertEqual(run_once.call_count, 2)
+                sleep.assert_called_once_with(30)
+                self.assertIn("attempt 2 of 5 in 30s", stderr.getvalue())
 
     @patch("check.time.sleep")
     @patch("check._run_gradle_once")
@@ -626,45 +772,69 @@ class DeviceTest(unittest.TestCase):
         self.assertIn("Fatal signal 11 (SIGSEGV)", message)
         self.assertEqual(run.call_args.args[0][-2:], ["uninstall", "test.parchment.runner.core"])
 
+    @staticmethod
+    def _write_bundle(bundle, phases=device.PHASES):
+        results = {}
+        for phase in phases:
+            results[phase] = {}
+            for surface in ("core", "bridge"):
+                for variant in ("Debug", "Release"):
+                    key = surface + variant
+                    apk = bundle / f"{phase}-{key}.apk"
+                    apk.write_bytes(f"{phase}-{key}".encode("utf-8"))
+                    results[phase][key] = {"sha256": check.digest(apk)}
+        (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
+        return results
+
     @patch("device.prepare_device")
     @patch("device.verify")
-    def test_check_bundle_verifies_all_twelve_apks(self, verify, prepare_device):
+    def test_check_bundle_verifies_all_twenty_apks(self, verify, prepare_device):
         with tempfile.TemporaryDirectory() as scratch:
             bundle = Path(scratch)
-            results = {}
-            for phase in ("control", "binary", "source"):
-                results[phase] = {}
-                for surface in ("core", "bridge"):
-                    for variant in ("Debug", "Release"):
-                        key = surface + variant
-                        apk = bundle / f"{phase}-{key}.apk"
-                        apk.write_bytes(f"{phase}-{key}".encode("utf-8"))
-                        results[phase][key] = {"sha256": check.digest(apk)}
-            (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
+            self._write_bundle(bundle)
             device.check_bundle(bundle, "emulator-5554", 35)
             prepare_device.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 12)
+            self.assertEqual(verify.call_count, 20)
+            verified = [(call.args[1].name, call.args[2], call.args[3]) for call in verify.call_args_list]
+            expected = [
+                (f"{phase}-{surface}{variant}.apk", surface, 35)
+                for phase in device.PHASES
+                for surface in ("core", "bridge")
+                for variant in ("Debug", "Release")
+            ]
+            self.assertEqual(verified, expected)
 
     @patch("device.prepare_device")
     @patch("device.verify")
     def test_check_bundle_rejects_digest_mismatch(self, verify, prepare_device):
         with tempfile.TemporaryDirectory() as scratch:
             bundle = Path(scratch)
-            results = {}
-            for phase in ("control", "binary", "source"):
-                results[phase] = {}
-                for surface in ("core", "bridge"):
-                    for variant in ("Debug", "Release"):
-                        key = surface + variant
-                        apk = bundle / f"{phase}-{key}.apk"
-                        apk.write_bytes(f"{phase}-{key}".encode("utf-8"))
-                        results[phase][key] = {"sha256": check.digest(apk)}
-            (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
-            (bundle / "binary-bridgeRelease.apk").write_bytes(b"tampered")
+            self._write_bundle(bundle)
+            (bundle / "binary-3.0.0-bridgeRelease.apk").write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "Unexpected digest"):
                 device.check_bundle(bundle, "emulator-5554", 35)
             prepare_device.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 7)
+            self.assertEqual(verify.call_count, 15)
+
+    @patch("device.prepare_device")
+    @patch("device.verify")
+    def test_check_bundle_rejects_missing_unexpected_or_non_dict_phases(self, verify, prepare_device):
+        for label, payload in (
+            ("missing", {phase: {} for phase in device.PHASES[:-1]}),
+            ("unexpected", {**{phase: {} for phase in device.PHASES}, "extra": {}}),
+            ("legacy", {"control": {}, "binary": {}, "source": {}}),
+            ("non_dict", list(device.PHASES)),
+        ):
+            with self.subTest(label=label):
+                prepare_device.reset_mock()
+                verify.reset_mock()
+                with tempfile.TemporaryDirectory() as scratch:
+                    bundle = Path(scratch)
+                    (bundle / "results.json").write_text(json.dumps(payload), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "Unexpected phases"):
+                        device.check_bundle(bundle, "emulator-5554", 35)
+                    prepare_device.assert_not_called()
+                    verify.assert_not_called()
 
     @patch("device.shutil.which", return_value="adb")
     @patch("device.subprocess.run")

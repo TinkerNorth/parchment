@@ -1,8 +1,9 @@
+import org.gradle.api.GradleException
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins { alias(libs.plugins.android.library) }
 
-val apiLevel = providers.gradleProperty("parchmentApi").orElse("baseline").get()
+val apiLevel = providers.gradleProperty("parchmentApi").orElse("2.4.0").get()
 
 android {
     namespace = "test.parchment.upgrade"
@@ -18,14 +19,18 @@ android {
         create("bridge") { dimension = "surface" }
     }
     sourceSets {
-        if (apiLevel == "candidate") {
-            getByName("main").java.directories.add("src/candidateMain/java")
-            getByName("main").res.directories.add("src/candidateMain/res")
-            getByName("core").java.directories.add("src/candidateCore/java")
-            getByName("bridge").java.directories.add("src/candidateBridge/java")
-            getByName("bridge").res.directories.add("src/candidateBridge/res")
-        } else {
-            getByName("main").java.directories.add("src/baseline/java")
+        when (apiLevel) {
+            "2.4.0", "baseline" -> {
+                getByName("main").java.directories.add("src/baseline/java")
+            }
+            "3.0.0", "candidate" -> {
+                getByName("main").java.directories.add("src/candidateMain/java")
+                getByName("main").res.directories.add("src/candidateMain/res")
+                getByName("core").java.directories.add("src/candidateCore/java")
+                getByName("bridge").java.directories.add("src/candidateBridge/java")
+                getByName("bridge").res.directories.add("src/candidateBridge/res")
+            }
+            else -> throw GradleException("Unsupported parchmentApi: $apiLevel")
         }
     }
 }
