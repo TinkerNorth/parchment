@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="phase14_card_padding_h">16dp</dimen>
+    <dimen name="phase14_card_padding_v">12dp</dimen>
+    <dimen name="phase14_card_min_height">112dp</dimen>
+    <dimen name="phase14_icon_size">32dp</dimen>
+    <dimen name="phase14_gap_sm">8dp</dimen>
+    <dimen name="phase14_gap_xs">6dp</dimen>
+    <dimen name="phase14_pill_pad_h">8dp</dimen>
+    <dimen name="phase14_pill_pad_v">3dp</dimen>
+    <dimen name="phase14_text_title">16sp</dimen>
+    <dimen name="phase14_text_body">14sp</dimen>
+    <dimen name="phase14_text_caption">12sp</dimen>
+    <dimen name="phase14_carousel_height">320dp</dimen>
+    <dimen name="phase14_carousel_card_width">180dp</dimen>
+    <dimen name="phase14_carousel_corner_radius">24dp</dimen>
+    <dimen name="phase14_carousel_spacing">8dp</dimen>
+</resources>

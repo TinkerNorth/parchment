@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    id("mobi.parchment.layout-compiler")
 }
 
 val baseline = providers.gradleProperty("benchmarkBaseline").isPresent
@@ -22,6 +23,7 @@ require(!archive.isPresent || file(archive.get()).isFile) {
     "Missing benchmark archive: ${archive.get()}"
 }
 val useLegacyBaselineSources = baseline || track == "baseline-2.4.0"
+val isCandidateTrack = track == "candidate" && !archive.isPresent
 
 android {
     namespace = "mobi.parchment.benchmark"
@@ -34,10 +36,18 @@ android {
         minSdk = 31
         targetSdk = libs.versions.targetSdk.get().toInt()
         buildConfigField("String", "ARTIFACT_TRACK", "\"$track\"")
+        buildConfigField("boolean", "PHASE14_AB_ENABLED", isCandidateTrack.toString())
     }
     sourceSets.getByName("main").java.directories.add(
         if (useLegacyBaselineSources) "src/baseline/java" else "src/candidate/java"
     )
+    if (isCandidateTrack) {
+        sourceSets.getByName("main").java.directories.add("src/phase14/java")
+        sourceSets.getByName("main").res.directories.add("src/phase14/res")
+        sourceSets.getByName("test").java.directories.add("src/phase14Test/java")
+    } else {
+        sourceSets.getByName("main").java.directories.add("src/phase14Stub/java")
+    }
     buildTypes.getByName("release") {
         signingConfig = signingConfigs.getByName("debug")
         isDebuggable = false
@@ -50,8 +60,16 @@ android {
     }
 }
 
+if (isCandidateTrack) {
+    parchmentLayoutCompiler {
+        packageName.set("mobi.parchment.benchmark.generated")
+        layout("phase14_bench_card", "Phase14BenchCardFactory")
+    }
+}
+
 dependencies {
     if (archive.isPresent) implementation(files(archive.get())) else implementation(project(":library"))
+    if (isCandidateTrack) implementation(project(":adpf"))
     implementation(libs.recyclerview)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

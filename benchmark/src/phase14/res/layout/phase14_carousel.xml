@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<view xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    class="mobi.parchment.benchmark.Phase14GraphicsScenarios$BenchmarkCarouselView"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/phase14_carousel_height"
+    p:parchment_carouselPreset="multiBrowse"
+    p:parchment_preferredCardWidth="@dimen/phase14_carousel_card_width"
+    p:parchment_cardCornerRadius="@dimen/phase14_carousel_corner_radius"
+    p:parchment_cellSpacing="@dimen/phase14_carousel_spacing" />

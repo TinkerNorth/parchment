@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+"""Unit tests for the Phase 14 opt-in A/B benchmark runner, validator, and analyzer."""
+
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import phase14_ab  # noqa: E402
+
+
+SAMPLE_SF_DUMP_DEVICE = """\
+Display 4619827078044484352 HWC layers (top to bottom):
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Layer name
+           Z |  Window Type |  Comp Type |  Transform |   Disp Frame (LTRB) |          Source Crop (LTRB) |     Frame Rate (Explicit) (Seamlessness) [Focused]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ VRI-StatusBar#81
+           7 |         2000 |     DEVICE |          0 |    0    0 1080  132 |    0.0    0.0 1080.0  132.0 |                                              [ ]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ VRI-mobi.parchment.benchmark/mobi.parchment.benchmark.Phase14AbActivity#210
+           6 |            1 |     DEVICE |          0 |    0    0 1080 2400 |    0.0    0.0 1080.0 2400.0 |                                              [*]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ ParchmentParallaxPlane#215
+           5 |            0 |     DEVICE |          0 |    0  650 1080 1750 |  120.0    0.0 1200.0 1100.0 |                                              [ ]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Window Infos:
+  name=ParchmentParallaxPlane#215
+"""
+
+SAMPLE_SF_DUMP_CLIENT = """\
+Display 4619827078044484352 HWC layers (top to bottom):
+-------------------------------------------------------------------------------
+ Layer name
+           Z |  Window Type |  Comp Type |  Transform |   Disp Frame (LTRB)
+-------------------------------------------------------------------------------
+ ParchmentParallaxPlane#99
+           4 |            0 |     CLIENT |          0 |    0  650 1080 1750
+-------------------------------------------------------------------------------
+"""
+
+SAMPLE_SF_DUMP_ABSENT = """\
+Display 4619827078044484352 HWC layers (top to bottom):
+-------------------------------------------------------------------------------
+ Layer name
+           Z |  Window Type |  Comp Type |  Transform |   Disp Frame (LTRB)
+-------------------------------------------------------------------------------
+ VRI-mobi.parchment.benchmark/mobi.parchment.benchmark.Phase14AbActivity#210
+           6 |            1 |     DEVICE |          0 |    0    0 1080 2400
+-------------------------------------------------------------------------------
+
+Window Infos:
+  ParchmentParallaxPlane#stale
+"""
+
+
+def make_trial(scenario, arm, block, order_index, **overrides):
+    is_treatment = arm == "treatment"
+    record = {
+        "schemaVersion": 1,
+        "scenario": scenario,
+        "arm": arm,
+        "token": f"{scenario}-{arm}-{block}-{order_index}",
+        "block": block,
+        "orderIndex": order_index,
+        "warmup": False,
+        "artifactTrack": "candidate",
+        "environment": "physical-hardware",
+        "deviceModel": "Pixel 8",
+        "sdkInt": 37,
+        "targetSdk": 36,
+        "refreshRateHz": 120.0,
+        "requestedRefreshRateHz": 120,
+        "animationScale": 1.0,
+        "thermalStatusBefore": "NONE",
+        "thermalStatusAfter": "LIGHT",
+        "pssKb": 62000,
+        "allocatedBytes": 2400000,
+        "scenarioValid": True,
+        "validationDetail": "",
+        "frameCount": 180,
+        "droppedFrames": 0,
+        "invalidFrameReports": 0,
+        "overrunCount": 0,
+        "missedDeadlineFraction": 0.0,
+        "totalMsP50": 3.4,
+        "totalMsP95": 4.9,
+        "totalMsP99": 5.6,
+        "totalMsMax": 6.1,
+        "inputMsP50": 0.12,
+        "inputMsP95": 0.25,
+        "layoutMeasureMsP50": 0.40,
+        "layoutMeasureMsP95": 0.75,
+        "drawMsP50": 0.80,
+        "drawMsP95": 1.30,
+        "drawMsP99": 1.60,
+        "syncMsP50": 0.35,
+        "syncMsP95": 0.60,
+        "commandIssueMsP50": 0.90,
+        "commandIssueMsP95": 1.40,
+        "gpuMsP50": 1.60,
+        "gpuMsP95": 2.40,
+        "gpuMsP99": 2.80,
+        "renderThreadMsP50": 1.45,
+        "renderThreadMsP95": 2.10,
+        "fingerprint": "google/shiba/shiba:17/TEST:user/release-keys",
+        "apkSha256": "abc123",
+    }
+    if scenario == "touch-prediction":
+        record.update(
+            {
+                "touchPredictionEnabled": is_treatment,
+                "rawMoveEventsDelivered": 118 if is_treatment else 60,
+                "batchedHistorySamples": 1 if is_treatment else 58,
+                "steadyDragFrames": 50,
+                "touchCallbacksPerFrame": 2.0 if is_treatment else 1.0,
+                "dragEventToDrawLatencyP50Ms": 2.1 if is_treatment else 5.8,
+                "dragEventToDrawLatencyP95Ms": 3.5 if is_treatment else 7.6,
+                "effectiveVisualLeadP50Px": 16.4 if is_treatment else 0.0,
+                "effectiveVisualLeadP95Px": 18.2 if is_treatment else 0.0,
+                "effectiveLagReductionMs": 8.2 if is_treatment else 0.0,
+                "holdResidualPredictionPx": 0.0,
+                "holdAssertFrames": 18,
+                "measuredVelocityPxPerSec": 2000.0,
+                "scrollDistancePx": 900,
+            }
+        )
+    elif scenario == "agsl-carousel-mask":
+        record.update(
+            {
+                "agslMaskEnabled": is_treatment,
+                "agslMaskActive": is_treatment,
+                "cardCornerRadiusPx": 63.0,
+                "scrollDistancePx": 4800,
+            }
+        )
+    elif scenario == "downsampled-blur":
+        record.update(
+            {
+                "blurRadiusPx": 63.0,
+                "downsampledScale": 0.25 if is_treatment else 1.0,
+                "downsampledDrawCount": 180 if is_treatment else 0,
+                "fullResBlurApplied": not is_treatment,
+                "scrollDistancePx": 1800,
+                "gpuMsP50": 1.8 if is_treatment else 7.2,
+                "totalMsP95": 4.1 if is_treatment else 11.8,
+            }
+        )
+    elif scenario == "fling-layer-cache":
+        record.update(
+            {
+                "flingLayerCachingEnabled": is_treatment,
+                "childOnDrawCount": 42 if is_treatment else 240,
+                "peakCachedLayers": 10 if is_treatment else 0,
+                "postSettleCachedLayers": 0,
+                "scrollDistancePx": 6400,
+                "drawMsP50": 0.45 if is_treatment else 1.25,
+            }
+        )
+    elif scenario == "hwc-parallax-plane":
+        record.update(
+            {
+                "hardwarePlaneEnabled": is_treatment,
+                "hardwarePlaneActive": is_treatment,
+                "hardwarePlaneActiveFrames": 176 if is_treatment else 0,
+                "backgroundOnDrawCount": 6 if is_treatment else 360,
+                "scrollDistancePx": 1080,
+                "sfLayerPresent": is_treatment,
+                "sfCompositionType": "DEVICE" if is_treatment else "NONE",
+                "sfMatchedRow": (
+                    "ParchmentParallaxPlane#215 | 5 | 0 | DEVICE | 0" if is_treatment else None
+                ),
+            }
+        )
+    elif scenario == "adpf-workload-hints":
+        record.update(
+            {
+                "adpfEnabled": is_treatment,
+                "adpfAvailable": True,
+                "adpfSessionActive": is_treatment,
+                "adpfDispatchedHints": 8 if is_treatment else 0,
+                "adpfAcceptedHints": 8 if is_treatment else 0,
+                "adpfRateLimitedHints": 0,
+                "adpfLastResultCode": 0 if is_treatment else -1,
+                "burstCycleCount": 5,
+                "burstFirst6FrameCount": 30,
+                "burstFirst6Overruns": 0,
+                "burstFirst6FramesP50Ms": 4.2 if is_treatment else 4.5,
+                "burstFirst6FramesP95Ms": 6.1 if is_treatment else 6.6,
+                "burstFirst6FramesMaxMs": 7.0 if is_treatment else 7.4,
+                "scrollDistancePx": 12000,
+            }
+        )
+    elif scenario == "compiled-layout-factory":
+        record.update(
+            {
+                "compiledFactoryEnabled": is_treatment,
+                "structuralParity": True,
+                "cardViewCount": 9,
+                "inflateBatchCount": 200,
+                "inflateCpuUsPerCard": 42.0 if is_treatment else 220.0,
+                "inflateWallUsPerCard": 44.0 if is_treatment else 235.0,
+                "inflateAllocatedBytesPerCard": 4100.0 if is_treatment else 12800.0,
+                "createViewCount": 60,
+                "createViewTotalCpuMs": 2.6 if is_treatment else 13.5,
+                "createViewAvgCpuUs": 43.3 if is_treatment else 225.0,
+                "scrollDistancePx": 18000,
+            }
+        )
+    record.update(overrides)
+    return record
+
+
+def build_complete_dataset(blocks=2):
+    records = []
+    for scenario in phase14_ab.SCENARIOS:
+        for block in range(blocks):
+            for order_index, arm in enumerate(phase14_ab.ABBA_ORDER):
+                records.append(make_trial(scenario, arm, block, order_index))
+    return records
+
+
+class Phase14AbTest(unittest.TestCase):
+    def test_abba_plan_structure_and_balance(self):
+        plan = phase14_ab.build_abba_plan(blocks=5, warmup_pairs=1)
+        # 7 scenarios * (2 warmup + 20 measured) = 154
+        self.assertEqual(len(plan), 7 * (2 + 20))
+        measured = [step for step in plan if not step["warmup"]]
+        self.assertEqual(len(measured), 140)
+        for scenario in phase14_ab.SCENARIOS:
+            sc_measured = [step for step in measured if step["scenario"] == scenario]
+            self.assertEqual(len(sc_measured), 20)
+            ctrl_orders = [s["orderIndex"] for s in sc_measured if s["arm"] == "control"]
+            treat_orders = [s["orderIndex"] for s in sc_measured if s["arm"] == "treatment"]
+            self.assertEqual(sum(ctrl_orders) / len(ctrl_orders), 1.5)
+            self.assertEqual(sum(treat_orders) / len(treat_orders), 1.5)
+
+        with self.assertRaises(ValueError):
+            phase14_ab.build_abba_plan(blocks=0)
+        with self.assertRaises(ValueError):
+            phase14_ab.build_abba_plan(warmup_pairs=-1)
+        with self.assertRaises(ValueError):
+            phase14_ab.build_abba_plan(scenarios=["bogus"])
+
+    def test_surfaceflinger_parser_handles_device_client_absent_and_sections(self):
+        dev = phase14_ab.parse_surfaceflinger_hwc_layer(SAMPLE_SF_DUMP_DEVICE)
+        self.assertTrue(dev["sfLayerPresent"])
+        self.assertEqual(dev["sfCompositionType"], "DEVICE")
+        self.assertIn("ParchmentParallaxPlane#215", dev["sfMatchedRow"])
+
+        cli = phase14_ab.parse_surfaceflinger_hwc_layer(SAMPLE_SF_DUMP_CLIENT)
+        self.assertTrue(cli["sfLayerPresent"])
+        self.assertEqual(cli["sfCompositionType"], "CLIENT")
+
+        absent = phase14_ab.parse_surfaceflinger_hwc_layer(SAMPLE_SF_DUMP_ABSENT)
+        self.assertFalse(absent["sfLayerPresent"])
+        self.assertEqual(absent["sfCompositionType"], "NONE")
+        self.assertIsNone(absent["sfMatchedRow"])
+
+    def test_validate_records_passes_complete_balanced_dataset(self):
+        records = build_complete_dataset(blocks=2)
+        report = phase14_ab.validate_records(records, expected_refresh_rate_hz=120)
+        self.assertTrue(report["valid"], report["errors"])
+        self.assertEqual(report["recordCount"], 7 * 8)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["warnings"], [])
+
+    def test_validate_records_catches_invariants_and_abba_imbalance(self):
+        # 1. Broken ABBA ordering
+        broken_order = [
+            make_trial("downsampled-blur", "control", 0, 0),
+            make_trial("downsampled-blur", "control", 0, 1),
+            make_trial("downsampled-blur", "treatment", 0, 2),
+            make_trial("downsampled-blur", "treatment", 0, 3),
+        ]
+        rep = phase14_ab.validate_records(broken_order, expected_refresh_rate_hz=120)
+        self.assertFalse(rep["valid"])
+        self.assertTrue(any("ABBA order violated" in e for e in rep["errors"]))
+
+        # 2. Non-zero hold residual in touch-prediction
+        bad_hold = [
+            make_trial("touch-prediction", "control", 0, 0),
+            make_trial("touch-prediction", "treatment", 0, 1, holdResidualPredictionPx=1.5),
+            make_trial("touch-prediction", "treatment", 0, 2),
+            make_trial("touch-prediction", "control", 0, 3),
+        ]
+        rep = phase14_ab.validate_records(bad_hold)
+        self.assertFalse(rep["valid"])
+        self.assertTrue(any("holdResidualPredictionPx" in e for e in rep["errors"]))
+
+        # 3. HWC parallax fell back to CLIENT
+        bad_hwc = [
+            make_trial("hwc-parallax-plane", "control", 0, 0),
+            make_trial("hwc-parallax-plane", "treatment", 0, 1, sfCompositionType="CLIENT"),
+            make_trial("hwc-parallax-plane", "treatment", 0, 2),
+            make_trial("hwc-parallax-plane", "control", 0, 3),
+        ]
+        rep = phase14_ab.validate_records(bad_hwc)
+        self.assertFalse(rep["valid"])
+        self.assertTrue(any("sfCompositionType='DEVICE'" in e for e in rep["errors"]))
+
+        # 4. ADPF insufficient dispatched hints
+        bad_adpf = [
+            make_trial("adpf-workload-hints", "control", 0, 0),
+            make_trial("adpf-workload-hints", "treatment", 0, 1, adpfDispatchedHints=2),
+            make_trial("adpf-workload-hints", "treatment", 0, 2),
+            make_trial("adpf-workload-hints", "control", 0, 3),
+        ]
+        rep = phase14_ab.validate_records(bad_adpf)
+        self.assertFalse(rep["valid"])
+        self.assertTrue(any("adpfDispatchedHints >= 5" in e for e in rep["errors"]))
+
+        # 5. Fling layer cache leaked post-settle layer
+        bad_fling = [
+            make_trial("fling-layer-cache", "control", 0, 0),
+            make_trial("fling-layer-cache", "treatment", 0, 1, postSettleCachedLayers=2),
+            make_trial("fling-layer-cache", "treatment", 0, 2),
+            make_trial("fling-layer-cache", "control", 0, 3),
+        ]
+        rep = phase14_ab.validate_records(bad_fling)
+        self.assertFalse(rep["valid"])
+        self.assertTrue(any("postSettleCachedLayers" in e for e in rep["errors"]))
+
+    def test_paired_abba_block_delta_cancels_linear_drift(self):
+        # True treatment effect is -5.0 ms; linear drift adds +2.0 ms per orderIndex.
+        records = []
+        for block in range(3):
+            base = 10.0 + block * 1.0
+            for order_index, arm in enumerate(phase14_ab.ABBA_ORDER):
+                drift = 2.0 * order_index
+                effect = -5.0 if arm == "treatment" else 0.0
+                records.append(
+                    make_trial(
+                        "downsampled-blur",
+                        arm,
+                        block,
+                        order_index,
+                        gpuMsP50=base + drift + effect,
+                    )
+                )
+        deltas = phase14_ab.compute_paired_block_deltas(records, "gpuMsP50")
+        self.assertEqual(len(deltas), 3)
+        for delta in deltas:
+            self.assertAlmostEqual(delta, -5.0, places=9)
+
+    def test_analyze_and_cli_roundtrip_render_markdown_and_json(self):
+        records = build_complete_dataset(blocks=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            jsonl_path = tmp_path / "phase14.jsonl"
+            md_path = tmp_path / "README.md"
+            json_path = tmp_path / "summary.json"
+            jsonl_path.write_text(
+                "\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8"
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_val = phase14_ab.main(
+                    ["validate", "--refresh-rate", "120", str(jsonl_path)]
+                )
+            self.assertEqual(rc_val, 0)
+            self.assertTrue(json.loads(buf.getvalue())["valid"])
+
+            rc_ana = phase14_ab.main(
+                [
+                    "analyze",
+                    str(jsonl_path),
+                    "--refresh-rate",
+                    "120",
+                    "--markdown-out",
+                    str(md_path),
+                    "--json-out",
+                    str(json_path),
+                    "--strict",
+                ]
+            )
+            self.assertEqual(rc_ana, 0)
+            md_text = md_path.read_text(encoding="utf-8")
+            self.assertIn("Phase 14 Opt-In Capabilities", md_text)
+            self.assertIn("UiAutomation.injectInputEvent", md_text)
+            for scenario in phase14_ab.SCENARIOS:
+                self.assertIn(f"`{scenario}`", md_text)
+            summary_json = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertTrue(summary_json["validation"]["valid"])
+            self.assertEqual(len(summary_json["scenarios"]), 7)
+            self.assertEqual(
+                summary_json["scenarios"]["hwc-parallax-plane"]["structuralProof"][
+                    "treatmentSfCompositionCounts"
+                ],
+                {"DEVICE": 4},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

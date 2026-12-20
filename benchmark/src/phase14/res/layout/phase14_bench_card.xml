@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/phase14_card_bg"
+    android:minHeight="@dimen/phase14_card_min_height"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/phase14_card_padding_h"
+    android:paddingTop="@dimen/phase14_card_padding_v"
+    android:paddingEnd="@dimen/phase14_card_padding_h"
+    android:paddingBottom="@dimen/phase14_card_padding_v">
+
+    <LinearLayout
+        android:id="@+id/phase14_card_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/phase14_card_icon"
+            android:layout_width="@dimen/phase14_icon_size"
+            android:layout_height="@dimen/phase14_icon_size"
+            android:importantForAccessibility="no"
+            android:scaleType="centerInside"
+            android:src="@drawable/phase14_card_badge_icon" />
+
+        <Space
+            android:id="@+id/phase14_card_spacer"
+            android:layout_width="@dimen/phase14_gap_sm"
+            android:layout_height="1dp" />
+
+        <TextView
+            android:id="@+id/phase14_card_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/phase14_card_title_default"
+            android:textColor="@color/phase14_ink_primary"
+            android:textSize="@dimen/phase14_text_title"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/phase14_card_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/phase14_gap_xs"
+        android:ellipsize="end"
+        android:lineSpacingMultiplier="1.15"
+        android:maxLines="2"
+        android:text="@string/phase14_card_body_default"
+        android:textColor="@color/phase14_ink_secondary"
+        android:textSize="@dimen/phase14_text_body" />
+
+    <LinearLayout
+        android:id="@+id/phase14_card_footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/phase14_gap_sm"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/phase14_card_meta"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/phase14_card_meta_default"
+            android:textColor="@color/phase14_ink_muted"
+            android:textSize="@dimen/phase14_text_caption" />
+
+        <TextView
+            android:id="@+id/phase14_card_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/phase14_gap_sm"
+            android:background="@drawable/phase14_pill_bg"
+            android:paddingStart="@dimen/phase14_pill_pad_h"
+            android:paddingTop="@dimen/phase14_pill_pad_v"
+            android:paddingEnd="@dimen/phase14_pill_pad_h"
+            android:paddingBottom="@dimen/phase14_pill_pad_v"
+            android:text="@string/phase14_card_badge_default"
+            android:textColor="@color/phase14_badge_ink"
+            android:textSize="@dimen/phase14_text_caption"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>
