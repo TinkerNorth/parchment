@@ -108,6 +108,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mFlingLayerCachingEnabled;
     private FlingLayerCache mFlingLayerCache;
     private View mOffsettingChild;
+    private boolean mPositionOnlyPassiveInvalidation;
+    private long mLastPassiveBindGeneration;
+    private final Rect mPassiveSceneClipScratch = new Rect();
     private final FlingLayerCache.Host mFlingLayerHost = new FlingLayerHost(this);
     private boolean mDisallowInterceptThisGesture;
     private boolean mMultiPointerThisGesture;
@@ -562,6 +565,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mSceneHost = host;
         mPassive = passive;
+        mLastPassiveBindGeneration =
+                mAdapterViewInitializer.getAdapterViewManager().viewportBindGeneration();
     }
 
     final void sceneDataChanged() {
@@ -588,7 +593,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         setSubpixelOffset(layout.supportsSubpixelCanvasTranslation() ? subpixelResidual : 0f);
         layout.placeScene(this, occurrence, start, single, wrap, readingLine);
         if (consumeRenderOffsetChanged()) {
-            invalidate();
+            invalidatePassivePositionOnly();
         }
     }
 
@@ -901,6 +906,62 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void endChildOffset(final View previous) {
         mOffsettingChild = previous;
+    }
+
+    final boolean isOffsettingDescendant(final View target) {
+        if (target == null) {
+            return false;
+        }
+        return mOffsettingChild == target || (target == this && mPositionOnlyPassiveInvalidation);
+    }
+
+    final int boundPositionForChild(final View child) {
+        return mAdapterViewInitializer.getAdapterViewManager().viewportPosition(child);
+    }
+
+    final long bindGenerationForChild(final View child) {
+        return mAdapterViewInitializer.getAdapterViewManager().bindGenerationForView(child);
+    }
+
+    final void drawPassivePlaneToCanvas(
+            final Canvas canvas, final float offsetX, final float offsetY) {
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
+        final int save = canvas.save();
+        try {
+            canvas.translate(offsetX, offsetY);
+            if (layoutManager.resolvePassiveSceneClip(mPassiveSceneClipScratch)) {
+                canvas.clipRect(mPassiveSceneClipScratch);
+            }
+            layoutManager.drawSectionDecorations(canvas, false, 0f, 0f, 0f);
+            final int childCount = getChildCount();
+            final boolean clipChildren = getClipChildren();
+            for (int drawingPosition = 0; drawingPosition < childCount; drawingPosition++) {
+                final View child = childInDrawingOrder(childCount, drawingPosition);
+                if (child == null || child.getVisibility() != VISIBLE) {
+                    continue;
+                }
+                final int childSave = canvas.save();
+                try {
+                    canvas.translate(child.getLeft(), child.getTop());
+                    if (clipChildren) {
+                        canvas.clipRect(0, 0, child.getWidth(), child.getHeight());
+                    }
+                    final int scrollX = child.getScrollX();
+                    final int scrollY = child.getScrollY();
+                    if (scrollX != 0 || scrollY != 0) {
+                        canvas.translate(-scrollX, -scrollY);
+                    }
+                    child.draw(canvas);
+                } finally {
+                    canvas.restoreToCount(childSave);
+                }
+            }
+            cellDivider.draw(canvas, layoutManager);
+            layoutManager.drawSectionDecorations(canvas, true, 0f, 0f, 0f);
+        } finally {
+            canvas.restoreToCount(save);
+        }
     }
 
     @Override
@@ -4143,7 +4204,38 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void invalidatePassiveScene(final boolean force, final boolean moved) {
-        invalidateAfterLayoutFrame(force, moved);
+        final boolean childrenChanged = consumeChildrenChanged();
+        final boolean renderOffsetChanged = consumeRenderOffsetChanged();
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final boolean decorationRedraw = layoutManager.consumeSectionDecorationRedraw();
+        final long currentBindGen =
+                mAdapterViewInitializer.getAdapterViewManager().viewportBindGeneration();
+        final boolean bindingsChanged = currentBindGen != mLastPassiveBindGeneration;
+        mLastPassiveBindGeneration = currentBindGen;
+        if (force
+                || childrenChanged
+                || renderOffsetChanged
+                || decorationRedraw
+                || bindingsChanged
+                || (moved && needsParentRedrawOnMove())) {
+            final boolean dividerAffected =
+                    childrenChanged && mAdapterViewInitializer.getCellDivider().hasDivider();
+            if (!force && !decorationRedraw && !dividerAffected && !bindingsChanged) {
+                invalidatePassivePositionOnly();
+            } else {
+                invalidate();
+            }
+        }
+    }
+
+    private void invalidatePassivePositionOnly() {
+        final boolean previous = mPositionOnlyPassiveInvalidation;
+        mPositionOnlyPassiveInvalidation = true;
+        try {
+            invalidate();
+        } finally {
+            mPositionOnlyPassiveInvalidation = previous;
+        }
     }
 
     private void invalidateAfterLayoutFrame(final boolean force, final boolean moved) {

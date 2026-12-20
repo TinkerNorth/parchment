@@ -66,6 +66,9 @@
         <item>Use local sizes</item><item>Measure intervening cells</item>
     </string-array>
     <string name="atlas_choose_walk">Choose a walk</string>
+    <string name="atlas_hardware_plane">Hardware background plane</string>
+    <string name="atlas_hardware_plane_active">Hardware plane · DPU active</string>
+    <string name="atlas_hardware_plane_fallback">Hardware plane · Canvas fallback</string>
     <string name="atlas_strip">Continuous strip</string>
     <string name="atlas_isolated">One scene</string>
     <string name="atlas_passage">Headland passage</string>

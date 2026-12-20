@@ -4,4 +4,10 @@
         android:id="@+id/atlas_reduce_motion"
         android:showAsAction="ifRoom|withText"
         android:title="@string/reduce_motion" />
+    <item
+        android:id="@+id/atlas_hardware_plane"
+        android:checkable="true"
+        android:checked="false"
+        android:showAsAction="never"
+        android:title="@string/atlas_hardware_plane" />
 </menu>
