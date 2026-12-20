@@ -1004,23 +1004,27 @@ final class HardwareParallaxPlane {
                                     onRenderComplete(targetSlot, renderGen, success, acquireFence));
         } finally {
             if (!submitted) {
-                final boolean closeRetired;
-                synchronized (targetSlot.mLock) {
-                    if (!targetSlot.mRetired && targetSlot.mRenderGen == renderGen) {
-                        targetSlot.mState = SlotState.FREE;
-                        targetSlot.mScene = null;
-                    }
-                    closeRetired = targetSlot.mRetired;
-                }
-                if (closeRetired) {
-                    targetSlot.closeBackendNow();
-                }
+                abortFailedRenderSubmission(targetSlot, renderGen);
             }
         }
         if (!submitted) {
             return RenderStartResult.UNSUPPORTED;
         }
         return RenderStartResult.STARTED;
+    }
+
+    private static void abortFailedRenderSubmission(final BufferSlot slot, final long renderGen) {
+        final boolean closeRetired;
+        synchronized (slot.mLock) {
+            if (!slot.mRetired && slot.mRenderGen == renderGen) {
+                slot.mState = SlotState.FREE;
+                slot.mScene = null;
+            }
+            closeRetired = slot.mRetired;
+        }
+        if (closeRetired) {
+            slot.closeBackendNow();
+        }
     }
 
     private void onRenderComplete(
