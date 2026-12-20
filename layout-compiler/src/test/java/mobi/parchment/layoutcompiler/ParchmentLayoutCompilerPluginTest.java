@@ -55,6 +55,11 @@ public final class ParchmentLayoutCompilerPluginTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ext.layout("card-row"))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ext.layout("class")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ext.layout("default"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ext.layout("null")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ext.layout("true")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ext.layout("valid_row", "class"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ext.layout("valid_row", "var"))

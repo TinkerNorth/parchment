@@ -11,6 +11,7 @@
     <attr name="compilerTestTint" format="color|reference" />
     <attr name="compilerTestDimen" format="dimension" />
     <attr name="compilerTestTextSize" format="dimension" />
+    <attr name="compilerTestNullMargin" format="dimension" />
 
     <color name="compiler_grammar_accent">#FF1B5E20</color>
     <color name="compiler_grammar_pressed">#FF0D47A1</color>
@@ -50,6 +51,15 @@
         <item name="android:layout_gravity">end</item>
     </style>
 
+    <style name="CompilerGrammarSideMarginStyle">
+        <item name="android:background">@color/compiler_grammar_surface</item>
+        <item name="android:padding">6dp</item>
+        <item name="android:layout_marginLeft">12dp</item>
+        <item name="android:layout_marginRight">12dp</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="android:layout_gravity">end</item>
+    </style>
+
     <style name="CompilerGrammarTestTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="compilerTestTextColor">@color/compiler_grammar_selector</item>
         <item name="compilerTestBg">@drawable/compiler_grammar_fg</item>
@@ -62,5 +72,6 @@
         <item name="compilerTestTint">@color/compiler_grammar_selector</item>
         <item name="compilerTestDimen">@dimen/compiler_grammar_dim</item>
         <item name="compilerTestTextSize">@dimen/compiler_grammar_text_size</item>
+        <item name="compilerTestNullMargin">@null</item>
     </style>
 </resources>

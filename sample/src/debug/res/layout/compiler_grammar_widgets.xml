@@ -160,4 +160,12 @@
         android:scaleType="centerInside"
         android:src="@drawable/compiler_grammar_badge"
         android:tint="@color/compiler_grammar_selector" />
+
+    <ImageView
+        android:id="@+id/grammar_image_translucent_tint"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:contentDescription="@string/compiler_grammar_img_desc"
+        android:src="@drawable/compiler_grammar_badge"
+        android:tint="#800D47A1" />
 </LinearLayout>

@@ -1135,7 +1135,8 @@ public final class LayoutCompilerTest {
                         "v5.setImeOptions(EditorInfo.IME_ACTION_DONE |"
                                 + " EditorInfo.IME_FLAG_NO_EXTRACT_UI);")
                 .contains("v5.setSelectAllOnFocus(true);")
-                .contains("v9.setImageTintList(v9Tint);");
+                .contains("v9.setImageTintList(v9Tint);")
+                .contains("v9.setImageTintMode(PorterDuff.Mode.SRC_ATOP);");
 
         // Exact CompoundButton order: setButtonDrawable before setChecked.
         assertThat(generated.indexOf("v3.setButtonDrawable(R.drawable.suite_panel);"))
@@ -1234,6 +1235,25 @@ public final class LayoutCompilerTest {
                     + "        android:foreground=\"#40000000\"\n"
                     + "        android:foregroundGravity=\"center\"\n"
                     + "        android:minWidth=\"48dp\" />\n"
+                    + "    <ImageView\n"
+                    + "        style=\"@style/SuiteBody\"\n"
+                    + "        android:layout_width=\"24dp\"\n"
+                    + "        android:layout_height=\"24dp\"\n"
+                    + "        android:layout_marginHorizontal=\"?attr/sample_margin\"\n"
+                    + "        android:layout_marginVertical=\"?attr/sample_margin\"\n"
+                    + "        android:layout_marginTop=\"?attr/sample_margin\"\n"
+                    + "        android:tint=\"#800D47A1\" />\n"
+                    + "    <Button\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:drawableStart=\"@drawable/suite_panel\" />\n"
+                    + "    <TextView\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:drawableStart=\"@drawable/suite_panel\"\n"
+                    + "        android:drawableTop=\"@drawable/suite_panel\"\n"
+                    + "        android:drawableEnd=\"@drawable/suite_panel\"\n"
+                    + "        android:drawableBottom=\"@drawable/suite_panel\" />\n"
                     + "</LinearLayout>\n";
 
         final String generated =
@@ -1246,15 +1266,18 @@ public final class LayoutCompilerTest {
                         false);
 
         assertThat(generated)
-                .contains("resolveThemeDimenPx(context, android.R.attr.listPreferredItemHeight)")
-                .contains("resolveThemeDimenPx(context, R.attr.sample_margin)")
+                .contains("import android.graphics.PorterDuff;")
+                .contains("resolveThemeDimenPx(context, android.R.attr.listPreferredItemHeight, 0)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_margin, -1)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_margin, 0)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_padding, 0)")
                 .contains(
                         "applyThemeBackground(root, context,"
                                 + " android.R.attr.selectableItemBackground);")
                 .contains("root.setClipToPadding(false);")
                 .contains("root.setClipChildren(false);")
                 .contains("root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);")
-                .contains("root.setTag(context.getString(R.string.row_desc));")
+                .contains("root.setTag(context.getText(R.string.row_desc));")
                 .contains("if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {")
                 .contains(
                         "root.setForeground(resolveThemeDrawable(context,"
@@ -1264,7 +1287,10 @@ public final class LayoutCompilerTest {
                         "applyThemeTextAppearance(v1, context,"
                                 + " android.R.attr.textAppearanceMedium);")
                 .contains("applyThemeTextColor(v1, context, android.R.attr.textColorPrimary);")
-                .contains("resolveThemeDimenFloat(context, R.attr.sample_text_size)")
+                .contains(
+                        "final int v1TextSize = resolveThemeDimenPx(context,"
+                                + " R.attr.sample_text_size, 0);")
+                .contains("if (v1TextSize > 0) {")
                 .contains("v1.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);")
                 .contains("v1.setLabelFor(R.id.subtitle);")
                 .contains("v1.setLetterSpacing(0.05f);")
@@ -1272,12 +1298,20 @@ public final class LayoutCompilerTest {
                 .contains("v1.setCompoundDrawablePadding(dpToPx(context, -2f));")
                 .contains("v1.setDuplicateParentStateEnabled(true);")
                 .contains("v1.setTag(\"literal_tag\");")
+                .contains("v2.getCompoundDrawables()")
                 .contains("v2.setTag(null);")
                 .contains("v3.getCompoundDrawablesRelative()")
                 .contains(
                         "v4.setImageDrawable(resolveThemeDrawable(context,"
                                 + " android.R.attr.selectableItemBackground));")
                 .contains("resolveThemeColorStateList(context, android.R.attr.textColorPrimary)")
+                .contains("v4.setImageTintMode(PorterDuff.Mode.SRC_ATOP);")
+                .contains(
+                        "if (v7.getImageTintMode() == null) {\n"
+                                + "            v7.setImageTintMode(PorterDuff.Mode.SRC_ATOP);\n"
+                                + "        }")
+                .contains("v8.getCompoundDrawablesRelative()")
+                .doesNotContain("v9.getCompoundDrawablesRelative()")
                 .contains(
                         "v5.setButtonDrawable(resolveThemeDrawable(context,"
                                 + " android.R.attr.selectableItemBackground));")
@@ -1488,6 +1522,22 @@ public final class LayoutCompilerTest {
                         + "    android:inputType=\"text\" />\n",
                 "bad.xml:4:",
                 "Unsupported attribute 'android:inputType'");
+
+        // Java keywords cannot be valid Android layout names (including in <include>)
+        assertThat(Identifiers.isValidLayoutName("class")).isFalse();
+        assertThat(Identifiers.isValidLayoutName("default")).isFalse();
+        assertThat(Identifiers.isValidLayoutName("null")).isFalse();
+        assertThat(Identifiers.isValidLayoutName("true")).isFalse();
+        assertThatThrownBy(() -> Identifiers.requireValidLayoutName("class"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertStrictFailure(
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/default\" />\n"
+                        + "</FrameLayout>\n",
+                "bad.xml:4:",
+                "Unsupported value '@layout/default' for layout.");
 
         // Partial layout_* on <include> (missing layout_height)
         final Map<String, String> singleView =
@@ -1987,6 +2037,13 @@ public final class LayoutCompilerTest {
                         + "}\n");
         writeSource(
                 root,
+                "android/graphics/PorterDuff.java",
+                "package android.graphics;\n"
+                        + "public final class PorterDuff {\n"
+                        + "    public enum Mode { SRC_ATOP, SRC_IN, MULTIPLY }\n"
+                        + "}\n");
+        writeSource(
+                root,
                 "android/graphics/Typeface.java",
                 "package android.graphics;\n"
                     + "public final class Typeface {\n"
@@ -2337,8 +2394,6 @@ public final class LayoutCompilerTest {
                         + "    public void setIndeterminate(boolean ind) {}\n"
                         + "    public void setMax(int max) {}\n"
                         + "    public void setProgress(int p) {}\n"
-                        + "    public void setMinWidth(int w) {}\n"
-                        + "    public void setMinHeight(int h) {}\n"
                         + "}\n");
         writeSource(
                 root,
@@ -2346,6 +2401,7 @@ public final class LayoutCompilerTest {
                 "package android.widget;\n"
                     + "import android.content.Context;\n"
                     + "import android.content.res.ColorStateList;\n"
+                    + "import android.graphics.PorterDuff;\n"
                     + "import android.graphics.drawable.Drawable;\n"
                     + "import android.util.AttributeSet;\n"
                     + "import android.view.View;\n"
@@ -2360,6 +2416,8 @@ public final class LayoutCompilerTest {
                     + "    public void setImageResource(int resId) {}\n"
                     + "    public void setImageDrawable(Drawable d) {}\n"
                     + "    public void setImageTintList(ColorStateList tint) {}\n"
+                    + "    public PorterDuff.Mode getImageTintMode() { return null; }\n"
+                    + "    public void setImageTintMode(PorterDuff.Mode tintMode) {}\n"
                     + "    public void setAdjustViewBounds(boolean a) {}\n"
                     + "    public void setMaxWidth(int maxWidth) {}\n"
                     + "    public void setMaxHeight(int maxHeight) {}\n"

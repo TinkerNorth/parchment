@@ -49,5 +49,14 @@
             android:contentDescription="@string/compiler_grammar_img_desc"
             android:src="?attr/compilerTestSrc"
             android:tint="?attr/compilerTestTint" />
+
+        <TextView
+            android:id="@+id/grammar_theme_null_margin"
+            style="@style/CompilerGrammarSideMarginStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_margin="?attr/compilerTestNullMargin"
+            android:layout_marginBottom="7dp"
+            android:text="@string/compiler_grammar_label" />
     </LinearLayout>
 </FrameLayout>

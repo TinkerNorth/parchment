@@ -303,6 +303,16 @@ class VersionConsistencyTest(unittest.TestCase):
             'gradlePlugin { plugins { register("p") { id = "mobi.parchment.layout-compiler" } } }\n'
             'mavenPublishing { coordinates(group.toString(), "parchment-layout-compiler", version.toString()) }\n'
         )
+        check_layout_compiler_build(
+            'val p = layout.projectDirectory.file("../gradle.properties")\n'
+            'group = releaseProperty("GROUP")\n'
+            'version = releaseProperty("VERSION_NAME")\n'
+            'base { archivesName = "parchment-layout-compiler" }\n'
+            'gradlePlugin { plugins { register("p") { id = "mobi.parchment.layout-compiler" } } }\n'
+            'mavenPublishing {\n'
+            '    coordinates(releaseProperty("GROUP"), "parchment-layout-compiler", releaseProperty("VERSION_NAME"))\n'
+            '}\n'
+        )
         cases = (
             (
                 "missing-root-props",
@@ -330,6 +340,30 @@ class VersionConsistencyTest(unittest.TestCase):
                     "version = versionName)", 'version = "3.0.0")'
                 ),
                 "hardcode a version",
+            ),
+            (
+                "hardcoded-positional-coord-group",
+                self.layout_compiler_build.replace(
+                    'coordinates(groupId = groupId, artifactId = "parchment-layout-compiler", version = versionName)',
+                    'coordinates("com.hardcoded", "parchment-layout-compiler", versionName)',
+                ),
+                "hardcode a group",
+            ),
+            (
+                "hardcoded-positional-coord-version",
+                self.layout_compiler_build.replace(
+                    'coordinates(groupId = groupId, artifactId = "parchment-layout-compiler", version = versionName)',
+                    'coordinates(groupId, "parchment-layout-compiler", "9.9.9")',
+                ),
+                "hardcode a version",
+            ),
+            (
+                "hardcoded-mixed-positional-coord-group",
+                self.layout_compiler_build.replace(
+                    'coordinates(groupId = groupId, artifactId = "parchment-layout-compiler", version = versionName)',
+                    'coordinates("com.hardcoded", artifactId = "parchment-layout-compiler", version = versionName)',
+                ),
+                "hardcode a group",
             ),
             (
                 "hardcoded-group",

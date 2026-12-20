@@ -1366,3 +1366,93 @@ class MavenArchivesTest(unittest.TestCase):
             check_resolved_archives(
                 "layout-compiler", "3.0.0", staged_jar, staged_sources, dep_only_jar, repo_root=repo_root
             )
+
+    def test_standalone_javadoc_constant_values_anchor_handling(self):
+        repo_root = self.root / "lc-const-workspace"
+        (repo_root / "gradle.properties").parent.mkdir(parents=True)
+        (repo_root / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
+
+        pkg_dir = repo_root / "layout-compiler/src/main/java/mobi/parchment/layoutcompiler"
+        pkg_dir.mkdir(parents=True)
+        plugin_src = "package mobi.parchment.layoutcompiler;\npublic final class ParchmentLayoutCompilerPlugin {}\n"
+        (pkg_dir / "ParchmentLayoutCompilerPlugin.java").write_text(plugin_src, encoding="utf-8")
+
+        jar_entries = {
+            LAYOUT_COMPILER_DESCRIPTOR: f"implementation-class={LAYOUT_COMPILER_IMPL_CLASS}\n",
+            "mobi/parchment/layoutcompiler/ParchmentLayoutCompilerPlugin.class": _class_bytes(
+                "mobi/parchment/layoutcompiler/ParchmentLayoutCompilerPlugin", 0x0001
+            ),
+        }
+        source_entries = {
+            "mobi/parchment/layoutcompiler/ParchmentLayoutCompilerPlugin.java": plugin_src,
+        }
+        base_docs = {
+            "index.html": (
+                '<title>Parchment Layout Compiler 3.0.0 API</title>'
+                '<a href="mobi/parchment/layoutcompiler/package-summary.html"></a>'
+            ),
+            "allclasses.html": "",
+            "overview-tree.html": "",
+            "index-files/index-1.html": "",
+            "mobi/parchment/layoutcompiler/package-summary.html": (
+                '<a href="package-tree.html"></a>'
+                '<a href="../../../index-files/index-1.html"></a>'
+                '<a href="../../../constant-values.html"></a>'
+                '<a href="ParchmentLayoutCompilerPlugin.html"></a>'
+            ),
+            "mobi/parchment/layoutcompiler/package-tree.html": "",
+            "mobi/parchment/layoutcompiler/ParchmentLayoutCompilerPlugin.html": (
+                '<section id="apply(org.gradle.api.Project)"></section>'
+            ),
+            "stylesheet.css": "body { font-family: sans-serif; }",
+        }
+
+        staged_jar = self._write_plugin_jar(self.root / "lc-const.jar", jar_entries)
+        staged_sources = self._write_plugin_jar(self.root / "lc-const-sources.jar", source_entries)
+
+        # 1. Broken JDK 17 constant-values.html (#mobi.parchment TOC link vs full package section id)
+        broken_docs = dict(
+            base_docs,
+            **{
+                "constant-values.html": (
+                    '<a href="#mobi.parchment">mobi.parchment.*</a>'
+                    '<section class="constants-summary" id="mobi.parchment.layoutcompiler"></section>'
+                )
+            },
+        )
+        broken_jar = self._write_standalone_docs_zip(self.root / "lc-const-broken.jar", broken_docs)
+        with self.assertRaisesRegex(ValueError, r"constant-values\.html.*#mobi\.parchment"):
+            check_resolved_archives(
+                "layout-compiler", "3.0.0", staged_jar, staged_sources, broken_jar, repo_root=repo_root
+            )
+
+        # 2. Patched JDK 17 constant-values.html (<span id="mobi.parchment"></span> anchor injected)
+        patched_docs = dict(
+            base_docs,
+            **{
+                "constant-values.html": (
+                    '<a href="#mobi.parchment">mobi.parchment.*</a>'
+                    '<section class="constants-summary" id="mobi.parchment.layoutcompiler">'
+                    '<span id="mobi.parchment"></span></section>'
+                )
+            },
+        )
+        patched_jar = self._write_standalone_docs_zip(self.root / "lc-const-patched.jar", patched_docs)
+        check_resolved_archives(
+            "layout-compiler", "3.0.0", staged_jar, staged_sources, patched_jar, repo_root=repo_root
+        )
+
+        # 3. JDK 21 constant-values.html (section id already uses two-segment prefix id="mobi.parchment")
+        jdk21_docs = dict(
+            base_docs,
+            **{
+                "constant-values.html": (
+                    '<a href="#mobi.parchment">mobi.parchment.*</a>'
+                    '<section class="constants-summary" id="mobi.parchment"></section>'
+                )
+            },
+        )
+        jdk21_jar = self._write_standalone_docs_zip(self.root / "lc-const-jdk21.jar", jdk21_docs)
+        check_resolved_archives(
+            "layout-compiler", "3.0.0", staged_jar, staged_sources, jdk21_jar, repo_root=repo_root
+        )

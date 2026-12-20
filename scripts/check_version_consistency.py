@@ -78,6 +78,74 @@ def strip_kotlin_comments(source):
     return "".join(out)
 
 
+def split_kotlin_args(call_args):
+    args = []
+    current = []
+    depth = 0
+    in_string = False
+    i = 0
+    length = len(call_args)
+    while i < length:
+        ch = call_args[i]
+        if in_string:
+            current.append(ch)
+            if ch == "\\" and i + 1 < length:
+                current.append(call_args[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+            current.append(ch)
+        elif ch in "([{":
+            depth += 1
+            current.append(ch)
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            part = "".join(current).strip()
+            if part:
+                args.append(part)
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    tail = "".join(current).strip()
+    if tail:
+        args.append(tail)
+    return args
+
+
+def split_named_kotlin_arg(arg):
+    depth = 0
+    in_string = False
+    i = 0
+    length = len(arg)
+    while i < length:
+        ch = arg[i]
+        if in_string:
+            if ch == "\\" and i + 1 < length:
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "=" and depth == 0:
+            prev = arg[i - 1] if i > 0 else ""
+            nxt = arg[i + 1] if i + 1 < length else ""
+            if prev not in ("=", "!", "<", ">") and nxt != "=":
+                return arg[:i].strip(), arg[i + 1 :].strip()
+        i += 1
+    return None, arg
+
+
 def extract_coordinates_calls(source):
     calls = []
     for match in re.finditer(r"\bcoordinates\s*\(", source):
@@ -154,15 +222,27 @@ def check_layout_compiler_build(layout_compiler_build):
         )
     artifact_ids = []
     for call_args in extract_coordinates_calls(uncommented):
-        named = ARTIFACT_ID_ARG.findall(call_args)
-        if named:
-            artifact_ids.extend(named)
-        else:
-            parts = [part.strip() for part in call_args.split(",")]
-            if len(parts) >= 2:
-                match = re.fullmatch(r'"([^"]+)"', parts[1])
-                if match:
-                    artifact_ids.append(match.group(1))
+        parts = split_kotlin_args(call_args)
+        for pos, part in enumerate(parts):
+            name, value = split_named_kotlin_arg(part)
+            if name is not None:
+                if name == "groupId" and value.startswith('"'):
+                    raise ValueError("layout-compiler/build.gradle.kts must not hardcode a group literal")
+                if name == "version" and value.startswith('"'):
+                    raise ValueError("layout-compiler/build.gradle.kts must not hardcode a version literal")
+                if name == "artifactId":
+                    match = re.fullmatch(r'"([^"]+)"', value)
+                    if match:
+                        artifact_ids.append(match.group(1))
+            else:
+                if pos == 0 and value.startswith('"'):
+                    raise ValueError("layout-compiler/build.gradle.kts must not hardcode a group literal")
+                if pos == 1:
+                    match = re.fullmatch(r'"([^"]+)"', value)
+                    if match:
+                        artifact_ids.append(match.group(1))
+                if pos == 2 and value.startswith('"'):
+                    raise ValueError("layout-compiler/build.gradle.kts must not hardcode a version literal")
     if artifact_ids != ["parchment-layout-compiler"]:
         raise ValueError(
             'layout-compiler/build.gradle.kts needs one coordinates(artifactId = "parchment-layout-compiler") declaration'

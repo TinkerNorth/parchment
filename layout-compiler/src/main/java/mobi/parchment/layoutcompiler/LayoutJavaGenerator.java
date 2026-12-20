@@ -1606,7 +1606,15 @@ public final class LayoutJavaGenerator {
             for (final String key : LAYOUT_MARGIN_ATTRS) {
                 final XmlAttribute attr = attrs.get(key);
                 if (attr != null) {
-                    parsed.put(key, parseDimPx(attr.getValue(), key, true, line));
+                    final int unresolvedThemeDefault =
+                            ("layout_margin".equals(key)
+                                            || "layout_marginHorizontal".equals(key)
+                                            || "layout_marginVertical".equals(key))
+                                    ? -1
+                                    : 0;
+                    parsed.put(
+                            key,
+                            parseDimPx(attr.getValue(), key, true, unresolvedThemeDefault, line));
                 }
             }
             return parsed;
@@ -2369,7 +2377,7 @@ public final class LayoutJavaGenerator {
                             .append(");\n");
                 }
                 if (attrs.containsKey("tint")) {
-                    emitImageTint(varName, attrs.get("tint").getValue(), line);
+                    emitImageTint(varName, kind, hasStyle, attrs.get("tint").getValue(), line);
                 }
             }
 
@@ -2944,7 +2952,12 @@ public final class LayoutJavaGenerator {
             throw invalidValue("android:src", value, line);
         }
 
-        private void emitImageTint(final String varName, final String value, final int line) {
+        private void emitImageTint(
+                final String varName,
+                final ViewKind kind,
+                final boolean hasStyle,
+                final String value,
+                final int line) {
             if ("@null".equals(value)) {
                 body.append("        ").append(varName).append(".setImageTintList(null);\n");
                 return;
@@ -2957,6 +2970,7 @@ public final class LayoutJavaGenerator {
                         .append(".setImageTintList(ColorStateList.valueOf(")
                         .append(hex)
                         .append("));\n");
+                emitImageTintMode(varName, kind, hasStyle, "        ");
                 return;
             }
             final String themeRef = parseThemeAttrRef(value);
@@ -2974,6 +2988,7 @@ public final class LayoutJavaGenerator {
                         .append(".setImageTintList(")
                         .append(tintVar)
                         .append(");\n");
+                emitImageTintMode(varName, kind, hasStyle, "            ");
                 body.append("        }\n");
                 return;
             }
@@ -2992,10 +3007,34 @@ public final class LayoutJavaGenerator {
                         .append(".setImageTintList(")
                         .append(tintVar)
                         .append(");\n");
+                emitImageTintMode(varName, kind, hasStyle, "            ");
                 body.append("        }\n");
                 return;
             }
             throw invalidValue("android:tint", value, line);
+        }
+
+        private void emitImageTintMode(
+                final String varName,
+                final ViewKind kind,
+                final boolean hasStyle,
+                final String indent) {
+            imports.add("android.graphics.PorterDuff");
+            if (!hasStyle && kind != ViewKind.CUSTOM) {
+                body.append(indent)
+                        .append(varName)
+                        .append(".setImageTintMode(PorterDuff.Mode.SRC_ATOP);\n");
+            } else {
+                body.append(indent)
+                        .append("if (")
+                        .append(varName)
+                        .append(".getImageTintMode() == null) {\n");
+                body.append(indent)
+                        .append("    ")
+                        .append(varName)
+                        .append(".setImageTintMode(PorterDuff.Mode.SRC_ATOP);\n");
+                body.append(indent).append("}\n");
+            }
         }
 
         private void emitCompoundButtonDrawable(
@@ -3087,7 +3126,8 @@ public final class LayoutJavaGenerator {
                             ? parseDrawableExpr(bottomAttr.getValue(), "drawableBottom", line)
                             : null;
 
-            final boolean preserveExisting = hasStyle || kind == ViewKind.CUSTOM;
+            final boolean preserveExisting =
+                    hasStyle || kind == ViewKind.CUSTOM || kind.defStyleAttr != null;
 
             if (hasRelative) {
                 final boolean allSet =
@@ -3282,7 +3322,7 @@ public final class LayoutJavaGenerator {
                 if (strRef == null) {
                     throw invalidValue("android:tag", value, line);
                 }
-                return "context.getString(" + strRef + ")";
+                return "context.getText(" + strRef + ")";
             }
             return toJavaStringLiteral(unescapeAndroidString(value));
         }
@@ -3593,14 +3633,15 @@ public final class LayoutJavaGenerator {
             final String value = rawValue.trim();
             final String themeRef = parseThemeAttrRef(value);
             if (themeRef != null) {
-                markNeedsResolveThemeDimenFloat();
+                markNeedsResolveThemeDimenPx();
+                imports.add("android.util.TypedValue");
                 final String sizeVar = varName + "TextSize";
-                body.append("        final float ")
+                body.append("        final int ")
                         .append(sizeVar)
-                        .append(" = resolveThemeDimenFloat(context, ")
+                        .append(" = resolveThemeDimenPx(context, ")
                         .append(themeRef)
-                        .append(");\n");
-                body.append("        if (").append(sizeVar).append(" > 0f) {\n");
+                        .append(", 0);\n");
+                body.append("        if (").append(sizeVar).append(" > 0) {\n");
                 body.append("            ")
                         .append(varName)
                         .append(".setTextSize(TypedValue.COMPLEX_UNIT_PX, ")
@@ -3747,11 +3788,24 @@ public final class LayoutJavaGenerator {
                 final String attrName,
                 final boolean allowNegative,
                 final int line) {
+            return parseDimPx(rawValue, attrName, allowNegative, 0, line);
+        }
+
+        private DimExpr parseDimPx(
+                final String rawValue,
+                final String attrName,
+                final boolean allowNegative,
+                final int unresolvedThemeDefault,
+                final int line) {
             final String value = rawValue.trim();
             final ResourceRef themeRef = parseThemeAttrRefPure(value);
             if (themeRef != null) {
                 return new DimExpr(
-                        "resolveThemeDimenPx(context, " + themeRef.code + ")",
+                        "resolveThemeDimenPx(context, "
+                                + themeRef.code
+                                + ", "
+                                + unresolvedThemeDefault
+                                + ")",
                         HelperKind.THEME_DIMEN_PX,
                         themeRef.usesAppR,
                         SignKind.RUNTIME_DIMEN);
@@ -4439,7 +4493,9 @@ public final class LayoutJavaGenerator {
 
         private void appendResolveThemeDimenPxHelper(final StringBuilder out) {
             out.append("\n    private static int resolveThemeDimenPx(\n");
-            out.append("            final Context context, final int attrResId) {\n");
+            out.append(
+                    "            final Context context, final int attrResId, final int"
+                            + " defaultValue) {\n");
             out.append("        final TypedValue tv = new TypedValue();\n");
             out.append("        if (context.getTheme() != null\n");
             out.append(
@@ -4450,7 +4506,7 @@ public final class LayoutJavaGenerator {
             out.append(
                     "                    tv.data, context.getResources().getDisplayMetrics());\n");
             out.append("        }\n");
-            out.append("        return 0;\n");
+            out.append("        return defaultValue;\n");
             out.append("    }\n");
         }
 

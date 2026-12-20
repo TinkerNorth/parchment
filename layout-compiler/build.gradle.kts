@@ -96,6 +96,7 @@ tasks.named<Jar>("javadocJar") {
             val match = sectionPattern.find(line)
             if (match != null) {
                 val fullId = match.groupValues[1]
+                seenIds.add(fullId)
                 val parts = fullId.split(".")
                 if (parts.size > 2) {
                     val prefix = "${parts[0]}.${parts[1]}"

@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.ContextThemeWrapper;
@@ -36,6 +37,7 @@ import mobi.parchment.sample.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.util.ReflectionHelpers;
@@ -71,6 +73,32 @@ public final class LayoutCompilerGrammarParityTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void themeAttrResolutionMatchesLayoutInflaterAndPixelsOnApi37() {
         assertThemeAttrsParity(true);
+    }
+
+    @Test
+    @Config(sdk = 37, qualifiers = "w360dp-h800dp-hdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void themeAttrTextSizeMatchesLayoutInflaterRoundingAtFractionalScale() {
+        RuntimeEnvironment.setFontScale(1.3f);
+        assertThemeAttrsParity(true);
+        final Context context = themedContext();
+        final FrameLayout parent = new FrameLayout(context);
+        final FrameLayout inflated =
+                (FrameLayout)
+                        LayoutInflater.from(context)
+                                .inflate(R.layout.compiler_grammar_theme_attrs, parent, false);
+        final FrameLayout compiled =
+                (FrameLayout)
+                        CompilerGrammarThemeAttrsFactory.INSTANCE.createView(context, parent, 0);
+        final TextView compiledCustom = compiled.findViewById(R.id.grammar_theme_text_custom);
+        final TextView inflatedCustom = inflated.findViewById(R.id.grammar_theme_text_custom);
+        final float unroundedPx =
+                context.getResources().getDimension(R.dimen.compiler_grammar_text_size);
+        final float compiledSize = compiledCustom.getTextSize();
+        assertThat(unroundedPx).isNotEqualTo((float) Math.rint(unroundedPx));
+        assertThat(compiledSize)
+                .isEqualTo(inflatedCustom.getTextSize())
+                .isEqualTo((float) Math.rint(compiledSize));
     }
 
     @Test
@@ -342,6 +370,20 @@ public final class LayoutCompilerGrammarParityTest {
                 .isEqualTo(inflatedImgBtn.isDuplicateParentStateEnabled());
         assertSameColorStateList(
                 compiledImgBtn.getImageTintList(), inflatedImgBtn.getImageTintList());
+        assertThat(compiledImgBtn.getImageTintMode())
+                .isEqualTo(PorterDuff.Mode.SRC_ATOP)
+                .isEqualTo(inflatedImgBtn.getImageTintMode());
+
+        // ImageView with translucent #80... hex tint (SRC_ATOP vs SRC_IN visibly differs in Skia)
+        final ImageView compiledTranslucent =
+                compiled.findViewById(R.id.grammar_image_translucent_tint);
+        final ImageView inflatedTranslucent =
+                inflated.findViewById(R.id.grammar_image_translucent_tint);
+        assertThat(compiledTranslucent.getImageTintMode())
+                .isEqualTo(PorterDuff.Mode.SRC_ATOP)
+                .isEqualTo(inflatedTranslucent.getImageTintMode());
+        assertSameColorStateList(
+                compiledTranslucent.getImageTintList(), inflatedTranslucent.getImageTintList());
 
         measureLayoutAndAssertTree(compiled, inflated, 360, 1200, verifyPixels);
         assertThat(compiled.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
@@ -405,8 +447,41 @@ public final class LayoutCompilerGrammarParityTest {
         final ImageButton inflatedImg = inflated.findViewById(R.id.grammar_theme_img);
         assertThat(compiledImg.getDrawable()).isNotNull();
         assertSameColorStateList(compiledImg.getImageTintList(), inflatedImg.getImageTintList());
+        assertThat(compiledImg.getImageTintMode())
+                .isEqualTo(PorterDuff.Mode.SRC_ATOP)
+                .isEqualTo(inflatedImg.getImageTintMode());
 
-        measureLayoutAndAssertTree(compiled, inflated, 360, 800, verifyPixels);
+        // @null aggregate layout_margin="?attr/..." must fall through to style margins and
+        // explicit side margins instead of overwriting with 0.
+        final TextView compiledNull = compiled.findViewById(R.id.grammar_theme_null_margin);
+        final TextView inflatedNull = inflated.findViewById(R.id.grammar_theme_null_margin);
+        assertSameLayoutParams(compiledNull, inflatedNull);
+        final LinearLayout.LayoutParams nullLp =
+                (LinearLayout.LayoutParams) compiledNull.getLayoutParams();
+        assertThat(nullLp.leftMargin).isPositive();
+        assertThat(nullLp.topMargin).isPositive();
+        assertThat(nullLp.rightMargin).isPositive();
+        assertThat(nullLp.bottomMargin).isPositive().isNotEqualTo(nullLp.leftMargin);
+
+        // Unresolved (missing from theme) aggregate layout_margin="?attr/..." also preserves
+        // style and explicit side margins cleanly without overwriting with 0.
+        final Context bareContext =
+                new ContextThemeWrapper(
+                        ApplicationProvider.getApplicationContext(),
+                        android.R.style.Theme_Material_Light_NoActionBar);
+        final FrameLayout bareRoot =
+                (FrameLayout)
+                        CompilerGrammarThemeAttrsFactory.INSTANCE.createView(
+                                bareContext, new FrameLayout(bareContext), 0);
+        final TextView bareNull = bareRoot.findViewById(R.id.grammar_theme_null_margin);
+        final LinearLayout.LayoutParams bareLp =
+                (LinearLayout.LayoutParams) bareNull.getLayoutParams();
+        assertThat(bareLp.leftMargin).isEqualTo(nullLp.leftMargin);
+        assertThat(bareLp.topMargin).isEqualTo(nullLp.topMargin);
+        assertThat(bareLp.rightMargin).isEqualTo(nullLp.rightMargin);
+        assertThat(bareLp.bottomMargin).isEqualTo(nullLp.bottomMargin);
+
+        measureLayoutAndAssertTree(compiled, inflated, 360, 1200, verifyPixels);
     }
 
     private static void assertIncludeAndMergeParity(final boolean verifyPixels) {
