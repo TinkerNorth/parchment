@@ -17,6 +17,7 @@ on:
       - "benchmark/README.md"
       - "library/**"
       - "recyclerview/**"
+      - "adpf/**"
       - "examples/**"
       - "sample/src/main/**"
       - "sample/build.gradle.kts"
@@ -136,7 +137,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: website/.nvmrc
-      - name: Reproduce the API and XML reference from both artifact pairs
+      - name: Reproduce the API and XML reference from published and preview artifacts
         run: |
           node website/scripts/sources.mjs
           python3 -B website/scripts/check_reference.py

@@ -110,7 +110,7 @@ def assemble_preview(preview, *, offline=False, runner=subprocess.run, os_name=N
     flags = ["--no-daemon", "--max-workers=2"]
     if offline:
         flags.append("--offline")
-    tasks = [":library:assembleRelease", ":recyclerview:assembleRelease"]
+    tasks = [":library:assembleRelease", ":recyclerview:assembleRelease", ":adpf:assembleRelease"]
     platform_name = os.name if os_name is None else os_name
     if platform_name == "nt":
         cmd = ["cmd.exe", "/d", "/s", "/c", "gradlew.bat", *flags, *tasks]
@@ -153,6 +153,8 @@ def main(argv=None):
             str(preview / "library/build/outputs/aar/library-release.aar"),
             "--next-bridge",
             str(preview / "recyclerview/build/outputs/aar/recyclerview-release.aar"),
+            "--next-adpf",
+            str(preview / "adpf/build/outputs/aar/adpf-release.aar"),
         ]
         if not args.write:
             command.insert(3, "--check")

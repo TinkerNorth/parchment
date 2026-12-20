@@ -45,8 +45,8 @@ Out of scope:
 
 | Version | Supported |
 |---|---|
-| 2.x releases of `mobi.parchment:parchment` | Yes. Include the affected version in your report. |
-| `1.6.x` (2014) | No. Upgrade to the current 2.x release. |
+| 3.x releases of `mobi.parchment:parchment` | Yes. Include the affected version in your report. |
+| `2.x` and `1.6.x` (2014) | No. Upgrade to the current 3.x release. |
 
 For a suspected vulnerability involving `mobi.parchment:parchment-recyclerview`,
 use the same private reporting channel and include the bridge, core and AndroidX

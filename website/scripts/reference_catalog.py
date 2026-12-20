@@ -23,6 +23,7 @@ ADAPTERS = "Adapters and recycling"
 MOTION = "Scrolling and input"
 MEDIA = "Visibility and media"
 BRIDGE = "RecyclerView bridge"
+ADPF = "ADPF companion"
 
 DIRECTION = {
     "setUseLogicalDirection": "Follow Android’s layout direction for horizontal content and reading lines.",
@@ -147,6 +148,31 @@ CATALOG = {
                 "Set a positive finite friction coefficient for subsequent user flings. "
                 "The default is Android’s ViewConfiguration.getScrollFriction(). "
                 "Zero, negative, NaN and infinite values throw IllegalArgumentException.",
+            "setTouchPredictionEnabled":
+                "Enable or disable unbuffered high-rate touch ingestion, single-layout-per-VSYNC drag coalescing "
+                "and velocity-gated ephemeral canvas drag prediction during single-pointer drags. Disabled by default; "
+                "disabling immediately clears any active prediction offset and flushes pending coalesced displacement.",
+            "isTouchPredictionEnabled":
+                "Return whether unbuffered touch ingestion and visual drag prediction are enabled. Defaults to false.",
+            "getVisualDragPredictionOffsetPx":
+                "Read the current ephemeral visual drag prediction offset in physical pixels along the active scroll axis, "
+                "or 0 when disabled or inactive.",
+            "setFlingLayerCachingEnabled":
+                "Enable or disable opt-in API 29+ ephemeral RenderNode compositing layer caching for eligible child views "
+                "during fast flings (>= 600 dp/s enter, >= 250 dp/s sustain, capped at 24 layers, requiring clipChildren). "
+                "Disabled by default; cached display lists are discarded immediately at rest, on touch-down, invalidation, "
+                "thermal pressure or disable.",
+            "isFlingLayerCachingEnabled":
+                "Return whether opt-in fast-fling RenderNode layer caching is enabled. Defaults to false.",
+            "getCachedFlingLayerCount":
+                "Read the exact number of child views currently holding a live cached fling display list, "
+                "or 0 when disabled, unsupported, idle or torn down.",
+            "setWorkloadHintSink":
+                "Install or clear an optional WorkloadHintSink notified of transient scroll bursts (post-idle touch-downs, "
+                "fast fling launches and programmatic jumps). Defaults to null; the caller owns the sink lifecycle, "
+                "including closing native resources on teardown.",
+            "getWorkloadHintSink":
+                "Read the currently installed WorkloadHintSink, or null if none is set.",
             "setOverScrollMode": "Choose Android edge feedback for always, only when scrollable or never.",
             "setItemViewCacheSize": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
             "setItemPrefetchEnabled": "Allow row preparation when the current frame has enough time left.",
@@ -232,6 +258,21 @@ CATALOG = {
             "setPreferredCardWidth":
                 "Set a positive width in pixels to determine how many large multi-browse cards fit. "
                 "Values <= 0 throw IllegalArgumentException.",
+            "getCardCornerRadius":
+                "Read the card corner radius in pixels used to mask each carousel card window. "
+                "Defaults to 0 (rectangular clipping with zero mask overhead).",
+            "setCardCornerRadius":
+                "Set the finite nonnegative card corner radius in pixels without modifying adapter child clip bounds; "
+                "0 disables rounded corner masking. Negative, NaN and infinite values throw IllegalArgumentException.",
+            "isHardwareShaderMaskingEnabled":
+                "Return whether API 33+ hardware AGSL rounded-rectangle shader masking is enabled when supported. "
+                "Defaults to true.",
+            "setHardwareShaderMaskingEnabled":
+                "Enable or disable API 33+ hardware AGSL rounded-rectangle shader masking. "
+                "When disabled or unsupported, rounded corners fall back to outline clipping and software path clipping.",
+            "isHardwareShaderMaskingActive":
+                "Return true when running on API 33+ with shader masking enabled, a positive card corner radius, "
+                "hardware acceleration with no software layer on this view or an ancestor, and working AGSL shader compilation.",
         }, stable=True,
     ),
     "MaskedCarouselView.Preset": Entry(
@@ -355,7 +396,20 @@ CATALOG = {
     ),
     "ParallaxView": Entry(
         PARALLAX, "Let one native foreground collection drive a decorative background collection.",
-        {"ParallaxView": None, **MODE}, stable=True,
+        {
+            "ParallaxView": None,
+            **MODE,
+            "setHardwareBackgroundPlaneEnabled":
+                "Enable or disable the opt-in API 34+ hardware composer (DPU) background parallax plane. "
+                "Disabled by default; falls back transparently to Canvas rendering below API 34 or whenever "
+                "hardware composition requirements are unmet.",
+            "isHardwareBackgroundPlaneEnabled":
+                "Return whether the opt-in hardware composer background parallax plane has been requested. "
+                "Defaults to false.",
+            "isHardwareBackgroundPlaneActive":
+                "Return true when a hardware background buffer is actively composited behind the foreground plane, "
+                "or false when disabled, unsupported, cold-starting or fallen back to Canvas.",
+        }, stable=True,
     ),
     "ParallaxOptions": Entry(
         PARALLAX, "Choose how foreground scenes and background artwork move together.",
@@ -699,6 +753,27 @@ CATALOG = {
             "isVertical": None, "getScrollState": None,
         }, stable=True,
     ),
+    "WorkloadHintSink": Entry(
+        MOTION,
+        "Receive transient scroll-burst workload-increase hints from a Parchment collection without native core dependencies.",
+        {
+            "notifyWorkloadIncrease":
+                "Called on the UI thread for an upcoming transient workload increase with cpu and gpu flags and the "
+                "triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints subject to cooldown, "
+                "visibility and thermal guards.",
+        },
+        stable=False,
+    ),
+    "WorkloadHintSink.Reason": Entry(
+        MOTION,
+        "Identify the scroll lifecycle transition that triggered a transient workload-increase hint.",
+        {
+            "TOUCH_DOWN": "User touched down on an idle collection after sufficient idle dwell.",
+            "FLING_START": "User launched a fast fling meeting or exceeding the burst velocity threshold.",
+            "PROGRAMMATIC_JUMP": "Application initiated a programmatic scroll, jump or selection seek.",
+        },
+        stable=False,
+    ),
     "OnTileExposureListener": Entry(
         MEDIA, "Handle tiles entering and leaving the configured visibility and dwell conditions.",
         {
@@ -857,6 +932,49 @@ CATALOG = {
         },
         stable=False,
     ),
+    "BlurEffects": Entry(
+        MEDIA,
+        "Apply or clear API 31+ RenderEffect Gaussian blurs on views with safe no-op fallbacks on earlier Android releases.",
+        {
+            "DEFAULT_DOWNSAMPLE_SCALE":
+                "Default quarter-resolution downsample scale (0.25f) for BlurEffects.DownsampledBlur.",
+            "isBlurSupported":
+                "Return true on Android 12 (API 31) and newer when hardware RenderEffect blur creation is supported.",
+            "apply":
+                "Apply a symmetric Gaussian blur in pixels to target on API 31+, or clear any blur when radiusPx is 0; "
+                "returns true only when a positive blur was applied. Throws NullPointerException for a null target "
+                "and IllegalArgumentException for negative, NaN or infinite radiusPx.",
+            "clear":
+                "Clear any RenderEffect attached to target on API 31+; safe no-op on earlier Android releases. "
+                "Passing a null target throws NullPointerException.",
+        },
+        stable=False,
+    ),
+    "BlurEffects.DownsampledBlur": Entry(
+        MEDIA,
+        "Draw a reusable downsampled API 31+ offscreen RenderNode blur onto a hardware recording canvas.",
+        {
+            "DownsampledBlur()":
+                "Create a downsampled blur helper using BlurEffects.DEFAULT_DOWNSAMPLE_SCALE (0.25f).",
+            "DownsampledBlur(float)":
+                "Create a downsampled blur helper with a finite resolution scale factor in (0, 1]. "
+                "Non-finite, <= 0 or > 1 values throw IllegalArgumentException.",
+            "getScale": "Read the configured resolution scale factor in (0, 1].",
+            "draw":
+                "Draw a downsampled blurred rendering of source onto a hardware-accelerated recording destination canvas "
+                "on API 31+; returns false and discards cached state when unsupported, non-hardware, zero-sized or zero-radius. "
+                "Call at most once per instance per frame before RenderThread sync, and never call discard() or close() in "
+                "the same draw pass after returning true. Rejects null canvas or source with NullPointerException and "
+                "negative, NaN or infinite radiusPx with IllegalArgumentException.",
+            "discard":
+                "Discard the cached offscreen display list and blur effect so no persistent GPU memory is retained while idle. "
+                "Call only when hidden, detached, destroyed or falling back—never in the same draw pass after draw() returns true.",
+            "close":
+                "Release cached offscreen display-list and blur resources when tearing down or hiding the blurred layer. "
+                "Never call in the same draw pass after draw() returns true.",
+        },
+        stable=False,
+    ),
     "PatternLayoutManager": Entry(
         BRIDGE, "Arrange AndroidX RecyclerView holders in repeating tile groups.",
         {
@@ -887,6 +1005,17 @@ CATALOG = {
             "RecyclerParallaxView": None,
             "setPlanes": "Supply the native background first and RecyclerView foreground second. Keep the axes aligned. Null removes a plane.",
             **MODE,
+            "setHardwareBackgroundPlaneEnabled":
+                "Enable or disable the opt-in API 34+ hardware composer (DPU) background parallax plane on the UI thread. "
+                "Disabled by default; falls back transparently to Canvas rendering below API 34 or when ineligible, "
+                "and throws IllegalStateException off the UI thread.",
+            "isHardwareBackgroundPlaneEnabled":
+                "Return on the UI thread whether the opt-in hardware composer background parallax plane has been requested. "
+                "Defaults to false and throws IllegalStateException off the UI thread.",
+            "isHardwareBackgroundPlaneActive":
+                "Return on the UI thread whether a hardware background buffer is actively composited behind the foreground plane, "
+                "or false when disabled, unsupported, cold-starting or fallen back to Canvas. "
+                "Throws IllegalStateException off the UI thread.",
         }, stable=True,
     ),
     "RecyclerTileExposure": Entry(
@@ -910,6 +1039,44 @@ CATALOG = {
             "PooledRowLayout": None,
             "onRowReleased": "Dispatch AndroidX release to the remaining pooled descendants when Parchment releases this row.",
         }, stable=True,
+    ),
+    "AdpfWorkloadHintSink": Entry(
+        ADPF,
+        "Forward Parchment workload-increase hints to Android 16 (API 36)+ ADPF via the optional parchment-adpf companion.",
+        {
+            "RESULT_OK": "Native hint was accepted by the ADPF HAL (0).",
+            "RESULT_UNAVAILABLE": "Native ADPF workload-increase symbols are unavailable on this runtime or device (−1).",
+            "RESULT_INVALID_HANDLE": "Native ADPF session handle was invalid or already closed (−2).",
+            "RESULT_RATE_LIMITED": "ADPF HAL rate-limited the workload hint (EBUSY, −3).",
+            "RESULT_NOT_SUPPORTED": "Device Power HAL does not support workload-increase hints (ENOTSUP, −4).",
+            "RESULT_PIPE": "IPC communication with the Power HAL failed (EPIPE, −5).",
+            "RESULT_INVALID_ARG": "Hint request carried an invalid argument (EINVAL, −6).",
+            "RESULT_UNKNOWN": "Unrecognized error status returned by the native ADPF call (−7).",
+            "isAvailable":
+                "Return true on Android 16 (API 36) and newer when native ADPF workload-increase symbols resolve cleanly. "
+                "Returns false immediately below API 36 without loading libparchment_adpf.so.",
+            "create":
+                "Call on the UI thread to create an active ADPF performance-hint session bound to the calling thread "
+                "(with initial target work duration 0), or a safe inactive no-op sink when unavailable. Never throws.",
+            "isActive":
+                "Return true while this sink holds an open native ADPF session and close() has not been called.",
+            "notifyWorkloadIncrease":
+                "Forward a workload-increase hint to the open native ADPF session and update dispatch counters and last result code. "
+                "Rejects a null reason with NullPointerException; becomes a no-op when inactive, closed or both cpu and gpu are false.",
+            "getDispatchedHintCount":
+                "Read the total number of workload-increase hints forwarded to the native ADPF session.",
+            "getAcceptedHintCount":
+                "Read the number of dispatched hints accepted with RESULT_OK.",
+            "getRateLimitedHintCount":
+                "Read the number of dispatched hints rejected due to HAL rate limiting (RESULT_RATE_LIMITED).",
+            "getLastResultCode":
+                "Read the native RESULT_* status code from the most recent dispatched hint, "
+                "or RESULT_UNAVAILABLE before any hint is dispatched.",
+            "close":
+                "Close the underlying native ADPF performance-hint session if active. "
+                "Subsequent close() and notifyWorkloadIncrease() calls are safe no-ops.",
+        },
+        stable=False,
     ),
 }
 
@@ -946,4 +1113,5 @@ XML_CONTRACTS = {
     "targetRowHeight": "Set a preferred photo row height. The final size depends on the image aspect ratios.",
     "carouselPreset": "Choose the card arrangement for a masked carousel.",
     "preferredCardWidth": "Set the preferred width of a multi-browse card.",
+    "cardCornerRadius": "Set the rounded card corner radius for a masked carousel. Defaults to 0 (rectangular clipping).",
 }

@@ -162,25 +162,26 @@ Every JSONL record includes `environment` (`host-jvm`, `emulator`, or `physical-
 
 On `host-jvm` (Robolectric), Android-only hardware metrics (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `refreshRateHz`, `animationScale`, `thermalStatus`, `pssKb`) are explicitly `null` and never fabricated; `benchmark/scripts/suite.py validate` rejects any host-JVM record containing non-null hardware frame, animation scale, or PSS values, and rejects Android records missing `FrameMetrics` or violating `motionMode` / `animationScale` policy. Smoothness conclusions require real 60 Hz and 120 Hz Android hardware captures.
 
-The current comparative results — **1,480 validated trials** with **0 errors, 0 capability waivers, and 100% G/F/A/S parity** across **host-JVM** (`540` trials) alongside **physical Pixel 8 (Android 17 / API 37, `thermal=NONE`, 0 dropped FrameMetrics reports) 60 Hz** (`400` trials) and **120 Hz** (`540` trials, including all 7 variable-text, RTL, and 1.5x/2.0x font release axes) real-motion captures comparing post-`13.7` `candidate`, released `baseline-3.0.0`, and matched `RecyclerView` 1.4.0 controls (with emulator slots explicitly marked pending) — are stored in [results/release-suite/README.md](results/release-suite/README.md).
+The current comparative results — **1,480 validated trials** with **0 errors, 0 capability waivers, and 100% G/F/A/S parity** across **host-JVM** (`540` trials) alongside **physical Pixel 8 (Android 17 / API 37, `thermal=NONE`, 0 dropped FrameMetrics reports) 60 Hz** (`400` trials) and **120 Hz** (`540` trials, including all 7 variable-text, RTL, and 1.5x/2.0x font release axes) real-motion captures comparing post-`14.5` `candidate`, released `baseline-3.0.0`, and matched `RecyclerView` 1.4.0 controls (with emulator slots explicitly marked pending) — are stored in [results/release-suite/README.md](results/release-suite/README.md).
 
 ### Physical Pixel 8 highlights (`candidate` vs `baseline-3.0.0` vs `RecyclerView 1.4.0`)
 
-All medians from `N=5` counterbalanced trials per scenario (`thermal=NONE`, `0` dropped reports, `0` median overruns for `candidate` across every 60 Hz and 120 Hz workload):
+All medians from `N=5` counterbalanced trials per scenario (`thermal=NONE`, `0` dropped reports, `0` median overruns for `candidate` across every 120 Hz cold/warm workload and every 60 Hz warm workload):
 
-| Pixel 8 slice | Metric | `baseline-3.0.0` | `candidate` (post-`13.7`) | Delta vs `3.0.0` | `RecyclerView 1.4.0` |
+| Pixel 8 slice | Metric | `baseline-3.0.0` | `candidate` (post-`14.5`) | Delta vs `3.0.0` | `RecyclerView 1.4.0` |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 22.11 / 22.11 (1) | **5.04 / 5.04 (0)** | **-77.2%** | 54.19 / 54.19 (6) |
+| 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 21.60 / 21.60 (1) | **5.24 / 5.24 (0)** | **-75.7%** | 45.89 / 45.89 (6) |
+| 120 Hz `variable-height-jump` (cold, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 27.69 / 27.69 (1) | **5.35 / 5.35 (0)** | **-80.7%** | 44.38 / 44.38 (4) |
 | 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | Binds / Measures / Layouts | 1,023 / 1,017 / 44 | **42 / 40 / 37** | **-95.9% / -96.1% / -15.9%** | 5,868 / 5,877 / 5,877 |
-| 120 Hz `variable-height-jump` (warm, var-text/2.0x) | P95 / P99 ms (PSS KiB) | 32.71 / 32.71 (156,355) | **5.81 / 5.81 (124,158)** | **-82.2% (-20.6% PSS)** | 65.35 / 65.35 (152,444) |
-| 60 Hz `variable-height-jump` (cold / warm) | P95 ms (overruns) | 28.21 (1) / 21.75 (1) | **7.39 (0) / 8.27 (0)** | **-73.8% / -62.0%** | 61.66 (5) / 34.05 (4) |
-| 120 Hz `sticky-headers-mutation` (cold) | P95 / P99 ms (inval) | 8.29 / 15.01 (45) | **5.62 / 5.91 (30)** | **-32.2% / -60.6% (-33.3%)** | 10.30 / 15.49 (38) |
-| 120 Hz `sticky-headers-mutation` (warm, var-text/1.5x) | Measures / Layouts / Inval | 26 / 43 / 37 | **13 / 36 / 28** | **-50.0% / -16.3% / -24.3%** | 27 / 36 / 38 |
+| 120 Hz `variable-height-jump` (warm, var-text/2.0x) | P95 / P99 ms (PSS KiB) | 35.83 / 35.83 (164,155) | **6.13 / 6.13 (162,060)** | **-82.9% (-1.3% PSS)** | 65.78 / 65.78 (161,812) |
+| 60 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 ms (overruns) | 27.98 (1) | **10.11 (0)** | **-63.9%** | 41.76 (5) |
+| 120 Hz `sticky-headers-mutation` (cold) | P95 / P99 ms (inval) | 7.61 / 16.33 (45) | **5.94 / 6.95 (30)** | **-21.9% / -57.4% (-33.3%)** | 9.09 / 14.40 (37) |
+| 120 Hz `sticky-headers-mutation` (warm, var-text/1.5x) | Measures / Layouts / Inval | 26 / 43 / 37 | **13 / 36 / 28** | **-50.0% / -16.3% / -24.3%** | 27 / 36 / 37 |
 | 120 Hz `nested-carousels` (warm) | Binds / Layouts / Inval | 104 / 89 / 34 | **83 / 72 / 24** | **-20.2% / -19.1% / -29.4%** | 53 / 47 / 19 |
-| 120 Hz `resize-lane-boundary` (warm) | P50 / P95 ms | 5.03 / 6.38 | **4.22 / 5.43** | **-16.1% / -14.9%** | 4.99 / 5.86 |
-| 120 Hz `scene-handoff` (cold / warm) | P99 ms (inval) | 13.10 (74) / 6.71 (72) | **6.48 (25) / 6.29 (22)** | **-50.5% (-66.2%) / -6.3% (-69.4%)** | 15.94 (73) / 8.26 (72) |
+| 120 Hz `resize-lane-boundary` (warm) | P50 / P95 ms | 4.31 / 5.12 | **4.20 / 5.46** | **-2.6% / +6.6%** | 3.99 / 5.98 |
+| 120 Hz `scene-handoff` (cold / warm) | P99 ms (inval) | 12.48 (74) / 6.31 (72) | **9.39 (25) / 6.20 (22)** | **-24.8% (-66.2%) / -1.7% (-69.4%)** | 14.99 (73) / 8.44 (72) |
 | 120 Hz `drag-reversal` (warm, all 5 axes) | Invalidations | 34 | **6** | **-82.4%** | 51 |
-| 120 Hz `paged-release` (warm, fixed & RTL) | Invalidations | 40 | **10** | **-75.0%** | 124 / 123 |
+| 120 Hz `paged-release` (warm, fixed & RTL) | Invalidations | 39 | **10** | **-74.4%** | 123 |
 
 ### Reproducing the host-JVM comparative suite (Robolectric)
 

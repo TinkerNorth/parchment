@@ -222,9 +222,9 @@ before the suite, CI restarts that launcher and records its input focus in
 `scripts/record-input-windows.sh scripts/android-gates.sh instrumented` (or
 `scripts/record-input-windows.sh scripts/android-gates.sh shard 0` for a single shard).
 
-All four Android modules (`:library`, `:recyclerview`, `:benchmark`, and `:sample`)
-lock their resolved debug and release runtime dependencies. After an intentional
-dependency change, regenerate the locks with
+All five Android modules (`:library`, `:recyclerview`, `:adpf`, `:benchmark`, and `:sample`,
+plus the included `layout-compiler` build) lock their resolved runtime dependencies. After
+an intentional dependency change, regenerate the Android module locks with
 `./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
 then review the diff and rerun the gates. The core `:library` module ships without
 runtime dependencies.
@@ -255,7 +255,7 @@ Build + style:
 - `website.yml` runs on pull requests touching `website/**`, `docs/**`,
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
-  `recyclerview/**`, `examples/**`, `sample/src/main/**`,
+  `recyclerview/**`, `adpf/**`, `examples/**`, `sample/src/main/**`,
   `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
   `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
   `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`,

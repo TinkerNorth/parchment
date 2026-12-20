@@ -584,7 +584,7 @@ The examples use local data. **Collection load states** simulates retry and refr
 
 **Justified prints** groups the same artwork into full-width rows. Resize the gallery to see the prints change rows.
 
-**Coastal carousel** opens a hero strip of coastal photographs. Tap the information button in a preview to read that print’s field note. **Use multi-browse** fits several prints across a wider screen. **View XML** shows the current preset.
+**Coastal carousel** opens a hero strip of coastal photographs. Tap the information button in a preview to read that print’s field note. **Use multi-browse** fits several prints across a wider screen. Toggle **AGSL SDF mask** to compare the `20dp` rounded card corner radius (`AGSL SDF · 20dp` on API 33+ hardware canvases vs `Outline fallback · 20dp`). **View XML** shows the current preset.
 
 **Gallery sections** opens with one full-width print, continues with three photos in a two-column grid and then switches to a mosaic. All three sections scroll together.
 
