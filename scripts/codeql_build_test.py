@@ -52,32 +52,71 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 repositories = {arg for call in calls for arg in call.split() if arg.startswith("-Dmaven.repo.local=")}
                 self.assertEqual(len(repositories), 1)
+                for call in calls:
+                    for arg in required:
+                        self.assertIn(arg, call.split())
             else:
-                required = ["clean", ":recyclerview:resolveRuntimeDependencies", "--no-build-cache",
-                            "--no-configuration-cache", ":library:assembleDebug", ":recyclerview:assembleDebug",
-                            ":adpf:assembleDebug", ":sample:assembleDebug"]
-            for call in calls:
-                for arg in required:
-                    self.assertIn(arg, call.split())
+                plugin_call = [
+                    "--console=plain",
+                    "--no-configuration-cache",
+                    "--no-build-cache",
+                    "-p",
+                    "layout-compiler",
+                    "clean",
+                    "compileJava",
+                ]
+                android_call = [
+                    "--console=plain",
+                    "--no-configuration-cache",
+                    "--no-build-cache",
+                    "clean",
+                    ":recyclerview:resolveRuntimeDependencies",
+                    ":library:assembleDebug",
+                    ":recyclerview:assembleDebug",
+                    ":adpf:assembleDebug",
+                    ":sample:assembleDebug",
+                ]
+                saw_plugin = False
+                saw_android = False
+                for call in calls:
+                    tokens = call.split()
+                    self.assertNotIn(":layout-compiler:clean", tokens)
+                    if not saw_android and tokens == plugin_call:
+                        saw_plugin = True
+                    else:
+                        saw_android = True
+                        self.assertEqual(android_call, tokens)
+                self.assertTrue(saw_plugin, calls)
+                if proc.returncode == 0:
+                    self.assertTrue(saw_android, calls)
             delays = (work / "delays").read_text().splitlines() if (work / "delays").exists() else []
             return proc, len(calls), delays
 
     def test_rate_limit_retries_the_clean_traced_build_and_preserves_output(self):
-        proc, count, delays = self.run_build([(9, RATE_LIMIT), (0, "BUILD SUCCESSFUL")])
-        self.assertEqual((proc.returncode, count, delays), (0, 2, ["30"]))
+        proc, count, delays = self.run_build(
+            [(9, RATE_LIMIT), (0, "PLUGIN BUILT"), (9, RATE_LIMIT), (0, "BUILD SUCCESSFUL")]
+        )
+        self.assertEqual((proc.returncode, count, delays), (0, 4, ["30", "30"]))
         self.assertIn(RATE_LIMIT, proc.stdout)
+        self.assertIn("PLUGIN BUILT", proc.stdout)
         self.assertIn("BUILD SUCCESSFUL", proc.stdout)
 
     def test_repeated_rate_limits_return_the_final_failure(self):
-        proc, count, delays = self.run_build([(8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)])
-        self.assertEqual((proc.returncode, count, delays), (11, 3, ["30", "60"]))
+        for label, outcomes, expected_count in (
+            ("plugin", [(8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 3),
+            ("android", [(0, "plugin ok"), (8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 4),
+        ):
+            with self.subTest(phase=label):
+                proc, count, delays = self.run_build(outcomes)
+                self.assertEqual((proc.returncode, count, delays), (11, expected_count, ["30", "60"]))
 
     def test_unrelated_failure_stops_immediately_even_after_an_earlier_rate_limit(self):
-        for previous in ([], [(9, RATE_LIMIT)]):
-            with self.subTest(previous=bool(previous)):
-                proc, count, delays = self.run_build([*previous, (4, COMPILE_ERROR)])
-                self.assertEqual((proc.returncode, count), (4, 1 + len(previous)))
-                self.assertEqual(len(delays), len(previous))
+        for phase, prefix in (("plugin", []), ("android", [(0, "plugin ok")])):
+            for previous in ([], [(9, RATE_LIMIT)]):
+                with self.subTest(phase=phase, previous=bool(previous)):
+                    proc, count, delays = self.run_build([*prefix, *previous, (4, COMPILE_ERROR)])
+                    self.assertEqual((proc.returncode, count), (4, len(prefix) + 1 + len(previous)))
+                    self.assertEqual(len(delays), len(previous))
 
     def test_only_the_current_maven_central_download_failure_is_retried(self):
         for message in (RATE_LIMIT.replace("429", "403"), RATE_LIMIT.replace("repo.maven.apache.org", "other.test"),
@@ -119,12 +158,16 @@ class CodeQLBuildTest(unittest.TestCase):
    > Could not HEAD 'https://repo.maven.apache.org/maven2/second.pom'.
       > Received status code 429 from server: Too Many Requests
 * Try:"""
-        proc, count, delays = self.run_build([(7, double_429), (0, "BUILD SUCCESSFUL")])
-        self.assertEqual((proc.returncode, count, delays), (0, 2, ["30"]))
+        proc, count, delays = self.run_build(
+            [(7, double_429), (0, "PLUGIN OK"), (7, double_429), (0, "BUILD SUCCESSFUL")]
+        )
+        self.assertEqual((proc.returncode, count, delays), (0, 4, ["30", "30"]))
 
     def test_retries_identify_the_attempt_and_follow_a_head_request(self):
-        proc, count, delays = self.run_build([(7, RATE_LIMIT.replace("GET", "HEAD")), (0, "ok")])
-        self.assertEqual((proc.returncode, count, delays), (0, 2, ["30"]))
+        proc, count, delays = self.run_build(
+            [(7, RATE_LIMIT.replace("GET", "HEAD")), (0, "plugin ok"), (0, "ok")]
+        )
+        self.assertEqual((proc.returncode, count, delays), (0, 3, ["30"]))
         self.assertIn("attempt 2 of 3", proc.stderr)
 
     def test_retries_preserve_caller_arguments_verbatim_without_injecting_refresh_dependencies(self):
@@ -401,5 +444,5 @@ class CodeQLBuildTest(unittest.TestCase):
             self.assertEqual("adpf/gradle.lockfile", adpf_inv["lock"])
 
     def test_success_needs_no_retry(self):
-        proc, count, delays = self.run_build([(0, "BUILD SUCCESSFUL")])
-        self.assertEqual((proc.returncode, count, delays), (0, 1, []))
+        proc, count, delays = self.run_build([(0, "PLUGIN OK"), (0, "BUILD SUCCESSFUL")])
+        self.assertEqual((proc.returncode, count, delays), (0, 2, []))

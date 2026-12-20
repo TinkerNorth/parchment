@@ -1,0 +1,15 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+com.android.tools.build:gradle-api:9.5.3=compileClasspath
+com.android.tools.build:gradle-common-api:9.5.3=compileClasspath
+org.jetbrains.kotlin:kotlin-build-tools-api:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-gradle-plugin-annotations:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-gradle-plugin-api:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-gradle-plugins-bom:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-native-utils:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-tooling-core:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-util-io:2.2.10=compileClasspath
+org.ow2.asm:asm:9.9=compileClasspath
+empty=runtimeClasspath

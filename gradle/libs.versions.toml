@@ -32,6 +32,7 @@ recyclerview = "1.4.0"
 poolingcontainer = "1.1.0"
 
 [libraries]
+android-gradle-api = { group = "com.android.tools.build", name = "gradle-api", version.ref = "agp" }
 kotlin-bom = { module = "org.jetbrains.kotlin:kotlin-bom", version.ref = "kotlinBom" }
 glide = { group = "com.github.bumptech.glide", name = "glide", version.ref = "glide" }
 poolingcontainer = { group = "androidx.customview", name = "customview-poolingcontainer", version.ref = "poolingcontainer" }

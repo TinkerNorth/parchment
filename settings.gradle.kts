@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("layout-compiler")
     repositories {
         google {
             content {
