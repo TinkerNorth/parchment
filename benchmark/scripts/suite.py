@@ -1268,31 +1268,35 @@ def _keyguard_is_showing(window_policy_dump):
 
 
 def _window_touch_mode(window_dump):
-    in_display_zero = False
+    active_display = None
     display_indent = -1
+    fallback = None
     for raw_line in window_dump.splitlines():
         stripped = raw_line.strip()
         if not stripped:
             continue
         indent = len(raw_line) - len(raw_line.lstrip(" "))
-        if re.match(r"^Display\s+#0\b", stripped):
+        if active_display is not None and indent <= display_indent:
+            active_display = None
+        display_match = re.match(
+            r"^Display(?:\s+#|:\s+mDisplayId=)(\d+)\b", stripped
+        )
+        if display_match:
+            display_id = int(display_match.group(1))
             inline = re.search(r"\bmInTouchMode=(true|false)\b", stripped)
-            if inline:
+            if inline and display_id == 0:
                 return inline.group(1) == "true"
-            in_display_zero = True
+            active_display = display_id
             display_indent = indent
             continue
-        if in_display_zero:
-            if indent <= display_indent:
-                in_display_zero = False
-            else:
-                match = re.search(r"\bmInTouchMode=(true|false)\b", stripped)
-                if match:
-                    return match.group(1) == "true"
-    fallback = re.search(r"\bmInTouchMode=(true|false)\b", window_dump)
-    if fallback:
-        return fallback.group(1) == "true"
-    return None
+        match = re.search(r"\bmInTouchMode=(true|false)\b", stripped)
+        if not match:
+            continue
+        if active_display == 0:
+            return match.group(1) == "true"
+        if active_display is None and fallback is None:
+            fallback = match.group(1) == "true"
+    return fallback
 
 
 def ensure_screen_ready(device):
@@ -1325,11 +1329,12 @@ def ensure_screen_ready(device):
     touch_mode = _window_touch_mode(window_dump)
     if touch_mode is not True:
         reported = "false" if touch_mode is False else "unknown"
-        serial = getattr(device, "serial", "<serial>")
+        serial = getattr(device, "serial", None)
+        serial_arg = shlex.quote(str(serial)) if serial else "<serial>"
         raise RuntimeError(
             f"Android device is not in touch mode (dumpsys window reports "
             f"mInTouchMode={reported}). Tap the device screen or run "
-            f"`adb -s {serial} shell input tap 1 1` before running benchmarks."
+            f"`adb -s {serial_arg} shell input tap 1 1` before running benchmarks."
         )
 
 

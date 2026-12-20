@@ -279,6 +279,7 @@ class MainOrchestrationTest(unittest.TestCase):
             output = Path(scratch) / "bundle"
             stdout = io.StringIO()
             with (
+                patch("check.HERE", Path(scratch)),
                 patch("check.stage", return_value=candidate),
                 patch("check.compile_clients", side_effect=fake_compile),
                 patch("check.run_apps", side_effect=fake_run_apps),
@@ -332,15 +333,17 @@ class MainOrchestrationTest(unittest.TestCase):
                         client_digests["core"] = "mutated"
                     return {"versions": library[1], "clients": client_digests}
 
-                with (
-                    patch("check.stage", return_value=candidate),
-                    patch("check.compile_clients", side_effect=fake_compile),
-                    patch("check.run_apps", side_effect=fake_run_apps),
-                ):
-                    with self.assertRaisesRegex(
-                        ValueError, f"The {bad_version} client changed during the runtime swap"
+                with tempfile.TemporaryDirectory() as scratch:
+                    with (
+                        patch("check.HERE", Path(scratch)),
+                        patch("check.stage", return_value=candidate),
+                        patch("check.compile_clients", side_effect=fake_compile),
+                        patch("check.run_apps", side_effect=fake_run_apps),
                     ):
-                        check.main(["--offline"])
+                        with self.assertRaisesRegex(
+                            ValueError, f"The {bad_version} client changed during the runtime swap"
+                        ):
+                            check.main(["--offline"])
 
 
 class MavenRetryTest(unittest.TestCase):

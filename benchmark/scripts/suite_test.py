@@ -1100,6 +1100,82 @@ class RunnerAndPlanTests(unittest.TestCase):
         )
         suite.ensure_screen_ready(legacy_flat_window)
 
+        secondary_only_indented = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  All tokens:\n"
+                "  Display #0\n"
+                "    mCurrentFocus=null\n"
+                "  Display #1\n"
+                "    mInTouchMode=true\n"
+            ),
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as secondary_indented_ctx:
+            suite.ensure_screen_ready(secondary_only_indented)
+        self.assertIn("mInTouchMode=unknown", str(secondary_indented_ctx.exception))
+
+        secondary_only_inline = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window="  Display #1 mInTouchMode=true\n",
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as secondary_inline_ctx:
+            suite.ensure_screen_ready(secondary_only_inline)
+        self.assertIn("mInTouchMode=unknown", str(secondary_inline_ctx.exception))
+
+        display_content_format_fail = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  Display: mDisplayId=1\n"
+                "    mInTouchMode=true\n"
+                "  Display: mDisplayId=0\n"
+                "    mInTouchMode=false\n"
+            ),
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as display_content_ctx:
+            suite.ensure_screen_ready(display_content_format_fail)
+        self.assertIn("mInTouchMode=false", str(display_content_ctx.exception))
+
+        display_content_format_pass = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  Display: mDisplayId=1\n"
+                "    mInTouchMode=false\n"
+                "  Display: mDisplayId=0\n"
+                "    mInTouchMode=true\n"
+            ),
+        )
+        suite.ensure_screen_ready(display_content_format_pass)
+
+        for raw_serial, expected_arg in (
+            (None, "<serial>"),
+            ("", "<serial>"),
+            ("my device 1", "'my device 1'"),
+        ):
+            device_with_serial = FakeDevice(
+                power="  mWakefulness=Awake\n",
+                trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+                policy="  KeyguardServiceDelegate\n    showing=false\n",
+                window="  Display #0\n    mInTouchMode=false\n",
+                serial=raw_serial,
+            )
+            with self.assertRaises(RuntimeError) as serial_ctx:
+                suite.ensure_screen_ready(device_with_serial)
+            self.assertIn(
+                f"adb -s {expected_arg} shell input tap 1 1",
+                str(serial_ctx.exception),
+            )
+
     def test_settings_context_disconnect_preserves_root_error_and_logs_all_recovery_commands(self):
         attempts = []
 
