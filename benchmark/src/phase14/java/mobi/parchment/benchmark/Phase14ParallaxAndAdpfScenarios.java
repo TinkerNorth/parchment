@@ -69,16 +69,18 @@ final class Phase14ParallaxAndAdpfScenarios {
         private static final int BACKGROUND_SCENE_WIDTH_PX = 1440;
         private static final int FOREGROUND_CARD_WIDTH_DP = 160;
         private static final int BACKDROP_COLOR = 0xFF1A2634;
-        private static final int CONTROL_WARMUP_FRAMES = 20;
+        private static final int SHARED_WARMUP_FRAMES = 20;
         private static final int MAX_TREATMENT_WARMUP_FRAMES = 90;
         private static final int MEASURE_FRAMES = 180;
-        private static final int ACTIVE_MARKER_FRAME = 30;
+        private static final int ANDROID_LIVE_VERIFY_TAIL_FRAMES = 240;
+        private static final int HOST_JVM_LIVE_VERIFY_TAIL_FRAMES = 4;
         private static final int SCROLL_PX_PER_FRAME = 6;
 
         private final boolean mTreatment;
         private final Phase14AbBridge.ScrollDistanceTracker mScrollTracker =
                 new Phase14AbBridge.ScrollDistanceTracker();
         private final int[] mBackgroundOnDrawCount = new int[1];
+        private final int[] mBackgroundDispatchDrawCount = new int[1];
         private final boolean[] mCountingDraws = new boolean[1];
 
         private ParallaxView mStage;
@@ -88,7 +90,14 @@ final class Phase14ParallaxAndAdpfScenarios {
         private boolean mWarmupComplete;
         private int mMeasuredFrames;
         private int mActiveFrames;
-        private boolean mActiveMarkerEmitted;
+        private boolean mMeasurementFrozen;
+        private long mFrozenEndNanos;
+        private int mFrozenBgOnDrawCount;
+        private int mFrozenBgDispatchDrawCount;
+        private int mFrozenActiveFrames;
+        private boolean mFrozenActiveAtEnd;
+        private long mFrozenScrollDistancePx;
+        private int mTailFrames;
 
         HwcParallaxPlaneScenario(final boolean treatment) {
             mTreatment = treatment;
@@ -132,6 +141,7 @@ final class Phase14ParallaxAndAdpfScenarios {
             mBackground.setItemPrefetchEnabled(false);
             mBackground.setItemPrefetchCount(0);
             mBackground.setItemViewCacheSize(2);
+            mBackground.configureDispatchDrawCounter(mBackgroundDispatchDrawCount, mCountingDraws);
             mBackground.setAdapter(
                     new LandscapeSceneAdapter(
                             ITEM_COUNT,
@@ -167,34 +177,11 @@ final class Phase14ParallaxAndAdpfScenarios {
             }
             final boolean isAndroid =
                     !BenchmarkTelemetry.ENV_HOST_JVM.equals(session.environment());
+            final boolean api34Plus =
+                    isAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
             if (!mWarmupComplete) {
                 mWarmupFrames++;
-                if (mTreatment) {
-                    if (mStage.isHardwareBackgroundPlaneActive()) {
-                        if (mWarmupFrames >= 10) {
-                            mWarmupComplete = true;
-                        }
-                        return;
-                    }
-                    mStage.invalidate();
-                    if (!isAndroid
-                            || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        if (mWarmupFrames >= CONTROL_WARMUP_FRAMES) {
-                            mWarmupComplete = true;
-                        }
-                        return;
-                    }
-                    if (mWarmupFrames >= MAX_TREATMENT_WARMUP_FRAMES) {
-                        session.fail(
-                                new IllegalStateException(
-                                        "ParallaxView.isHardwareBackgroundPlaneActive() remained"
-                                                + " false after "
-                                                + mWarmupFrames
-                                                + " warmup frames on API "
-                                                + Build.VERSION.SDK_INT));
-                    }
-                    return;
-                }
+                // Run the identical foreground scroll warmup in BOTH Control and Treatment.
                 if (mWarmupFrames <= 6) {
                     mForeground.scrollByPixels(4);
                 } else if (mWarmupFrames <= 12) {
@@ -202,18 +189,32 @@ final class Phase14ParallaxAndAdpfScenarios {
                 } else if (mWarmupFrames == 13) {
                     mForeground.scrollToPosition(0);
                 }
-                if (mWarmupFrames >= CONTROL_WARMUP_FRAMES) {
+                if (mWarmupFrames < SHARED_WARMUP_FRAMES) {
+                    return;
+                }
+                if (!mTreatment || !api34Plus || mStage.isHardwareBackgroundPlaneActive()) {
                     mWarmupComplete = true;
+                    return;
+                }
+                mStage.invalidate();
+                if (mWarmupFrames >= MAX_TREATMENT_WARMUP_FRAMES) {
+                    session.fail(
+                            new IllegalStateException(
+                                    "ParallaxView.isHardwareBackgroundPlaneActive() remained"
+                                            + " false after "
+                                            + mWarmupFrames
+                                            + " warmup frames on API "
+                                            + Build.VERSION.SDK_INT));
                 }
                 return;
             }
 
-            if (!session.isMeasuring()) {
+            if (!mMeasurementFrozen && !session.isMeasuring()) {
                 mBackgroundOnDrawCount[0] = 0;
+                mBackgroundDispatchDrawCount[0] = 0;
                 mCountingDraws[0] = true;
                 mActiveFrames = 0;
                 mScrollTracker.start();
-                mActiveMarkerEmitted = false;
                 session.beginMeasurement(frameTimeNanos);
             }
 
@@ -223,22 +224,39 @@ final class Phase14ParallaxAndAdpfScenarios {
                     mActiveFrames++;
                 }
                 mMeasuredFrames++;
-                if (!mActiveMarkerEmitted && mMeasuredFrames == ACTIVE_MARKER_FRAME) {
-                    mActiveMarkerEmitted = true;
-                    session.emitActiveMarker();
-                }
                 return;
             }
 
-            mCountingDraws[0] = false;
-            mScrollTracker.stop();
-            final boolean activeNow = mStage.isHardwareBackgroundPlaneActive();
-            final boolean hardwarePlaneActive = mActiveFrames > 0 || activeNow;
-            final int activeFrames = mActiveFrames;
-            final int bgDraws = mBackgroundOnDrawCount[0];
-            final long distance = mScrollTracker.totalPx();
-            final boolean api34Plus =
-                    isAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+            if (!mMeasurementFrozen) {
+                // Freeze FrameMetrics + allocation + draw counters BEFORE emitting PHASE14_ACTIVE
+                // so host `dumpsys SurfaceFlinger` never contaminates measured performance data.
+                mCountingDraws[0] = false;
+                mScrollTracker.stop();
+                mFrozenEndNanos = frameTimeNanos;
+                mFrozenBgOnDrawCount = mBackgroundOnDrawCount[0];
+                mFrozenBgDispatchDrawCount = mBackgroundDispatchDrawCount[0];
+                mFrozenActiveFrames = mActiveFrames;
+                mFrozenActiveAtEnd = mStage.isHardwareBackgroundPlaneActive();
+                mFrozenScrollDistancePx = mScrollTracker.totalPx();
+                mMeasurementFrozen = true;
+                session.freezeMeasurement(mFrozenEndNanos);
+                session.emitActiveMarker();
+                return;
+            }
+
+            final int tailLimit =
+                    isAndroid ? ANDROID_LIVE_VERIFY_TAIL_FRAMES : HOST_JVM_LIVE_VERIFY_TAIL_FRAMES;
+            if (mTailFrames < tailLimit) {
+                mForeground.scrollByPixels(SCROLL_PX_PER_FRAME);
+                mTailFrames++;
+                return;
+            }
+
+            final boolean hardwarePlaneActive = mFrozenActiveFrames > 0 || mFrozenActiveAtEnd;
+            final int activeFrames = mFrozenActiveFrames;
+            final int bgOnDraws = mFrozenBgOnDrawCount;
+            final int bgDispatchDraws = mFrozenBgDispatchDrawCount;
+            final long distance = mFrozenScrollDistancePx;
             final boolean planeOk =
                     !api34Plus
                             || (mTreatment
@@ -257,7 +275,7 @@ final class Phase14ParallaxAndAdpfScenarios {
                                     + " scrollDistancePx="
                                     + distance;
             session.completeMeasurement(
-                    frameTimeNanos,
+                    mFrozenEndNanos,
                     new Phase14AbBridge.ScenarioOutcome() {
                         @Override
                         public boolean isValid() {
@@ -276,7 +294,8 @@ final class Phase14ParallaxAndAdpfScenarios {
                             target.put("hardwarePlaneEnabled", mTreatment);
                             target.put("hardwarePlaneActive", hardwarePlaneActive);
                             target.put("hardwarePlaneActiveFrames", activeFrames);
-                            target.put("backgroundOnDrawCount", bgDraws);
+                            target.put("backgroundDispatchDrawCount", bgDispatchDraws);
+                            target.put("backgroundOnDrawCount", bgOnDraws);
                             target.put("scrollDistancePx", distance);
                         }
                     });
@@ -571,7 +590,7 @@ final class Phase14ParallaxAndAdpfScenarios {
     private static final class AdpfWorkloadHintsScenario implements Phase14AbBridge.Scenario {
         private static final int ITEM_COUNT = 300;
         private static final int CARD_HEIGHT_DP = 112;
-        private static final int WARMUP_FRAMES = 6;
+        private static final int WARMUP_FRAMES = 12;
         private static final int BURST_COUNT = 5;
         private static final int BURST_SLICE_FRAMES = 6;
         private static final long IDLE_DWELL_MS = 1500L;
@@ -627,6 +646,10 @@ final class Phase14ParallaxAndAdpfScenarios {
         @Override
         public void onFrame(final Phase14AbBridge.Session session, final long frameTimeNanos) {
             if (mListView == null || mListView.getChildCount() == 0 || mReadySignaled) {
+                return;
+            }
+            if (!BenchmarkTelemetry.ENV_HOST_JVM.equals(session.environment())
+                    && !session.activity().hasWindowFocus()) {
                 return;
             }
             mWarmupFrames++;

@@ -54,6 +54,8 @@ final class Phase14GraphicsScenarios {
 
     public static final class ControllableListView extends ListView<BaseAdapter> {
         ChildTouchGestureListener mController;
+        private int[] mDispatchDrawCounter;
+        private boolean[] mCountingDispatchDraw;
 
         public ControllableListView(final Context context) {
             super(context);
@@ -66,6 +68,21 @@ final class Phase14GraphicsScenarios {
         public ControllableListView(
                 final Context context, final AttributeSet attrs, final int defStyle) {
             super(context, attrs, defStyle);
+        }
+
+        void configureDispatchDrawCounter(final int[] counter, final boolean[] enabled) {
+            mDispatchDrawCounter = counter;
+            mCountingDispatchDraw = enabled;
+        }
+
+        @Override
+        protected void dispatchDraw(final Canvas canvas) {
+            if (mDispatchDrawCounter != null
+                    && mCountingDispatchDraw != null
+                    && mCountingDispatchDraw[0]) {
+                mDispatchDrawCounter[0]++;
+            }
+            super.dispatchDraw(canvas);
         }
 
         @Override
@@ -126,7 +143,7 @@ final class Phase14GraphicsScenarios {
         private static final int ITEM_COUNT = 60;
         private static final int WARMUP_FRAMES = 18;
         private static final int DRAG_FRAMES = 96;
-        private static final int MAX_FLING_FRAMES = 100;
+        private static final int MAX_FLING_FRAMES = 200;
         private static final int SETTLE_QUIET_FRAMES = 6;
         private static final float FLING_VELOCITY_PX_PER_SEC = 5400f;
 
@@ -158,9 +175,12 @@ final class Phase14GraphicsScenarios {
             mCarousel.setHardwareShaderMaskingEnabled(mTreatment);
             mCarousel.addOnScrollListener(mScrollTracker);
             final float density = activity.getResources().getDisplayMetrics().density;
-            final int cardHeightPx = Math.max(1, Math.round(320f * density));
-            final int cardWidthPx = Math.max(1, Math.round(180f * density));
-            mDragStepPx = Math.max(12, Math.round(20f * density));
+            final int cardHeightPx =
+                    activity.getResources().getDimensionPixelSize(R.dimen.phase14_carousel_height);
+            final int cardWidthPx =
+                    activity.getResources()
+                            .getDimensionPixelSize(R.dimen.phase14_carousel_card_width);
+            mDragStepPx = Math.max(12, Math.round(21f * density));
             mCarousel.setAdapter(new CarouselCardAdapter(ITEM_COUNT, cardWidthPx, cardHeightPx));
             final FrameLayout.LayoutParams params =
                     new FrameLayout.LayoutParams(
@@ -226,6 +246,7 @@ final class Phase14GraphicsScenarios {
                                         + " scrollDistancePx="
                                         + distance;
                 final float cornerRadiusPx = mCarousel.getCardCornerRadius();
+                final boolean flingSettled = mQuietFrames >= SETTLE_QUIET_FRAMES;
                 session.completeMeasurement(
                         frameTimeNanos,
                         new Phase14AbBridge.ScenarioOutcome() {
@@ -246,6 +267,7 @@ final class Phase14GraphicsScenarios {
                                 target.put("agslMaskEnabled", mTreatment);
                                 target.put("agslMaskActive", maskActive);
                                 target.put("cardCornerRadiusPx", (double) cornerRadiusPx);
+                                target.put("flingSettled", flingSettled);
                                 target.put("scrollDistancePx", distance);
                             }
                         });
@@ -1065,6 +1087,7 @@ final class Phase14GraphicsScenarios {
                 final double wave = 0.5 + 0.32 * Math.sin(phase) + 0.14 * Math.cos(phase * 1.9);
                 mValues[i] = (float) Math.max(0.08, Math.min(0.92, wave));
             }
+            invalidate();
         }
 
         @Override

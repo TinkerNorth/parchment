@@ -6,14 +6,51 @@
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import phase14_ab  # noqa: E402
 
+
+SAMPLE_SF_DUMP_ACTIVE_DEVICE = """\
+Display 4619827259835644672 (active) HWC layers:
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Layer name
+           Z |  Window Type |  Comp Type |  Transform |   Disp Frame (LTRB) |          Source Crop (LTRB) |     Frame Rate (Explicit) (Seamlessness) [Focused]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ VRI-mobi.parchment.benchmark/mobi.parchment.benchmark.Phase14AbActivity#301
+           6 |            1 |     DEVICE |          0 |    0    0 1080 2400 |    0.0    0.0 1080.0 2400.0 |                                              [*]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ ParchmentParallaxPlane#309
+           5 |            0 |     DEVICE |          0 |    0  650 1080 1750 |   84.0    0.0 1164.0 1100.0 |                                              [ ]
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+"""
+
+SAMPLE_SF_DUMP_MULTI_DISPLAY = """\
+Display 1234567890 (inactive) (virtual) HWC layers:
+-------------------------------------------------------------------------------
+ Layer name
+           Z |  Window Type |  Comp Type |  Transform |   Disp Frame (LTRB)
+-------------------------------------------------------------------------------
+ VirtualOverlay#1
+           1 |            0 |     CLIENT |          0 |    0    0  720 1280
+-------------------------------------------------------------------------------
+
+Display 4619827259835644672 (active) HWC layers:
+-------------------------------------------------------------------------------
+ Layer name
+           Z |  Window Type |  Comp Type |  Transform |   Disp Frame (LTRB)
+-------------------------------------------------------------------------------
+ ParchmentParallaxPlane#777
+           4 |            0 |     DEVICE |          0 |    0  650 1080 1750
+-------------------------------------------------------------------------------
+"""
 
 SAMPLE_SF_DUMP_DEVICE = """\
 Display 4619827078044484352 HWC layers (top to bottom):
@@ -170,6 +207,7 @@ def make_trial(scenario, arm, block, order_index, **overrides):
                 "hardwarePlaneEnabled": is_treatment,
                 "hardwarePlaneActive": is_treatment,
                 "hardwarePlaneActiveFrames": 176 if is_treatment else 0,
+                "backgroundDispatchDrawCount": 3 if is_treatment else 180,
                 "backgroundOnDrawCount": 6 if is_treatment else 360,
                 "scrollDistancePx": 1080,
                 "sfLayerPresent": is_treatment,
@@ -255,6 +293,16 @@ class Phase14AbTest(unittest.TestCase):
         self.assertEqual(dev["sfCompositionType"], "DEVICE")
         self.assertIn("ParchmentParallaxPlane#215", dev["sfMatchedRow"])
 
+        active_dev = phase14_ab.parse_surfaceflinger_hwc_layer(SAMPLE_SF_DUMP_ACTIVE_DEVICE)
+        self.assertTrue(active_dev["sfLayerPresent"])
+        self.assertEqual(active_dev["sfCompositionType"], "DEVICE")
+        self.assertIn("ParchmentParallaxPlane#309", active_dev["sfMatchedRow"])
+
+        multi = phase14_ab.parse_surfaceflinger_hwc_layer(SAMPLE_SF_DUMP_MULTI_DISPLAY)
+        self.assertTrue(multi["sfLayerPresent"])
+        self.assertEqual(multi["sfCompositionType"], "DEVICE")
+        self.assertIn("ParchmentParallaxPlane#777", multi["sfMatchedRow"])
+
         cli = phase14_ab.parse_surfaceflinger_hwc_layer(SAMPLE_SF_DUMP_CLIENT)
         self.assertTrue(cli["sfLayerPresent"])
         self.assertEqual(cli["sfCompositionType"], "CLIENT")
@@ -263,6 +311,38 @@ class Phase14AbTest(unittest.TestCase):
         self.assertFalse(absent["sfLayerPresent"])
         self.assertEqual(absent["sfCompositionType"], "NONE")
         self.assertIsNone(absent["sfMatchedRow"])
+
+    def test_capture_surfaceflinger_hwc_prefers_hwclayers_and_falls_back(self):
+        fast_device = mock.MagicMock()
+        fast_device.run.return_value = SAMPLE_SF_DUMP_ACTIVE_DEVICE
+        fast_res = phase14_ab._capture_surfaceflinger_hwc(fast_device)
+        self.assertTrue(fast_res["sfLayerPresent"])
+        self.assertEqual(fast_res["sfCompositionType"], "DEVICE")
+        fast_device.run.assert_called_once_with(
+            "shell", "dumpsys", "SurfaceFlinger", "--hwclayers", timeout=15
+        )
+
+        fallback_device = mock.MagicMock()
+        fallback_device.run.side_effect = ["", SAMPLE_SF_DUMP_DEVICE]
+        fallback_res = phase14_ab._capture_surfaceflinger_hwc(fallback_device)
+        self.assertTrue(fallback_res["sfLayerPresent"])
+        self.assertEqual(fallback_res["sfCompositionType"], "DEVICE")
+        self.assertEqual(fallback_device.run.call_count, 2)
+
+    def test_parse_thermal_status_handles_thermal_and_current_status_formats(self):
+        self.assertEqual(
+            phase14_ab.parse_thermal_status("IsStatusOverride: false\nThermal Status: 0\n"),
+            "NONE",
+        )
+        self.assertEqual(
+            phase14_ab.parse_thermal_status("Thermal Status: 2"),
+            "MODERATE",
+        )
+        self.assertEqual(
+            phase14_ab.parse_thermal_status("Current Status: 1"),
+            "LIGHT",
+        )
+        self.assertIsNone(phase14_ab.parse_thermal_status("no status line"))
 
     def test_validate_records_passes_complete_balanced_dataset(self):
         records = build_complete_dataset(blocks=2)
@@ -328,7 +408,18 @@ class Phase14AbTest(unittest.TestCase):
         self.assertFalse(rep["valid"])
         self.assertTrue(any("postSettleCachedLayers" in e for e in rep["errors"]))
 
-    def test_paired_abba_block_delta_cancels_linear_drift(self):
+        # 6. Touch prediction zero steady drag frames
+        bad_steady = [
+            make_trial("touch-prediction", "control", 0, 0, steadyDragFrames=0),
+            make_trial("touch-prediction", "treatment", 0, 1),
+            make_trial("touch-prediction", "treatment", 0, 2),
+            make_trial("touch-prediction", "control", 0, 3),
+        ]
+        rep = phase14_ab.validate_records(bad_steady)
+        self.assertFalse(rep["valid"])
+        self.assertTrue(any("steadyDragFrames" in e for e in rep["errors"]))
+
+    def test_paired_abba_block_delta_requires_complete_blocks_and_cancels_drift(self):
         # True treatment effect is -5.0 ms; linear drift adds +2.0 ms per orderIndex.
         records = []
         for block in range(3):
@@ -345,10 +436,109 @@ class Phase14AbTest(unittest.TestCase):
                         gpuMsP50=base + drift + effect,
                     )
                 )
+        # Add an incomplete block (missing second control at orderIndex=3): must be excluded.
+        records.append(make_trial("downsampled-blur", "control", 3, 0, gpuMsP50=100.0))
+        records.append(make_trial("downsampled-blur", "treatment", 3, 1, gpuMsP50=1.0))
+        records.append(make_trial("downsampled-blur", "treatment", 3, 2, gpuMsP50=1.0))
+
         deltas = phase14_ab.compute_paired_block_deltas(records, "gpuMsP50")
         self.assertEqual(len(deltas), 3)
         for delta in deltas:
             self.assertAlmostEqual(delta, -5.0, places=9)
+
+    def test_instrumentation_trial_error_precedence_and_reaping(self):
+        step = {
+            "scenario": "touch-prediction",
+            "arm": "treatment",
+            "block": 0,
+            "orderIndex": 1,
+            "warmup": False,
+        }
+        fake_device = mock.MagicMock()
+        fake_device.command = ["adb", "-s", "TEST"]
+
+        class FakeProc:
+            def __init__(self, *, returncode=0, stdout="INSTRUMENTATION_CODE: -1\n", stderr="", hang=False):
+                self.returncode = None if hang else returncode
+                self._final_rc = returncode
+                self._stdout = stdout
+                self._stderr = stderr
+                self._hang = hang
+                self.killed = False
+                self.communicated = False
+
+            def poll(self):
+                return self.returncode
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+            def communicate(self, timeout=None):
+                self.communicated = True
+                if self._hang and not self.killed:
+                    raise subprocess.TimeoutExpired(cmd="am instrument", timeout=timeout)
+                if self.returncode is None:
+                    self.returncode = self._final_rc
+                return self._stdout, self._stderr
+
+        @contextmanager
+        def fake_logcat(_cmd):
+            log_proc = mock.MagicMock()
+            log_proc.poll.return_value = None
+            yield log_proc, io.BytesIO(b"")
+
+        # 1. Primary exception from _await_phase14_log is preserved while hung proc is killed.
+        hung_proc = FakeProc(returncode=1, stdout="", hang=True)
+        with mock.patch.object(phase14_ab, "_live_logcat", side_effect=fake_logcat), \
+                mock.patch.object(phase14_ab.subprocess, "Popen", return_value=hung_proc), \
+                mock.patch.object(
+                    phase14_ab,
+                    "_await_phase14_log",
+                    side_effect=[(None, None), RuntimeError("FAILED tok boom")],
+                ):
+            with self.assertRaisesRegex(RuntimeError, "FAILED tok boom"):
+                phase14_ab._run_phase14_trial(fake_device, step, timeout=10)
+        self.assertTrue(hung_proc.killed)
+        self.assertTrue(hung_proc.communicated)
+
+        # 2. Missing INSTRUMENTATION_CODE: -1 fails loudly when no primary error occurred.
+        bad_code_proc = FakeProc(returncode=0, stdout="INSTRUMENTATION_CODE: 0\n")
+        with mock.patch.object(phase14_ab, "_live_logcat", side_effect=fake_logcat), \
+                mock.patch.object(phase14_ab.subprocess, "Popen", return_value=bad_code_proc), \
+                mock.patch.object(
+                    phase14_ab,
+                    "_await_phase14_log",
+                    side_effect=[(None, None), ({"scenarioValid": True}, (False, None))],
+                ):
+            with self.assertRaisesRegex(RuntimeError, "Phase14AbInjector failed"):
+                phase14_ab._run_phase14_trial(fake_device, step, timeout=10)
+
+        # 3. Clean exit (rc=0 + INSTRUMENTATION_CODE: -1) succeeds.
+        ok_proc = FakeProc(returncode=0, stdout="INSTRUMENTATION_CODE: -1\n")
+        with mock.patch.object(phase14_ab, "_live_logcat", side_effect=fake_logcat), \
+                mock.patch.object(phase14_ab.subprocess, "Popen", return_value=ok_proc), \
+                mock.patch.object(
+                    phase14_ab,
+                    "_await_phase14_log",
+                    side_effect=[(None, None), ({"scenarioValid": True}, (False, None))],
+                ):
+            row = phase14_ab._run_phase14_trial(fake_device, step, timeout=10)
+        self.assertEqual(row, {"scenarioValid": True})
+
+        # 4. Premature crash of instrument_proc fails fast inside _await_phase14_log.
+        crashed_proc = FakeProc(returncode=139, stdout="")
+        log_proc = mock.MagicMock()
+        log_proc.poll.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "exited prematurely \\(rc=139\\)"):
+            phase14_ab._await_phase14_log(
+                log_proc,
+                io.BytesIO(b""),
+                "tok-crash",
+                time.monotonic() + 10.0,
+                instrument_proc=crashed_proc,
+                instrument_exit_grace_sec=0.05,
+            )
 
     def test_analyze_and_cli_roundtrip_render_markdown_and_json(self):
         records = build_complete_dataset(blocks=2)
@@ -396,6 +586,22 @@ class Phase14AbTest(unittest.TestCase):
                     "treatmentSfCompositionCounts"
                 ],
                 {"DEVICE": 4},
+            )
+            self.assertEqual(
+                summary_json["scenarios"]["hwc-parallax-plane"]["meta"]["primaryMetric"],
+                "gpuMsP50",
+            )
+            self.assertEqual(
+                summary_json["scenarios"]["fling-layer-cache"]["meta"]["primaryMetric"],
+                "gpuMsP50",
+            )
+            self.assertIn(
+                "commandIssueMsP50",
+                summary_json["scenarios"]["fling-layer-cache"]["metrics"],
+            )
+            self.assertIn(
+                "backgroundDispatchDrawCount",
+                summary_json["scenarios"]["hwc-parallax-plane"]["metrics"],
             )
 
 

@@ -139,6 +139,22 @@ public final class Phase14AbHarnessTest {
                 1_100_000L,
                 1);
 
+        // First-draw frame inside window MUST be excluded from percentiles, overruns, and burst
+        // slices, while still counted in firstDrawFrames.
+        collector.recordSample(
+                1_500L,
+                50_000_000L,
+                deadlineNs,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                5,
+                true);
+
         // 10 frames inside [1000..10000], frames 9 and 10 overrun deadline
         for (int i = 1; i <= 10; i++) {
             final long vsync = i * 1_000L;
@@ -160,6 +176,7 @@ public final class Phase14AbHarnessTest {
         final JSONObject out = new JSONObject();
         collector.writeWindowMetrics(out, 1_000L, 10_000L);
         assertThat(out.getInt("frameCount")).isEqualTo(10);
+        assertThat(out.getInt("firstDrawFrames")).isEqualTo(1);
         assertThat(out.getInt("overrunCount")).isEqualTo(2);
         assertThat(out.getDouble("missedDeadlineFraction")).isEqualTo(0.2);
         assertThat(out.getInt("droppedFrames")).isEqualTo(2);
@@ -229,6 +246,67 @@ public final class Phase14AbHarnessTest {
         assertThatThrownBy(() -> Phase14AbBridge.TrialSpec.fromBundle(badBundle))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("block");
+    }
+
+    @Test
+    public void invalidLaunchIntentLogsFailedAndFinishesCleanly() {
+        ShadowLog.clear();
+        final String token = "tok-invalid-intent";
+        final Intent intent =
+                new Intent(RuntimeEnvironment.getApplication(), Phase14AbActivity.class);
+        intent.putExtra("scenario", "nonexistent-scenario");
+        intent.putExtra("arm", "control");
+        intent.putExtra("token", token);
+
+        final ActivityController<Phase14AbActivity> controller =
+                Robolectric.buildActivity(Phase14AbActivity.class, intent).create();
+        try {
+            assertThat(controller.get().isFinishing()).isTrue();
+            assertThat(controller.get().session()).isNull();
+            final boolean sawFailed =
+                    ShadowLog.getLogsForTag(Phase14AbBridge.TAG).stream()
+                            .anyMatch(item ->
+                                    item.msg != null && item.msg.startsWith("FAILED " + token));
+            assertThat(sawFailed).isTrue();
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    @Test
+    public void hwcParallaxScenarioEmitsActiveBeforeResultAndRecordsDispatchDrawCount()
+            throws Exception {
+        final String token = "tok-parallax-control";
+        final JSONObject result =
+                runActivityScenario(
+                        Phase14AbBridge.SCENARIO_HWC_PARALLAX_PLANE,
+                        Phase14AbBridge.ARM_CONTROL,
+                        token,
+                        0,
+                        0);
+        assertThat(result.getBoolean("scenarioValid"))
+                .as("detail=%s", result.getString("validationDetail"))
+                .isTrue();
+        assertThat(result.has("backgroundDispatchDrawCount")).isTrue();
+        assertThat(result.getInt("backgroundDispatchDrawCount")).isGreaterThanOrEqualTo(0);
+        assertThat(result.getLong("scrollDistancePx")).isGreaterThan(0L);
+
+        int activeIdx = -1;
+        int resultIdx = -1;
+        final var logs = ShadowLog.getLogsForTag(Phase14AbBridge.TAG);
+        for (int i = 0; i < logs.size(); i++) {
+            final String msg = logs.get(i).msg;
+            if (msg == null) {
+                continue;
+            }
+            if (msg.equals(Phase14AbBridge.ACTIVE_PREFIX + token)) {
+                activeIdx = i;
+            } else if (msg.startsWith(Phase14AbBridge.RESULT_PREFIX + token + " ")) {
+                resultIdx = i;
+            }
+        }
+        assertThat(activeIdx).isGreaterThanOrEqualTo(0);
+        assertThat(resultIdx).isGreaterThan(activeIdx);
     }
 
     private static JSONObject runActivityScenario(

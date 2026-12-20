@@ -29,6 +29,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
     private long[] mGpu = new long[INITIAL_CAPACITY];
     private long[] mRenderThread = new long[INITIAL_CAPACITY];
     private int[] mDropped = new int[INITIAL_CAPACITY];
+    private boolean[] mFirstDraw = new boolean[INITIAL_CAPACITY];
     private int mCount;
 
     void attach(final Window window) {
@@ -43,10 +44,13 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
     void detach(final Window window) {
         if (mAttached) {
             mAttached = false;
-            if (window != null) {
-                window.removeOnFrameMetricsAvailableListener(this);
+            try {
+                if (window != null) {
+                    window.removeOnFrameMetricsAvailableListener(this);
+                }
+            } finally {
+                mThread.quitSafely();
             }
-            mThread.quitSafely();
         }
     }
 
@@ -63,6 +67,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
         final long commandIssue = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION);
         final long swapBuffers = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION);
         final long gpu = metrics.getMetric(FrameMetrics.GPU_DURATION);
+        final boolean firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) != 0L;
         final long renderThread =
                 Math.max(0L, sync) + Math.max(0L, commandIssue) + Math.max(0L, swapBuffers);
         recordSample(
@@ -76,7 +81,8 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
                 commandIssue,
                 gpu,
                 renderThread,
-                dropped);
+                dropped,
+                firstDraw);
     }
 
     synchronized void recordSample(
@@ -91,6 +97,34 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
             final long gpu,
             final long renderThread,
             final int dropped) {
+        recordSample(
+                intendedVsync,
+                total,
+                deadline,
+                input,
+                layoutMeasure,
+                draw,
+                sync,
+                commandIssue,
+                gpu,
+                renderThread,
+                dropped,
+                false);
+    }
+
+    synchronized void recordSample(
+            final long intendedVsync,
+            final long total,
+            final long deadline,
+            final long input,
+            final long layoutMeasure,
+            final long draw,
+            final long sync,
+            final long commandIssue,
+            final long gpu,
+            final long renderThread,
+            final int dropped,
+            final boolean firstDraw) {
         ensureCapacity(mCount + 1);
         mIntendedVsync[mCount] = intendedVsync;
         mTotal[mCount] = total;
@@ -103,6 +137,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
         mGpu[mCount] = gpu;
         mRenderThread[mCount] = renderThread;
         mDropped[mCount] = Math.max(0, dropped);
+        mFirstDraw[mCount] = firstDraw;
         mCount++;
     }
 
@@ -115,8 +150,13 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
         int overrunCount = 0;
         int droppedFrames = 0;
         int invalidReports = 0;
+        int firstDrawFrames = 0;
         for (int i = 0; i < mCount; i++) {
             if (mIntendedVsync[i] < startVsyncNanos || mIntendedVsync[i] > endVsyncNanos) {
+                continue;
+            }
+            if (mFirstDraw[i]) {
+                firstDrawFrames++;
                 continue;
             }
             droppedFrames += mDropped[i];
@@ -130,6 +170,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
             }
         }
         target.put("frameCount", validCount);
+        target.put("firstDrawFrames", firstDrawFrames);
         target.put("droppedFrames", droppedFrames);
         target.put("invalidFrameReports", invalidReports);
         target.put("overrunCount", overrunCount);
@@ -197,7 +238,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
                 if (mIntendedVsync[i] < start || mIntendedVsync[i] > end) {
                     continue;
                 }
-                if (mDeadline[i] <= 0L || mTotal[i] <= 0L) {
+                if (mFirstDraw[i] || mDeadline[i] <= 0L || mTotal[i] <= 0L) {
                     continue;
                 }
                 collected[totalFrames++] = mTotal[i];
@@ -234,6 +275,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
         for (int i = 0; i < mCount; i++) {
             if (mIntendedVsync[i] >= startVsyncNanos
                     && mIntendedVsync[i] <= endVsyncNanos
+                    && !mFirstDraw[i]
                     && mDeadline[i] > 0L
                     && mTotal[i] > 0L
                     && values[i] >= 0L) {
@@ -295,6 +337,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
         mGpu = Arrays.copyOf(mGpu, next);
         mRenderThread = Arrays.copyOf(mRenderThread, next);
         mDropped = Arrays.copyOf(mDropped, next);
+        mFirstDraw = Arrays.copyOf(mFirstDraw, next);
     }
 
     static double percentileMs(final long[] sortedNanos, final int count, final double quantile) {

@@ -66,8 +66,9 @@ SCENARIO_META = {
         "secondaryMetric": "gpuMsP50",
         "note": (
             "Quality-vs-GPU-cost structural measurement: AGSL SDF delivers sub-pixel "
-            "anti-aliased rounded morphing across `48dp..180dp` preview cards via a per-window "
-            "`RuntimeShader` pass while verifying 120 Hz frame-budget headroom."
+            "anti-aliased rounded morphing across `48dp..156dp` multi-browse preview cards "
+            "(2 large lanes on Pixel 8) via a per-window `RuntimeShader` pass while verifying "
+            "120 Hz frame-budget headroom."
         ),
     },
     "downsampled-blur": {
@@ -87,13 +88,14 @@ SCENARIO_META = {
         "pr": "#250",
         "controlLabel": "`setFlingLayerCachingEnabled(false)`",
         "treatmentLabel": "`setFlingLayerCachingEnabled(true)` (API 29+ ephemeral `RenderNode`)",
-        "primaryMetric": "childOnDrawCount",
-        "secondaryMetric": "drawMsP50",
+        "primaryMetric": "gpuMsP50",
+        "secondaryMetric": "totalMsP50",
         "note": (
             "Measured on eligible static `SparklineCardView` items (4 `TextView`s + 24-segment "
-            "vector sparkline) under a `6500 px/s` fling. Benefit scales with child `onDraw` "
-            "complexity and is negligible for trivial single-`TextView` rows; `postSettleCachedLayers` "
-            "verifies immediate discard (`0`) with zero persistent VRAM leak."
+            "vector sparkline) under a `6500 px/s` fling. Primary GPU/command-issue/frame timings "
+            "capture compositor replay savings while `childOnDrawCount` serves as a diagnostic "
+            "UI-recording counter; `postSettleCachedLayers` verifies immediate discard (`0`) with "
+            "zero persistent VRAM leak."
         ),
     },
     "hwc-parallax-plane": {
@@ -101,12 +103,14 @@ SCENARIO_META = {
         "pr": "#251",
         "controlLabel": "`setHardwareBackgroundPlaneEnabled(false)` (Canvas background draw)",
         "treatmentLabel": "`setHardwareBackgroundPlaneEnabled(true)` (`ParchmentParallaxPlane` HWC overlay)",
-        "primaryMetric": "backgroundOnDrawCount",
+        "primaryMetric": "gpuMsP50",
         "secondaryMetric": "drawMsP50",
         "note": (
-            "Live `dumpsys SurfaceFlinger` captured mid-scroll upon `PHASE14_ACTIVE` confirms "
-            "`ParchmentParallaxPlane` composition (`DEVICE` HWC overlay vs absent in control). "
-            "Trade-off: slight `pssKb` graphics-buffer overhead for double-buffered `HardwareBuffer` slots."
+            "Measurement freezes at frame 180 before emitting `PHASE14_ACTIVE`, after which live "
+            "`dumpsys SurfaceFlinger --hwclayers` verifies `ParchmentParallaxPlane` `DEVICE` "
+            "composition during an unmeasured scrolling tail so dump overhead never contaminates "
+            "`FrameMetrics`. Trade-off: slight `pssKb` graphics-buffer overhead for double-buffered "
+            "`HardwareBuffer` slots."
         ),
     },
     "adpf-workload-hints": {
@@ -193,31 +197,34 @@ SCENARIO_METRICS = {
         ("allocatedBytes", "Allocated Bytes", "bytes", True),
     ),
     "fling-layer-cache": (
-        ("childOnDrawCount", "Sparkline `onDraw` Calls", "count", True),
+        ("gpuMsP50", "GPU P50", "ms", True),
+        ("gpuMsP95", "GPU P95", "ms", True),
+        ("commandIssueMsP50", "Command Issue P50", "ms", True),
+        ("totalMsP50", "Frame Total P50", "ms", True),
+        ("totalMsP95", "Frame Total P95", "ms", True),
+        ("totalMsP99", "Frame Total P99", "ms", True),
         ("drawMsP50", "Draw P50", "ms", True),
         ("drawMsP95", "Draw P95", "ms", True),
         ("drawMsP99", "Draw P99", "ms", True),
         ("syncMsP50", "Sync P50", "ms", True),
-        ("totalMsP50", "Frame Total P50", "ms", True),
-        ("totalMsP95", "Frame Total P95", "ms", True),
-        ("totalMsP99", "Frame Total P99", "ms", True),
-        ("gpuMsP50", "GPU P50", "ms", True),
+        ("childOnDrawCount", "Sparkline `onDraw` Calls (diag)", "count", True),
         ("overrunCount", "120 Hz Overruns", "count", True),
         ("droppedFrames", "Dropped Frames", "count", True),
         ("scrollDistancePx", "Scroll Distance", "px", False),
         ("pssKb", "Post-Settle PSS", "KB", True),
     ),
     "hwc-parallax-plane": (
-        ("backgroundOnDrawCount", "Background `onDraw` Calls", "count", True),
-        ("totalMsP50", "Frame Total P50", "ms", True),
-        ("totalMsP95", "Frame Total P95", "ms", True),
-        ("totalMsP99", "Frame Total P99", "ms", True),
-        ("drawMsP50", "Draw P50", "ms", True),
-        ("drawMsP95", "Draw P95", "ms", True),
         ("gpuMsP50", "GPU P50", "ms", True),
         ("gpuMsP95", "GPU P95", "ms", True),
         ("gpuMsP99", "GPU P99", "ms", True),
+        ("drawMsP50", "Draw P50", "ms", True),
+        ("drawMsP95", "Draw P95", "ms", True),
+        ("totalMsP50", "Frame Total P50", "ms", True),
+        ("totalMsP95", "Frame Total P95", "ms", True),
+        ("totalMsP99", "Frame Total P99", "ms", True),
         ("syncMsP50", "Sync P50", "ms", True),
+        ("backgroundDispatchDrawCount", "Background Window `dispatchDraw` Calls", "count", True),
+        ("backgroundOnDrawCount", "Background Child `onDraw` Calls (diag)", "count", True),
         ("overrunCount", "120 Hz Overruns", "count", True),
         ("pssKb", "PSS Memory", "KB", True),
     ),
@@ -339,7 +346,7 @@ def parse_surfaceflinger_hwc_layer(dump_text, *, layer_prefix=PARALLAX_LAYER_PRE
 
     for raw_line in lines:
         stripped = raw_line.strip()
-        if re.match(r"^Display\s+\S+\s+HWC layers\b", stripped):
+        if re.match(r"^Display\s+\S+(?:\s+\([^)]*\))*\s+HWC layers\b", stripped):
             in_hwc_table = True
             pending_layer_name = None
             continue
@@ -507,6 +514,8 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
                 )
             if not _is_int(record.get("rawMoveEventsDelivered")) or record["rawMoveEventsDelivered"] <= 0:
                 errors.append(f"{prefix}: rawMoveEventsDelivered must be > 0")
+            if not _is_int(record.get("steadyDragFrames")) or record["steadyDragFrames"] <= 0:
+                errors.append(f"{prefix}: steadyDragFrames must be > 0")
             if is_treatment:
                 lead = record.get("effectiveVisualLeadP50Px")
                 if not _is_number(lead) or float(lead) <= 0.0:
@@ -639,7 +648,7 @@ def compute_paired_block_deltas(records, metric_field):
     for block_id in sorted(by_block.keys()):
         ctrl = by_block[block_id]["control"]
         treat = by_block[block_id]["treatment"]
-        if ctrl and treat:
+        if len(ctrl) == 2 and len(treat) == 2:
             mean_ctrl = sum(ctrl) / len(ctrl)
             mean_treat = sum(treat) / len(treat)
             deltas.append(mean_treat - mean_ctrl)
@@ -1008,11 +1017,14 @@ def _await_phase14_log(
     *,
     ready=False,
     on_active=None,
+    instrument_proc=None,
+    instrument_exit_grace_sec=1.5,
 ):
     diagnostic = deque(maxlen=20)
     fragment = b""
     active_result = None
     active_seen = False
+    instrument_exited_at = None
     while time.monotonic() < deadline:
         chunk = reader.readline()
         if not chunk:
@@ -1020,6 +1032,17 @@ def _await_phase14_log(
                 raise RuntimeError(
                     f"logcat exited ({process.returncode}) for {token}: " + "\n".join(diagnostic)
                 )
+            if instrument_proc is not None:
+                rc = instrument_proc.poll()
+                if rc is not None:
+                    now = time.monotonic()
+                    if instrument_exited_at is None:
+                        instrument_exited_at = now
+                    elif now - instrument_exited_at >= instrument_exit_grace_sec:
+                        raise RuntimeError(
+                            f"Phase14AbInjector exited prematurely (rc={rc}) for {token}: "
+                            + "\n".join(diagnostic)
+                        )
             time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
             continue
         fragment += chunk
@@ -1044,12 +1067,9 @@ def _await_phase14_log(
     raise RuntimeError(f"Phase 14 trial {token} timed out {stage}: " + "\n".join(diagnostic))
 
 
-def _query_thermal_status(device):
-    try:
-        output = device.run("shell", "dumpsys", "thermalservice", timeout=10)
-    except Exception:
-        return None
-    match = re.search(r"Current Status:\s*(\d+)", output)
+def parse_thermal_status(output):
+    """Parse Android `dumpsys thermalservice` status code into a canonical thermal status name."""
+    match = re.search(r"(?:Thermal|Current)\s+Status:\s*(\d+)", output or "")
     if not match:
         return None
     code = int(match.group(1))
@@ -1063,6 +1083,39 @@ def _query_thermal_status(device):
         6: "SHUTDOWN",
     }
     return names.get(code, f"UNKNOWN_{code}")
+
+
+def _query_thermal_status(device):
+    try:
+        output = device.run("shell", "dumpsys", "thermalservice", timeout=10)
+    except Exception:
+        return None
+    return parse_thermal_status(output)
+
+
+def _capture_surfaceflinger_hwc(device, *, layer_prefix=PARALLAX_LAYER_PREFIX):
+    """Capture HWC layers via `--hwclayers` fast path, falling back to full SurfaceFlinger dump."""
+    sf_dump = ""
+    try:
+        candidate = device.run("shell", "dumpsys", "SurfaceFlinger", "--hwclayers", timeout=15)
+        if candidate and "HWC layers" in candidate:
+            sf_dump = candidate
+    except Exception:
+        sf_dump = ""
+    if not sf_dump:
+        sf_dump = device.run("shell", "dumpsys", "SurfaceFlinger", timeout=15)
+    return parse_surfaceflinger_hwc_layer(sf_dump, layer_prefix=layer_prefix)
+
+
+def _reap_instrument_proc(proc, *, timeout=5.0, force_kill=False):
+    if force_kill and proc.poll() is None:
+        proc.kill()
+    try:
+        stdout, stderr = proc.communicate(timeout=max(0.1, timeout))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        stdout, stderr = proc.communicate()
+    return stdout or "", stderr or ""
 
 
 def _cool_down_if_warm(device, last_thermal_status, *, max_wait_sec=20.0):
@@ -1090,8 +1143,7 @@ def _run_phase14_trial(device, step, *, timeout=60):
     deadline = time.monotonic() + timeout
 
     def capture_surfaceflinger():
-        sf_dump = device.run("shell", "dumpsys", "SurfaceFlinger", timeout=15)
-        return parse_surfaceflinger_hwc_layer(sf_dump, layer_prefix=PARALLAX_LAYER_PREFIX)
+        return _capture_surfaceflinger_hwc(device, layer_prefix=PARALLAX_LAYER_PREFIX)
 
     on_active = capture_surfaceflinger if scenario == "hwc-parallax-plane" else None
     instrument_proc = None
@@ -1169,24 +1221,35 @@ def _run_phase14_trial(device, step, *, timeout=60):
                 timeout=max(1.0, deadline - time.monotonic()),
             )
 
+        primary_error = None
         try:
             row, active_info = _await_phase14_log(
-                log_proc, reader, token, deadline, on_active=on_active
+                log_proc,
+                reader,
+                token,
+                deadline,
+                on_active=on_active,
+                instrument_proc=instrument_proc,
             )
+        except BaseException as exc:
+            primary_error = exc
+            raise
         finally:
             if instrument_proc is not None:
-                try:
-                    stdout, stderr = instrument_proc.communicate(
-                        timeout=max(2.0, min(10.0, deadline - time.monotonic()))
-                    )
-                except subprocess.TimeoutExpired:
-                    instrument_proc.kill()
-                    stdout, stderr = instrument_proc.communicate()
-                if instrument_proc.returncode != 0 or "INSTRUMENTATION_CODE: 0" in (stdout or ""):
-                    raise RuntimeError(
-                        f"Phase14AbInjector failed (rc={instrument_proc.returncode}) for "
-                        f"{scenario}/{step['arm']}: {(stdout or '').strip()} {(stderr or '').strip()}"
-                    )
+                stdout, stderr = _reap_instrument_proc(
+                    instrument_proc,
+                    timeout=max(2.0, min(10.0, deadline - time.monotonic())),
+                    force_kill=(primary_error is not None),
+                )
+                if primary_error is None:
+                    if (
+                        instrument_proc.returncode != 0
+                        or "INSTRUMENTATION_CODE: -1" not in stdout
+                    ):
+                        raise RuntimeError(
+                            f"Phase14AbInjector failed (rc={instrument_proc.returncode}) for "
+                            f"{scenario}/{step['arm']}: {stdout.strip()} {stderr.strip()}"
+                        )
 
     if scenario == "hwc-parallax-plane":
         active_seen, sf_info = active_info

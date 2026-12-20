@@ -12,7 +12,7 @@
     <dimen name="phase14_text_body">14sp</dimen>
     <dimen name="phase14_text_caption">12sp</dimen>
     <dimen name="phase14_carousel_height">320dp</dimen>
-    <dimen name="phase14_carousel_card_width">180dp</dimen>
+    <dimen name="phase14_carousel_card_width">156dp</dimen>
     <dimen name="phase14_carousel_corner_radius">24dp</dimen>
     <dimen name="phase14_carousel_spacing">8dp</dimen>
 </resources>

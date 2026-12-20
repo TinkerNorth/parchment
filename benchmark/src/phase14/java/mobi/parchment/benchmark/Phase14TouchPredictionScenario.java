@@ -34,7 +34,7 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
     private static final int ITEM_COUNT = 240;
     private static final int START_POSITION = 60;
     private static final int CARD_HEIGHT_DP = 124;
-    private static final int WARMUP_SETTLE_FRAMES = 12;
+    private static final int WARMUP_SETTLE_FRAMES = 24;
 
     private static final int RAMP_STEPS = 15;
     private static final int STEADY_STEPS = 105;
@@ -114,6 +114,10 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
             if (!mPositioned) {
                 mListView.scrollToPosition(START_POSITION);
                 mPositioned = true;
+                return;
+            }
+            if (!BenchmarkTelemetry.ENV_HOST_JVM.equals(session.environment())
+                    && !session.activity().hasWindowFocus()) {
                 return;
             }
             mWarmupFrames++;
@@ -302,6 +306,9 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
         }
         if (rawMoveEvents <= 0) {
             detail.append("rawMoveEventsDelivered=0 ");
+        }
+        if (steadyFrames <= 0) {
+            detail.append("steadyDragFrames=0 ");
         }
         if (scrollDistancePx <= 0L) {
             detail.append("scrollDistancePx=0 ");

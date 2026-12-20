@@ -174,11 +174,22 @@ final class Phase14AbBridge {
     }
 
     static Object onCreate(final Phase14AbActivity activity, final Bundle savedInstanceState) {
-        final TrialSpec spec = TrialSpec.fromIntent(activity.getIntent());
-        final Scenario scenario = createScenario(spec);
-        final Session session = new Session(activity, spec, scenario);
-        session.start();
-        return session;
+        final Intent intent = activity.getIntent();
+        final String rawToken = intent == null ? "" : intent.getStringExtra("token");
+        final String safeToken = rawToken == null ? "" : rawToken;
+        try {
+            final TrialSpec spec = TrialSpec.fromIntent(intent);
+            final Scenario scenario = createScenario(spec);
+            final Session session = new Session(activity, spec, scenario);
+            session.start();
+            return session;
+        } catch (final RuntimeException failure) {
+            Log.e(TAG, "FAILED " + safeToken + " " + failure, failure);
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                activity.finish();
+            }
+            return null;
+        }
     }
 
     static void onDestroy(final Phase14AbActivity activity, final Object rawSession) {
@@ -270,9 +281,11 @@ final class Phase14AbBridge {
         private String mEnvironment;
         private String mThermalBefore;
         private Long mAllocatedBefore;
+        private Long mFrozenAllocatedAfter;
         private long mMeasureStartNanos;
         private long mMeasureEndNanos;
         private boolean mMeasuring;
+        private boolean mMeasurementFrozen;
         private boolean mFrameLoopActive;
         private boolean mFinished;
         private boolean mDestroyed;
@@ -356,7 +369,19 @@ final class Phase14AbBridge {
         void beginMeasurement(final long startVsyncNanos) {
             mMeasureStartNanos = startVsyncNanos;
             mAllocatedBefore = BenchmarkTelemetry.currentAllocatedBytes(mEnvironment);
+            mFrozenAllocatedAfter = null;
+            mMeasurementFrozen = false;
             mMeasuring = true;
+        }
+
+        void freezeMeasurement(final long endVsyncNanos) {
+            if (mMeasurementFrozen) {
+                return;
+            }
+            mMeasuring = false;
+            mMeasureEndNanos = endVsyncNanos;
+            mFrozenAllocatedAfter = BenchmarkTelemetry.currentAllocatedBytes(mEnvironment);
+            mMeasurementFrozen = true;
         }
 
         boolean isMeasuring() {
@@ -373,9 +398,14 @@ final class Phase14AbBridge {
             }
             mFinished = true;
             mMeasuring = false;
-            mMeasureEndNanos = endVsyncNanos;
+            if (!mMeasurementFrozen) {
+                mMeasureEndNanos = endVsyncNanos;
+            }
             stopFrameLoop();
-            final Long allocatedAfter = BenchmarkTelemetry.currentAllocatedBytes(mEnvironment);
+            final Long allocatedAfter =
+                    mMeasurementFrozen
+                            ? mFrozenAllocatedAfter
+                            : BenchmarkTelemetry.currentAllocatedBytes(mEnvironment);
             final Long allocatedDelta =
                     BenchmarkTelemetry.allocatedBytesDelta(mAllocatedBefore, allocatedAfter);
             final Runnable emit = () -> emitFinalResult(allocatedDelta, outcome);
@@ -492,6 +522,12 @@ final class Phase14AbBridge {
             }
             mFrameCollector.detach(mActivity.getWindow());
             mScenario.destroy();
+            if (!mFinished && mFailure == null) {
+                mFailure =
+                        new IllegalStateException(
+                                "Phase14AbActivity destroyed before completing trial "
+                                        + mSpec.mToken);
+            }
             mInputReadyLatch.countDown();
             mDoneLatch.countDown();
         }
