@@ -296,8 +296,7 @@ public final class LayoutJavaGenerator {
         SP_TO_PX,
         DP_TO_PX_FLOAT,
         SP_TO_PX_FLOAT,
-        THEME_DIMEN_PX,
-        THEME_DIMEN_FLOAT
+        THEME_DIMEN_PX
     }
 
     private enum SignKind {
@@ -500,6 +499,8 @@ public final class LayoutJavaGenerator {
         private boolean needsResolveThemeColorStateList;
         private boolean needsParseColorStateListXml;
         private boolean needsApplyTextAppearance;
+        private boolean needsApplyDefaultTextSize;
+        private boolean needsApplyStyleTextAppearanceOverrides;
 
         private GenerationContext(
                 final String sourceName,
@@ -994,7 +995,7 @@ public final class LayoutJavaGenerator {
                 }
 
                 emitViewAttributes(
-                        varName, tag, kind, resolvedStyleExpr != null, androidAttrs, line);
+                        varName, tag, kind, resolvedStyleExpr, styleIsDynamic, androidAttrs, line);
 
                 if (!isRoot) {
                     emitChildAttachment(
@@ -1248,9 +1249,6 @@ public final class LayoutJavaGenerator {
                 case THEME_DIMEN_PX:
                     markNeedsResolveThemeDimenPx();
                     break;
-                case THEME_DIMEN_FLOAT:
-                    markNeedsResolveThemeDimenFloat();
-                    break;
                 case NONE:
                 default:
                     break;
@@ -1346,6 +1344,23 @@ public final class LayoutJavaGenerator {
             needsApplyThemeTextAppearance = true;
             markNeedsResolveThemeResId();
             markNeedsApplyTextAppearance();
+        }
+
+        private void markNeedsApplyDefaultTextSize() {
+            needsApplyDefaultTextSize = true;
+            markNeedsWrapDefStyleAttr();
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.util.TypedValue");
+            imports.add("android.widget.TextView");
+        }
+
+        private void markNeedsApplyStyleTextAppearanceOverrides() {
+            needsApplyStyleTextAppearanceOverrides = true;
+            imports.add("android.content.res.ColorStateList");
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.graphics.Typeface");
+            imports.add("android.util.TypedValue");
+            imports.add("android.widget.TextView");
         }
 
         private void markNeedsApplyStyleGravityAndWeight() {
@@ -2069,9 +2084,11 @@ public final class LayoutJavaGenerator {
                 final String varName,
                 final String tag,
                 final ViewKind kind,
-                final boolean hasStyle,
+                final String resolvedStyleExpr,
+                final boolean styleIsDynamic,
                 final Map<String, XmlAttribute> attrs,
                 final int line) {
+            final boolean hasStyle = resolvedStyleExpr != null;
             // 1. android:id & android:layoutDirection (early so relative padding/drawables see it)
             if (attrs.containsKey("id")) {
                 final String idExpr = parseIdRef(attrs.get("id").getValue(), "id", line);
@@ -2278,8 +2295,7 @@ public final class LayoutJavaGenerator {
             }
             if (attrs.containsKey("elevation")) {
                 final String elevExpr =
-                        parseDimensionFloat(
-                                attrs.get("elevation").getValue(), "elevation", false, line);
+                        parseDimensionFloat(attrs.get("elevation").getValue(), "elevation", line);
                 body.append("        ")
                         .append(varName)
                         .append(".setElevation(")
@@ -2465,31 +2481,76 @@ public final class LayoutJavaGenerator {
             // compound drawables -> allCaps(false) -> singleLine(false) -> maxLines/minLines/lines
             // -> singleLine(true) -> ellipsize -> allCaps(true) -> text/hint.
             if (kind.isTextViewFamily() || kind == ViewKind.CUSTOM) {
+                StyleRef textAppearanceRef = null;
                 if (attrs.containsKey("textAppearance")) {
-                    final StyleRef styleRef =
+                    textAppearanceRef =
                             parseStyleRef(
                                     attrs.get("textAppearance").getValue(), "textAppearance", line);
-                    if (styleRef.isThemeAttr) {
+                    final String styleTypefaceVar = hasStyle ? varName + "StyleTypeface" : null;
+                    if (hasStyle) {
+                        imports.add("android.graphics.Typeface");
+                        body.append("        final Typeface ")
+                                .append(styleTypefaceVar)
+                                .append(" = ")
+                                .append(varName)
+                                .append(".getTypeface();\n");
+                    }
+                    if (textAppearanceRef.isThemeAttr) {
                         markNeedsApplyThemeTextAppearance();
                         body.append("        applyThemeTextAppearance(")
                                 .append(varName)
                                 .append(", context, ")
-                                .append(styleRef.code)
+                                .append(textAppearanceRef.code)
                                 .append(");\n");
                     } else {
                         markNeedsApplyTextAppearance();
                         body.append("        applyTextAppearance(")
                                 .append(varName)
                                 .append(", context, ")
-                                .append(styleRef.code)
+                                .append(textAppearanceRef.code)
                                 .append(");\n");
+                    }
+                    if (hasStyle) {
+                        markNeedsApplyStyleTextAppearanceOverrides();
+                        final boolean applyStyleTextSize = !attrs.containsKey("textSize");
+                        if (styleIsDynamic) {
+                            body.append("        if (")
+                                    .append(resolvedStyleExpr)
+                                    .append(" != 0) {\n");
+                            body.append("            applyStyleTextAppearanceOverrides(")
+                                    .append(varName)
+                                    .append(", context, ")
+                                    .append(resolvedStyleExpr)
+                                    .append(", ")
+                                    .append(styleTypefaceVar)
+                                    .append(", ")
+                                    .append(applyStyleTextSize)
+                                    .append(");\n");
+                            body.append("        }\n");
+                        } else {
+                            body.append("        applyStyleTextAppearanceOverrides(")
+                                    .append(varName)
+                                    .append(", context, ")
+                                    .append(resolvedStyleExpr)
+                                    .append(", ")
+                                    .append(styleTypefaceVar)
+                                    .append(", ")
+                                    .append(applyStyleTextSize)
+                                    .append(");\n");
+                        }
                     }
                 }
                 if (attrs.containsKey("textColor")) {
                     emitTextColor(varName, attrs.get("textColor").getValue(), line);
                 }
                 if (attrs.containsKey("textSize")) {
-                    emitTextSize(varName, attrs.get("textSize").getValue(), line);
+                    emitTextSize(
+                            varName,
+                            kind,
+                            resolvedStyleExpr,
+                            textAppearanceRef,
+                            attrs.get("textSize").getValue(),
+                            line);
                 }
                 if (kind.isEditableText() || kind == ViewKind.CUSTOM) {
                     if (attrs.containsKey("inputType")) {
@@ -2552,7 +2613,7 @@ public final class LayoutJavaGenerator {
                         || attrs.containsKey("lineSpacingMultiplier")) {
                     final String extraExpr =
                             attrs.containsKey("lineSpacingExtra")
-                                    ? parseDimensionFloat(
+                                    ? parseDimensionPx(
                                             attrs.get("lineSpacingExtra").getValue(),
                                             "lineSpacingExtra",
                                             true,
@@ -3629,7 +3690,13 @@ public final class LayoutJavaGenerator {
             throw invalidValue("android:textColor", value, line);
         }
 
-        private void emitTextSize(final String varName, final String rawValue, final int line) {
+        private void emitTextSize(
+                final String varName,
+                final ViewKind kind,
+                final String resolvedStyleExpr,
+                final StyleRef textAppearanceRef,
+                final String rawValue,
+                final int line) {
             final String value = rawValue.trim();
             final String themeRef = parseThemeAttrRef(value);
             if (themeRef != null) {
@@ -3640,50 +3707,47 @@ public final class LayoutJavaGenerator {
                         .append(sizeVar)
                         .append(" = resolveThemeDimenPx(context, ")
                         .append(themeRef)
-                        .append(", 0);\n");
-                body.append("        if (").append(sizeVar).append(" > 0) {\n");
+                        .append(", -1);\n");
+                body.append("        if (").append(sizeVar).append(" >= 0) {\n");
                 body.append("            ")
                         .append(varName)
                         .append(".setTextSize(TypedValue.COMPLEX_UNIT_PX, ")
                         .append(sizeVar)
                         .append(");\n");
+                if (resolvedStyleExpr != null || kind.defStyleAttr != null) {
+                    markNeedsApplyDefaultTextSize();
+                    final String defStyleAttr = kind.defStyleAttr != null ? kind.defStyleAttr : "0";
+                    final String styleArg = resolvedStyleExpr != null ? resolvedStyleExpr : "0";
+                    final String textAppearanceExpr;
+                    if (textAppearanceRef == null) {
+                        textAppearanceExpr = "-1";
+                    } else if (textAppearanceRef.isThemeAttr) {
+                        markNeedsResolveThemeResId();
+                        textAppearanceExpr =
+                                "resolveThemeResId(context, " + textAppearanceRef.code + ")";
+                    } else {
+                        textAppearanceExpr = textAppearanceRef.code;
+                    }
+                    body.append("        } else {\n");
+                    body.append("            applyDefaultTextSize(")
+                            .append(varName)
+                            .append(", context, ")
+                            .append(defStyleAttr)
+                            .append(", ")
+                            .append(styleArg)
+                            .append(", ")
+                            .append(textAppearanceExpr)
+                            .append(");\n");
+                }
                 body.append("        }\n");
                 return;
             }
-            final String dimenRef = parseResourceRef(value, "dimen", null, null);
-            if (dimenRef != null) {
-                imports.add("android.util.TypedValue");
-                body.append("        ")
-                        .append(varName)
-                        .append(
-                                ".setTextSize(TypedValue.COMPLEX_UNIT_PX, context.getResources()"
-                                        + ".getDimension(")
-                        .append(dimenRef)
-                        .append("));\n");
-                return;
-            }
-            final Matcher matcher = DIMENSION_PATTERN.matcher(value);
-            if (!matcher.matches()) {
-                throw invalidValue("android:textSize", rawValue, line);
-            }
-            final float amount =
-                    parseDimensionAmount(matcher.group(1), "android:textSize", false, line);
-            final String unit = matcher.group(2);
-            final String unitConst;
-            if ("sp".equals(unit)) {
-                unitConst = "TypedValue.COMPLEX_UNIT_SP";
-            } else if ("dp".equals(unit) || "dip".equals(unit)) {
-                unitConst = "TypedValue.COMPLEX_UNIT_DIP";
-            } else {
-                unitConst = "TypedValue.COMPLEX_UNIT_PX";
-            }
+            final String pxExpr = parseDimensionPx(rawValue, "textSize", false, line);
             imports.add("android.util.TypedValue");
             body.append("        ")
                     .append(varName)
-                    .append(".setTextSize(")
-                    .append(unitConst)
-                    .append(", ")
-                    .append(formatFloat(amount))
+                    .append(".setTextSize(TypedValue.COMPLEX_UNIT_PX, ")
+                    .append(pxExpr)
                     .append(");\n");
         }
 
@@ -3853,10 +3917,7 @@ public final class LayoutJavaGenerator {
         }
 
         private String parseDimensionFloat(
-                final String rawValue,
-                final String attrName,
-                final boolean allowNegative,
-                final int line) {
+                final String rawValue, final String attrName, final int line) {
             final String value = rawValue.trim();
             final String themeRef = parseThemeAttrRef(value);
             if (themeRef != null) {
@@ -3872,11 +3933,8 @@ public final class LayoutJavaGenerator {
                 throw invalidValue("android:" + attrName, rawValue, line);
             }
             final float amount =
-                    parseDimensionAmount(
-                            matcher.group(1), "android:" + attrName, allowNegative, line);
+                    parseDimensionAmount(matcher.group(1), "android:" + attrName, false, line);
             final String unit = matcher.group(2);
-            final SignKind sign =
-                    amount < 0f ? SignKind.NEGATIVE_LITERAL : SignKind.NON_NEGATIVE_LITERAL;
             if (amount == 0f) {
                 return "0f";
             }
@@ -3889,14 +3947,14 @@ public final class LayoutJavaGenerator {
                                 "dpToPxFloat(context, " + formatFloat(amount) + ")",
                                 HelperKind.DP_TO_PX_FLOAT,
                                 false,
-                                sign));
+                                SignKind.NON_NEGATIVE_LITERAL));
             }
             return emitDim(
                     new DimExpr(
                             "spToPxFloat(context, " + formatFloat(amount) + ")",
                             HelperKind.SP_TO_PX_FLOAT,
                             false,
-                            sign));
+                            SignKind.NON_NEGATIVE_LITERAL));
         }
 
         private float parseDimensionAmount(
@@ -4419,6 +4477,12 @@ public final class LayoutJavaGenerator {
             if (needsApplyTextAppearance) {
                 appendApplyTextAppearanceHelper(out);
             }
+            if (needsApplyDefaultTextSize) {
+                appendApplyDefaultTextSizeHelper(out);
+            }
+            if (needsApplyStyleTextAppearanceOverrides) {
+                appendApplyStyleTextAppearanceOverridesHelper(out);
+            }
             out.append("}\n");
             return out.toString();
         }
@@ -4770,7 +4834,11 @@ public final class LayoutJavaGenerator {
             out.append("        if (res != 0) {\n");
             out.append("            return res;\n");
             out.append("        }\n");
-            out.append("        return ").append(paramName).append(" > 0f ? 1 : -1;\n");
+            out.append("        return ")
+                    .append(paramName)
+                    .append(" == 0f ? 0 : (")
+                    .append(paramName)
+                    .append(" > 0f ? 1 : -1);\n");
             out.append("    }\n");
         }
 
@@ -4992,7 +5060,7 @@ public final class LayoutJavaGenerator {
                             + " attrs);\n");
             out.append("        try {\n");
             out.append("            final int textSize = ta.getDimensionPixelSize(0, -1);\n");
-            out.append("            if (textSize > 0) {\n");
+            out.append("            if (textSize >= 0) {\n");
             out.append("                view.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize);\n");
             out.append("            }\n");
             out.append("            final int typefaceIndex = ta.getInt(1, -1);\n");
@@ -5045,6 +5113,179 @@ public final class LayoutJavaGenerator {
                             + "                        ta.getFloat(8, 0f),\n"
                             + "                        ta.getFloat(9, 0f),\n"
                             + "                        shadowColor);\n");
+            out.append("            }\n");
+            out.append("            if (ta.hasValue(11)) {\n");
+            out.append("                view.setAllCaps(ta.getBoolean(11, false));\n");
+            out.append("            }\n");
+            out.append("            if (ta.hasValue(13)) {\n");
+            out.append("                view.setElegantTextHeight(ta.getBoolean(13, false));\n");
+            out.append("            }\n");
+            out.append("            if (ta.hasValue(14)) {\n");
+            out.append("                view.setLetterSpacing(ta.getFloat(14, 0f));\n");
+            out.append("            }\n");
+            out.append("            final String fontFeatureSettings = ta.getString(15);\n");
+            out.append("            if (fontFeatureSettings != null) {\n");
+            out.append("                view.setFontFeatureSettings(fontFeatureSettings);\n");
+            out.append("            }\n");
+            out.append("        } finally {\n");
+            out.append("            ta.recycle();\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyDefaultTextSizeHelper(final StringBuilder out) {
+            out.append("\n    private static void applyDefaultTextSize(\n");
+            out.append("            final TextView view,\n");
+            out.append("            final Context context,\n");
+            out.append("            final int defStyleAttr,\n");
+            out.append("            final int styleResId,\n");
+            out.append("            final int textAppearanceResId) {\n");
+            out.append("        final int ap;\n");
+            out.append("        if (textAppearanceResId >= 0) {\n");
+            out.append("            ap = textAppearanceResId > 0 ? textAppearanceResId : -1;\n");
+            out.append("        } else {\n");
+            out.append("            final int[] taAttr = {android.R.attr.textAppearance};\n");
+            out.append(
+                    "            final Context base =\n"
+                            + "                    defStyleAttr != 0 ? wrapDefStyleAttr(context,"
+                            + " defStyleAttr) : context;\n");
+            out.append(
+                    "            final TypedArray sa = base.obtainStyledAttributes(null, taAttr,"
+                            + " 0, styleResId);\n");
+            out.append("            try {\n");
+            out.append("                ap = sa.getResourceId(0, -1);\n");
+            out.append("            } finally {\n");
+            out.append("                sa.recycle();\n");
+            out.append("            }\n");
+            out.append("        }\n");
+            out.append("        int textSize = 15;\n");
+            out.append("        if (ap != -1) {\n");
+            out.append("            final int[] sizeAttr = {android.R.attr.textSize};\n");
+            out.append(
+                    "            final TypedArray appearance = context.obtainStyledAttributes(ap,"
+                            + " sizeAttr);\n");
+            out.append("            try {\n");
+            out.append("                textSize = appearance.getDimensionPixelSize(0, 15);\n");
+            out.append("            } finally {\n");
+            out.append("                appearance.recycle();\n");
+            out.append("            }\n");
+            out.append("        }\n");
+            out.append("        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize);\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyStyleTextAppearanceOverridesHelper(final StringBuilder out) {
+            out.append("\n    private static void applyStyleTextAppearanceOverrides(\n");
+            out.append("            final TextView view,\n");
+            out.append("            final Context context,\n");
+            out.append("            final int styleResId,\n");
+            out.append("            final Typeface styleTypeface,\n");
+            out.append("            final boolean applyTextSize) {\n");
+            out.append("        final int[] attrs = {\n");
+            out.append("            android.R.attr.textSize,\n");
+            out.append("            android.R.attr.typeface,\n");
+            out.append("            android.R.attr.textStyle,\n");
+            out.append("            android.R.attr.textColor,\n");
+            out.append("            android.R.attr.textColorHighlight,\n");
+            out.append("            android.R.attr.textColorHint,\n");
+            out.append("            android.R.attr.textColorLink,\n");
+            out.append("            android.R.attr.shadowColor,\n");
+            out.append("            android.R.attr.shadowDx,\n");
+            out.append("            android.R.attr.shadowDy,\n");
+            out.append("            android.R.attr.shadowRadius,\n");
+            out.append("            android.R.attr.textAllCaps,\n");
+            out.append("            android.R.attr.fontFamily,\n");
+            out.append("            android.R.attr.elegantTextHeight,\n");
+            out.append("            android.R.attr.letterSpacing,\n");
+            out.append("            android.R.attr.fontFeatureSettings,\n");
+            out.append("        };\n");
+            out.append(
+                    "        final TypedArray ta = context.obtainStyledAttributes(styleResId,"
+                            + " attrs);\n");
+            out.append("        try {\n");
+            out.append("            if (applyTextSize && ta.hasValue(0)) {\n");
+            out.append("                final int textSize = ta.getDimensionPixelSize(0, -1);\n");
+            out.append("                if (textSize >= 0) {\n");
+            out.append(
+                    "                    view.setTextSize(TypedValue.COMPLEX_UNIT_PX,"
+                            + " textSize);\n");
+            out.append("                }\n");
+            out.append("            }\n");
+            out.append("            final int typefaceIndex = ta.getInt(1, -1);\n");
+            out.append("            final int styleIndex = ta.getInt(2, -1);\n");
+            out.append("            if (ta.hasValue(12)) {\n");
+            out.append("                final int resolvedStyle =\n");
+            out.append("                        styleIndex >= 0\n");
+            out.append("                                ? styleIndex\n");
+            out.append("                                : (view.getTypeface() != null\n");
+            out.append("                                        ? view.getTypeface().getStyle()\n");
+            out.append("                                        : Typeface.NORMAL);\n");
+            out.append("                if (resolvedStyle == Typeface.NORMAL) {\n");
+            out.append(
+                    "                    view.setTypeface(\n"
+                            + "                            Typeface.create(styleTypeface,"
+                            + " Typeface.NORMAL),\n"
+                            + "                            Typeface.NORMAL);\n");
+            out.append("                } else {\n");
+            out.append("                    view.setTypeface(styleTypeface, resolvedStyle);\n");
+            out.append("                }\n");
+            out.append("            } else if (typefaceIndex >= 0 || styleIndex >= 0) {\n");
+            out.append("                final Typeface base;\n");
+            out.append("                if (typefaceIndex == 0) {\n");
+            out.append("                    base = null;\n");
+            out.append("                } else if (typefaceIndex == 1) {\n");
+            out.append("                    base = Typeface.SANS_SERIF;\n");
+            out.append("                } else if (typefaceIndex == 2) {\n");
+            out.append("                    base = Typeface.SERIF;\n");
+            out.append("                } else if (typefaceIndex == 3) {\n");
+            out.append("                    base = Typeface.MONOSPACE;\n");
+            out.append("                } else {\n");
+            out.append("                    base = view.getTypeface();\n");
+            out.append("                }\n");
+            out.append("                if (styleIndex == Typeface.NORMAL) {\n");
+            out.append(
+                    "                    view.setTypeface(Typeface.create(base, Typeface.NORMAL),"
+                            + " Typeface.NORMAL);\n");
+            out.append("                } else if (styleIndex >= 0) {\n");
+            out.append("                    view.setTypeface(base, styleIndex);\n");
+            out.append("                } else {\n");
+            out.append("                    final int currentStyle =\n");
+            out.append("                            view.getTypeface() != null\n");
+            out.append("                                    ? view.getTypeface().getStyle()\n");
+            out.append("                                    : Typeface.NORMAL;\n");
+            out.append("                    view.setTypeface(base, currentStyle);\n");
+            out.append("                }\n");
+            out.append("            }\n");
+            out.append("            final ColorStateList textColor = ta.getColorStateList(3);\n");
+            out.append("            if (textColor != null) {\n");
+            out.append("                view.setTextColor(textColor);\n");
+            out.append("            }\n");
+            out.append("            if (ta.hasValue(4)) {\n");
+            out.append("                view.setHighlightColor(ta.getColor(4, 0));\n");
+            out.append("            }\n");
+            out.append("            final ColorStateList hintColor = ta.getColorStateList(5);\n");
+            out.append("            if (hintColor != null) {\n");
+            out.append("                view.setHintTextColor(hintColor);\n");
+            out.append("            }\n");
+            out.append("            final ColorStateList linkColor = ta.getColorStateList(6);\n");
+            out.append("            if (linkColor != null) {\n");
+            out.append("                view.setLinkTextColor(linkColor);\n");
+            out.append("            }\n");
+            out.append(
+                    "            if (ta.hasValue(7) || ta.hasValue(8) || ta.hasValue(9) ||"
+                            + " ta.hasValue(10)) {\n");
+            out.append(
+                    "                final int shadowColor = ta.getColor(7,"
+                            + " view.getShadowColor());\n");
+            out.append("                if (shadowColor != 0 || ta.hasValue(7)) {\n");
+            out.append(
+                    "                    view.setShadowLayer(\n"
+                            + "                            ta.getFloat(10,"
+                            + " view.getShadowRadius()),\n"
+                            + "                            ta.getFloat(8, view.getShadowDx()),\n"
+                            + "                            ta.getFloat(9, view.getShadowDy()),\n"
+                            + "                            shadowColor);\n");
+            out.append("                }\n");
             out.append("            }\n");
             out.append("            if (ta.hasValue(11)) {\n");
             out.append("                view.setAllCaps(ta.getBoolean(11, false));\n");

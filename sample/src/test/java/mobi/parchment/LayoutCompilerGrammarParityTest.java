@@ -12,6 +12,8 @@ import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -30,9 +32,14 @@ import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.generated.ArchivePrintRowFactory;
+import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.generated.test.CompilerGrammarIncludeHostFactory;
+import mobi.parchment.generated.test.CompilerGrammarNegLineSpacingFactory;
+import mobi.parchment.generated.test.CompilerGrammarTextRoundingFactory;
 import mobi.parchment.generated.test.CompilerGrammarThemeAttrsFactory;
 import mobi.parchment.generated.test.CompilerGrammarWidgetsFactory;
+import mobi.parchment.generated.test.CompilerGrammarZeroTaFactory;
 import mobi.parchment.sample.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -99,6 +106,33 @@ public final class LayoutCompilerGrammarParityTest {
         assertThat(compiledSize)
                 .isEqualTo(inflatedCustom.getTextSize())
                 .isEqualTo((float) Math.rint(compiledSize));
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.N, qualifiers = "w411dp-h914dp-420dpi")
+    public void textSizeAndLineSpacingExtraRoundingMatchesLayoutInflaterAt420dpiOnApi24() {
+        assertTextRoundingParityAt420dpi(false);
+    }
+
+    @Test
+    @Config(sdk = 37, qualifiers = "w411dp-h914dp-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void textSizeAndLineSpacingExtraRoundingMatchesLayoutInflaterAndPixelsAt420dpiOnApi37() {
+        assertTextRoundingParityAt420dpi(true);
+        assertThemeAttrsParity(true);
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.N, qualifiers = "w411dp-h914dp-420dpi")
+    public void archivePrintRowAndPrintSelectionTileMatchLayoutInflaterAt420dpiOnApi24() {
+        assertSampleFactoriesParityAt420dpi(false);
+    }
+
+    @Test
+    @Config(sdk = 37, qualifiers = "w411dp-h914dp-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void archivePrintRowAndPrintSelectionTileMatchLayoutInflaterAndPixelsAt420dpiOnApi37() {
+        assertSampleFactoriesParityAt420dpi(true);
     }
 
     @Test
@@ -190,6 +224,13 @@ public final class LayoutCompilerGrammarParityTest {
                     (LinearLayout.LayoutParams) includeRoot.getChildAt(2).getLayoutParams();
             assertThat(overriddenLp.leftMargin).isZero();
             assertThat(overriddenLp.topMargin).isEqualTo(4);
+
+            // API 21-22 applyTextAppearance fallback honors 0px textSize (textSize >= 0).
+            final FrameLayout zeroTaRoot =
+                    (FrameLayout)
+                            CompilerGrammarZeroTaFactory.INSTANCE.createView(context, parent, 0);
+            final TextView zeroTaText = zeroTaRoot.findViewById(R.id.zero_ta_text);
+            assertThat(zeroTaText.getTextSize()).isEqualTo(0f);
         } finally {
             ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", originalSdk);
         }
@@ -558,6 +599,296 @@ public final class LayoutCompilerGrammarParityTest {
         assertSamePaddings(compiled4, inflated4);
 
         measureLayoutAndAssertTree(compiled, inflated, 360, 800, verifyPixels);
+    }
+
+    private static void assertTextRoundingParityAt420dpi(final boolean verifyPixels) {
+        final Context context = themedContext();
+        final DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        assertThat(dm.density).isEqualTo(2.625f);
+
+        // Prove every tested dimension produces a fractional unrounded float at Pixel 8 420dpi.
+        assertFractional(
+                context.getResources().getDimension(R.dimen.compiler_grammar_text_size_14));
+        assertFractional(
+                context.getResources().getDimension(R.dimen.compiler_grammar_text_size_12));
+        assertFractional(context.getResources().getDimension(R.dimen.compiler_grammar_text_size));
+        assertFractional(
+                context.getResources().getDimension(R.dimen.compiler_grammar_line_extra_2));
+        assertFractional(
+                context.getResources().getDimension(R.dimen.compiler_grammar_line_extra_neg));
+        assertFractional(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, dm));
+        assertFractional(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 13f, dm));
+        assertFractional(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 3f, dm));
+        assertFractional(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, -2f, dm));
+
+        final FrameLayout parent = new FrameLayout(context);
+        final LinearLayout inflated =
+                (LinearLayout)
+                        LayoutInflater.from(context)
+                                .inflate(R.layout.compiler_grammar_text_rounding, parent, false);
+        final LinearLayout compiled =
+                (LinearLayout)
+                        CompilerGrammarTextRoundingFactory.INSTANCE.createView(context, parent, 0);
+
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_dimen_14sp, 37f, 5f);
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_dimen_12sp, 32f, 8f);
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_literal_14sp, 37f, 5f);
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_literal_13dp, 34f, 5f);
+        // @null theme attr on lineSpacingExtra overrides style's 4dp back to 0 identically to
+        // LayoutInflater; omitting lineSpacingExtra while setting multiplier preserves style's 4dp
+        // (11px).
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_theme_attr, 45f, 0f);
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_style_spacing_preserved, 37f, 11f);
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_theme_zero, 0f, 0f);
+        // style="@style/CompilerGrammarStyledText" sets 20sp (53px at 420dpi); explicit XML
+        // textSize="?attr/compilerTestNullMargin" (@null) clears style's 20sp back to theme
+        // default 14sp (37px != 53px) identically to LayoutInflater.
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_theme_null, 37f, 0f);
+        assertThat(compiled.<TextView>findViewById(R.id.rounding_theme_null).getTextSize())
+                .isNotEqualTo(53f);
+        // style (20sp = 53px) overrides textAppearance (12sp = 32px) while retaining
+        // textAppearance italic style.
+        assertTextMetricsMatch(
+                compiled, inflated, R.id.rounding_style_beats_text_appearance, 53f, 0f);
+        assertThat(
+                        compiled.<TextView>findViewById(R.id.rounding_style_beats_text_appearance)
+                                .getTypeface())
+                .isEqualTo(
+                        inflated.<TextView>findViewById(R.id.rounding_style_beats_text_appearance)
+                                .getTypeface());
+        // style (20sp) + textAppearance (12sp) + XML textSize="@null": @null masks style's 20sp,
+        // leaving textAppearance's 12sp (32px).
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_style_ta_null_text_size, 32f, 0f);
+        assertThat(
+                        compiled.<TextView>findViewById(R.id.rounding_style_ta_null_text_size)
+                                .getTypeface())
+                .isEqualTo(
+                        inflated.<TextView>findViewById(R.id.rounding_style_ta_null_text_size)
+                                .getTypeface());
+        // style with textAppearance="@null" + textSize="20sp" + XML textSize="@null": style's
+        // @null textAppearance masks defStyleAttr's textAppearance (14sp -> 37px), landing on
+        // TextView's base 15px identically to LayoutInflater.
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_style_null_ta_null_size, 15f, 0f);
+        // Dynamic XML textAppearance="?attr/..." (@null -> 0) + XML textSize="@null" does not fall
+        // back to style/defStyleAttr, landing on base 15px identically to LayoutInflater.
+        assertTextMetricsMatch(compiled, inflated, R.id.rounding_xml_null_ta_null_size, 15f, 0f);
+        // style with typeface="normal" + partial shadowDx="4" resets textAppearance's monospace
+        // back to default family and merges shadowDx with textAppearance's shadowColor/Radius/Dy.
+        final TextView compiledShadow =
+                compiled.findViewById(R.id.rounding_style_normal_typeface_partial_shadow);
+        final TextView inflatedShadow =
+                inflated.findViewById(R.id.rounding_style_normal_typeface_partial_shadow);
+        assertTextMetricsMatch(
+                compiled, inflated, R.id.rounding_style_normal_typeface_partial_shadow, 37f, 0f);
+        assertThat(compiledShadow.getTypeface()).isEqualTo(inflatedShadow.getTypeface());
+        assertThat(compiledShadow.getShadowColor())
+                .isEqualTo(inflatedShadow.getShadowColor())
+                .isEqualTo(0xFF333333);
+        assertThat(compiledShadow.getShadowRadius())
+                .isEqualTo(inflatedShadow.getShadowRadius())
+                .isEqualTo(2f);
+        assertThat(compiledShadow.getShadowDx())
+                .isEqualTo(inflatedShadow.getShadowDx())
+                .isEqualTo(4f);
+        assertThat(compiledShadow.getShadowDy())
+                .isEqualTo(inflatedShadow.getShadowDy())
+                .isEqualTo(1f);
+
+        final TextView compiledNegDimen = compiled.findViewById(R.id.rounding_neg_dimen_spacing);
+        final TextView inflatedNegDimen = inflated.findViewById(R.id.rounding_neg_dimen_spacing);
+        assertThat(compiledNegDimen.getTextSize())
+                .isEqualTo(inflatedNegDimen.getTextSize())
+                .isEqualTo(37f);
+        assertThat(compiledNegDimen.getLineSpacingExtra())
+                .isEqualTo(inflatedNegDimen.getLineSpacingExtra());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            assertThat(compiledNegDimen.getLineSpacingExtra()).isEqualTo(-5f);
+        }
+
+        measureLayoutAndAssertTree(compiled, inflated, 1080, 4000, verifyPixels);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            final FrameLayout inflatedZeroTa =
+                    (FrameLayout)
+                            LayoutInflater.from(context)
+                                    .inflate(R.layout.compiler_grammar_zero_ta, parent, false);
+            final FrameLayout compiledZeroTa =
+                    (FrameLayout)
+                            CompilerGrammarZeroTaFactory.INSTANCE.createView(context, parent, 0);
+            assertTextMetricsMatch(compiledZeroTa, inflatedZeroTa, R.id.zero_ta_text, 0f, 0f);
+        }
+
+        // Unresolved (missing from theme) attributes do not crash compiled factories: styled
+        // textSize resets cleanly to default 14sp (37px) and lineSpacingExtra defaults to 0px.
+        final Context bareContext =
+                new ContextThemeWrapper(
+                        ApplicationProvider.getApplicationContext(),
+                        android.R.style.Theme_Material_Light_NoActionBar);
+        final FrameLayout bareParent = new FrameLayout(bareContext);
+        final LinearLayout bareCompiled =
+                (LinearLayout)
+                        CompilerGrammarTextRoundingFactory.INSTANCE.createView(
+                                bareContext, bareParent, 0);
+        final TextView bareThemeAttr = bareCompiled.findViewById(R.id.rounding_theme_attr);
+        assertThat(bareThemeAttr.getTextSize()).isEqualTo(37f);
+        assertThat(bareThemeAttr.getLineSpacingExtra()).isEqualTo(0f);
+        final TextView bareThemeZero = bareCompiled.findViewById(R.id.rounding_theme_zero);
+        assertThat(bareThemeZero.getTextSize()).isEqualTo(37f);
+        final TextView bareStyleTaNull =
+                bareCompiled.findViewById(R.id.rounding_style_ta_null_text_size);
+        assertThat(bareStyleTaNull.getTextSize()).isEqualTo(32f);
+        final TextView bareLiteral14 = bareCompiled.findViewById(R.id.rounding_literal_14sp);
+        assertThat(bareLiteral14.getTextSize()).isEqualTo(37f);
+        assertThat(bareLiteral14.getLineSpacingExtra()).isEqualTo(0f);
+
+        // Negative literal lineSpacingExtra="-2dp": symmetric API 26+ rounding (-5px) matches
+        // LayoutInflater measure, bounds, and native pixels on API 37.
+        final LinearLayout inflatedNeg =
+                (LinearLayout)
+                        LayoutInflater.from(context)
+                                .inflate(R.layout.compiler_grammar_neg_line_spacing, parent, false);
+        final LinearLayout compiledNeg =
+                (LinearLayout)
+                        CompilerGrammarNegLineSpacingFactory.INSTANCE.createView(
+                                context, parent, 0);
+        final TextView compiledNegLit = compiledNeg.findViewById(R.id.rounding_neg_literal_spacing);
+        final TextView inflatedNegLit = inflatedNeg.findViewById(R.id.rounding_neg_literal_spacing);
+        assertThat(compiledNegLit.getTextSize())
+                .isEqualTo(inflatedNegLit.getTextSize())
+                .isEqualTo(37f);
+        assertThat(compiledNegLit.getLineSpacingExtra()).isEqualTo(-5f);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            assertThat(compiledNegLit.getLineSpacingExtra())
+                    .isEqualTo(inflatedNegLit.getLineSpacingExtra());
+            measureLayoutAndAssertTree(compiledNeg, inflatedNeg, 1080, 2000, verifyPixels);
+        }
+    }
+
+    private static void assertSampleFactoriesParityAt420dpi(final boolean verifyPixels) {
+        final Context context =
+                new ContextThemeWrapper(
+                        ApplicationProvider.getApplicationContext(), R.style.AppTheme);
+        assertThat(context.getResources().getDisplayMetrics().density).isEqualTo(2.625f);
+        final FrameLayout parent = new FrameLayout(context);
+        final LayoutInflater inflater = LayoutInflater.from(context);
+
+        // ArchivePrintRowFactory (closed and open states at full Pixel 8 1080px width).
+        final String title = context.getResources().getStringArray(R.array.atlas_details)[0];
+        for (final boolean open : new boolean[] {false, true}) {
+            final LinearLayout inflatedRow =
+                    (LinearLayout) inflater.inflate(R.layout.archive_print_row, parent, false);
+            final LinearLayout compiledRow =
+                    (LinearLayout) ArchivePrintRowFactory.INSTANCE.createView(context, parent, 0);
+            bindArchiveRow(context, inflatedRow, title, open);
+            bindArchiveRow(context, compiledRow, title, open);
+
+            assertSameLayoutParams(compiledRow, inflatedRow);
+            assertSamePaddings(compiledRow, inflatedRow);
+            assertSameTextMetrics(
+                    compiledRow.findViewById(R.id.archive_print_title),
+                    inflatedRow.findViewById(R.id.archive_print_title));
+            assertSameTextMetrics(
+                    compiledRow.findViewById(R.id.archive_toggle),
+                    inflatedRow.findViewById(R.id.archive_toggle));
+            assertSameTextMetrics(
+                    compiledRow.findViewById(R.id.archive_confirm),
+                    inflatedRow.findViewById(R.id.archive_confirm));
+            measureLayoutAndAssertTree(compiledRow, inflatedRow, 1080, 1000, verifyPixels);
+        }
+
+        // PrintSelectionTileFactory (default and activated states at 2-column 540px Pixel 8 width).
+        for (final boolean activated : new boolean[] {false, true}) {
+            final FrameLayout inflatedTile =
+                    (FrameLayout) inflater.inflate(R.layout.print_selection_tile, parent, false);
+            final FrameLayout compiledTile =
+                    (FrameLayout) PrintSelectionTileFactory.INSTANCE.createView(context, parent, 0);
+            bindSelectionTile(context, inflatedTile, activated);
+            bindSelectionTile(context, compiledTile, activated);
+
+            assertSameLayoutParams(compiledTile, inflatedTile);
+            assertSamePaddings(compiledTile, inflatedTile);
+            assertSameTextMetrics(
+                    compiledTile.findViewById(R.id.demo_caption),
+                    inflatedTile.findViewById(R.id.demo_caption));
+            assertSameTextMetrics(
+                    compiledTile.findViewById(R.id.demo_index),
+                    inflatedTile.findViewById(R.id.demo_index));
+
+            final int tileHeight = inflatedTile.getLayoutParams().height;
+            assertThat(compiledTile.getLayoutParams().height).isEqualTo(tileHeight);
+            final int widthSpec = View.MeasureSpec.makeMeasureSpec(540, View.MeasureSpec.EXACTLY);
+            final int heightSpec =
+                    View.MeasureSpec.makeMeasureSpec(tileHeight, View.MeasureSpec.EXACTLY);
+            inflatedTile.measure(widthSpec, heightSpec);
+            compiledTile.measure(widthSpec, heightSpec);
+            assertThat(compiledTile.getMeasuredWidth()).isEqualTo(inflatedTile.getMeasuredWidth());
+            assertThat(compiledTile.getMeasuredHeight())
+                    .isEqualTo(inflatedTile.getMeasuredHeight());
+            inflatedTile.layout(
+                    0, 0, inflatedTile.getMeasuredWidth(), inflatedTile.getMeasuredHeight());
+            compiledTile.layout(
+                    0, 0, compiledTile.getMeasuredWidth(), compiledTile.getMeasuredHeight());
+            assertBoundsRecursive(compiledTile, inflatedTile);
+            if (verifyPixels) {
+                final Bitmap inflatedBitmap = drawToBitmap(inflatedTile);
+                final Bitmap compiledBitmap = drawToBitmap(compiledTile);
+                assertThat(hasNonBlankPixels(inflatedBitmap)).isTrue();
+                assertThat(compiledBitmap.sameAs(inflatedBitmap)).isTrue();
+            }
+        }
+    }
+
+    private static void bindArchiveRow(
+            final Context context, final View row, final String title, final boolean open) {
+        row.<TextView>findViewById(R.id.archive_print_title).setText(title);
+        row.findViewById(R.id.archive_grip).setVisibility(open ? View.GONE : View.VISIBLE);
+        final Button toggle = row.findViewById(R.id.archive_toggle);
+        toggle.setText(open ? R.string.archive_cancel : R.string.archive_actions);
+        final Button confirm = row.findViewById(R.id.archive_confirm);
+        confirm.setVisibility(open ? View.VISIBLE : View.GONE);
+        confirm.setContentDescription(context.getString(R.string.archive_confirm_named, title));
+    }
+
+    private static void bindSelectionTile(
+            final Context context, final FrameLayout tile, final boolean activated) {
+        tile.setClipToOutline(true);
+        tile.<CoastImage>findViewById(R.id.demo_artwork).show(AtlasAdapter.PRINTS[0], 0);
+        tile.<TextView>findViewById(R.id.demo_caption).setText("Fog Arch");
+        tile.<TextView>findViewById(R.id.demo_index)
+                .setText(context.getString(R.string.demo_index, 1));
+        tile.setContentDescription(
+                context.getString(R.string.demo_plate_description, 1, "Fog Arch"));
+        tile.setActivated(activated);
+        tile.refreshDrawableState();
+    }
+
+    private static void assertFractional(final float value) {
+        assertThat(value).isNotEqualTo((float) Math.rint(value));
+    }
+
+    private static void assertTextMetricsMatch(
+            final ViewGroup compiledRoot,
+            final ViewGroup inflatedRoot,
+            final int viewId,
+            final float expectedTextSizePx,
+            final float expectedLineSpacingExtraPx) {
+        final TextView compiled = compiledRoot.findViewById(viewId);
+        final TextView inflated = inflatedRoot.findViewById(viewId);
+        assertThat(compiled.getTextSize())
+                .isEqualTo(inflated.getTextSize())
+                .isEqualTo(expectedTextSizePx);
+        assertThat(compiled.getLineSpacingExtra())
+                .isEqualTo(inflated.getLineSpacingExtra())
+                .isEqualTo(expectedLineSpacingExtraPx);
+        assertThat(compiled.getLineSpacingMultiplier())
+                .isEqualTo(inflated.getLineSpacingMultiplier());
+    }
+
+    private static void assertSameTextMetrics(final TextView compiled, final TextView inflated) {
+        assertThat(compiled.getTextSize()).isEqualTo(inflated.getTextSize());
+        assertThat(compiled.getLineSpacingExtra()).isEqualTo(inflated.getLineSpacingExtra());
+        assertThat(compiled.getLineSpacingMultiplier())
+                .isEqualTo(inflated.getLineSpacingMultiplier());
     }
 
     private static Context themedContext() {

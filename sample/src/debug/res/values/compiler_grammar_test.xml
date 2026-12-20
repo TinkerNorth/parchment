@@ -11,6 +11,8 @@
     <attr name="compilerTestTint" format="color|reference" />
     <attr name="compilerTestDimen" format="dimension" />
     <attr name="compilerTestTextSize" format="dimension" />
+    <attr name="compilerTestLineExtra" format="dimension" />
+    <attr name="compilerTestZeroDimen" format="dimension" />
     <attr name="compilerTestNullMargin" format="dimension" />
 
     <color name="compiler_grammar_accent">#FF1B5E20</color>
@@ -20,6 +22,10 @@
 
     <dimen name="compiler_grammar_dim">10dp</dimen>
     <dimen name="compiler_grammar_text_size">17sp</dimen>
+    <dimen name="compiler_grammar_text_size_14">14sp</dimen>
+    <dimen name="compiler_grammar_text_size_12">12sp</dimen>
+    <dimen name="compiler_grammar_line_extra_2">2dp</dimen>
+    <dimen name="compiler_grammar_line_extra_neg">-2dp</dimen>
 
     <string name="compiler_grammar_btn">Action</string>
     <string name="compiler_grammar_check">Remember</string>
@@ -31,6 +37,7 @@
     <string name="compiler_grammar_scroll_item">Scrollable item</string>
     <string name="compiler_grammar_include_text">Included child</string>
     <string name="compiler_grammar_merge_text">Merged sibling</string>
+    <string name="compiler_grammar_multiline">First line for fractional density\nSecond line for spacing parity\nThird line for height check</string>
 
     <style name="CompilerGrammarTextAppearance" parent="@android:style/TextAppearance.Material.Body1">
         <item name="android:textSize">15sp</item>
@@ -38,10 +45,45 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <style name="CompilerGrammarSmallTextAppearance" parent="@android:style/TextAppearance.Material.Body1">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">italic</item>
+    </style>
+
+    <style name="CompilerGrammarShadowMonoTextAppearance" parent="@android:style/TextAppearance.Material.Body1">
+        <item name="android:textSize">14sp</item>
+        <item name="android:typeface">monospace</item>
+        <item name="android:textStyle">italic</item>
+        <item name="android:shadowColor">#FF333333</item>
+        <item name="android:shadowRadius">2</item>
+        <item name="android:shadowDx">1</item>
+        <item name="android:shadowDy">1</item>
+    </style>
+
+    <style name="CompilerGrammarZeroTextAppearance">
+        <item name="android:textSize">0px</item>
+    </style>
+
     <style name="CompilerGrammarStyledText">
         <item name="android:drawableStart">@drawable/compiler_grammar_badge</item>
         <item name="android:textColor">@color/compiler_grammar_accent</item>
+        <item name="android:textSize">20sp</item>
+    </style>
+
+    <style name="CompilerGrammarStyledNullTa">
+        <item name="android:textAppearance">@null</item>
+        <item name="android:textSize">20sp</item>
+    </style>
+
+    <style name="CompilerGrammarStyledNormalShadow">
+        <item name="android:typeface">normal</item>
+        <item name="android:shadowDx">4</item>
+    </style>
+
+    <style name="CompilerGrammarStyledSpacing">
+        <item name="android:textColor">@color/compiler_grammar_accent</item>
         <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">4dp</item>
     </style>
 
     <style name="CompilerGrammarIncludeRootStyle">
@@ -72,6 +114,8 @@
         <item name="compilerTestTint">@color/compiler_grammar_selector</item>
         <item name="compilerTestDimen">@dimen/compiler_grammar_dim</item>
         <item name="compilerTestTextSize">@dimen/compiler_grammar_text_size</item>
+        <item name="compilerTestLineExtra">@dimen/compiler_grammar_line_extra_2</item>
+        <item name="compilerTestZeroDimen">0dp</item>
         <item name="compilerTestNullMargin">@null</item>
     </style>
 </resources>
