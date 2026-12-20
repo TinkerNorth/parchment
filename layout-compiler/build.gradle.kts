@@ -77,11 +77,35 @@ tasks.named<Jar>("javadocJar") {
         rename("deprecated-list.html", "deprecated.html")
     }
     filteringCharset = "UTF-8"
+    inputs.file(layout.projectDirectory.file("build.gradle.kts"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // JDK 21 references a stylesheet it does not package. Its font stacks already
     // prefer locally installed DejaVu fonts and provide system fallbacks.
     filesMatching("stylesheet.css") {
         filter { line: String ->
             line.takeUnless { it == "@import url('resources/fonts/dejavu.css');" }
+        }
+    }
+    // JDK 17 ConstantsSummaryWriterImpl links TOC entries to the two-segment prefix
+    // (e.g. #mobi.parchment) while setting the section id to the full package name
+    // when only one package defines constants (JDK-8282452, fixed in JDK 21).
+    filesMatching("constant-values.html") {
+        val seenIds = HashSet<String>()
+        val sectionPattern = Regex("""<section class="constants-summary" id="([^"]+)">""")
+        filter { line: String ->
+            val match = sectionPattern.find(line)
+            if (match != null) {
+                val fullId = match.groupValues[1]
+                val parts = fullId.split(".")
+                if (parts.size > 2) {
+                    val prefix = "${parts[0]}.${parts[1]}"
+                    if (seenIds.add(prefix)) "$line<span id=\"$prefix\"></span>" else line
+                } else {
+                    line
+                }
+            } else {
+                line
+            }
         }
     }
 }
