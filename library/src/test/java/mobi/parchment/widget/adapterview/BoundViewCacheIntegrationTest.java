@@ -1046,6 +1046,66 @@ public final class BoundViewCacheIntegrationTest {
         assertThat(adapter.mBinds - bindsBeforeStep).isEqualTo(3);
     }
 
+    @Test
+    public void
+            recycleDetached_doesNotEvictApproachingOrLandingPrefetchedViewForTrailingNormalView() {
+        final FixedItemsAdapter adapter = new FixedItemsAdapter(60);
+        // 480px viewport with 64px items gives a 32px out-of-phase exit/entry cadence.
+        final int viewport = 480;
+        final ListView<FixedItemsAdapter> list = createVerticalList(adapter, viewport);
+        list.setItemViewCacheSize(2);
+        list.setItemPrefetchEnabled(true);
+
+        final AbstractAdapterView<?, ?> host = list;
+        final LayoutManager<?> layout = host.sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+
+        // Advance slightly into forward motion and set landing zone [8..14] so prefetched 9 and 10
+        // carry TIER_LANDING protection in mBound (capacity 2).
+        host.scrollForInput(-33);
+        layout.setSettlingLandingZone(8, 14);
+        assertThat(recycler.prefetch(list, 9, 0, 0, Long.MAX_VALUE)).isTrue();
+        assertThat(recycler.prefetch(list, 10, 0, 0, Long.MAX_VALUE)).isTrue();
+        assertThat(boundPositions(recycler)).containsExactlyInAnyOrder(9, 10);
+
+        final int bindsBeforeExit = adapter.mBinds;
+        // Scroll 32px more: item 0 exits at trailing edge (TIER_NORMAL) before item 9 enters.
+        host.scrollForInput(-32);
+
+        // Both protected landing/approaching entries (9 and 10) must remain in mBound without
+        // eviction or re-bind; trailing item 0 must bypass mBound into scrap.
+        assertThat(boundPositions(recycler)).containsExactlyInAnyOrder(9, 10);
+        assertThat(adapter.mBinds).isEqualTo(bindsBeforeExit);
+    }
+
+    @Test
+    public void fillViewport_reversalIntoCachedView_preservesTrailingExitsWithoutSelfEviction() {
+        final FixedItemsAdapter adapter = new FixedItemsAdapter(40);
+        final int viewport = ITEM_EXTENT * 3 - 24;
+        final ListView<FixedItemsAdapter> list = createVerticalList(adapter, viewport);
+        list.setItemViewCacheSize(2);
+        list.setItemPrefetchEnabled(false);
+
+        final AbstractAdapterView<?, ?> host = list;
+        final LayoutManager<?> layout = host.sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+
+        // Scroll down past item 0 into [1..4] so item 0 rests in mBound and both 3 and 4 are drawn.
+        host.scrollForInput(-(ITEM_EXTENT + 32));
+        assertThat(boundPositions(recycler)).contains(0);
+        assertThat(layout.getViewForPosition(3)).isNotNull();
+        assertThat(layout.getViewForPosition(4)).isNotNull();
+
+        // Reverse back in one step so item 0 re-enters from mBound while trailing items 3 and 4
+        // exit; fillViewport headroom must preserve BOTH 3 and 4 in mBound instead of evicting 4.
+        host.scrollForInput(ITEM_EXTENT + 32);
+        assertThat(boundPositions(recycler)).containsExactlyInAnyOrder(3, 4);
+
+        final int bindsBeforeReEntry = adapter.mBinds;
+        host.scrollForInput(-(ITEM_EXTENT + 32));
+        assertThat(adapter.mBinds).isEqualTo(bindsBeforeReEntry);
+    }
+
     private static List<Integer> boundPositions(final AdapterViewManager recycler) {
         final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
         final List<Integer> positions = new ArrayList<>(bound.size());

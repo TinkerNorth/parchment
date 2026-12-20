@@ -1126,6 +1126,301 @@ public final class NestedShelfPoolContinuityTest {
         mRoot.removeView(stacked);
     }
 
+    @Test
+    public void
+            outerBoundCacheHit_preservesLiveNestedShelfChildrenWithZeroInnerBindsMeasuresOrLayouts() {
+        final ShelfStateStore store = new ShelfStateStore();
+        final VerticalOuterList outer = new VerticalOuterList(mRoot.getContext());
+        outer.setItemViewCacheSize(2);
+        outer.setItemPrefetchEnabled(false);
+        mRoot.addView(outer, new FrameLayout.LayoutParams(SHELF_WIDTH, OUTER_HEIGHT));
+
+        final int[] innerCreates = {0};
+        final int[] innerBinds = {0};
+        final int[] innerMeasures = {0};
+        final int[] innerLayouts = {0};
+        final List<BaseAdapter> adapters = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            final long baseId = i * 1000L;
+            adapters.add(
+                    new BaseAdapter() {
+                        @Override
+                        public int getCount() {
+                            return 20;
+                        }
+
+                        @Override
+                        public Object getItem(final int position) {
+                            return position;
+                        }
+
+                        @Override
+                        public long getItemId(final int position) {
+                            return baseId + position;
+                        }
+
+                        @Override
+                        public boolean hasStableIds() {
+                            return true;
+                        }
+
+                        @Override
+                        public View getView(
+                                final int position,
+                                final View convertView,
+                                final ViewGroup parent) {
+                            final View card;
+                            if (convertView != null) {
+                                card = convertView;
+                            } else {
+                                innerCreates[0]++;
+                                card =
+                                        new View(parent.getContext()) {
+                                            @Override
+                                            protected void onMeasure(
+                                                    final int widthMeasureSpec,
+                                                    final int heightMeasureSpec) {
+                                                innerMeasures[0]++;
+                                                super.onMeasure(
+                                                        widthMeasureSpec, heightMeasureSpec);
+                                            }
+
+                                            @Override
+                                            protected void onLayout(
+                                                    final boolean changed,
+                                                    final int left,
+                                                    final int top,
+                                                    final int right,
+                                                    final int bottom) {
+                                                innerLayouts[0]++;
+                                                super.onLayout(changed, left, top, right, bottom);
+                                            }
+                                        };
+                                card.setLayoutParams(
+                                        new ViewGroup.LayoutParams(CARD_WIDTH, CARD_HEIGHT));
+                            }
+                            innerBinds[0]++;
+                            card.setTag(baseId + position);
+                            return card;
+                        }
+                    });
+        }
+        outer.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return adapters.size();
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public boolean hasStableIds() {
+                        return true;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        final HorizontalShelf shelf =
+                                convertView instanceof HorizontalShelf
+                                        ? (HorizontalShelf) convertView
+                                        : new HorizontalShelf(parent.getContext());
+                        if (convertView == null) {
+                            shelf.setLayoutParams(
+                                    new ViewGroup.LayoutParams(SHELF_WIDTH, CARD_HEIGHT));
+                        }
+                        store.bind(position, shelf, adapters.get(position));
+                        return shelf;
+                    }
+                });
+
+        layoutOuter(outer);
+        final HorizontalShelf shelfZero = (HorizontalShelf) outer.getChildAt(0);
+        host(shelfZero).scrollForInput(-160);
+        final int preservedCount = shelfZero.getChildCount();
+        assertThat(preservedCount).isGreaterThan(0);
+        final List<View> originalCards = new ArrayList<>();
+        for (int index = 0; index < preservedCount; index++) {
+            originalCards.add(shelfZero.getChildAt(index));
+        }
+
+        // Scroll shelf 0 off into outer mBound, keeping its children alive.
+        host(outer).scrollForInput(-(CARD_HEIGHT + 16));
+        assertThat(shelfZero.getParent()).isNull();
+        assertThat(shelfZero.getChildCount()).isEqualTo(preservedCount);
+
+        innerCreates[0] = 0;
+        innerBinds[0] = 0;
+        innerMeasures[0] = 0;
+        innerLayouts[0] = 0;
+        shelfZero.mOnLayoutCount = 0;
+
+        // Scroll back: outer mBound hit must reattach shelfZero with zero inner work.
+        host(outer).scrollForInput(CARD_HEIGHT + 16);
+        assertThat(outer.getChildAt(0)).isSameAs(shelfZero);
+        assertThat(shelfZero.mOnLayoutCount).isEqualTo(1);
+        assertThat(shelfZero.getChildCount()).isEqualTo(preservedCount);
+        for (int index = 0; index < preservedCount; index++) {
+            assertThat(shelfZero.getChildAt(index)).isSameAs(originalCards.get(index));
+        }
+        assertThat(innerCreates[0]).isZero();
+        assertThat(innerBinds[0]).isZero();
+        assertThat(innerMeasures[0]).isZero();
+        assertThat(innerLayouts[0]).isZero();
+        assertThat(outer.isLayoutRequested()).isFalse();
+        assertThat(shelfZero.isLayoutRequested()).isFalse();
+    }
+
+    @Test
+    public void outerBoundCacheEviction_destroysNestedShelfChildrenAndInvokesRowLifecycle() {
+        final ShelfStateStore store = new ShelfStateStore();
+        final VerticalOuterList outer = new VerticalOuterList(mRoot.getContext());
+        outer.setItemViewCacheSize(1);
+        outer.setItemPrefetchEnabled(false);
+        mRoot.addView(outer, new FrameLayout.LayoutParams(SHELF_WIDTH, OUTER_HEIGHT));
+
+        final List<LifecycleCardAdapter> lifecycleAdapters = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            lifecycleAdapters.add(new LifecycleCardAdapter(12, i * 100 + 1));
+        }
+        outer.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return lifecycleAdapters.size();
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public boolean hasStableIds() {
+                        return true;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        final HorizontalShelf shelf =
+                                convertView instanceof HorizontalShelf
+                                        ? (HorizontalShelf) convertView
+                                        : new HorizontalShelf(parent.getContext());
+                        if (convertView == null) {
+                            shelf.setLayoutParams(
+                                    new ViewGroup.LayoutParams(SHELF_WIDTH, CARD_HEIGHT));
+                        }
+                        store.bind(position, shelf, lifecycleAdapters.get(position));
+                        return shelf;
+                    }
+                });
+
+        layoutOuter(outer);
+        final HorizontalShelf lifecycleShelf = (HorizontalShelf) outer.getChildAt(0);
+        final List<LifecycleRow> drawnLifecycleCards = new ArrayList<>();
+        for (int index = 0; index < lifecycleShelf.getChildCount(); index++) {
+            drawnLifecycleCards.add((LifecycleRow) lifecycleShelf.getChildAt(index));
+        }
+        assertThat(drawnLifecycleCards).isNotEmpty();
+
+        // RowLifecycle children are ineligible for parent-bound preservation and detach
+        // immediately.
+        host(outer).scrollForInput(-(CARD_HEIGHT + 16));
+        assertThat(lifecycleShelf.getChildCount()).isZero();
+        for (final LifecycleRow card : drawnLifecycleCards) {
+            assertThat(card.mEvents).contains("unbind");
+            assertThat(consecutiveUnbinds(card.mEvents)).isZero();
+        }
+        mRoot.removeView(outer);
+
+        // Plain non-RowLifecycle shelf preserved in outer mBound is torn down on eviction.
+        final VerticalOuterList plainOuter = new VerticalOuterList(mRoot.getContext());
+        plainOuter.setItemViewCacheSize(1);
+        plainOuter.setItemPrefetchEnabled(false);
+        mRoot.addView(plainOuter, new FrameLayout.LayoutParams(SHELF_WIDTH, OUTER_HEIGHT));
+        final List<FocusableCardAdapter> plainAdapters = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            plainAdapters.add(new FocusableCardAdapter(12, i * 1000L));
+        }
+        plainOuter.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return plainAdapters.size();
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public boolean hasStableIds() {
+                        return true;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        final HorizontalShelf shelf =
+                                convertView instanceof HorizontalShelf
+                                        ? (HorizontalShelf) convertView
+                                        : new HorizontalShelf(parent.getContext());
+                        if (convertView == null) {
+                            shelf.setLayoutParams(
+                                    new ViewGroup.LayoutParams(SHELF_WIDTH, CARD_HEIGHT));
+                        }
+                        store.bind(position, shelf, plainAdapters.get(position));
+                        return shelf;
+                    }
+                });
+        layoutOuter(plainOuter);
+        final HorizontalShelf plainShelfZero = (HorizontalShelf) plainOuter.getChildAt(0);
+        final List<View> originalPlainCards = new ArrayList<>();
+        for (int index = 0; index < plainShelfZero.getChildCount(); index++) {
+            originalPlainCards.add(plainShelfZero.getChildAt(index));
+        }
+        host(plainOuter).scrollForInput(-(CARD_HEIGHT + 16));
+        assertThat(plainShelfZero.getParent()).isNull();
+        assertThat(plainShelfZero.getChildCount()).isEqualTo(originalPlainCards.size());
+
+        // Evicting plainShelfZero from outer mBound via clearRecycledViews destroys all of its
+        // preserved children cleanly.
+        host(plainOuter).sceneLayout().getAdapterViewManager().clearRecycledViews();
+        assertThat(plainShelfZero.getChildCount()).isZero();
+        for (final View originalCard : originalPlainCards) {
+            assertThat(originalCard.getParent()).isNull();
+        }
+
+        // Eviction triggered by parent detach also destroys any nested shelf still in mBound.
+        final HorizontalShelf nextShelf = (HorizontalShelf) plainOuter.getChildAt(0);
+        host(plainOuter).scrollForInput(-(CARD_HEIGHT + 16));
+        assertThat(nextShelf.getParent()).isNull();
+        assertThat(nextShelf.getChildCount()).isGreaterThan(0);
+        mRoot.removeView(plainOuter);
+        assertThat(nextShelf.getChildCount()).isZero();
+    }
+
     private void layoutRoot() {
         mRoot.measure(
                 View.MeasureSpec.makeMeasureSpec(SHELF_WIDTH, View.MeasureSpec.EXACTLY),

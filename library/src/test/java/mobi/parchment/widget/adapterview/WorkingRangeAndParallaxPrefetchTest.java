@@ -1371,6 +1371,134 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         mRoot.removeView(list);
     }
 
+    @Test
+    public void flingSnap_warmShortFling_neverDoubleBindsOrBindsPastLandingZone() {
+        final int cardExtent = 64;
+        final int viewport = 480;
+        final TrackingStagedAdapter adapter =
+                new TrackingStagedAdapter(80, VIEWPORT, cardExtent, false);
+        final VerticalListView list = new VerticalListView(mActivity);
+        list.setItemViewCacheSize(2);
+        list.setItemPrefetchEnabled(true);
+        list.setItemPrefetchCount(1);
+        list.setAdapter(adapter);
+        mountAndLayout(list, VIEWPORT, viewport);
+
+        // Warmup scroll forward and back so scrap/bound caches are warm, then reset counters.
+        assertThat(list.scrollByPixels(cardExtent * 2)).isEqualTo(cardExtent * 2);
+        assertThat(list.scrollByPixels(-cardExtent * 2)).isEqualTo(-cardExtent * 2);
+        shadowOf(Looper.getMainLooper()).idle();
+        adapter.resetCounters();
+
+        // Short out-of-phase fling (~448px = 7 cards, landing around [7..14]): must never
+        // double-bind any entering card or bind unreachable items past the landing zone.
+        flingVertical(list.mInitializer, -1500f);
+        for (int frame = 0;
+                frame < 60 && host(list).currentScrollState() == ScrollState.settling;
+                frame++) {
+            list.advanceSettlingFrame(16_666_667L);
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+        final int lastVisible = list.getLastVisiblePosition();
+        assertThat(lastVisible).isGreaterThan(7);
+        final java.util.Set<Integer> distinctBound =
+                new java.util.HashSet<>(adapter.mBoundPositions);
+        assertThat(adapter.mBoundPositions).hasSameSizeAs(distinctBound);
+        for (final int pos : adapter.mBoundPositions) {
+            assertThat(pos).isLessThanOrEqualTo(lastVisible + 1);
+        }
+
+        // Long fast fling from a higher velocity still prepares landing-zone rows across frames.
+        adapter.resetCounters();
+        final RecordingRangeListener listener = new RecordingRangeListener();
+        final WorkingRangeSubscription sub = list.observeWorkingRange(listener);
+        flingVertical(list.mInitializer, -4500f);
+        int landingLastSeen = -1;
+        for (int frame = 0;
+                frame < 120 && host(list).currentScrollState() == ScrollState.settling;
+                frame++) {
+            list.advanceSettlingFrame(16_666_667L);
+            if (listener.mLastSnapshot != null && listener.mLastSnapshot.getLandingLast() > 0) {
+                landingLastSeen = listener.mLastSnapshot.getLandingLast();
+            }
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+        assertThat(landingLastSeen).isGreaterThan(lastVisible + 5);
+        assertThat(list.getLastVisiblePosition()).isGreaterThan(lastVisible + 5);
+        sub.close();
+        mRoot.removeView(list);
+    }
+
+    @Test
+    public void parallaxView_slowDragAndReversal_capsPassivePrefetchAndPreservesReversalCache() {
+        // 1) STRIP presentation with default cache size 2 and prefetchCount 1.
+        final ParallaxView stripStage = new ParallaxView(mActivity);
+        stripStage.setOptions(
+                new ParallaxOptions.Builder()
+                        .alignment(ParallaxOptions.Alignment.START)
+                        .presentation(ParallaxOptions.Presentation.STRIP)
+                        .build());
+        final TrackingStagedAdapter stripBgAdapter =
+                new TrackingStagedAdapter(20, VIEWPORT, 96, false);
+        final VerticalListView stripBg = new VerticalListView(mActivity);
+        final VerticalListView stripFg = new VerticalListView(mActivity);
+        stripBg.setItemViewCacheSize(2);
+        stripBg.setItemPrefetchEnabled(true);
+        stripBg.setItemPrefetchCount(1);
+        stripBg.setAdapter(stripBgAdapter);
+        stripFg.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        stripStage.addView(stripBg);
+        stripStage.addView(stripFg);
+        mountAndLayout(stripStage, VIEWPORT, VIEWPORT);
+
+        stripBgAdapter.resetCounters();
+        for (int step = 0; step < 12; step++) {
+            dragVerticalDirected(stripFg, -8);
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+        final int fwdBinds = stripBgAdapter.mBindCalls;
+        for (int step = 0; step < 12; step++) {
+            dragVerticalDirected(stripFg, 8);
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+        // Slow 96px forward + 96px reverse must not thrash or evict the trailing reversal scene.
+        assertThat(fwdBinds).isLessThanOrEqualTo(2);
+        assertThat(stripBgAdapter.mBindCalls - fwdBinds).isLessThanOrEqualTo(1);
+        mRoot.removeView(stripStage);
+
+        // 2) ONE_SCENE presentation with default cache size 2 and prefetchCount 1.
+        final ParallaxView oneStage = new ParallaxView(mActivity);
+        oneStage.setOptions(ONE_SCENE_START);
+        final TrackingStagedAdapter oneBgAdapter =
+                new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
+        final VerticalListView oneBg = new VerticalListView(mActivity);
+        final VerticalListView oneFg = new VerticalListView(mActivity);
+        oneBg.setItemViewCacheSize(2);
+        oneBg.setItemPrefetchEnabled(true);
+        oneBg.setItemPrefetchCount(1);
+        oneBg.setAdapter(oneBgAdapter);
+        oneFg.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        oneStage.addView(oneBg);
+        oneStage.addView(oneFg);
+        mountAndLayout(oneStage, VIEWPORT, VIEWPORT);
+
+        // Move past scene 0 into scene 1 so scene 0 rests in bg mBound.
+        assertThat(oneFg.scrollByPixels(ROW_EXTENT)).isEqualTo(ROW_EXTENT);
+        shadowOf(Looper.getMainLooper()).idle();
+        oneBgAdapter.resetCounters();
+
+        // Small non-imminent forward drag (8px) must not eagerly bind distant scenes or evict 0.
+        dragVerticalDirected(oneFg, -8);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(oneBgAdapter.mBoundPositions).isEmpty();
+
+        // Reverse back into scene 0 -> zero binds (preserved in mBound).
+        assertThat(oneFg.scrollByPixels(-ROW_EXTENT)).isEqualTo(-ROW_EXTENT);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(oneBgAdapter.mBoundPositions).isEmpty();
+        mRoot.removeView(oneStage);
+    }
+
     private void verifyWorkingRangeOnCollection(
             final AbstractAdapterView<?, ?> view,
             final WorkingRangeSpec spec,

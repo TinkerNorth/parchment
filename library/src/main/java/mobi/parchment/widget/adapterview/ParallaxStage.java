@@ -7,6 +7,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.os.Build;
 import android.util.AttributeSet;
+import android.view.Display;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -47,6 +48,7 @@ abstract class ParallaxStage extends FrameLayout {
     private int mLastBackgroundScene;
     private double mLastBackgroundPose;
     private long mLastBackgroundTimeNanos;
+    private double mLastBackgroundDeltaPx;
     private final int[] mUpcomingBackgroundScenes = new int[MAX_UPCOMING_BACKGROUND_SCENES];
     private final int[] mWorkingRangeBackgroundScenes = new int[MAX_UPCOMING_BACKGROUND_SCENES];
     private final int[] mForegroundVisibleScratch = new int[2];
@@ -657,6 +659,7 @@ abstract class ParallaxStage extends FrameLayout {
     private void resetProjection() {
         mConfigurationGeneration++;
         mHasLastBackgroundPose = false;
+        mLastBackgroundDeltaPx = 0.0;
         if (mProjecting) mProjection = new ParallaxProjection();
         else mProjection.clear();
     }
@@ -664,6 +667,7 @@ abstract class ParallaxStage extends FrameLayout {
     private void clearBackgroundMotion(
             final AbstractAdapterView<?, ?> background, final ThermalGovernor.Tier tier) {
         mHasLastBackgroundPose = false;
+        mLastBackgroundDeltaPx = 0.0;
         if (background != null) {
             background.reportPassiveVelocity(0f, tier);
         }
@@ -980,7 +984,14 @@ abstract class ParallaxStage extends FrameLayout {
             }
             final int targetScene = projection.peekTargetScene(fgCell, backCount);
             if (targetScene >= 0 && bgLayout.drawnScene(targetScene) == null) {
-                upcomingCount = appendUpcomingScene(upcomingCount, targetScene);
+                if (!isBeyondSettlingLanding(
+                        fgState == ScrollState.settling,
+                        targetScene,
+                        landingScene,
+                        dir,
+                        projection.mWrap)) {
+                    upcomingCount = appendUpcomingScene(upcomingCount, targetScene);
+                }
                 if (!workingRangeStopped) {
                     final int nextRangeCount =
                             appendContiguousWorkingRangeScene(workingRangeCount, targetScene);
@@ -1007,7 +1018,14 @@ abstract class ParallaxStage extends FrameLayout {
         if (adjacentFgCell >= 0 && adjacentFgCell < fgCellCount) {
             final int adjacentScene = projection.peekTargetScene(adjacentFgCell, backCount);
             if (adjacentScene >= 0 && bgLayout.drawnScene(adjacentScene) == null) {
-                upcomingCount = appendUpcomingScene(upcomingCount, adjacentScene);
+                if (!isBeyondSettlingLanding(
+                        fgState == ScrollState.settling,
+                        adjacentScene,
+                        landingScene,
+                        dir,
+                        projection.mWrap)) {
+                    upcomingCount = appendUpcomingScene(upcomingCount, adjacentScene);
+                }
                 if (!workingRangeStopped) {
                     final int nextRangeCount =
                             appendContiguousWorkingRangeScene(workingRangeCount, adjacentScene);
@@ -1063,7 +1081,14 @@ abstract class ParallaxStage extends FrameLayout {
                 }
                 final int targetScene = projection.peekTargetScene(fgCell, backCount);
                 if (targetScene >= 0 && bgLayout.drawnScene(targetScene) == null) {
-                    upcomingCount = appendUpcomingScene(upcomingCount, targetScene);
+                    if (!isBeyondSettlingLanding(
+                            fgState == ScrollState.settling,
+                            targetScene,
+                            landingScene,
+                            dir,
+                            projection.mWrap)) {
+                        upcomingCount = appendUpcomingScene(upcomingCount, targetScene);
+                    }
                     if (!workingRangeStopped) {
                         final int nextRangeCount =
                                 appendContiguousWorkingRangeScene(workingRangeCount, targetScene);
@@ -1081,6 +1106,51 @@ abstract class ParallaxStage extends FrameLayout {
             upcomingCount = appendUpcomingScene(upcomingCount, landingScene);
         }
 
+        int imminentCount = 0;
+        if (upcomingCount > 0) {
+            if (fgState == ScrollState.settling) {
+                imminentCount = upcomingCount;
+            } else {
+                final Display display = nativeForeground.getDisplay();
+                final float refreshRate =
+                        display != null && display.getRefreshRate() > 0f
+                                ? display.getRefreshRate()
+                                : 60f;
+                final double frameSeconds = 1.0 / (double) refreshRate;
+                final double predFgStep =
+                        Math.abs(
+                                nativeForeground
+                                        .trajectoryPredictor()
+                                        .predictDragDisplacement(frameSeconds));
+                final double fgStepPx =
+                        Math.max(
+                                (double) Math.abs(nativeForeground.lastPhysicalFrameDisplacement()),
+                                predFgStep);
+                if (projection.mIsolated) {
+                    final int handoffScene = projection.handoffScene(dir);
+                    final double handoffDistancePx = projection.handoffDistancePx(dir);
+                    if ((handoffScene < 0 || mUpcomingBackgroundScenes[0] == handoffScene)
+                            && handoffDistancePx <= Math.max(1.0, fgStepPx)) {
+                        imminentCount = 1;
+                    }
+                } else {
+                    double bgStepPx = mLastBackgroundDeltaPx;
+                    if (bgStepPx <= 0.0 && fgStepPx > 0.0) {
+                        final long bgExtent =
+                                projection.mScene >= 0
+                                        ? Math.max(1L, back.extent(projection.mScene))
+                                        : 1L;
+                        final int fgExtent = Math.max(1, fgLayout.estimateAverageItemExtent());
+                        bgStepPx = fgStepPx * (double) bgExtent / (double) fgExtent;
+                    }
+                    final int remainingBgEdgePx = bgLayout.passiveEdgeDistancePx(dir);
+                    if ((double) remainingBgEdgePx <= Math.max(1.0, bgStepPx)) {
+                        imminentCount = 1;
+                    }
+                }
+            }
+        }
+
         if (hasSubscribers) {
             background.dispatchPassiveWorkingRange(
                     effectiveTier,
@@ -1093,6 +1163,7 @@ abstract class ParallaxStage extends FrameLayout {
             background.schedulePassiveScenePrefetch(
                     mUpcomingBackgroundScenes,
                     upcomingCount,
+                    imminentCount,
                     dir,
                     nativeForeground.activeVsyncFrameTimeNanos(),
                     nativeForeground.activeVsyncDeadlineNanos(),
@@ -1100,6 +1171,18 @@ abstract class ParallaxStage extends FrameLayout {
         } else {
             background.cancelPassiveScenePrefetch();
         }
+    }
+
+    private static boolean isBeyondSettlingLanding(
+            final boolean settling,
+            final int scene,
+            final int landingScene,
+            final int dir,
+            final boolean wrap) {
+        if (!settling || landingScene < 0 || wrap) {
+            return false;
+        }
+        return dir > 0 ? scene > landingScene : scene < landingScene;
     }
 
     private int appendContiguousWorkingRangeScene(final int count, final int scene) {
@@ -1166,15 +1249,18 @@ abstract class ParallaxStage extends FrameLayout {
             final double pose,
             final long nowNanos,
             final ThermalGovernor.Tier thermalTier) {
-        if (mHasLastBackgroundPose && nowNanos > mLastBackgroundTimeNanos) {
+        if (mHasLastBackgroundPose) {
             final double deltaPx =
                     backgroundTravelPx(
                             back, mLastBackgroundScene, mLastBackgroundPose, scene, pose, wrap);
-            final float velocityPxPerSec =
-                    (float)
-                            ((deltaPx * NANOS_PER_SECOND)
-                                    / (double) (nowNanos - mLastBackgroundTimeNanos));
-            background.reportPassiveVelocity(velocityPxPerSec, thermalTier);
+            mLastBackgroundDeltaPx = deltaPx;
+            if (nowNanos > mLastBackgroundTimeNanos) {
+                final float velocityPxPerSec =
+                        (float)
+                                ((deltaPx * NANOS_PER_SECOND)
+                                        / (double) (nowNanos - mLastBackgroundTimeNanos));
+                background.reportPassiveVelocity(velocityPxPerSec, thermalTier);
+            }
         }
         mHasLastBackgroundPose = true;
         mLastBackgroundScene = scene;

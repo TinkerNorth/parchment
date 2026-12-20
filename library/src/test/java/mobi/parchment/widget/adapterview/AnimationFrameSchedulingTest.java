@@ -2254,6 +2254,74 @@ public class AnimationFrameSchedulingTest {
         assertThat(listener.mScrollStates).containsExactly(ScrollState.settling, ScrollState.idle);
     }
 
+    @Test
+    public void
+            preAttachAnimationDrain_atUnchangedBounds_usesMovementFrameWithoutRelayingOutChildren() {
+        final Context context = mContent.getContext();
+        final CountingListView detached =
+                (CountingListView) View.inflate(context, R.layout.counting_list_view, null);
+        final int[] childLayouts = {0};
+        detached.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return ADAPTER_SIZE;
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        if (convertView != null) return convertView;
+                        final FrameLayout row =
+                                new FrameLayout(context) {
+                                    @Override
+                                    protected void onLayout(
+                                            final boolean changed,
+                                            final int left,
+                                            final int top,
+                                            final int right,
+                                            final int bottom) {
+                                        childLayouts[0]++;
+                                        super.onLayout(changed, left, top, right, bottom);
+                                    }
+                                };
+                        row.setLayoutParams(new ViewGroup.LayoutParams(CELL_SIZE, CELL_SIZE));
+                        return row;
+                    }
+                });
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        assertThat(detached.isAttachedToWindow()).isFalse();
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(100);
+        childLayouts[0] = 0;
+
+        // Queue a pre-attach drag frame, then attach and lay out at unchanged bounds.
+        detached.mGestureListener.onDown(down());
+        detached.mGestureListener.onScroll(down(), moveTo(180f), 20f, 0f);
+        mContent.addView(detached, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+
+        // Pre-attach drag drained cleanly without re-laying out already-placed visible children.
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(80);
+        assertThat(childLayouts[0]).isZero();
+        mContent.removeView(detached);
+    }
+
     private static void layOut(final View view) {
         final int measureSpec =
                 View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY);

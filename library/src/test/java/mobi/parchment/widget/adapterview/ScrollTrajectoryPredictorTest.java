@@ -768,4 +768,66 @@ public final class ScrollTrajectoryPredictorTest {
         assertThat(ScrollTrajectoryPredictor.computeStepsAhead(17, 18, 0, false, true, 20))
                 .isZero();
     }
+
+    @Test
+    public void offerCandidate_unreachableDisplayRangeItem_notScheduledForUiThread() {
+        final ScrollTrajectoryPredictor predictor = new ScrollTrajectoryPredictor(8);
+        predictor.beginPlan();
+
+        // Unreachable non-landing item inside display and preload ranges must not enter UI-thread
+        // TIER_DISPLAY; it remains eligible only as worker-only TIER_PRELOAD.
+        final boolean admittedWithPreload =
+                predictor.offerCandidate(
+                        15,
+                        Long.MAX_VALUE,
+                        Long.MAX_VALUE,
+                        2_000_000L,
+                        1_000_000L,
+                        FRAME_60HZ_NANOS,
+                        1200.0,
+                        480,
+                        200_000_000L,
+                        false,
+                        true,
+                        true);
+        assertThat(admittedWithPreload).isTrue();
+        assertThat(predictor.candidateCount()).isEqualTo(1);
+        assertThat(predictor.candidatePosition(0)).isEqualTo(15);
+        assertThat(predictor.candidateTier(0)).isEqualTo(ScrollTrajectoryPredictor.TIER_PRELOAD);
+        assertThat(predictor.isCandidateWorkerOnly(0)).isTrue();
+
+        predictor.beginPlan();
+        final boolean admittedDisplayOnly =
+                predictor.offerCandidate(
+                        15,
+                        Long.MAX_VALUE,
+                        Long.MAX_VALUE,
+                        2_000_000L,
+                        1_000_000L,
+                        FRAME_60HZ_NANOS,
+                        1200.0,
+                        480,
+                        200_000_000L,
+                        false,
+                        true,
+                        false);
+        assertThat(admittedDisplayOnly).isFalse();
+        assertThat(predictor.candidateCount()).isZero();
+    }
+
+    @Test
+    public void dragTrajectory_singleStepVersusSustainedDrag_tracksSustainedMotion() {
+        final ScrollTrajectoryPredictor predictor = new ScrollTrajectoryPredictor(8);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        predictor.observeDrag(-32.0, 1_000_000_000L);
+        assertThat(predictor.confirmedDirection()).isEqualTo(-1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        predictor.observeDrag(-32.0, 1_016_666_667L);
+        assertThat(predictor.hasSustainedDrag()).isTrue();
+
+        predictor.reset();
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+    }
 }

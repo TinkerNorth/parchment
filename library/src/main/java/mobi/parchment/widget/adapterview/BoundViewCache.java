@@ -226,6 +226,21 @@ final class BoundViewCache<E extends BoundViewCache.Slot> {
         clearKinematicState();
     }
 
+    boolean shouldAdmitDetached(
+            final List<E> entries,
+            final int minIndex,
+            final int capacity,
+            final int incomingPosition) {
+        if (entries == null || entries.size() < capacity) {
+            return true;
+        }
+        final int victim = selectEvictionIndex(entries, minIndex, capacity, false);
+        if (victim < 0 || victim >= entries.size()) {
+            return true;
+        }
+        return protectionTier(incomingPosition) >= protectionTier(entries.get(victim).position());
+    }
+
     /**
      * Selects the eviction victim index in {@code entries[minIndex..size)}.
      *
