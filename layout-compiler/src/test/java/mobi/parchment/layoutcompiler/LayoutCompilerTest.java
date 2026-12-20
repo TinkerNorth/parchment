@@ -11,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
@@ -69,8 +71,12 @@ public final class LayoutCompilerTest {
                                 + " null);")
                 .contains("root.setOrientation(LinearLayout.VERTICAL);")
                 .contains("root.setBackgroundResource(R.drawable.suite_panel);")
-                .contains("createStyledTextView(context, R.style.SuiteHeading)")
-                .contains("createStyledTextView(context, R.style.SuiteCaption)")
+                .contains(
+                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
+                                + " null, 0, R.style.SuiteHeading)")
+                .contains(
+                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
+                                + " null, 0, R.style.SuiteCaption)")
                 .contains("applyStyleLayoutParams(context, R.style.SuiteHeading, v1Lp);")
                 .contains("applyStyleLayoutParams(context, R.style.SuiteCaption, v3Lp);")
                 .contains("v2.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);")
@@ -78,7 +84,7 @@ public final class LayoutCompilerTest {
                 .contains("applyTextColor(v3, context, R.color.suite_gold);")
                 .contains("private static ViewGroup.LayoutParams createRootLayoutParams(")
                 .contains("private static ViewGroup.MarginLayoutParams createChildLayoutParams(")
-                .contains("private static TextView createStyledTextView(")
+                .contains("private static Context wrapDefStyleAttr(")
                 .contains("android.R.attr.textViewStyle")
                 .contains("private static void applyStyleLayoutParams(")
                 .contains("private static int dpToPx(final Context context, final float dp)")
@@ -273,7 +279,7 @@ public final class LayoutCompilerTest {
                 .doesNotContain("if (dp == 0f)")
                 .doesNotContain("if (sp == 0f)")
                 .doesNotContain("createChildLayoutParams")
-                .doesNotContain("createStyledTextView");
+                .doesNotContain("wrapDefStyleAttr");
 
         // Style layout params MUST be applied before explicit XML overrides.
         assertThat(generated.indexOf("applyStyleLayoutParams(context, R.style.Card_Avatar, v2Lp);"))
@@ -683,7 +689,7 @@ public final class LayoutCompilerTest {
                         "mobi.parchment.sample",
                         false);
         assertThat(plain)
-                .doesNotContain("createStyledTextView")
+                .doesNotContain("wrapDefStyleAttr")
                 .doesNotContain("applyStyleLayoutParams")
                 .doesNotContain("applyTextColor")
                 .doesNotContain("parseColorStateListXml")
@@ -713,7 +719,9 @@ public final class LayoutCompilerTest {
                         "mobi.parchment.sample",
                         false);
         assertThat(styledText)
-                .contains("createStyledTextView(context, R.style.SuiteHeading)")
+                .contains(
+                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
+                                + " null, 0, R.style.SuiteHeading)")
                 .contains("applyStyleLayoutParams(context, R.style.SuiteHeading, rootLp);")
                 .contains("private static ViewGroup.MarginLayoutParams createRootLayoutParams(")
                 .doesNotContain("applyTextColor")
@@ -771,11 +779,11 @@ public final class LayoutCompilerTest {
                 "Unsupported layout element <fragment>");
 
         assertStrictFailure(
-                "<Button xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                "<WebView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
                         + "    android:layout_width=\"match_parent\"\n"
                         + "    android:layout_height=\"wrap_content\" />\n",
                 "bad.xml:3:",
-                "Unsupported view element <Button>");
+                "Unsupported view element <WebView>");
 
         assertStrictFailure(
                 "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
@@ -962,6 +970,766 @@ public final class LayoutCompilerTest {
                 .isInstanceOf(LayoutCompilationException.class);
     }
 
+    @Test
+    public void compilesSampleArchivePrintRowAndPrintSelectionTileCleanly() throws IOException {
+        final Path sampleLayoutDir =
+                Path.of("..", "sample", "src", "main", "res", "layout")
+                        .toAbsolutePath()
+                        .normalize();
+        final Path archivePrintRow = sampleLayoutDir.resolve("archive_print_row.xml");
+        final Path printSelectionTile = sampleLayoutDir.resolve("print_selection_tile.xml");
+        assertThat(archivePrintRow).exists();
+        assertThat(printSelectionTile).exists();
+
+        final String archiveRowSrc =
+                LayoutCompiler.compile(
+                        archivePrintRow,
+                        "archive_print_row",
+                        "mobi.parchment.sample.generated",
+                        "ArchivePrintRowFactory",
+                        "mobi.parchment.sample",
+                        false);
+        assertThat(archiveRowSrc)
+                .contains("final Button v3 = new Button(context);")
+                .contains("v3.setMinimumWidth(v3MinWidth);")
+                .contains("v3.setMinWidth(v3MinWidth);")
+                .contains("v3.setAllCaps(false);")
+                .contains("v3.setText(R.string.archive_actions);")
+                .contains("final Button v4 = new Button(context);")
+                .contains("v4.setVisibility(View.GONE);");
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "ArchivePrintRowFactory", archiveRowSrc);
+
+        final String selectionTileSrc =
+                LayoutCompiler.compile(
+                        printSelectionTile,
+                        "print_selection_tile",
+                        "mobi.parchment.sample.generated",
+                        "PrintSelectionTileFactory",
+                        "mobi.parchment.sample",
+                        false,
+                        name -> sampleLayoutDir.resolve(name + ".xml"));
+        assertThat(selectionTileSrc)
+                .contains(
+                        "final FrameLayout root = new FrameLayout(context, null, 0,"
+                                + " R.style.CoastCard);")
+                .contains(
+                        "root.setForeground(context.getDrawable(R.drawable.print_selection_frame));")
+                .contains(
+                        "final mobi.parchment.CoastImage v1 = new"
+                                + " mobi.parchment.CoastImage(context, null);")
+                .contains(
+                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
+                                + " null, 0, R.style.CoastOverlayCaption)")
+                .contains("applyStyleLayoutParams(context, R.style.CoastOverlayCaption, v2Lp);")
+                .contains(
+                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
+                                + " null, 0, R.style.CoastPlateIndex)")
+                .contains("v4.setDuplicateParentStateEnabled(true);");
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "PrintSelectionTileFactory", selectionTileSrc);
+    }
+
+    @Test
+    public void compilesAllEightNewViewsWithDefStyleAttrPreservationAndThemeStyles()
+            throws IOException {
+        final String xml =
+                "<ScrollView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    style=\"@style/SuiteHeading\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"match_parent\"\n"
+                        + "    android:fillViewport=\"true\">\n"
+                        + "    <LinearLayout\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:layout_gravity=\"top\"\n"
+                        + "        android:orientation=\"vertical\">\n"
+                        + "        <Button\n"
+                        + "            style=\"?android:attr/borderlessButtonStyle\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:text=\"Action\" />\n"
+                        + "        <CheckBox\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:button=\"@drawable/suite_panel\"\n"
+                        + "            android:checked=\"true\" />\n"
+                        + "        <RadioButton\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:checked=\"false\" />\n"
+                        + "        <EditText\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:inputType=\"textCapSentences|textMultiLine\"\n"
+                        + "            android:imeOptions=\"actionDone|flagNoExtractUi\"\n"
+                        + "            android:selectAllOnFocus=\"true\"\n"
+                        + "            android:fontFamily=\"sans-serif\"\n"
+                        + "            android:maxLines=\"3\"\n"
+                        + "            android:minEms=\"4\"\n"
+                        + "            android:ems=\"10\"\n"
+                        + "            android:maxEms=\"16\" />\n"
+                        + "        <ProgressBar\n"
+                        + "            style=\"?android:attr/progressBarStyleHorizontal\"\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:indeterminate=\"false\"\n"
+                        + "            android:max=\"100\"\n"
+                        + "            android:progress=\"42\" />\n"
+                        + "        <ProgressBar\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:indeterminate=\"true\"\n"
+                        + "            android:max=\"50\"\n"
+                        + "            android:progress=\"10\" />\n"
+                        + "        <HorizontalScrollView\n"
+                        + "            style=\"@style/SuiteHeading\"\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:fillViewport=\"false\">\n"
+                        + "            <ImageButton\n"
+                        + "                style=\"@style/Card.Avatar\"\n"
+                        + "                android:layout_width=\"48dp\"\n"
+                        + "                android:layout_height=\"48dp\"\n"
+                        + "                android:layout_gravity=\"center\"\n"
+                        + "                android:src=\"@drawable/suite_panel\"\n"
+                        + "                android:tint=\"@color/suite_gold\" />\n"
+                        + "        </HorizontalScrollView>\n"
+                        + "    </LinearLayout>\n"
+                        + "</ScrollView>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "all_new_views",
+                        "mobi.parchment.sample.generated",
+                        "AllNewViewsFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .contains("wrapDefStyleAttr(context, android.R.attr.scrollViewStyle)")
+                .contains("root.setFillViewport(true);")
+                .contains(
+                        "final int v2Style = resolveThemeResId(context,"
+                                + " android.R.attr.borderlessButtonStyle);")
+                .contains("wrapDefStyleAttr(context, android.R.attr.buttonStyle)")
+                .contains(
+                        "if (v2Style != 0) {\n"
+                                + "            applyStyleLayoutParams(context, v2Style, v2Lp);\n"
+                                + "        }")
+                .contains("wrapDefStyleAttr(context, android.R.attr.checkboxStyle)")
+                .contains("wrapDefStyleAttr(context, android.R.attr.radioButtonStyle)")
+                .contains("wrapDefStyleAttr(context, android.R.attr.editTextStyle)")
+                .contains("wrapDefStyleAttr(context, android.R.attr.progressBarStyle)")
+                .contains("wrapDefStyleAttr(context, android.R.attr.horizontalScrollViewStyle)")
+                .contains("wrapDefStyleAttr(context, android.R.attr.imageButtonStyle)")
+                .contains(
+                        "v5.setInputType(InputType.TYPE_CLASS_TEXT |"
+                                + " InputType.TYPE_TEXT_FLAG_CAP_SENTENCES |"
+                                + " InputType.TYPE_TEXT_FLAG_MULTI_LINE);")
+                .contains(
+                        "v5.setImeOptions(EditorInfo.IME_ACTION_DONE |"
+                                + " EditorInfo.IME_FLAG_NO_EXTRACT_UI);")
+                .contains("v5.setSelectAllOnFocus(true);")
+                .contains("v9.setImageTintList(v9Tint);")
+                .contains("v9.setImageTintMode(PorterDuff.Mode.SRC_ATOP);");
+
+        // Exact CompoundButton order: setButtonDrawable before setChecked.
+        assertThat(generated.indexOf("v3.setButtonDrawable(R.drawable.suite_panel);"))
+                .isPositive()
+                .isLessThan(generated.indexOf("v3.setChecked(true);"));
+
+        // Exact EditText order: setInputType before setTypeface and before setMaxLines;
+        // setMaxEms -> setEms -> setMinEms.
+        assertThat(generated.indexOf("v5.setInputType("))
+                .isPositive()
+                .isLessThan(generated.indexOf("v5.setTypeface("));
+        assertThat(generated.indexOf("v5.setInputType("))
+                .isLessThan(generated.indexOf("v5.setMaxLines(3);"));
+        final int maxEmsIdx = generated.indexOf("v5.setMaxEms(16);");
+        final int emsIdx = generated.indexOf("v5.setEms(10);");
+        final int minEmsIdx = generated.indexOf("v5.setMinEms(4);");
+        assertThat(maxEmsIdx).isPositive().isLessThan(emsIdx);
+        assertThat(emsIdx).isLessThan(minEmsIdx);
+
+        // Exact ProgressBar order: indeterminate(false) -> max -> progress;
+        // and max -> progress -> indeterminate(true).
+        final int v6IndetFalse = generated.indexOf("v6.setIndeterminate(false);");
+        final int v6Max = generated.indexOf("v6.setMax(100);");
+        final int v6Prog = generated.indexOf("v6.setProgress(42);");
+        assertThat(v6IndetFalse).isPositive().isLessThan(v6Max);
+        assertThat(v6Max).isLessThan(v6Prog);
+
+        final int v7Max = generated.indexOf("v7.setMax(50);");
+        final int v7Prog = generated.indexOf("v7.setProgress(10);");
+        final int v7IndetTrue = generated.indexOf("v7.setIndeterminate(true);");
+        assertThat(v7Max).isPositive().isLessThan(v7Prog);
+        assertThat(v7Prog).isLessThan(v7IndetTrue);
+
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "AllNewViewsFactory", generated);
+    }
+
+    @Test
+    public void compilesThemeAttributeResolutionAndAllNewAttributesWithZeroWarnings()
+            throws IOException {
+        final String xml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    android:layout_width=\"match_parent\"\n"
+                    + "    android:layout_height=\"?android:attr/listPreferredItemHeight\"\n"
+                    + "    android:layout_margin=\"?attr/sample_margin\"\n"
+                    + "    android:background=\"?android:attr/selectableItemBackground\"\n"
+                    + "    android:foreground=\"?android:selectableItemBackground\"\n"
+                    + "    android:foregroundGravity=\"fill|clip_vertical\"\n"
+                    + "    android:clipToPadding=\"false\"\n"
+                    + "    android:clipChildren=\"false\"\n"
+                    + "    android:layoutDirection=\"rtl\"\n"
+                    + "    android:padding=\"?sample_padding\"\n"
+                    + "    android:elevation=\"?attr/sample_elevation\"\n"
+                    + "    android:tag=\"@string/row_desc\">\n"
+                    + "    <TextView\n"
+                    + "        style=\"@style/SuiteBody\"\n"
+                    + "        android:id=\"@+id/title\"\n"
+                    + "        android:layout_width=\"match_parent\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:textAppearance=\"?android:attr/textAppearanceMedium\"\n"
+                    + "        android:textColor=\"?android:attr/textColorPrimary\"\n"
+                    + "        android:textSize=\"?attr/sample_text_size\"\n"
+                    + "        android:textAlignment=\"viewStart\"\n"
+                    + "        android:labelFor=\"@+id/subtitle\"\n"
+                    + "        android:letterSpacing=\"0.05\"\n"
+                    + "        android:lineSpacingExtra=\"?attr/sample_elevation\"\n"
+                    + "        android:drawableStart=\"?android:attr/selectableItemBackground\"\n"
+                    + "        android:drawableEnd=\"@drawable/suite_panel\"\n"
+                    + "        android:drawablePadding=\"-2dp\"\n"
+                    + "        android:duplicateParentState=\"true\"\n"
+                    + "        android:tag=\"literal_tag\" />\n"
+                    + "    <TextView\n"
+                    + "        android:id=\"@+id/subtitle\"\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:drawableLeft=\"#FF00AA\"\n"
+                    + "        android:drawableRight=\"@null\"\n"
+                    + "        android:tag=\"@null\" />\n"
+                    + "    <TextView\n"
+                    + "        style=\"@style/SuiteCaption\"\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:drawableTop=\"@drawable/suite_panel\" />\n"
+                    + "    <ImageView\n"
+                    + "        android:layout_width=\"24dp\"\n"
+                    + "        android:layout_height=\"24dp\"\n"
+                    + "        android:src=\"?android:attr/selectableItemBackground\"\n"
+                    + "        android:tint=\"?android:attr/textColorPrimary\" />\n"
+                    + "    <CheckBox\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:button=\"?android:attr/selectableItemBackground\" />\n"
+                    + "    <mobi.parchment.TideCard\n"
+                    + "        android:layout_width=\"match_parent\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:foreground=\"#40000000\"\n"
+                    + "        android:foregroundGravity=\"center\"\n"
+                    + "        android:minWidth=\"48dp\" />\n"
+                    + "    <ImageView\n"
+                    + "        style=\"@style/SuiteBody\"\n"
+                    + "        android:layout_width=\"24dp\"\n"
+                    + "        android:layout_height=\"24dp\"\n"
+                    + "        android:layout_marginHorizontal=\"?attr/sample_margin\"\n"
+                    + "        android:layout_marginVertical=\"?attr/sample_margin\"\n"
+                    + "        android:layout_marginTop=\"?attr/sample_margin\"\n"
+                    + "        android:tint=\"#800D47A1\" />\n"
+                    + "    <Button\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:drawableStart=\"@drawable/suite_panel\" />\n"
+                    + "    <TextView\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:drawableStart=\"@drawable/suite_panel\"\n"
+                    + "        android:drawableTop=\"@drawable/suite_panel\"\n"
+                    + "        android:drawableEnd=\"@drawable/suite_panel\"\n"
+                    + "        android:drawableBottom=\"@drawable/suite_panel\" />\n"
+                    + "</LinearLayout>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "theme_and_attrs",
+                        "mobi.parchment.sample.generated",
+                        "ThemeAndAttrsFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .contains("import android.graphics.PorterDuff;")
+                .contains("resolveThemeDimenPx(context, android.R.attr.listPreferredItemHeight, 0)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_margin, -1)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_margin, 0)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_padding, 0)")
+                .contains(
+                        "applyThemeBackground(root, context,"
+                                + " android.R.attr.selectableItemBackground);")
+                .contains("root.setClipToPadding(false);")
+                .contains("root.setClipChildren(false);")
+                .contains("root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);")
+                .contains("root.setTag(context.getText(R.string.row_desc));")
+                .contains("if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {")
+                .contains(
+                        "root.setForeground(resolveThemeDrawable(context,"
+                                + " android.R.attr.selectableItemBackground));")
+                .contains("root.setForegroundGravity(Gravity.FILL | Gravity.CLIP_VERTICAL);")
+                .contains(
+                        "applyThemeTextAppearance(v1, context,"
+                                + " android.R.attr.textAppearanceMedium);")
+                .contains("applyThemeTextColor(v1, context, android.R.attr.textColorPrimary);")
+                .contains(
+                        "final int v1TextSize = resolveThemeDimenPx(context,"
+                                + " R.attr.sample_text_size, 0);")
+                .contains("if (v1TextSize > 0) {")
+                .contains("v1.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);")
+                .contains("v1.setLabelFor(R.id.subtitle);")
+                .contains("v1.setLetterSpacing(0.05f);")
+                .contains("v1.getCompoundDrawablesRelative()")
+                .contains("v1.setCompoundDrawablePadding(dpToPx(context, -2f));")
+                .contains("v1.setDuplicateParentStateEnabled(true);")
+                .contains("v1.setTag(\"literal_tag\");")
+                .contains("v2.getCompoundDrawables()")
+                .contains("v2.setTag(null);")
+                .contains("v3.getCompoundDrawablesRelative()")
+                .contains(
+                        "v4.setImageDrawable(resolveThemeDrawable(context,"
+                                + " android.R.attr.selectableItemBackground));")
+                .contains("resolveThemeColorStateList(context, android.R.attr.textColorPrimary)")
+                .contains("v4.setImageTintMode(PorterDuff.Mode.SRC_ATOP);")
+                .contains(
+                        "if (v7.getImageTintMode() == null) {\n"
+                                + "            v7.setImageTintMode(PorterDuff.Mode.SRC_ATOP);\n"
+                                + "        }")
+                .contains("v8.getCompoundDrawablesRelative()")
+                .doesNotContain("v9.getCompoundDrawablesRelative()")
+                .contains(
+                        "v5.setButtonDrawable(resolveThemeDrawable(context,"
+                                + " android.R.attr.selectableItemBackground));")
+                .contains("if (v6ForegroundView instanceof FrameLayout) {")
+                .contains("if (v6MinWidthView instanceof TextView) {");
+
+        // layoutDirection before padding; background before padding; foreground before
+        // foregroundGravity.
+        assertThat(generated.indexOf("root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);"))
+                .isPositive()
+                .isLessThan(generated.indexOf("root.setPadding("));
+        assertThat(generated.indexOf("applyThemeBackground(root,"))
+                .isPositive()
+                .isLessThan(generated.indexOf("root.setPadding("));
+        assertThat(generated.indexOf("root.setForeground("))
+                .isPositive()
+                .isLessThan(generated.indexOf("root.setForegroundGravity("));
+
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "ThemeAndAttrsFactory", generated);
+    }
+
+    @Test
+    public void compilesStaticIncludeAndMergeInliningWithOverridesAndStyleLpSuppression()
+            throws IOException {
+        final Map<String, String> layouts = new HashMap<>();
+        layouts.put(
+                "styled_item",
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:id=\"@+id/orig_id\"\n"
+                        + "    style=\"@style/SuiteHeading\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:layout_margin=\"16dp\"\n"
+                        + "    android:visibility=\"visible\"\n"
+                        + "    android:text=\"Item\" />\n");
+        layouts.put(
+                "merge_group",
+                "<merge xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    tools:parentTag=\"android.widget.LinearLayout\">\n"
+                        + "    <View\n"
+                        + "        android:layout_width=\"8dp\"\n"
+                        + "        android:layout_height=\"8dp\" />\n"
+                        + "    <include layout=\"@layout/styled_item\" />\n"
+                        + "</merge>\n");
+
+        final String rootXml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:orientation=\"vertical\">\n"
+                        + "    <include\n"
+                        + "        layout=\"@layout/styled_item\"\n"
+                        + "        android:id=\"@+id/title\"\n"
+                        + "        android:visibility=\"gone\" />\n"
+                        + "    <include\n"
+                        + "        layout=\"@layout/styled_item\"\n"
+                        + "        android:id=\"@+id/subtitle\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"48dp\" />\n"
+                        + "    <include layout=\"@layout/merge_group\" />\n"
+                        + "</LinearLayout>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        rootXml,
+                        "include_demo",
+                        "mobi.parchment.sample.generated",
+                        "IncludeDemoFactory",
+                        "mobi.parchment.sample",
+                        false,
+                        layouts::get);
+
+        // v1: id + visibility overridden, layout_* NOT overridden -> keeps 16dp margin + style LP!
+        assertThat(generated)
+                .contains("v1.setId(R.id.title);")
+                .contains("v1.setVisibility(View.GONE);")
+                .contains("applyStyleGravityAndWeight(context, R.style.SuiteHeading, v1Lp);")
+                // v2: layout_width/height overridden -> replaces margin AND suppresses style LP!
+                .contains("v2.setId(R.id.subtitle);")
+                .contains(
+                        "final TextView v2 = new TextView(wrapDefStyleAttr(context,"
+                                + " android.R.attr.textViewStyle), null, 0, R.style.SuiteHeading);")
+                .contains(
+                        "root.addView(v2, new"
+                                + " LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,"
+                                + " dpToPx(context, 48f)));")
+                .doesNotContain("v2Lp")
+                // v3 & v4: inlined from merge_group (including nested include of styled_item!).
+                .contains("final View v3 = new View(context);")
+                .contains("v4.setId(R.id.orig_id);");
+
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "IncludeDemoFactory", generated);
+    }
+
+    @Test
+    public void strictModeRejectsNewUnsupportedConstructsAndIncludeErrors() {
+        assertStrictFailure(
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:breakStrategy=\"high_quality\" />\n",
+                "bad.xml:4:",
+                "requires API 23+");
+
+        assertStrictFailure(
+                "<ProgressBar xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:minHeight=\"12dp\" />\n",
+                "bad.xml:4:",
+                "requires API 29+");
+
+        assertStrictFailure(
+                "<ProgressBar xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:minWidth=\"12dp\" />\n",
+                "bad.xml:4:",
+                "requires API 29+");
+
+        assertStrictFailure(
+                "<EditText xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:inputType=\"textEnableTextConversionSuggestions\" />\n",
+                "bad.xml:4:",
+                "requires API 33+");
+
+        assertStrictFailure(
+                "<EditText xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:inputType=\"textEnableTextSuggestionSelected\" />\n",
+                "bad.xml:4:",
+                "requires API 35+");
+
+        assertStrictFailure(
+                "<EditText xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:imeOptions=\"flagNoPersonalizedLearning\" />\n",
+                "bad.xml:4:",
+                "requires API 26+");
+
+        assertStrictFailure(
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:foregroundGravity=\"start\" />\n",
+                "bad.xml:4:",
+                "android:foregroundGravity");
+
+        assertStrictFailure(
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:drawableStart=\"@drawable/suite_panel\"\n"
+                        + "    android:drawableLeft=\"@drawable/suite_panel\" />\n",
+                "bad.xml:5:",
+                "Cannot mix relative");
+
+        assertStrictFailure(
+                "<ScrollView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"match_parent\">\n"
+                        + "    <View android:layout_width=\"match_parent\""
+                        + " android:layout_height=\"1dp\" />\n"
+                        + "    <View android:layout_width=\"match_parent\""
+                        + " android:layout_height=\"1dp\" />\n"
+                        + "</ScrollView>\n",
+                "bad.xml:3:",
+                "can host at most 1 direct child");
+
+        assertStrictFailure(
+                "<HorizontalScrollView"
+                    + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    android:layout_width=\"match_parent\"\n"
+                    + "    android:layout_height=\"wrap_content\">\n"
+                    + "    <View android:layout_width=\"1dp\" android:layout_height=\"1dp\" />\n"
+                    + "    <View android:layout_width=\"1dp\" android:layout_height=\"1dp\" />\n"
+                    + "</HorizontalScrollView>\n",
+                "bad.xml:3:",
+                "can host at most 1 direct child");
+
+        assertStrictFailure(
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:clipToPadding=\"false\" />\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:clipToPadding'");
+
+        assertStrictFailure(
+                "<Button xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:checked=\"true\" />\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:checked'");
+
+        assertStrictFailure(
+                "<Button xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:inputType=\"text\" />\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:inputType'");
+
+        // Java keywords cannot be valid Android layout names (including in <include>)
+        assertThat(Identifiers.isValidLayoutName("class")).isFalse();
+        assertThat(Identifiers.isValidLayoutName("default")).isFalse();
+        assertThat(Identifiers.isValidLayoutName("null")).isFalse();
+        assertThat(Identifiers.isValidLayoutName("true")).isFalse();
+        assertThatThrownBy(() -> Identifiers.requireValidLayoutName("class"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertStrictFailure(
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/default\" />\n"
+                        + "</FrameLayout>\n",
+                "bad.xml:4:",
+                "Unsupported value '@layout/default' for layout.");
+
+        // Partial layout_* on <include> (missing layout_height)
+        final Map<String, String> singleView =
+                Map.of(
+                        "leaf",
+                        "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    android:layout_width=\"10dp\"\n"
+                                + "    android:layout_height=\"10dp\" />\n",
+                        "two_merge",
+                        "<merge xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                            + "    <View android:layout_width=\"1dp\" android:layout_height=\"1dp\""
+                            + " />\n"
+                            + "    <View android:layout_width=\"1dp\" android:layout_height=\"1dp\""
+                            + " />\n"
+                            + "</merge>\n");
+
+        assertThatThrownBy(() ->
+                        LayoutCompiler.compileXml(
+                                "<FrameLayout"
+                                    + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                    + "    android:layout_width=\"match_parent\"\n"
+                                    + "    android:layout_height=\"wrap_content\">\n"
+                                    + "    <include layout=\"@layout/leaf\""
+                                    + " android:layout_width=\"match_parent\" />\n"
+                                    + "</FrameLayout>\n",
+                                "bad",
+                                "com.example.gen",
+                                "BadFactory",
+                                "com.example",
+                                false,
+                                singleView::get))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("bad.xml:4:")
+                .hasMessageContaining(
+                        "must specify both android:layout_width and android:layout_height");
+
+        // <include> targeting <merge> with android:id rejected
+        assertThatThrownBy(() ->
+                        LayoutCompiler.compileXml(
+                                "<LinearLayout"
+                                    + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                    + "    android:layout_width=\"match_parent\"\n"
+                                    + "    android:layout_height=\"wrap_content\">\n"
+                                    + "    <include layout=\"@layout/two_merge\""
+                                    + " android:id=\"@+id/x\" />\n"
+                                    + "</LinearLayout>\n",
+                                "bad",
+                                "com.example.gen",
+                                "BadFactory",
+                                "com.example",
+                                false,
+                                singleView::get))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("bad.xml:4:")
+                .hasMessageContaining("targeting <merge>");
+
+        // ScrollView with <include> expanding <merge> to 2 children rejected
+        assertThatThrownBy(() ->
+                        LayoutCompiler.compileXml(
+                                "<ScrollView"
+                                    + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                    + "    android:layout_width=\"match_parent\"\n"
+                                    + "    android:layout_height=\"match_parent\">\n"
+                                    + "    <include layout=\"@layout/two_merge\" />\n"
+                                    + "</ScrollView>\n",
+                                "bad",
+                                "com.example.gen",
+                                "BadFactory",
+                                "com.example",
+                                false,
+                                singleView::get))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("bad.xml:3:")
+                .hasMessageContaining("can host at most 1 direct child");
+
+        // <include> with @android:layout or path traversal or android:theme rejected
+        assertStrictFailure(
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@android:layout/simple_list_item_1\" />\n"
+                        + "</FrameLayout>\n",
+                "bad.xml:4:",
+                "Unsupported framework layout reference");
+
+        assertStrictFailure(
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/../evil\" />\n"
+                        + "</FrameLayout>\n",
+                "bad.xml:4:",
+                "Unsupported value '@layout/../evil' for layout");
+
+        assertStrictFailure(
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    android:layout_width=\"match_parent\"\n"
+                    + "    android:layout_height=\"wrap_content\">\n"
+                    + "    <include layout=\"@layout/leaf\" android:theme=\"@style/SuiteBody\" />\n"
+                    + "</FrameLayout>\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:theme' on <include>");
+
+        // Cyclic include (a -> b -> a) fails even in fallback mode!
+        final Map<String, String> cyclic =
+                Map.of(
+                        "b_layout",
+                        "<FrameLayout"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    android:layout_width=\"match_parent\"\n"
+                                + "    android:layout_height=\"wrap_content\">\n"
+                                + "    <include layout=\"@layout/a_layout\" />\n"
+                                + "</FrameLayout>\n");
+        final String aLayout =
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/b_layout\" />\n"
+                        + "</FrameLayout>\n";
+        assertThatThrownBy(() ->
+                        LayoutCompiler.compileXml(
+                                aLayout,
+                                "a_layout",
+                                "com.example.gen",
+                                "ALayoutFactory",
+                                "com.example",
+                                true,
+                                cyclic::get))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("b_layout.xml:4:")
+                .hasMessageContaining(
+                        "Cyclic <include> detected: a_layout -> b_layout -> a_layout.");
+
+        // Depth > 16 rejected cleanly
+        final Map<String, String> deepChain = new HashMap<>();
+        for (int i = 1; i <= 17; i++) {
+            final String next =
+                    i < 17
+                            ? "    <include layout=\"@layout/d_" + (i + 1) + "\" />\n"
+                            : "    <View android:layout_width=\"1dp\" android:layout_height=\"1dp\""
+                                    + " />\n";
+            deepChain.put(
+                    "d_" + i,
+                    "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                            + "    android:layout_width=\"match_parent\"\n"
+                            + "    android:layout_height=\"wrap_content\">\n"
+                            + next
+                            + "</FrameLayout>\n");
+        }
+        assertThatThrownBy(() ->
+                        LayoutCompiler.compileXml(
+                                "<FrameLayout"
+                                    + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                    + "    android:layout_width=\"match_parent\"\n"
+                                    + "    android:layout_height=\"wrap_content\">\n"
+                                    + "    <include layout=\"@layout/d_1\" />\n"
+                                    + "</FrameLayout>\n",
+                                "d_0",
+                                "com.example.gen",
+                                "D0Factory",
+                                "com.example",
+                                false,
+                                deepChain::get))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("Maximum <include> nesting depth (16) exceeded");
+
+        // XXE inside included layout always fails even with fallbackToLayoutInflater = true!
+        final Map<String, String> xxeInclude =
+                Map.of(
+                        "evil_inc",
+                        "<?xml version=\"1.0\"?>\n"
+                            + "<!DOCTYPE a [ <!ENTITY b SYSTEM \"file:///etc/passwd\"> ]>\n"
+                            + "<View xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                            + " android:layout_width=\"1dp\" android:layout_height=\"1dp\" />\n");
+        assertThatThrownBy(() ->
+                        LayoutCompiler.compileXml(
+                                "<FrameLayout"
+                                    + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                    + "    android:layout_width=\"match_parent\"\n"
+                                    + "    android:layout_height=\"wrap_content\">\n"
+                                    + "    <include layout=\"@layout/evil_inc\" />\n"
+                                    + "</FrameLayout>\n",
+                                "outer",
+                                "com.example.gen",
+                                "OuterFactory",
+                                "com.example",
+                                true,
+                                xxeInclude::get))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("evil_inc.xml:");
+    }
+
     private static void assertStrictFailure(
             final String xml, final String expectedLocation, final String expectedMessage) {
         assertThatThrownBy(() ->
@@ -1056,7 +1824,18 @@ public final class LayoutCompilerTest {
                 "package android;\n"
                         + "public final class R {\n"
                         + "    public static final class attr {\n"
+                        + "        public static final int buttonStyle = 16842824;\n"
+                        + "        public static final int checkboxStyle = 16842860;\n"
+                        + "        public static final int editTextStyle = 16842862;\n"
+                        + "        public static final int imageButtonStyle = 16842866;\n"
+                        + "        public static final int progressBarStyle = 16842871;\n"
+                        + "        public static final int progressBarStyleHorizontal = 16842872;\n"
+                        + "        public static final int radioButtonStyle = 16842878;\n"
+                        + "        public static final int scrollViewStyle = 16842880;\n"
                         + "        public static final int textViewStyle = 16842884;\n"
+                        + "        public static final int textColorPrimary = 16842806;\n"
+                        + "        public static final int textAppearanceMedium = 16842817;\n"
+                        + "        public static final int listPreferredItemHeight = 16842829;\n"
                         + "        public static final int textSize = 16842901;\n"
                         + "        public static final int typeface = 16842902;\n"
                         + "        public static final int textStyle = 16842903;\n"
@@ -1076,7 +1855,10 @@ public final class LayoutCompilerTest {
                         + "        public static final int shadowRadius = 16843108;\n"
                         + "        public static final int layout_weight = 16843137;\n"
                         + "        public static final int color = 16843173;\n"
+                        + "        public static final int selectableItemBackground = 16843534;\n"
                         + "        public static final int alpha = 16843551;\n"
+                        + "        public static final int borderlessButtonStyle = 16843563;\n"
+                        + "        public static final int horizontalScrollViewStyle = 16843603;\n"
                         + "        public static final int textAllCaps = 16843660;\n"
                         + "        public static final int fontFamily = 16843692;\n"
                         + "        public static final int layout_marginStart = 16843701;\n"
@@ -1102,6 +1884,7 @@ public final class LayoutCompilerTest {
                         + "    public static final class VERSION_CODES {\n"
                         + "        public static final int M = 23;\n"
                         + "        public static final int O = 26;\n"
+                        + "        public static final int Q = 29;\n"
                         + "    }\n"
                         + "}\n");
         writeSource(
@@ -1133,7 +1916,9 @@ public final class LayoutCompilerTest {
                     + "    public static final int COMPLEX_UNIT_PX = 0;\n"
                     + "    public static final int COMPLEX_UNIT_DIP = 1;\n"
                     + "    public static final int COMPLEX_UNIT_SP = 2;\n"
+                    + "    public static final int TYPE_NULL = 0x00;\n"
                     + "    public static final int TYPE_STRING = 0x03;\n"
+                    + "    public static final int TYPE_DIMENSION = 0x05;\n"
                     + "    public static final int TYPE_FIRST_COLOR_INT = 0x1c;\n"
                     + "    public static final int TYPE_LAST_COLOR_INT = 0x1f;\n"
                     + "    public int type;\n"
@@ -1141,6 +1926,10 @@ public final class LayoutCompilerTest {
                     + "    public int resourceId;\n"
                     + "    public static float applyDimension(int unit, float value, DisplayMetrics"
                     + " metrics) { return value; }\n"
+                    + "    public static float complexToDimension(int data, DisplayMetrics metrics)"
+                    + " { return data; }\n"
+                    + "    public static int complexToDimensionPixelSize(int data, DisplayMetrics"
+                    + " metrics) { return data; }\n"
                     + "}\n");
         writeSource(
                 root,
@@ -1165,6 +1954,8 @@ public final class LayoutCompilerTest {
                 "package android.content.res;\n"
                         + "public final class ColorStateList {\n"
                         + "    public ColorStateList(int[][] states, int[] colors) {}\n"
+                        + "    public static ColorStateList valueOf(int color) { return new"
+                        + " ColorStateList(new int[0][], new int[0]); }\n"
                         + "}\n");
         writeSource(
                 root,
@@ -1221,12 +2012,14 @@ public final class LayoutCompilerTest {
                     + "import android.content.res.ColorStateList;\n"
                     + "import android.content.res.Resources;\n"
                     + "import android.content.res.TypedArray;\n"
+                    + "import android.graphics.drawable.Drawable;\n"
                     + "import android.util.AttributeSet;\n"
                     + "public class Context {\n"
                     + "    public Resources getResources() { return new Resources(); }\n"
                     + "    public Resources.Theme getTheme() { return new Resources.Theme(); }\n"
                     + "    public CharSequence getText(int resId) { return \"\"; }\n"
                     + "    public String getString(int resId) { return \"\"; }\n"
+                    + "    public Drawable getDrawable(int resId) { return new Drawable(); }\n"
                     + "    public ColorStateList getColorStateList(int id) { return new"
                     + " ColorStateList(new int[0][], new int[0]); }\n"
                     + "    public TypedArray obtainStyledAttributes(int resid, int[] attrs) {"
@@ -1241,6 +2034,13 @@ public final class LayoutCompilerTest {
                         + "import android.content.Context;\n"
                         + "public class ContextThemeWrapper extends Context {\n"
                         + "    public ContextThemeWrapper(Context base, int themeResId) {}\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/graphics/PorterDuff.java",
+                "package android.graphics;\n"
+                        + "public final class PorterDuff {\n"
+                        + "    public enum Mode { SRC_ATOP, SRC_IN, MULTIPLY }\n"
                         + "}\n");
         writeSource(
                 root,
@@ -1279,6 +2079,66 @@ public final class LayoutCompilerTest {
                         + "}\n");
         writeSource(
                 root,
+                "android/text/InputType.java",
+                "package android.text;\n"
+                        + "public interface InputType {\n"
+                        + "    int TYPE_NULL = 0;\n"
+                        + "    int TYPE_CLASS_TEXT = 1;\n"
+                        + "    int TYPE_CLASS_NUMBER = 2;\n"
+                        + "    int TYPE_CLASS_PHONE = 3;\n"
+                        + "    int TYPE_CLASS_DATETIME = 4;\n"
+                        + "    int TYPE_TEXT_FLAG_CAP_CHARACTERS = 4096;\n"
+                        + "    int TYPE_TEXT_FLAG_CAP_WORDS = 8192;\n"
+                        + "    int TYPE_TEXT_FLAG_CAP_SENTENCES = 16384;\n"
+                        + "    int TYPE_TEXT_FLAG_AUTO_CORRECT = 32768;\n"
+                        + "    int TYPE_TEXT_FLAG_AUTO_COMPLETE = 65536;\n"
+                        + "    int TYPE_TEXT_FLAG_MULTI_LINE = 131072;\n"
+                        + "    int TYPE_TEXT_FLAG_IME_MULTI_LINE = 262144;\n"
+                        + "    int TYPE_TEXT_FLAG_NO_SUGGESTIONS = 524288;\n"
+                        + "    int TYPE_TEXT_VARIATION_URI = 16;\n"
+                        + "    int TYPE_TEXT_VARIATION_EMAIL_ADDRESS = 32;\n"
+                        + "    int TYPE_TEXT_VARIATION_EMAIL_SUBJECT = 48;\n"
+                        + "    int TYPE_TEXT_VARIATION_SHORT_MESSAGE = 64;\n"
+                        + "    int TYPE_TEXT_VARIATION_LONG_MESSAGE = 80;\n"
+                        + "    int TYPE_TEXT_VARIATION_PERSON_NAME = 96;\n"
+                        + "    int TYPE_TEXT_VARIATION_POSTAL_ADDRESS = 112;\n"
+                        + "    int TYPE_TEXT_VARIATION_PASSWORD = 128;\n"
+                        + "    int TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 144;\n"
+                        + "    int TYPE_TEXT_VARIATION_WEB_EDIT_TEXT = 160;\n"
+                        + "    int TYPE_TEXT_VARIATION_FILTER = 176;\n"
+                        + "    int TYPE_TEXT_VARIATION_PHONETIC = 192;\n"
+                        + "    int TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS = 208;\n"
+                        + "    int TYPE_TEXT_VARIATION_WEB_PASSWORD = 224;\n"
+                        + "    int TYPE_NUMBER_FLAG_SIGNED = 4096;\n"
+                        + "    int TYPE_NUMBER_FLAG_DECIMAL = 8192;\n"
+                        + "    int TYPE_NUMBER_VARIATION_PASSWORD = 16;\n"
+                        + "    int TYPE_DATETIME_VARIATION_DATE = 16;\n"
+                        + "    int TYPE_DATETIME_VARIATION_TIME = 32;\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/view/inputmethod/EditorInfo.java",
+                "package android.view.inputmethod;\n"
+                        + "public class EditorInfo {\n"
+                        + "    public static final int IME_NULL = 0;\n"
+                        + "    public static final int IME_ACTION_UNSPECIFIED = 0;\n"
+                        + "    public static final int IME_ACTION_NONE = 1;\n"
+                        + "    public static final int IME_ACTION_GO = 2;\n"
+                        + "    public static final int IME_ACTION_SEARCH = 3;\n"
+                        + "    public static final int IME_ACTION_SEND = 4;\n"
+                        + "    public static final int IME_ACTION_NEXT = 5;\n"
+                        + "    public static final int IME_ACTION_DONE = 6;\n"
+                        + "    public static final int IME_ACTION_PREVIOUS = 7;\n"
+                        + "    public static final int IME_FLAG_NO_FULLSCREEN = 0x02000000;\n"
+                        + "    public static final int IME_FLAG_NAVIGATE_PREVIOUS = 0x04000000;\n"
+                        + "    public static final int IME_FLAG_NAVIGATE_NEXT = 0x08000000;\n"
+                        + "    public static final int IME_FLAG_NO_EXTRACT_UI = 0x10000000;\n"
+                        + "    public static final int IME_FLAG_NO_ACCESSORY_ACTION = 0x20000000;\n"
+                        + "    public static final int IME_FLAG_NO_ENTER_ACTION = 0x40000000;\n"
+                        + "    public static final int IME_FLAG_FORCE_ASCII = 0x80000000;\n"
+                        + "}\n");
+        writeSource(
+                root,
                 "android/view/Gravity.java",
                 "package android.view;\n"
                         + "public final class Gravity {\n"
@@ -1308,6 +2168,17 @@ public final class LayoutCompilerTest {
                     + "    public static final int VISIBLE = 0;\n"
                     + "    public static final int INVISIBLE = 4;\n"
                     + "    public static final int GONE = 8;\n"
+                    + "    public static final int LAYOUT_DIRECTION_LTR = 0;\n"
+                    + "    public static final int LAYOUT_DIRECTION_RTL = 1;\n"
+                    + "    public static final int LAYOUT_DIRECTION_INHERIT = 2;\n"
+                    + "    public static final int LAYOUT_DIRECTION_LOCALE = 3;\n"
+                    + "    public static final int TEXT_ALIGNMENT_INHERIT = 0;\n"
+                    + "    public static final int TEXT_ALIGNMENT_GRAVITY = 1;\n"
+                    + "    public static final int TEXT_ALIGNMENT_TEXT_START = 2;\n"
+                    + "    public static final int TEXT_ALIGNMENT_TEXT_END = 3;\n"
+                    + "    public static final int TEXT_ALIGNMENT_CENTER = 4;\n"
+                    + "    public static final int TEXT_ALIGNMENT_VIEW_START = 5;\n"
+                    + "    public static final int TEXT_ALIGNMENT_VIEW_END = 6;\n"
                     + "    public static final int IMPORTANT_FOR_ACCESSIBILITY_AUTO = 0;\n"
                     + "    public static final int IMPORTANT_FOR_ACCESSIBILITY_YES = 1;\n"
                     + "    public static final int IMPORTANT_FOR_ACCESSIBILITY_NO = 2;\n"
@@ -1321,6 +2192,8 @@ public final class LayoutCompilerTest {
                     + "    public void setBackground(Drawable d) {}\n"
                     + "    public void setBackgroundResource(int resId) {}\n"
                     + "    public void setBackgroundColor(int color) {}\n"
+                    + "    public void setForeground(Drawable d) {}\n"
+                    + "    public void setForegroundGravity(int g) {}\n"
                     + "    public void setPadding(int l, int t, int r, int b) {}\n"
                     + "    public void setPaddingRelative(int s, int t, int e, int b) {}\n"
                     + "    public boolean isPaddingRelative() { return false; }\n"
@@ -1340,6 +2213,11 @@ public final class LayoutCompilerTest {
                     + "    public void setClickable(boolean c) {}\n"
                     + "    public void setEnabled(boolean e) {}\n"
                     + "    public void setFocusable(boolean f) {}\n"
+                    + "    public void setDuplicateParentStateEnabled(boolean enabled) {}\n"
+                    + "    public void setTag(Object tag) {}\n"
+                    + "    public void setLayoutDirection(int dir) {}\n"
+                    + "    public void setTextAlignment(int align) {}\n"
+                    + "    public void setLabelFor(int id) {}\n"
                     + "}\n");
         writeSource(
                 root,
@@ -1353,6 +2231,8 @@ public final class LayoutCompilerTest {
                     + "    public ViewGroup(Context c, AttributeSet a, int d, int s) { super(c, a,"
                     + " d, s); }\n"
                     + "    public void addView(View child, LayoutParams params) {}\n"
+                    + "    public void setClipToPadding(boolean clip) {}\n"
+                    + "    public void setClipChildren(boolean clip) {}\n"
                     + "    public static class LayoutParams {\n"
                     + "        public static final int MATCH_PARENT = -1;\n"
                     + "        public static final int WRAP_CONTENT = -2;\n"
@@ -1424,6 +2304,30 @@ public final class LayoutCompilerTest {
                     + "}\n");
         writeSource(
                 root,
+                "android/widget/ScrollView.java",
+                "package android.widget;\n"
+                    + "import android.content.Context;\n"
+                    + "import android.util.AttributeSet;\n"
+                    + "public class ScrollView extends FrameLayout {\n"
+                    + "    public ScrollView(Context c) { super(c); }\n"
+                    + "    public ScrollView(Context c, AttributeSet a, int d, int s) { super(c, a,"
+                    + " d, s); }\n"
+                    + "    public void setFillViewport(boolean fill) {}\n"
+                    + "}\n");
+        writeSource(
+                root,
+                "android/widget/HorizontalScrollView.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public class HorizontalScrollView extends FrameLayout {\n"
+                        + "    public HorizontalScrollView(Context c) { super(c); }\n"
+                        + "    public HorizontalScrollView(Context c, AttributeSet a, int d, int s)"
+                        + " { super(c, a, d, s); }\n"
+                        + "    public void setFillViewport(boolean fill) {}\n"
+                        + "}\n");
+        writeSource(
+                root,
                 "android/widget/RelativeLayout.java",
                 "package android.widget;\n"
                     + "import android.content.Context;\n"
@@ -1478,9 +2382,26 @@ public final class LayoutCompilerTest {
                     + "}\n");
         writeSource(
                 root,
+                "android/widget/ProgressBar.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "import android.view.View;\n"
+                        + "public class ProgressBar extends View {\n"
+                        + "    public ProgressBar(Context c) { super(c); }\n"
+                        + "    public ProgressBar(Context c, AttributeSet a, int d, int s) {"
+                        + " super(c, a, d, s); }\n"
+                        + "    public void setIndeterminate(boolean ind) {}\n"
+                        + "    public void setMax(int max) {}\n"
+                        + "    public void setProgress(int p) {}\n"
+                        + "}\n");
+        writeSource(
+                root,
                 "android/widget/ImageView.java",
                 "package android.widget;\n"
                     + "import android.content.Context;\n"
+                    + "import android.content.res.ColorStateList;\n"
+                    + "import android.graphics.PorterDuff;\n"
                     + "import android.graphics.drawable.Drawable;\n"
                     + "import android.util.AttributeSet;\n"
                     + "import android.view.View;\n"
@@ -1488,15 +2409,30 @@ public final class LayoutCompilerTest {
                     + "    public enum ScaleType { MATRIX, FIT_XY, FIT_START, FIT_CENTER, FIT_END,"
                     + " CENTER, CENTER_CROP, CENTER_INSIDE }\n"
                     + "    public ImageView(Context c) { super(c); }\n"
+                    + "    public ImageView(Context c, AttributeSet a) { super(c, a); }\n"
                     + "    public ImageView(Context c, AttributeSet a, int d, int s) { super(c, a,"
                     + " d, s); }\n"
                     + "    public void setScaleType(ScaleType st) {}\n"
                     + "    public void setImageResource(int resId) {}\n"
                     + "    public void setImageDrawable(Drawable d) {}\n"
+                    + "    public void setImageTintList(ColorStateList tint) {}\n"
+                    + "    public PorterDuff.Mode getImageTintMode() { return null; }\n"
+                    + "    public void setImageTintMode(PorterDuff.Mode tintMode) {}\n"
                     + "    public void setAdjustViewBounds(boolean a) {}\n"
                     + "    public void setMaxWidth(int maxWidth) {}\n"
                     + "    public void setMaxHeight(int maxHeight) {}\n"
                     + "}\n");
+        writeSource(
+                root,
+                "android/widget/ImageButton.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public class ImageButton extends ImageView {\n"
+                        + "    public ImageButton(Context c) { super(c); }\n"
+                        + "    public ImageButton(Context c, AttributeSet a, int d, int s) {"
+                        + " super(c, a, d, s); }\n"
+                        + "}\n");
         writeSource(
                 root,
                 "android/widget/TextView.java",
@@ -1504,6 +2440,7 @@ public final class LayoutCompilerTest {
                     + "import android.content.Context;\n"
                     + "import android.content.res.ColorStateList;\n"
                     + "import android.graphics.Typeface;\n"
+                    + "import android.graphics.drawable.Drawable;\n"
                     + "import android.text.TextUtils;\n"
                     + "import android.util.AttributeSet;\n"
                     + "import android.view.View;\n"
@@ -1541,9 +2478,84 @@ public final class LayoutCompilerTest {
                     + "    public void setLineSpacing(float add, float mult) {}\n"
                     + "    public float getLineSpacingExtra() { return 0f; }\n"
                     + "    public float getLineSpacingMultiplier() { return 1f; }\n"
+                    + "    public void setMinWidth(int minWidth) {}\n"
+                    + "    public void setMinHeight(int minHeight) {}\n"
                     + "    public void setMaxWidth(int maxWidth) {}\n"
                     + "    public void setMaxHeight(int maxHeight) {}\n"
+                    + "    public void setEms(int ems) {}\n"
+                    + "    public void setMinEms(int minEms) {}\n"
+                    + "    public void setMaxEms(int maxEms) {}\n"
+                    + "    public void setInputType(int type) {}\n"
+                    + "    public void setImeOptions(int imeOptions) {}\n"
+                    + "    public void setSelectAllOnFocus(boolean selectAll) {}\n"
+                    + "    public Drawable[] getCompoundDrawables() { return new Drawable[4]; }\n"
+                    + "    public Drawable[] getCompoundDrawablesRelative() { return new"
+                    + " Drawable[4]; }\n"
+                    + "    public void setCompoundDrawablesWithIntrinsicBounds(Drawable l, Drawable"
+                    + " t, Drawable r, Drawable b) {}\n"
+                    + "    public void setCompoundDrawablesRelativeWithIntrinsicBounds(Drawable s,"
+                    + " Drawable t, Drawable e, Drawable b) {}\n"
+                    + "    public void setCompoundDrawablePadding(int pad) {}\n"
                     + "}\n");
+        writeSource(
+                root,
+                "android/widget/Button.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public class Button extends TextView {\n"
+                        + "    public Button(Context c) { super(c); }\n"
+                        + "    public Button(Context c, AttributeSet a, int d, int s) { super(c, a,"
+                        + " d, s); }\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/widget/CompoundButton.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.graphics.drawable.Drawable;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public abstract class CompoundButton extends Button {\n"
+                        + "    public CompoundButton(Context c) { super(c); }\n"
+                        + "    public CompoundButton(Context c, AttributeSet a, int d, int s) {"
+                        + " super(c, a, d, s); }\n"
+                        + "    public void setButtonDrawable(int resId) {}\n"
+                        + "    public void setButtonDrawable(Drawable d) {}\n"
+                        + "    public void setChecked(boolean checked) {}\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/widget/CheckBox.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public class CheckBox extends CompoundButton {\n"
+                        + "    public CheckBox(Context c) { super(c); }\n"
+                        + "    public CheckBox(Context c, AttributeSet a, int d, int s) { super(c,"
+                        + " a, d, s); }\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/widget/RadioButton.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public class RadioButton extends CompoundButton {\n"
+                        + "    public RadioButton(Context c) { super(c); }\n"
+                        + "    public RadioButton(Context c, AttributeSet a, int d, int s) {"
+                        + " super(c, a, d, s); }\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/widget/EditText.java",
+                "package android.widget;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "public class EditText extends TextView {\n"
+                        + "    public EditText(Context c) { super(c); }\n"
+                        + "    public EditText(Context c, AttributeSet a, int d, int s) { super(c,"
+                        + " a, d, s); }\n"
+                        + "}\n");
         writeSource(
                 root,
                 "mobi/parchment/widget/adapterview/TypedViewFactory.java",
@@ -1566,9 +2578,25 @@ public final class LayoutCompilerTest {
                         + "}\n");
         writeSource(
                 root,
+                "mobi/parchment/CoastImage.java",
+                "package mobi.parchment;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "import android.widget.ImageView;\n"
+                        + "public final class CoastImage extends ImageView {\n"
+                        + "    public CoastImage(Context c, AttributeSet a) { super(c, a); }\n"
+                        + "}\n");
+        writeSource(
+                root,
                 "mobi/parchment/sample/R.java",
                 "package mobi.parchment.sample;\n"
                         + "public final class R {\n"
+                        + "    public static final class attr {\n"
+                        + "        public static final int sample_margin = 1;\n"
+                        + "        public static final int sample_padding = 2;\n"
+                        + "        public static final int sample_elevation = 3;\n"
+                        + "        public static final int sample_text_size = 4;\n"
+                        + "    }\n"
                         + "    public static final class id {\n"
                         + "        public static final int recycling_day = 1;\n"
                         + "        public static final int recycling_chart = 2;\n"
@@ -1577,9 +2605,22 @@ public final class LayoutCompilerTest {
                         + "        public static final int avatar = 5;\n"
                         + "        public static final int title = 6;\n"
                         + "        public static final int subtitle = 7;\n"
+                        + "        public static final int archive_grip = 8;\n"
+                        + "        public static final int archive_print_title = 9;\n"
+                        + "        public static final int archive_toggle = 10;\n"
+                        + "        public static final int archive_confirm = 11;\n"
+                        + "        public static final int demo_artwork = 12;\n"
+                        + "        public static final int demo_caption = 13;\n"
+                        + "        public static final int demo_index = 14;\n"
+                        + "        public static final int print_selection_mark = 15;\n"
+                        + "        public static final int orig_id = 16;\n"
                         + "    }\n"
                         + "    public static final class drawable {\n"
                         + "        public static final int suite_panel = 1;\n"
+                        + "        public static final int suite_card = 2;\n"
+                        + "        public static final int archive_grip = 3;\n"
+                        + "        public static final int print_selection_frame = 4;\n"
+                        + "        public static final int print_selection_mark = 5;\n"
                         + "    }\n"
                         + "    public static final class dimen {\n"
                         + "        public static final int suite_space_md = 1;\n"
@@ -1590,16 +2631,23 @@ public final class LayoutCompilerTest {
                         + "    public static final class style {\n"
                         + "        public static final int SuiteHeading = 1;\n"
                         + "        public static final int SuiteCaption = 2;\n"
-                        + "        public static final int Card_Avatar = 3;\n"
-                        + "        public static final int Text_Title = 4;\n"
+                        + "        public static final int SuiteBody = 3;\n"
+                        + "        public static final int Card_Avatar = 4;\n"
+                        + "        public static final int Text_Title = 5;\n"
+                        + "        public static final int CoastCard = 6;\n"
+                        + "        public static final int CoastOverlayCaption = 7;\n"
+                        + "        public static final int CoastPlateIndex = 8;\n"
                         + "    }\n"
                         + "    public static final class color {\n"
                         + "        public static final int suite_gold = 1;\n"
                         + "        public static final int bg_tint = 2;\n"
+                        + "        public static final int suite_surface = 3;\n"
                         + "    }\n"
                         + "    public static final class string {\n"
                         + "        public static final int row_desc = 1;\n"
                         + "        public static final int hint_text = 2;\n"
+                        + "        public static final int archive_actions = 3;\n"
+                        + "        public static final int archive_confirm = 4;\n"
                         + "    }\n"
                         + "    public static final class layout {\n"
                         + "        public static final int complex_row = 1;\n"

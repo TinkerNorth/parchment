@@ -80,6 +80,23 @@ final class AndroidVariantRegistrar {
                                         extension.getLayouts(),
                                         ParchmentLayoutCompilerPlugin::resolveQualifiedLayoutTrees)
                         : null;
+        final Provider<List<File>> includedLayoutFilesProvider =
+                resSources != null
+                        ? resSources
+                                .getStatic()
+                                .zip(
+                                        extension.getLayouts(),
+                                        ParchmentLayoutCompilerPlugin::resolveIncludedLayoutFiles)
+                        : null;
+        final Provider<List<FileTree>> includedQualifiedLayoutTreesProvider =
+                resSources != null
+                        ? resSources
+                                .getStatic()
+                                .zip(
+                                        extension.getLayouts(),
+                                        ParchmentLayoutCompilerPlugin
+                                                ::resolveIncludedQualifiedLayoutTrees)
+                        : null;
 
         final TaskProvider<GenerateLayoutFactoriesTask> taskProvider =
                 project.getTasks()
@@ -111,6 +128,14 @@ final class AndroidVariantRegistrar {
                                     if (qualifiedLayoutTreesProvider != null) {
                                         task.getQualifiedLayoutFiles()
                                                 .from(qualifiedLayoutTreesProvider);
+                                    }
+                                    if (includedLayoutFilesProvider != null) {
+                                        task.getIncludedLayoutFiles()
+                                                .from(includedLayoutFilesProvider);
+                                    }
+                                    if (includedQualifiedLayoutTreesProvider != null) {
+                                        task.getIncludedQualifiedLayoutFiles()
+                                                .from(includedQualifiedLayoutTreesProvider);
                                     }
                                 });
 

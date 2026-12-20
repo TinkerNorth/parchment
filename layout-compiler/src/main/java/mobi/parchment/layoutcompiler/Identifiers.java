@@ -21,7 +21,9 @@ final class Identifiers {
     private Identifiers() {}
 
     static boolean isValidLayoutName(final String name) {
-        return name != null && LAYOUT_NAME_PATTERN.matcher(name).matches();
+        return name != null
+                && LAYOUT_NAME_PATTERN.matcher(name).matches()
+                && isValidResourceName(name);
     }
 
     static String requireValidLayoutName(final String name) {
@@ -29,7 +31,8 @@ final class Identifiers {
             throw new IllegalArgumentException(
                     "Invalid Android layout name '"
                             + name
-                            + "': must match [a-z][a-z0-9_]* (without .xml).");
+                            + "': must match [a-z][a-z0-9_]* (without .xml) and must not be a"
+                            + " Java keyword.");
         }
         return name;
     }

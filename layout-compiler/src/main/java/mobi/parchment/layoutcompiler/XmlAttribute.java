@@ -12,6 +12,14 @@ public final class XmlAttribute {
     private final String qualifiedName;
     private final String value;
 
+    /**
+     * Creates an immutable XML attribute.
+     *
+     * @param namespaceUri XML namespace URI, or {@code null} / empty for un-namespaced attributes
+     * @param localName local attribute name without namespace prefix
+     * @param qualifiedName raw XML qualified attribute name (for example {@code android:text})
+     * @param value raw XML attribute value
+     */
     public XmlAttribute(
             final String namespaceUri,
             final String localName,
@@ -23,18 +31,38 @@ public final class XmlAttribute {
         this.value = Objects.requireNonNull(value, "value");
     }
 
+    /**
+     * Returns the attribute's XML namespace URI, or an empty string when un-namespaced.
+     *
+     * @return the XML namespace URI (never {@code null})
+     */
     public String getNamespaceUri() {
         return namespaceUri;
     }
 
+    /**
+     * Returns the attribute's local name without its namespace prefix.
+     *
+     * @return the local attribute name
+     */
     public String getLocalName() {
         return localName;
     }
 
+    /**
+     * Returns the attribute's qualified XML name.
+     *
+     * @return the qualified XML attribute name
+     */
     public String getQualifiedName() {
         return qualifiedName;
     }
 
+    /**
+     * Returns the raw XML attribute value.
+     *
+     * @return the attribute value
+     */
     public String getValue() {
         return value;
     }

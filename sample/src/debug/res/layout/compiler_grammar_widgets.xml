@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/grammar_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:foreground="@drawable/compiler_grammar_fg"
+    android:foregroundGravity="bottom|right"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <Button
+        android:id="@+id/grammar_button_styled"
+        style="?android:attr/borderlessButtonStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.08"
+        android:minWidth="56dp"
+        android:text="@string/compiler_grammar_btn" />
+
+    <Button
+        android:id="@+id/grammar_button_plain"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="48dp"
+        android:text="@string/compiler_grammar_btn"
+        android:textAllCaps="false" />
+
+    <CheckBox
+        android:id="@+id/grammar_checkbox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:button="@drawable/compiler_grammar_btn"
+        android:checked="true"
+        android:text="@string/compiler_grammar_check" />
+
+    <RadioButton
+        android:id="@+id/grammar_radiobutton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:checked="true"
+        android:text="@string/compiler_grammar_radio" />
+
+    <TextView
+        android:id="@+id/grammar_label_relative"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:drawableBottom="@drawable/compiler_grammar_badge"
+        android:drawableEnd="@drawable/compiler_grammar_badge"
+        android:drawablePadding="6dp"
+        android:drawableStart="@drawable/compiler_grammar_badge"
+        android:drawableTop="@drawable/compiler_grammar_badge"
+        android:ems="8"
+        android:labelFor="@+id/grammar_edit_primary"
+        android:maxEms="12"
+        android:minEms="4"
+        android:tag="@string/compiler_grammar_tag"
+        android:text="@string/compiler_grammar_label"
+        android:textAlignment="viewEnd" />
+
+    <TextView
+        android:id="@+id/grammar_label_physical"
+        android:layout_width="160dp"
+        android:layout_height="wrap_content"
+        android:drawableLeft="@drawable/compiler_grammar_badge"
+        android:drawablePadding="-2dp"
+        android:drawableRight="@drawable/compiler_grammar_badge"
+        android:tag="literal-tag"
+        android:text="@string/compiler_grammar_label" />
+
+    <TextView
+        android:id="@+id/grammar_label_styled_compound"
+        style="@style/CompilerGrammarStyledText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawableEnd="@drawable/compiler_grammar_badge"
+        android:text="@string/compiler_grammar_label" />
+
+    <EditText
+        android:id="@id/grammar_edit_primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:imeOptions="actionSend|flagNoExtractUi"
+        android:inputType="textCapSentences|textMultiLine"
+        android:maxLines="3"
+        android:selectAllOnFocus="true"
+        android:tag="@null" />
+
+    <EditText
+        android:id="@+id/grammar_edit_password"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:hint="@string/compiler_grammar_hint"
+        android:inputType="textPassword"
+        android:textStyle="bold" />
+
+    <ProgressBar
+        android:id="@+id/grammar_progress_det"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="false"
+        android:max="200"
+        android:progress="75" />
+
+    <ProgressBar
+        android:id="@+id/grammar_progress_indet"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="true"
+        android:max="100"
+        android:progress="40" />
+
+    <ScrollView
+        android:id="@+id/grammar_vscroll"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:fillViewport="true"
+        android:foreground="@drawable/compiler_grammar_fg"
+        android:foregroundGravity="fill_horizontal|top">
+
+        <LinearLayout
+            android:id="@+id/grammar_vscroll_child"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/compiler_grammar_scroll_item" />
+        </LinearLayout>
+    </ScrollView>
+
+    <HorizontalScrollView
+        android:id="@+id/grammar_hscroll"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:fillViewport="true">
+
+        <TextView
+            android:id="@+id/grammar_hscroll_child"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:text="@string/compiler_grammar_scroll_item" />
+    </HorizontalScrollView>
+
+    <ImageButton
+        android:id="@+id/grammar_image_btn"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/compiler_grammar_img_desc"
+        android:duplicateParentState="true"
+        android:scaleType="centerInside"
+        android:src="@drawable/compiler_grammar_badge"
+        android:tint="@color/compiler_grammar_selector" />
+
+    <ImageView
+        android:id="@+id/grammar_image_translucent_tint"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:contentDescription="@string/compiler_grammar_img_desc"
+        android:src="@drawable/compiler_grammar_badge"
+        android:tint="#800D47A1" />
+</LinearLayout>

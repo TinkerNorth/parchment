@@ -11,34 +11,52 @@ import org.gradle.api.provider.Property;
  * compiled into Parchment {@code TypedViewFactory} Java classes.
  */
 public abstract class ParchmentLayoutCompilerExtension {
+    /** Creates the Gradle extension instance (managed by Gradle). */
+    public ParchmentLayoutCompilerExtension() {}
+
     /**
-     * Optional Java package name for generated factory classes. Defaults to {@code
+     * Returns the optional Java package name for generated factory classes. Defaults to {@code
      * <variant.namespace>.generated} when unset.
+     *
+     * @return the configurable output package name property
      */
     public abstract Property<String> getPackageName();
 
     /**
-     * Mapping from Android layout resource name (without {@code .xml}) to simple Java class name.
+     * Returns the mapping from Android layout resource name (without {@code .xml}) to simple Java
+     * class name.
+     *
+     * @return the configurable layout-to-class mapping property
      */
     public abstract MapProperty<String, String> getLayouts();
 
     /**
-     * When {@code false} (default), unsupported elements or attributes fail the build cleanly with
-     * exact {@code file:line} diagnostics. When {@code true}, unsupported layouts fall back to a
-     * generated {@code LayoutInflater.from(context).inflate(...)} factory (malformed XML and XXE
-     * always fail).
+     * Returns whether unsupported layouts should fall back to a generated {@code
+     * LayoutInflater.from(context).inflate(...)} factory. When {@code false} (default), unsupported
+     * elements, attributes, or configuration-qualified overrides fail the build cleanly with exact
+     * {@code file:line} diagnostics. Malformed XML and XXE payloads always fail regardless of this
+     * setting.
+     *
+     * @return the configurable fallback mode property
      */
     public abstract Property<Boolean> getFallbackToLayoutInflater();
 
     /**
      * Registers {@code layoutName} with an auto-generated PascalCase factory name ending in {@code
-     * Factory} (for example, {@code "recycling_card"} -> {@code "RecyclingCardFactory"}).
+     * Factory} (for example, {@code "recycling_card"} produces {@code "RecyclingCardFactory"}).
+     *
+     * @param layoutName Android layout resource name without {@code .xml}
      */
     public void layout(final String layoutName) {
         layout(layoutName, Identifiers.toFactoryClassName(layoutName));
     }
 
-    /** Registers {@code layoutName} to be compiled into {@code className}. */
+    /**
+     * Registers {@code layoutName} to be compiled into {@code className}.
+     *
+     * @param layoutName Android layout resource name without {@code .xml}
+     * @param className simple Java class name for the generated {@code TypedViewFactory}
+     */
     public void layout(final String layoutName, final String className) {
         Identifiers.requireValidLayoutName(layoutName);
         Identifiers.requireValidClassName(className);

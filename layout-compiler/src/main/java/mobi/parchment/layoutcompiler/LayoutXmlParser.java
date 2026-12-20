@@ -41,6 +41,12 @@ public final class LayoutXmlParser {
 
     private LayoutXmlParser() {}
 
+    /**
+     * Parses an Android layout XML file from disk using an XXE-hardened SAX parser.
+     *
+     * @param xmlFile path to the XML layout file
+     * @return the parsed root {@link XmlElement}
+     */
     public static XmlElement parse(final Path xmlFile) {
         Objects.requireNonNull(xmlFile, "xmlFile");
         final Path fileName = xmlFile.getFileName();
@@ -53,12 +59,26 @@ public final class LayoutXmlParser {
         }
     }
 
+    /**
+     * Parses Android layout XML content from a UTF-8 string using an XXE-hardened SAX parser.
+     *
+     * @param sourceName logical source name used in diagnostics (for example {@code "row.xml"})
+     * @param xmlContent raw XML layout content
+     * @return the parsed root {@link XmlElement}
+     */
     public static XmlElement parse(final String sourceName, final String xmlContent) {
         Objects.requireNonNull(xmlContent, "xmlContent");
         final byte[] bytes = xmlContent.getBytes(StandardCharsets.UTF_8);
         return parse(sourceName, new ByteArrayInputStream(bytes));
     }
 
+    /**
+     * Parses Android layout XML content from an input stream using an XXE-hardened SAX parser.
+     *
+     * @param sourceName logical source name used in diagnostics (for example {@code "row.xml"})
+     * @param inputStream stream containing UTF-8 XML layout content
+     * @return the parsed root {@link XmlElement}
+     */
     public static XmlElement parse(final String sourceName, final InputStream inputStream) {
         Objects.requireNonNull(inputStream, "inputStream");
         final String safeSourceName =

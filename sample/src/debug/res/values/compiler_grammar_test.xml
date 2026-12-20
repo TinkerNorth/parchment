@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="compilerTestTextColor" format="color|reference" />
+    <attr name="compilerTestBg" format="reference|color" />
+    <attr name="compilerTestFg" format="reference|color" />
+    <attr name="compilerTestSrc" format="reference|color" />
+    <attr name="compilerTestButton" format="reference|color" />
+    <attr name="compilerTestDrawableStart" format="reference|color" />
+    <attr name="compilerTestTextAppearance" format="reference" />
+    <attr name="compilerTestStyle" format="reference" />
+    <attr name="compilerTestTint" format="color|reference" />
+    <attr name="compilerTestDimen" format="dimension" />
+    <attr name="compilerTestTextSize" format="dimension" />
+    <attr name="compilerTestNullMargin" format="dimension" />
+
+    <color name="compiler_grammar_accent">#FF1B5E20</color>
+    <color name="compiler_grammar_pressed">#FF0D47A1</color>
+    <color name="compiler_grammar_disabled">#FF757575</color>
+    <color name="compiler_grammar_surface">#FFECEFF1</color>
+
+    <dimen name="compiler_grammar_dim">10dp</dimen>
+    <dimen name="compiler_grammar_text_size">17sp</dimen>
+
+    <string name="compiler_grammar_btn">Action</string>
+    <string name="compiler_grammar_check">Remember</string>
+    <string name="compiler_grammar_radio">Option A</string>
+    <string name="compiler_grammar_label">Caption</string>
+    <string name="compiler_grammar_hint">Enter note</string>
+    <string name="compiler_grammar_tag">tagged-from-string</string>
+    <string name="compiler_grammar_img_desc">Badge button</string>
+    <string name="compiler_grammar_scroll_item">Scrollable item</string>
+    <string name="compiler_grammar_include_text">Included child</string>
+    <string name="compiler_grammar_merge_text">Merged sibling</string>
+
+    <style name="CompilerGrammarTextAppearance" parent="@android:style/TextAppearance.Material.Body1">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/compiler_grammar_selector</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="CompilerGrammarStyledText">
+        <item name="android:drawableStart">@drawable/compiler_grammar_badge</item>
+        <item name="android:textColor">@color/compiler_grammar_accent</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="CompilerGrammarIncludeRootStyle">
+        <item name="android:background">@color/compiler_grammar_surface</item>
+        <item name="android:padding">6dp</item>
+        <item name="android:layout_margin">12dp</item>
+        <item name="android:layout_gravity">end</item>
+    </style>
+
+    <style name="CompilerGrammarSideMarginStyle">
+        <item name="android:background">@color/compiler_grammar_surface</item>
+        <item name="android:padding">6dp</item>
+        <item name="android:layout_marginLeft">12dp</item>
+        <item name="android:layout_marginRight">12dp</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="android:layout_gravity">end</item>
+    </style>
+
+    <style name="CompilerGrammarTestTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="compilerTestTextColor">@color/compiler_grammar_selector</item>
+        <item name="compilerTestBg">@drawable/compiler_grammar_fg</item>
+        <item name="compilerTestFg">@drawable/compiler_grammar_fg</item>
+        <item name="compilerTestSrc">@drawable/compiler_grammar_badge</item>
+        <item name="compilerTestButton">@drawable/compiler_grammar_btn</item>
+        <item name="compilerTestDrawableStart">@drawable/compiler_grammar_badge</item>
+        <item name="compilerTestTextAppearance">@style/CompilerGrammarTextAppearance</item>
+        <item name="compilerTestStyle">@style/CompilerGrammarIncludeRootStyle</item>
+        <item name="compilerTestTint">@color/compiler_grammar_selector</item>
+        <item name="compilerTestDimen">@dimen/compiler_grammar_dim</item>
+        <item name="compilerTestTextSize">@dimen/compiler_grammar_text_size</item>
+        <item name="compilerTestNullMargin">@null</item>
+    </style>
+</resources>

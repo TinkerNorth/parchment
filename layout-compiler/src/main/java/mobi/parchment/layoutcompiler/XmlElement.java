@@ -15,6 +15,15 @@ public final class XmlElement {
     private final List<XmlAttribute> attributes;
     private final List<XmlElement> children;
 
+    /**
+     * Creates an immutable XML element node.
+     *
+     * @param tag XML element tag name
+     * @param lineNumber 1-based source line number where the element appears, or {@code -1} if
+     *     unavailable
+     * @param attributes list of attributes declared on the element
+     * @param children ordered list of child elements
+     */
     public XmlElement(
             final String tag,
             final int lineNumber,
@@ -30,18 +39,39 @@ public final class XmlElement {
                         new ArrayList<>(Objects.requireNonNull(children, "children")));
     }
 
+    /**
+     * Returns the element's XML tag name.
+     *
+     * @return the XML tag name
+     */
     public String getTag() {
         return tag;
     }
 
+    /**
+     * Returns the 1-based line number of this element in its source XML file, or {@code -1} if
+     * unknown.
+     *
+     * @return the 1-based source line number, or {@code -1}
+     */
     public int getLineNumber() {
         return lineNumber;
     }
 
+    /**
+     * Returns an unmodifiable list of attributes declared on this element.
+     *
+     * @return unmodifiable list of element attributes
+     */
     public List<XmlAttribute> getAttributes() {
         return attributes;
     }
 
+    /**
+     * Returns an unmodifiable list of child elements in document order.
+     *
+     * @return unmodifiable list of child elements
+     */
     public List<XmlElement> getChildren() {
         return children;
     }

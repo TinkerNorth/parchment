@@ -9,18 +9,29 @@ import static org.robolectric.Shadows.shadowOf;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.os.Build;
+import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
+import mobi.parchment.generated.ArchivePrintRowFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.OnItemGestureListener;
+import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
@@ -235,6 +246,294 @@ public final class ArchivePrintsTest {
         layout(screen);
         assertThat(list.getFirstVisiblePosition()).isZero();
         assertThat(list.getItemIdAtPosition(0)).isEqualTo(first);
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledArchivePrintRowMatchesInflatedRowStructureAccessibilityAndPixels() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen, 360);
+        assertCompiledMatchesInflatedRow(screen, list, 360, false, true);
+        assertCompiledMatchesInflatedRow(screen, list, 360, true, true);
+
+        final View detachedFromSingleton =
+                ArchivePrintRowFactory.INSTANCE.createView(screen, null, 0);
+        assertThat(detachedFromSingleton).isInstanceOf(LinearLayout.class);
+        assertThat(((ViewGroup) detachedFromSingleton).getChildCount()).isEqualTo(4);
+        assertThat(detachedFromSingleton.getLayoutParams()).isNotNull();
+        assertThat(detachedFromSingleton.getLayoutParams().width)
+                .isEqualTo(ViewGroup.LayoutParams.MATCH_PARENT);
+        assertThat(detachedFromSingleton.getLayoutParams().height)
+                .isEqualTo(ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        final View detachedFromConstructor =
+                new ArchivePrintRowFactory().createView(screen, null, 0);
+        assertThat(detachedFromConstructor).isInstanceOf(LinearLayout.class);
+        assertThat(((ViewGroup) detachedFromConstructor).getChildCount()).isEqualTo(4);
+
+        final LayoutInflater inflater = LayoutInflater.from(screen);
+        final ViewGroup[] extraParents =
+                new ViewGroup[] {
+                    new LinearLayout(screen), new FrameLayout(screen), new RelativeLayout(screen),
+                };
+        for (final ViewGroup parent : extraParents) {
+            final View inflated = inflater.inflate(R.layout.archive_print_row, parent, false);
+            final View compiled = ArchivePrintRowFactory.INSTANCE.createView(screen, parent, 0);
+            assertSameLayoutParams(compiled, inflated);
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledArchivePrintRowMatchesInflatedRowAtTwiceNormalFontScale() {
+        RuntimeEnvironment.setFontScale(2f);
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        assertThat(screen.getResources().getConfiguration().fontScale).isEqualTo(2f);
+        final ListView<?> list = layout(screen, 360);
+        assertCompiledMatchesInflatedRow(screen, list, 360, false, true);
+        assertCompiledMatchesInflatedRow(screen, list, 360, true, true);
+    }
+
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledArchivePrintRowMatchesInflatedRowInRtl() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        assertThat(screen.getResources().getConfiguration().getLayoutDirection())
+                .isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        final ListView<?> list = layout(screen, 360);
+        final LinearLayout compiled =
+                assertCompiledMatchesInflatedRow(screen, list, 360, false, true);
+        assertThat(compiled.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        assertCompiledMatchesInflatedRow(screen, list, 360, true, true);
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.N, qualifiers = "w360dp-h640dp-mdpi")
+    public void compiledArchivePrintRowMatchesInflatedRowOnApi24() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen, 360);
+        assertCompiledMatchesInflatedRow(screen, list, 360, false, false);
+        assertCompiledMatchesInflatedRow(screen, list, 360, true, false);
+    }
+
+    @Test
+    @Config(sdk = 37, qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledArchivePrintRowMatchesInflatedRowOnApi37() {
+        final ArchivePrintsActivity screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup().get();
+        final ListView<?> list = layout(screen, 360);
+        assertCompiledMatchesInflatedRow(screen, list, 360, false, true);
+        assertCompiledMatchesInflatedRow(screen, list, 360, true, true);
+    }
+
+    private static LinearLayout assertCompiledMatchesInflatedRow(
+            final ArchivePrintsActivity screen,
+            final ListView<?> list,
+            final int rowWidth,
+            final boolean open,
+            final boolean verifyPixels) {
+        final TypedViewFactory factory = ArchivePrintRowFactory.INSTANCE;
+        final LayoutInflater inflater = LayoutInflater.from(screen);
+        final LinearLayout inflated =
+                (LinearLayout) inflater.inflate(R.layout.archive_print_row, list, false);
+        final View compiledView = factory.createView(screen, list, 0);
+        assertThat(compiledView).isInstanceOf(LinearLayout.class);
+        final LinearLayout compiled = (LinearLayout) compiledView;
+
+        bindArchiveRow(screen, inflated, open);
+        bindArchiveRow(screen, compiled, open);
+
+        assertThat(compiled.getClass()).isEqualTo(inflated.getClass());
+        assertThat(compiled.getId()).isEqualTo(inflated.getId());
+        assertSameLayoutParams(compiled, inflated);
+        assertThat(compiled.getOrientation()).isEqualTo(LinearLayout.HORIZONTAL);
+        assertThat(compiled.getOrientation()).isEqualTo(inflated.getOrientation());
+        assertThat(compiled.getGravity()).isEqualTo(inflated.getGravity());
+        assertThat(compiled.getMinimumHeight()).isEqualTo(inflated.getMinimumHeight());
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(inflated.getImportantForAccessibility());
+        assertThat(compiled.getBackground()).isNotNull();
+        assertThat(inflated.getBackground()).isNotNull();
+        assertSamePaddings(compiled, inflated);
+        assertThat(compiled.getChildCount()).isEqualTo(4);
+        assertThat(inflated.getChildCount()).isEqualTo(4);
+
+        final ImageView compiledGrip = (ImageView) compiled.getChildAt(0);
+        final ImageView inflatedGrip = (ImageView) inflated.getChildAt(0);
+        assertThat(compiledGrip.getId()).isEqualTo(R.id.archive_grip);
+        assertThat(compiledGrip.getId()).isEqualTo(inflatedGrip.getId());
+        assertSameLayoutParams(compiledGrip, inflatedGrip);
+        assertThat(compiledGrip.getScaleType()).isEqualTo(ImageView.ScaleType.CENTER);
+        assertThat(compiledGrip.getScaleType()).isEqualTo(inflatedGrip.getScaleType());
+        assertThat(compiledGrip.getDrawable()).isNotNull();
+        assertThat(compiledGrip.getContentDescription()).isNull();
+        assertThat(compiledGrip.getImportantForAccessibility())
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        assertThat(compiledGrip.getVisibility()).isEqualTo(inflatedGrip.getVisibility());
+
+        final TextView compiledTitle = (TextView) compiled.getChildAt(1);
+        final TextView inflatedTitle = (TextView) inflated.getChildAt(1);
+        assertThat(compiledTitle.getId()).isEqualTo(R.id.archive_print_title);
+        assertThat(compiledTitle.getId()).isEqualTo(inflatedTitle.getId());
+        assertSameLayoutParams(compiledTitle, inflatedTitle);
+        assertSamePaddings(compiledTitle, inflatedTitle);
+        assertSameTextViewStyle(compiledTitle, inflatedTitle);
+
+        final Button compiledToggle = (Button) compiled.getChildAt(2);
+        final Button inflatedToggle = (Button) inflated.getChildAt(2);
+        assertThat(compiledToggle.getId()).isEqualTo(R.id.archive_toggle);
+        assertThat(compiledToggle.getId()).isEqualTo(inflatedToggle.getId());
+        assertSameLayoutParams(compiledToggle, inflatedToggle);
+        assertSamePaddings(compiledToggle, inflatedToggle);
+        assertThat(compiledToggle.getMinimumWidth()).isEqualTo(inflatedToggle.getMinimumWidth());
+        assertThat(compiledToggle.getMinWidth()).isEqualTo(inflatedToggle.getMinWidth());
+        assertThat(compiledToggle.isFocusable()).isEqualTo(inflatedToggle.isFocusable());
+        assertThat(compiledToggle.isClickable()).isEqualTo(inflatedToggle.isClickable());
+        assertSameTextViewStyle(compiledToggle, inflatedToggle);
+
+        final Button compiledConfirm = (Button) compiled.getChildAt(3);
+        final Button inflatedConfirm = (Button) inflated.getChildAt(3);
+        assertThat(compiledConfirm.getId()).isEqualTo(R.id.archive_confirm);
+        assertThat(compiledConfirm.getId()).isEqualTo(inflatedConfirm.getId());
+        assertSameLayoutParams(compiledConfirm, inflatedConfirm);
+        assertSamePaddings(compiledConfirm, inflatedConfirm);
+        assertThat(compiledConfirm.getVisibility()).isEqualTo(inflatedConfirm.getVisibility());
+        assertThat(compiledConfirm.isFocusable()).isEqualTo(inflatedConfirm.isFocusable());
+        assertSameTextViewStyle(compiledConfirm, inflatedConfirm);
+
+        final int layoutDirection = screen.getResources().getConfiguration().getLayoutDirection();
+        inflated.setLayoutDirection(layoutDirection);
+        compiled.setLayoutDirection(layoutDirection);
+
+        final int widthSpec = View.MeasureSpec.makeMeasureSpec(rowWidth, View.MeasureSpec.EXACTLY);
+        final int heightSpec = View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.AT_MOST);
+        inflated.measure(widthSpec, heightSpec);
+        compiled.measure(widthSpec, heightSpec);
+        assertThat(compiled.getMeasuredWidth()).isEqualTo(inflated.getMeasuredWidth());
+        assertThat(compiled.getMeasuredHeight()).isEqualTo(inflated.getMeasuredHeight());
+
+        inflated.layout(0, 0, inflated.getMeasuredWidth(), inflated.getMeasuredHeight());
+        compiled.layout(0, 0, compiled.getMeasuredWidth(), compiled.getMeasuredHeight());
+        for (int index = 0; index < inflated.getChildCount(); index++) {
+            final View compiledChild = compiled.getChildAt(index);
+            final View inflatedChild = inflated.getChildAt(index);
+            assertThat(compiledChild.getLayoutDirection())
+                    .isEqualTo(inflatedChild.getLayoutDirection());
+            assertThat(compiledChild.getLeft()).isEqualTo(inflatedChild.getLeft());
+            assertThat(compiledChild.getTop()).isEqualTo(inflatedChild.getTop());
+            assertThat(compiledChild.getRight()).isEqualTo(inflatedChild.getRight());
+            assertThat(compiledChild.getBottom()).isEqualTo(inflatedChild.getBottom());
+        }
+
+        final AccessibilityNodeInfo compiledNode = compiled.createAccessibilityNodeInfo();
+        final AccessibilityNodeInfo inflatedNode = inflated.createAccessibilityNodeInfo();
+        assertThat(compiledNode.isImportantForAccessibility())
+                .isEqualTo(inflatedNode.isImportantForAccessibility());
+        assertThat(compiledNode.isFocusable()).isEqualTo(inflatedNode.isFocusable());
+
+        if (verifyPixels) {
+            final Bitmap inflatedBitmap = drawToBitmap(inflated);
+            final Bitmap compiledBitmap = drawToBitmap(compiled);
+            assertThat(hasNonBlankPixels(inflatedBitmap)).isTrue();
+            assertThat(compiledBitmap.sameAs(inflatedBitmap)).isTrue();
+        }
+        return compiled;
+    }
+
+    private static void bindArchiveRow(
+            final ArchivePrintsActivity screen, final View row, final boolean open) {
+        final String title = screen.getResources().getStringArray(R.array.atlas_details)[0];
+        row.<TextView>findViewById(R.id.archive_print_title).setText(title);
+        row.findViewById(R.id.archive_grip).setVisibility(open ? View.GONE : View.VISIBLE);
+        final Button toggle = row.findViewById(R.id.archive_toggle);
+        toggle.setText(open ? R.string.archive_cancel : R.string.archive_actions);
+        toggle.setContentDescription(
+                screen.getString(
+                        open ? R.string.archive_hide_named : R.string.archive_show_named, title));
+        final Button confirm = row.findViewById(R.id.archive_confirm);
+        confirm.setVisibility(open ? View.VISIBLE : View.GONE);
+        confirm.setContentDescription(screen.getString(R.string.archive_confirm_named, title));
+    }
+
+    private static void assertSameLayoutParams(final View compiled, final View inflated) {
+        final ViewGroup.LayoutParams compiledLp = compiled.getLayoutParams();
+        final ViewGroup.LayoutParams inflatedLp = inflated.getLayoutParams();
+        assertThat(compiledLp).isNotNull();
+        assertThat(inflatedLp).isNotNull();
+        assertThat(compiledLp.getClass()).isEqualTo(inflatedLp.getClass());
+        assertThat(compiledLp.width).isEqualTo(inflatedLp.width);
+        assertThat(compiledLp.height).isEqualTo(inflatedLp.height);
+        if (inflatedLp instanceof LinearLayout.LayoutParams) {
+            final LinearLayout.LayoutParams compiledLinear = (LinearLayout.LayoutParams) compiledLp;
+            final LinearLayout.LayoutParams inflatedLinear = (LinearLayout.LayoutParams) inflatedLp;
+            assertThat(compiledLinear.weight).isEqualTo(inflatedLinear.weight);
+            assertThat(compiledLinear.gravity).isEqualTo(inflatedLinear.gravity);
+        }
+        if (inflatedLp instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams compiledMargins =
+                    (ViewGroup.MarginLayoutParams) compiledLp;
+            final ViewGroup.MarginLayoutParams inflatedMargins =
+                    (ViewGroup.MarginLayoutParams) inflatedLp;
+            assertThat(compiledMargins.leftMargin).isEqualTo(inflatedMargins.leftMargin);
+            assertThat(compiledMargins.topMargin).isEqualTo(inflatedMargins.topMargin);
+            assertThat(compiledMargins.rightMargin).isEqualTo(inflatedMargins.rightMargin);
+            assertThat(compiledMargins.bottomMargin).isEqualTo(inflatedMargins.bottomMargin);
+        }
+    }
+
+    private static void assertSamePaddings(final View compiled, final View inflated) {
+        assertThat(compiled.getPaddingLeft()).isEqualTo(inflated.getPaddingLeft());
+        assertThat(compiled.getPaddingTop()).isEqualTo(inflated.getPaddingTop());
+        assertThat(compiled.getPaddingRight()).isEqualTo(inflated.getPaddingRight());
+        assertThat(compiled.getPaddingBottom()).isEqualTo(inflated.getPaddingBottom());
+    }
+
+    private static void assertSameTextViewStyle(final TextView compiled, final TextView inflated) {
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(inflated.getImportantForAccessibility());
+        assertThat(compiled.getTextSize()).isEqualTo(inflated.getTextSize());
+        assertThat(compiled.getCurrentTextColor()).isEqualTo(inflated.getCurrentTextColor());
+        assertThat(compiled.getTypeface()).isEqualTo(inflated.getTypeface());
+        assertThat(compiled.getTransformationMethod() == null)
+                .isEqualTo(inflated.getTransformationMethod() == null);
+        assertThat(compiled.getText().toString()).isEqualTo(inflated.getText().toString());
+    }
+
+    private static Bitmap drawToBitmap(final View view) {
+        final Bitmap bitmap =
+                Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+        final Canvas canvas = new Canvas(bitmap);
+        view.draw(canvas);
+        return bitmap;
+    }
+
+    private static boolean hasNonBlankPixels(final Bitmap bitmap) {
+        int first = 0;
+        boolean sawNonZero = false;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+            for (int x = 0; x < bitmap.getWidth(); x++) {
+                final int pixel = bitmap.getPixel(x, y);
+                if (pixel != 0) {
+                    if (!sawNonZero) {
+                        first = pixel;
+                        sawNonZero = true;
+                    } else if (pixel != first) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static ListView<?> layout(final ArchivePrintsActivity screen) {

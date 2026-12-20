@@ -3,8 +3,11 @@
 
 package mobi.parchment.layoutcompiler;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -20,6 +23,7 @@ import java.util.regex.Pattern;
 public final class LayoutJavaGenerator {
     static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
     static final String TOOLS_NS = "http://schemas.android.com/tools";
+    static final int MAX_INCLUDE_DEPTH = 16;
     private static final String TYPED_VIEW_FACTORY_PACKAGE = "mobi.parchment.widget.adapterview";
     private static final String TYPED_VIEW_FACTORY_FQCN =
             TYPED_VIEW_FACTORY_PACKAGE + ".TypedViewFactory";
@@ -31,8 +35,16 @@ public final class LayoutJavaGenerator {
     private static final float MAX_ABS_DIMENSION = 1_000_000f;
 
     private static final Map<String, String> GRAVITY_FLAGS = createGravityFlags();
+    private static final Map<String, String> FOREGROUND_GRAVITY_FLAGS =
+            createForegroundGravityFlags();
+    private static final Map<String, String> LAYOUT_DIRECTIONS = createLayoutDirections();
+    private static final Map<String, String> TEXT_ALIGNMENTS = createTextAlignments();
     private static final Map<String, String> SCALE_TYPES = createScaleTypes();
     private static final Map<String, String> ELLIPSIZE_MODES = createEllipsizeModes();
+    private static final Map<String, List<String>> INPUT_TYPE_FLAGS = createInputTypeFlags();
+    private static final Map<String, String> UNSUPPORTED_INPUT_TYPE_FLAGS =
+            createUnsupportedInputTypeFlags();
+    private static final Map<String, String> IME_OPTIONS_FLAGS = createImeOptionsFlags();
     private static final Map<String, String> RELATIVE_ANCHOR_RULES = createRelativeAnchorRules();
     private static final Map<String, String> RELATIVE_BOOLEAN_RULES = createRelativeBooleanRules();
     private static final Set<String> LAYOUT_MARGIN_ATTRS =
@@ -61,6 +73,8 @@ public final class LayoutJavaGenerator {
             Set.of(
                     "id",
                     "background",
+                    "foreground",
+                    "foregroundGravity",
                     "visibility",
                     "contentDescription",
                     "importantForAccessibility",
@@ -70,11 +84,26 @@ public final class LayoutJavaGenerator {
                     "minHeight",
                     "clickable",
                     "enabled",
-                    "focusable");
+                    "focusable",
+                    "duplicateParentState",
+                    "tag",
+                    "layoutDirection",
+                    "textAlignment",
+                    "labelFor");
+    private static final Set<String> VIEW_GROUP_ATTRS = Set.of("clipToPadding", "clipChildren");
     private static final Set<String> LINEAR_LAYOUT_ATTRS =
             Set.of("orientation", "weightSum", "baselineAligned");
+    private static final Set<String> SCROLL_VIEW_ATTRS = Set.of("fillViewport");
     private static final Set<String> IMAGE_VIEW_ATTRS =
-            Set.of("scaleType", "src", "adjustViewBounds", "maxWidth", "maxHeight");
+            Set.of("scaleType", "src", "adjustViewBounds", "maxWidth", "maxHeight", "tint");
+    private static final Set<String> COMPOUND_DRAWABLE_ATTRS =
+            Set.of(
+                    "drawableStart",
+                    "drawableEnd",
+                    "drawableTop",
+                    "drawableBottom",
+                    "drawableLeft",
+                    "drawableRight");
     private static final Set<String> TEXT_VIEW_ATTRS =
             Set.of(
                     "text",
@@ -94,10 +123,53 @@ public final class LayoutJavaGenerator {
                     "lineSpacingExtra",
                     "lineSpacingMultiplier",
                     "maxWidth",
-                    "maxHeight");
+                    "maxHeight",
+                    "drawableStart",
+                    "drawableEnd",
+                    "drawableTop",
+                    "drawableBottom",
+                    "drawableLeft",
+                    "drawableRight",
+                    "drawablePadding",
+                    "letterSpacing",
+                    "ems",
+                    "minEms",
+                    "maxEms");
+    private static final Set<String> EDIT_TEXT_ATTRS =
+            Set.of("inputType", "imeOptions", "selectAllOnFocus");
+    private static final Set<String> COMPOUND_BUTTON_ATTRS = Set.of("button", "checked");
+    private static final Set<String> PROGRESS_BAR_ATTRS =
+            Set.of("indeterminate", "max", "progress");
+
+    @FunctionalInterface
+    interface IncludeResolver {
+        ResolvedInclude resolve(String layoutName, String referrerSource, int referrerLine);
+    }
+
+    static final class ResolvedInclude {
+        final String layoutName;
+        final String sourceName;
+        final XmlElement root;
+
+        ResolvedInclude(final String layoutName, final String sourceName, final XmlElement root) {
+            this.layoutName = layoutName;
+            this.sourceName = sourceName;
+            this.root = root;
+        }
+    }
 
     private LayoutJavaGenerator() {}
 
+    /**
+     * Generates a compiled Parchment {@code TypedViewFactory} Java source file for {@code root}.
+     *
+     * @param root parsed root {@link XmlElement} of the layout
+     * @param layoutName Android layout resource name without {@code .xml}
+     * @param outputPackage Java package for the generated factory class
+     * @param className simple Java class name for the generated factory class
+     * @param rPackage Android namespace package containing the module's {@code R} class
+     * @return generated Java source code
+     */
     public static String generate(
             final XmlElement root,
             final String layoutName,
@@ -105,7 +177,8 @@ public final class LayoutJavaGenerator {
             final String className,
             final String rPackage) {
         Identifiers.requireValidLayoutName(layoutName);
-        return generate(root, layoutName + ".xml", layoutName, outputPackage, className, rPackage);
+        return generate(
+                root, layoutName + ".xml", layoutName, outputPackage, className, rPackage, null);
     }
 
     static String generate(
@@ -115,6 +188,17 @@ public final class LayoutJavaGenerator {
             final String outputPackage,
             final String className,
             final String rPackage) {
+        return generate(root, sourceName, layoutName, outputPackage, className, rPackage, null);
+    }
+
+    static String generate(
+            final XmlElement root,
+            final String sourceName,
+            final String layoutName,
+            final String outputPackage,
+            final String className,
+            final String rPackage,
+            final IncludeResolver includeResolver) {
         Objects.requireNonNull(root, "root");
         Identifiers.requireValidLayoutName(layoutName);
         Identifiers.requireValidPackageName(outputPackage, "outputPackage");
@@ -124,11 +208,27 @@ public final class LayoutJavaGenerator {
                 sourceName == null || sourceName.isEmpty() ? layoutName + ".xml" : sourceName;
         final GenerationContext ctx =
                 new GenerationContext(
-                        safeSourceName, layoutName, outputPackage, className, rPackage);
-        ctx.emitElement(root, null, null);
+                        safeSourceName,
+                        layoutName,
+                        outputPackage,
+                        className,
+                        rPackage,
+                        includeResolver);
+        final ExpandedElement expandedRoot = ctx.expandRoot(root);
+        ctx.emitElement(expandedRoot, null, null);
         return ctx.renderSource();
     }
 
+    /**
+     * Generates a {@code LayoutInflater}-backed fallback {@code TypedViewFactory} Java source file
+     * for {@code layoutName}.
+     *
+     * @param layoutName Android layout resource name without {@code .xml}
+     * @param outputPackage Java package for the generated factory class
+     * @param className simple Java class name for the generated factory class
+     * @param rPackage Android namespace package containing the module's {@code R} class
+     * @return generated fallback Java source code
+     */
     public static String generateInflaterFallback(
             final String layoutName,
             final String outputPackage,
@@ -195,7 +295,9 @@ public final class LayoutJavaGenerator {
         DP_TO_PX,
         SP_TO_PX,
         DP_TO_PX_FLOAT,
-        SP_TO_PX_FLOAT
+        SP_TO_PX_FLOAT,
+        THEME_DIMEN_PX,
+        THEME_DIMEN_FLOAT
     }
 
     private enum SignKind {
@@ -232,40 +334,161 @@ public final class LayoutJavaGenerator {
         }
     }
 
+    private static final class StyleRef {
+        final String code;
+        final boolean isThemeAttr;
+
+        private StyleRef(final String code, final boolean isThemeAttr) {
+            this.code = code;
+            this.isThemeAttr = isThemeAttr;
+        }
+    }
+
+    private static final class ExpandedElement {
+        final String tag;
+        final int lineNumber;
+        final String sourceName;
+        final List<XmlAttribute> attributes;
+        final boolean suppressStyleLayoutParams;
+        final List<ExpandedElement> children;
+
+        private ExpandedElement(
+                final String tag,
+                final int lineNumber,
+                final String sourceName,
+                final List<XmlAttribute> attributes,
+                final boolean suppressStyleLayoutParams,
+                final List<ExpandedElement> children) {
+            this.tag = tag;
+            this.lineNumber = lineNumber;
+            this.sourceName = sourceName;
+            this.attributes = attributes;
+            this.suppressStyleLayoutParams = suppressStyleLayoutParams;
+            this.children = children;
+        }
+    }
+
     private enum ViewKind {
-        VIEW("View", "android.view.View", false),
-        LINEAR_LAYOUT("LinearLayout", "android.widget.LinearLayout", true),
-        FRAME_LAYOUT("FrameLayout", "android.widget.FrameLayout", true),
-        RELATIVE_LAYOUT("RelativeLayout", "android.widget.RelativeLayout", true),
-        TEXT_VIEW("TextView", "android.widget.TextView", false),
-        IMAGE_VIEW("ImageView", "android.widget.ImageView", false),
-        SPACE("Space", "android.widget.Space", false),
-        CUSTOM(null, null, true);
+        VIEW("View", "android.view.View", false, 0, null),
+        LINEAR_LAYOUT("LinearLayout", "android.widget.LinearLayout", true, Integer.MAX_VALUE, null),
+        FRAME_LAYOUT("FrameLayout", "android.widget.FrameLayout", true, Integer.MAX_VALUE, null),
+        RELATIVE_LAYOUT(
+                "RelativeLayout", "android.widget.RelativeLayout", true, Integer.MAX_VALUE, null),
+        SCROLL_VIEW(
+                "ScrollView",
+                "android.widget.ScrollView",
+                true,
+                1,
+                "android.R.attr.scrollViewStyle"),
+        HORIZONTAL_SCROLL_VIEW(
+                "HorizontalScrollView",
+                "android.widget.HorizontalScrollView",
+                true,
+                1,
+                "android.R.attr.horizontalScrollViewStyle"),
+        TEXT_VIEW("TextView", "android.widget.TextView", false, 0, "android.R.attr.textViewStyle"),
+        BUTTON("Button", "android.widget.Button", false, 0, "android.R.attr.buttonStyle"),
+        CHECK_BOX("CheckBox", "android.widget.CheckBox", false, 0, "android.R.attr.checkboxStyle"),
+        RADIO_BUTTON(
+                "RadioButton",
+                "android.widget.RadioButton",
+                false,
+                0,
+                "android.R.attr.radioButtonStyle"),
+        EDIT_TEXT("EditText", "android.widget.EditText", false, 0, "android.R.attr.editTextStyle"),
+        IMAGE_VIEW("ImageView", "android.widget.ImageView", false, 0, null),
+        IMAGE_BUTTON(
+                "ImageButton",
+                "android.widget.ImageButton",
+                false,
+                0,
+                "android.R.attr.imageButtonStyle"),
+        PROGRESS_BAR(
+                "ProgressBar",
+                "android.widget.ProgressBar",
+                false,
+                0,
+                "android.R.attr.progressBarStyle"),
+        SPACE("Space", "android.widget.Space", false, 0, null),
+        CUSTOM(null, null, true, Integer.MAX_VALUE, null);
 
         final String simpleName;
         final String importFqcn;
         final boolean allowsChildren;
+        final int maxChildren;
+        final String defStyleAttr;
 
-        ViewKind(final String simpleName, final String importFqcn, final boolean allowsChildren) {
+        ViewKind(
+                final String simpleName,
+                final String importFqcn,
+                final boolean allowsChildren,
+                final int maxChildren,
+                final String defStyleAttr) {
             this.simpleName = simpleName;
             this.importFqcn = importFqcn;
             this.allowsChildren = allowsChildren;
+            this.maxChildren = maxChildren;
+            this.defStyleAttr = defStyleAttr;
+        }
+
+        boolean isContainer() {
+            return this == LINEAR_LAYOUT
+                    || this == FRAME_LAYOUT
+                    || this == RELATIVE_LAYOUT
+                    || this == SCROLL_VIEW
+                    || this == HORIZONTAL_SCROLL_VIEW;
+        }
+
+        boolean isFrameLayout() {
+            return this == FRAME_LAYOUT || this == SCROLL_VIEW || this == HORIZONTAL_SCROLL_VIEW;
+        }
+
+        boolean isScrollView() {
+            return this == SCROLL_VIEW || this == HORIZONTAL_SCROLL_VIEW;
+        }
+
+        boolean isTextViewFamily() {
+            return this == TEXT_VIEW
+                    || this == BUTTON
+                    || this == CHECK_BOX
+                    || this == RADIO_BUTTON
+                    || this == EDIT_TEXT;
+        }
+
+        boolean isEditableText() {
+            return this == TEXT_VIEW || this == EDIT_TEXT;
+        }
+
+        boolean isCompoundButton() {
+            return this == CHECK_BOX || this == RADIO_BUTTON;
+        }
+
+        boolean isImageViewFamily() {
+            return this == IMAGE_VIEW || this == IMAGE_BUTTON;
         }
     }
 
     private static final class GenerationContext {
-        private final String sourceName;
+        private String sourceName;
         private final String layoutName;
         private final String outputPackage;
         private final String className;
         private final String rPackage;
+        private final IncludeResolver includeResolver;
         private final TreeSet<String> imports = new TreeSet<>();
         private final StringBuilder body = new StringBuilder(1024);
 
         private int nextViewIndex;
         private boolean rootNeedsMargins;
         private boolean needsChildLayoutParams;
-        private boolean needsCreateStyledTextView;
+        private boolean needsWrapDefStyleAttr;
+        private boolean needsResolveThemeResId;
+        private boolean needsResolveThemeDimenPx;
+        private boolean needsResolveThemeDimenFloat;
+        private boolean needsResolveThemeDrawable;
+        private boolean needsApplyThemeBackground;
+        private boolean needsApplyThemeTextColor;
+        private boolean needsApplyThemeTextAppearance;
         private boolean needsApplyStyleGravityAndWeight;
         private boolean needsApplyStyleLayoutParams;
         private boolean needsDpToPx;
@@ -273,6 +496,9 @@ public final class LayoutJavaGenerator {
         private boolean needsDpToPxFloat;
         private boolean needsSpToPxFloat;
         private boolean needsApplyTextColor;
+        private boolean needsResolveColorStateList;
+        private boolean needsResolveThemeColorStateList;
+        private boolean needsParseColorStateListXml;
         private boolean needsApplyTextAppearance;
 
         private GenerationContext(
@@ -280,12 +506,14 @@ public final class LayoutJavaGenerator {
                 final String layoutName,
                 final String outputPackage,
                 final String className,
-                final String rPackage) {
+                final String rPackage,
+                final IncludeResolver includeResolver) {
             this.sourceName = sourceName;
             this.layoutName = layoutName;
             this.outputPackage = outputPackage;
             this.className = className;
             this.rPackage = rPackage;
+            this.includeResolver = includeResolver;
             imports.add("android.content.Context");
             imports.add("android.view.View");
             imports.add("android.view.ViewGroup");
@@ -304,110 +532,488 @@ public final class LayoutJavaGenerator {
             }
         }
 
-        private void emitElement(
-                final XmlElement element, final String parentVar, final ViewKind parentKind) {
-            final int line = element.getLineNumber();
-            final String tag = element.getTag();
-            final ViewKind kind = resolveViewKind(tag, line);
-            final boolean isRoot = parentVar == null;
+        private ExpandedElement expandRoot(final XmlElement root) {
+            final LinkedHashSet<String> includeStack = new LinkedHashSet<>();
+            includeStack.add(layoutName);
+            return expandElement(root, sourceName, null, false, includeStack);
+        }
 
-            if (!kind.allowsChildren && !element.getChildren().isEmpty()) {
-                throw LayoutCompilationException.unsupported(
-                        sourceName, line, "View <" + tag + "> does not support child elements.");
-            }
-
-            final Map<String, XmlAttribute> androidAttrs = new LinkedHashMap<>();
-            XmlAttribute styleAttr = null;
-            for (final XmlAttribute attr : element.getAttributes()) {
-                final String ns = attr.getNamespaceUri();
-                if (TOOLS_NS.equals(ns)) {
-                    continue;
+        private ExpandedElement expandElement(
+                final XmlElement element,
+                final String elementSource,
+                final List<XmlAttribute> overrideAttributes,
+                final boolean suppressStyleLayoutParams,
+                final LinkedHashSet<String> includeStack) {
+            final String previousSource = sourceName;
+            sourceName = elementSource;
+            try {
+                final int line = element.getLineNumber();
+                final String tag = element.getTag();
+                final ViewKind kind = resolveViewKind(tag, line);
+                if (!kind.allowsChildren && !element.getChildren().isEmpty()) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "View <" + tag + "> does not support child elements.");
                 }
-                if (ns.isEmpty()) {
-                    if ("style".equals(attr.getLocalName())) {
-                        if (kind == ViewKind.CUSTOM) {
+                final List<ExpandedElement> expandedChildren =
+                        new ArrayList<>(element.getChildren().size());
+                for (final XmlElement child : element.getChildren()) {
+                    if ("include".equals(child.getTag())) {
+                        expandedChildren.addAll(
+                                expandInclude(child, elementSource, kind, includeStack));
+                    } else {
+                        expandedChildren.add(
+                                expandElement(child, elementSource, null, false, includeStack));
+                    }
+                }
+                if (expandedChildren.size() > kind.maxChildren) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "View <"
+                                    + tag
+                                    + "> can host at most "
+                                    + kind.maxChildren
+                                    + " direct child element(s), found "
+                                    + expandedChildren.size()
+                                    + ".");
+                }
+                final List<XmlAttribute> effectiveAttrs =
+                        overrideAttributes != null ? overrideAttributes : element.getAttributes();
+                return new ExpandedElement(
+                        tag,
+                        line,
+                        elementSource,
+                        effectiveAttrs,
+                        suppressStyleLayoutParams,
+                        expandedChildren);
+            } finally {
+                sourceName = previousSource;
+            }
+        }
+
+        private List<ExpandedElement> expandInclude(
+                final XmlElement includeElement,
+                final String referrerSource,
+                final ViewKind parentKind,
+                final LinkedHashSet<String> includeStack) {
+            final String previousSource = sourceName;
+            sourceName = referrerSource;
+            try {
+                final int line = includeElement.getLineNumber();
+                if (!includeElement.getChildren().isEmpty()) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName, line, "Element <include> must not contain child elements.");
+                }
+                String targetLayoutName = null;
+                XmlAttribute includeId = null;
+                XmlAttribute includeVisibility = null;
+                final Map<String, XmlAttribute> includeLayoutAttrs = new LinkedHashMap<>();
+
+                for (final XmlAttribute attr : includeElement.getAttributes()) {
+                    final String ns = attr.getNamespaceUri();
+                    final String local = attr.getLocalName();
+                    if (TOOLS_NS.equals(ns)) {
+                        continue;
+                    }
+                    if (ns.isEmpty()) {
+                        if ("layout".equals(local)) {
+                            targetLayoutName = parseIncludeLayoutRef(attr.getValue(), line);
+                            continue;
+                        }
+                        throw unsupportedAttr(attr, "include", line);
+                    }
+                    if (!ANDROID_NS.equals(ns)) {
+                        throw unsupportedAttr(attr, "include", line);
+                    }
+                    if ("theme".equals(local)) {
+                        throw LayoutCompilationException.unsupported(
+                                sourceName,
+                                line,
+                                "Unsupported attribute 'android:theme' on <include>.");
+                    }
+                    if ("id".equals(local)) {
+                        includeId = attr;
+                        continue;
+                    }
+                    if ("visibility".equals(local)) {
+                        includeVisibility = attr;
+                        continue;
+                    }
+                    if (local.startsWith("layout_")) {
+                        validateIncludeLayoutAttrAllowed(attr, parentKind, line);
+                        includeLayoutAttrs.put(local, attr);
+                        continue;
+                    }
+                    throw unsupportedAttr(attr, "include", line);
+                }
+
+                if (targetLayoutName == null) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Element <include> is missing required layout=\"@layout/...\""
+                                    + " attribute.");
+                }
+                if (!includeLayoutAttrs.isEmpty()
+                        && (!includeLayoutAttrs.containsKey("layout_width")
+                                || !includeLayoutAttrs.containsKey("layout_height"))) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Element <include> with android:layout_* overrides must specify both"
+                                    + " android:layout_width and android:layout_height.");
+                }
+
+                if (includeStack.contains(targetLayoutName)) {
+                    final StringBuilder chain = new StringBuilder();
+                    for (final String entry : includeStack) {
+                        chain.append(entry).append(" -> ");
+                    }
+                    chain.append(targetLayoutName);
+                    throw LayoutCompilationException.xmlError(
+                            sourceName, line, "Cyclic <include> detected: " + chain + ".", null);
+                }
+                if (includeStack.size() - 1 >= MAX_INCLUDE_DEPTH) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Maximum <include> nesting depth ("
+                                    + MAX_INCLUDE_DEPTH
+                                    + ") exceeded while including '@layout/"
+                                    + targetLayoutName
+                                    + "'.");
+                }
+                if (includeResolver == null) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Included layout '@layout/"
+                                    + targetLayoutName
+                                    + "' could not be resolved (no include resolver configured).");
+                }
+                final ResolvedInclude included =
+                        includeResolver.resolve(targetLayoutName, referrerSource, line);
+                if (included == null || included.root == null) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Included layout '@layout/"
+                                    + targetLayoutName
+                                    + "' was not found (expected res/layout/"
+                                    + targetLayoutName
+                                    + ".xml).");
+                }
+
+                final XmlElement includedRoot = included.root;
+                final String includedSource =
+                        included.sourceName != null && !included.sourceName.isEmpty()
+                                ? included.sourceName
+                                : targetLayoutName + ".xml";
+
+                includeStack.add(targetLayoutName);
+                try {
+                    if ("merge".equals(includedRoot.getTag())) {
+                        if (includeId != null
+                                || includeVisibility != null
+                                || !includeLayoutAttrs.isEmpty()) {
                             throw LayoutCompilationException.unsupported(
                                     sourceName,
                                     line,
-                                    "Unsupported attribute 'style' on custom view <" + tag + ">.");
+                                    "Element <include> targeting <merge> layout '"
+                                            + targetLayoutName
+                                            + "' must not specify android:id, android:visibility,"
+                                            + " or android:layout_* attributes.");
                         }
-                        styleAttr = attr;
-                        continue;
+                        for (final XmlAttribute mergeAttr : includedRoot.getAttributes()) {
+                            if (!TOOLS_NS.equals(mergeAttr.getNamespaceUri())) {
+                                throw LayoutCompilationException.unsupported(
+                                        includedSource,
+                                        includedRoot.getLineNumber(),
+                                        "Unsupported attribute '"
+                                                + mergeAttr.getQualifiedName()
+                                                + "' on <merge>.");
+                            }
+                        }
+                        final List<ExpandedElement> inlined =
+                                new ArrayList<>(includedRoot.getChildren().size());
+                        for (final XmlElement mergeChild : includedRoot.getChildren()) {
+                            if ("include".equals(mergeChild.getTag())) {
+                                inlined.addAll(
+                                        expandInclude(
+                                                mergeChild,
+                                                includedSource,
+                                                parentKind,
+                                                includeStack));
+                            } else {
+                                inlined.add(
+                                        expandElement(
+                                                mergeChild,
+                                                includedSource,
+                                                null,
+                                                false,
+                                                includeStack));
+                            }
+                        }
+                        return inlined;
                     }
-                    throw LayoutCompilationException.unsupported(
-                            sourceName,
-                            line,
-                            "Unsupported attribute '"
-                                    + attr.getQualifiedName()
-                                    + "' on <"
-                                    + tag
-                                    + ">.");
-                }
-                if (!ANDROID_NS.equals(ns)) {
-                    throw LayoutCompilationException.unsupported(
-                            sourceName,
-                            line,
-                            "Unsupported attribute '"
-                                    + attr.getQualifiedName()
-                                    + "' on <"
-                                    + tag
-                                    + ">.");
-                }
-                validateAndroidAttributeAllowed(attr, kind, parentKind, tag, line);
-                androidAttrs.put(attr.getLocalName(), attr);
-            }
 
-            final XmlAttribute widthAttr = androidAttrs.get("layout_width");
-            final XmlAttribute heightAttr = androidAttrs.get("layout_height");
-            if (widthAttr == null || heightAttr == null) {
+                    if ("include".equals(includedRoot.getTag())) {
+                        throw LayoutCompilationException.unsupported(
+                                includedSource,
+                                includedRoot.getLineNumber(),
+                                "Unsupported layout element <include> at root of included layout '"
+                                        + targetLayoutName
+                                        + "'.");
+                    }
+
+                    final boolean overrideLayoutParams = !includeLayoutAttrs.isEmpty();
+                    final List<XmlAttribute> mergedAttrs =
+                            new ArrayList<>(
+                                    includedRoot.getAttributes().size()
+                                            + includeLayoutAttrs.size()
+                                            + 2);
+                    for (final XmlAttribute attr : includedRoot.getAttributes()) {
+                        final String attrNs = attr.getNamespaceUri();
+                        final String attrLocal = attr.getLocalName();
+                        if (ANDROID_NS.equals(attrNs)) {
+                            if (overrideLayoutParams && attrLocal.startsWith("layout_")) {
+                                continue;
+                            }
+                            if (includeId != null && "id".equals(attrLocal)) {
+                                continue;
+                            }
+                            if (includeVisibility != null && "visibility".equals(attrLocal)) {
+                                continue;
+                            }
+                        }
+                        mergedAttrs.add(attr);
+                    }
+                    if (includeId != null) {
+                        mergedAttrs.add(includeId);
+                    }
+                    if (includeVisibility != null) {
+                        mergedAttrs.add(includeVisibility);
+                    }
+                    if (overrideLayoutParams) {
+                        mergedAttrs.addAll(includeLayoutAttrs.values());
+                    }
+
+                    return Collections.singletonList(
+                            expandElement(
+                                    includedRoot,
+                                    includedSource,
+                                    mergedAttrs,
+                                    overrideLayoutParams,
+                                    includeStack));
+                } finally {
+                    includeStack.remove(targetLayoutName);
+                }
+            } finally {
+                sourceName = previousSource;
+            }
+        }
+
+        private String parseIncludeLayoutRef(final String rawValue, final int line) {
+            final String value = rawValue.trim();
+            if (value.startsWith("@android:layout/")) {
                 throw LayoutCompilationException.unsupported(
                         sourceName,
                         line,
-                        "Missing required android:layout_width or android:layout_height on <"
-                                + tag
-                                + ">.");
+                        "Unsupported framework layout reference '" + rawValue + "' on <include>.");
             }
-
-            final String varName = isRoot ? "root" : "v" + (++nextViewIndex);
-            if (!isRoot) {
-                body.append('\n');
+            if (!value.startsWith("@layout/")) {
+                throw invalidValue("layout", rawValue, line);
             }
-
-            final String typeName;
-            if (kind == ViewKind.CUSTOM) {
-                typeName = tag;
-            } else {
-                imports.add(kind.importFqcn);
-                typeName = kind.simpleName;
+            final String name = value.substring(8);
+            if (!Identifiers.isValidLayoutName(name)) {
+                throw invalidValue("layout", rawValue, line);
             }
+            return name;
+        }
 
-            final String styleExpr =
-                    styleAttr != null ? parseStyleRef(styleAttr.getValue(), "style", line) : null;
-            emitConstructor(varName, typeName, kind, styleExpr);
-
-            final String widthExpr = parseLayoutSize(widthAttr.getValue(), "layout_width", line);
-            final String heightExpr = parseLayoutSize(heightAttr.getValue(), "layout_height", line);
-
-            if (isRoot) {
-                emitRootLayoutParams(varName, widthExpr, heightExpr, styleExpr, androidAttrs, line);
+        private void validateIncludeLayoutAttrAllowed(
+                final XmlAttribute attr, final ViewKind parentKind, final int line) {
+            final String name = attr.getLocalName();
+            if ("layout_width".equals(name)
+                    || "layout_height".equals(name)
+                    || LAYOUT_MARGIN_ATTRS.contains(name)) {
+                return;
             }
-
-            emitViewAttributes(varName, kind, styleExpr != null, androidAttrs, line);
-
-            if (!isRoot) {
-                emitChildAttachment(
-                        varName,
-                        parentVar,
-                        parentKind,
-                        widthExpr,
-                        heightExpr,
-                        styleExpr,
-                        androidAttrs,
-                        line);
+            if ("layout_gravity".equals(name)) {
+                if (parentKind == null
+                        || parentKind == ViewKind.LINEAR_LAYOUT
+                        || parentKind.isFrameLayout()
+                        || parentKind == ViewKind.CUSTOM) {
+                    return;
+                }
+                throw unsupportedAttr(attr, "include", line);
             }
+            if ("layout_weight".equals(name)) {
+                if (parentKind == null
+                        || parentKind == ViewKind.LINEAR_LAYOUT
+                        || parentKind == ViewKind.CUSTOM) {
+                    return;
+                }
+                throw unsupportedAttr(attr, "include", line);
+            }
+            if (RELATIVE_ANCHOR_RULES.containsKey(name)
+                    || RELATIVE_BOOLEAN_RULES.containsKey(name)
+                    || "layout_alignWithParentIfMissing".equals(name)) {
+                if (parentKind == null
+                        || parentKind == ViewKind.RELATIVE_LAYOUT
+                        || parentKind == ViewKind.CUSTOM) {
+                    return;
+                }
+                throw unsupportedAttr(attr, "include", line);
+            }
+            throw unsupportedAttr(attr, "include", line);
+        }
 
-            for (final XmlElement child : element.getChildren()) {
-                emitElement(child, varName, kind);
+        private void emitElement(
+                final ExpandedElement element, final String parentVar, final ViewKind parentKind) {
+            final String previousSource = sourceName;
+            sourceName = element.sourceName;
+            try {
+                final int line = element.lineNumber;
+                final String tag = element.tag;
+                final ViewKind kind = resolveViewKind(tag, line);
+                final boolean isRoot = parentVar == null;
+
+                final Map<String, XmlAttribute> androidAttrs = new LinkedHashMap<>();
+                XmlAttribute styleAttr = null;
+                for (final XmlAttribute attr : element.attributes) {
+                    final String ns = attr.getNamespaceUri();
+                    if (TOOLS_NS.equals(ns)) {
+                        continue;
+                    }
+                    if (ns.isEmpty()) {
+                        if ("style".equals(attr.getLocalName())) {
+                            if (kind == ViewKind.CUSTOM) {
+                                throw LayoutCompilationException.unsupported(
+                                        sourceName,
+                                        line,
+                                        "Unsupported attribute 'style' on custom view <"
+                                                + tag
+                                                + ">.");
+                            }
+                            styleAttr = attr;
+                            continue;
+                        }
+                        throw LayoutCompilationException.unsupported(
+                                sourceName,
+                                line,
+                                "Unsupported attribute '"
+                                        + attr.getQualifiedName()
+                                        + "' on <"
+                                        + tag
+                                        + ">.");
+                    }
+                    if (!ANDROID_NS.equals(ns)) {
+                        throw LayoutCompilationException.unsupported(
+                                sourceName,
+                                line,
+                                "Unsupported attribute '"
+                                        + attr.getQualifiedName()
+                                        + "' on <"
+                                        + tag
+                                        + ">.");
+                    }
+                    validateAndroidAttributeAllowed(attr, kind, parentKind, tag, line);
+                    androidAttrs.put(attr.getLocalName(), attr);
+                }
+
+                final XmlAttribute widthAttr = androidAttrs.get("layout_width");
+                final XmlAttribute heightAttr = androidAttrs.get("layout_height");
+                if (widthAttr == null || heightAttr == null) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Missing required android:layout_width or android:layout_height on <"
+                                    + tag
+                                    + ">.");
+                }
+
+                final String varName = isRoot ? "root" : "v" + (++nextViewIndex);
+                if (!isRoot) {
+                    body.append('\n');
+                }
+
+                final String typeName;
+                if (kind == ViewKind.CUSTOM) {
+                    typeName = tag;
+                } else {
+                    imports.add(kind.importFqcn);
+                    typeName = kind.simpleName;
+                }
+
+                final StyleRef styleRef =
+                        styleAttr != null
+                                ? parseStyleRef(styleAttr.getValue(), "style", line)
+                                : null;
+                final String resolvedStyleExpr;
+                final boolean styleIsDynamic;
+                if (styleRef != null && styleRef.isThemeAttr) {
+                    markNeedsResolveThemeResId();
+                    resolvedStyleExpr = varName + "Style";
+                    styleIsDynamic = true;
+                    body.append("        final int ")
+                            .append(resolvedStyleExpr)
+                            .append(" = resolveThemeResId(context, ")
+                            .append(styleRef.code)
+                            .append(");\n");
+                } else if (styleRef != null) {
+                    resolvedStyleExpr = styleRef.code;
+                    styleIsDynamic = false;
+                } else {
+                    resolvedStyleExpr = null;
+                    styleIsDynamic = false;
+                }
+
+                emitConstructor(varName, typeName, kind, resolvedStyleExpr, styleIsDynamic);
+
+                final String widthExpr =
+                        parseLayoutSize(widthAttr.getValue(), "layout_width", line);
+                final String heightExpr =
+                        parseLayoutSize(heightAttr.getValue(), "layout_height", line);
+                final String lpStyleExpr =
+                        element.suppressStyleLayoutParams ? null : resolvedStyleExpr;
+                final boolean lpStyleIsDynamic =
+                        !element.suppressStyleLayoutParams && styleIsDynamic;
+
+                if (isRoot) {
+                    emitRootLayoutParams(
+                            varName,
+                            widthExpr,
+                            heightExpr,
+                            lpStyleExpr,
+                            lpStyleIsDynamic,
+                            androidAttrs,
+                            line);
+                }
+
+                emitViewAttributes(
+                        varName, tag, kind, resolvedStyleExpr != null, androidAttrs, line);
+
+                if (!isRoot) {
+                    emitChildAttachment(
+                            varName,
+                            parentVar,
+                            parentKind,
+                            widthExpr,
+                            heightExpr,
+                            lpStyleExpr,
+                            lpStyleIsDynamic,
+                            androidAttrs,
+                            line);
+                }
+
+                for (final ExpandedElement child : element.children) {
+                    emitElement(child, varName, kind);
+                }
+            } finally {
+                sourceName = previousSource;
             }
         }
 
@@ -421,10 +1027,26 @@ public final class LayoutJavaGenerator {
                     return ViewKind.FRAME_LAYOUT;
                 case "RelativeLayout":
                     return ViewKind.RELATIVE_LAYOUT;
+                case "ScrollView":
+                    return ViewKind.SCROLL_VIEW;
+                case "HorizontalScrollView":
+                    return ViewKind.HORIZONTAL_SCROLL_VIEW;
                 case "TextView":
                     return ViewKind.TEXT_VIEW;
+                case "Button":
+                    return ViewKind.BUTTON;
+                case "CheckBox":
+                    return ViewKind.CHECK_BOX;
+                case "RadioButton":
+                    return ViewKind.RADIO_BUTTON;
+                case "EditText":
+                    return ViewKind.EDIT_TEXT;
                 case "ImageView":
                     return ViewKind.IMAGE_VIEW;
+                case "ImageButton":
+                    return ViewKind.IMAGE_BUTTON;
+                case "ProgressBar":
+                    return ViewKind.PROGRESS_BAR;
                 case "Space":
                     return ViewKind.SPACE;
                 case "ViewGroup":
@@ -455,6 +1077,12 @@ public final class LayoutJavaGenerator {
                 final String tag,
                 final int line) {
             final String name = attr.getLocalName();
+            if ("breakStrategy".equals(name)) {
+                throw LayoutCompilationException.unsupported(
+                        sourceName,
+                        line,
+                        "Unsupported attribute 'android:breakStrategy' (requires API 23+).");
+            }
             if ("layout_width".equals(name)
                     || "layout_height".equals(name)
                     || LAYOUT_MARGIN_ATTRS.contains(name)) {
@@ -463,7 +1091,7 @@ public final class LayoutJavaGenerator {
             if ("layout_gravity".equals(name)) {
                 if (parentKind == null
                         || parentKind == ViewKind.LINEAR_LAYOUT
-                        || parentKind == ViewKind.FRAME_LAYOUT
+                        || parentKind.isFrameLayout()
                         || parentKind == ViewKind.CUSTOM) {
                     return;
                 }
@@ -490,10 +1118,16 @@ public final class LayoutJavaGenerator {
             if (COMMON_VIEW_ATTRS.contains(name) || PADDING_ATTRS.contains(name)) {
                 return;
             }
+            if (VIEW_GROUP_ATTRS.contains(name)) {
+                if (kind.isContainer() || kind == ViewKind.CUSTOM) {
+                    return;
+                }
+                throw unsupportedAttr(attr, tag, line);
+            }
             if ("gravity".equals(name)) {
                 if (kind == ViewKind.LINEAR_LAYOUT
                         || kind == ViewKind.RELATIVE_LAYOUT
-                        || kind == ViewKind.TEXT_VIEW
+                        || kind.isTextViewFamily()
                         || kind == ViewKind.CUSTOM) {
                     return;
                 }
@@ -505,12 +1139,30 @@ public final class LayoutJavaGenerator {
                 }
                 throw unsupportedAttr(attr, tag, line);
             }
+            if (SCROLL_VIEW_ATTRS.contains(name)) {
+                if (kind.isScrollView() || kind == ViewKind.CUSTOM) {
+                    return;
+                }
+                throw unsupportedAttr(attr, tag, line);
+            }
             if (IMAGE_VIEW_ATTRS.contains(name)
-                    && (kind == ViewKind.IMAGE_VIEW || kind == ViewKind.CUSTOM)) {
+                    && (kind.isImageViewFamily() || kind == ViewKind.CUSTOM)) {
                 return;
             }
             if (TEXT_VIEW_ATTRS.contains(name)
-                    && (kind == ViewKind.TEXT_VIEW || kind == ViewKind.CUSTOM)) {
+                    && (kind.isTextViewFamily() || kind == ViewKind.CUSTOM)) {
+                return;
+            }
+            if (EDIT_TEXT_ATTRS.contains(name)
+                    && (kind.isEditableText() || kind == ViewKind.CUSTOM)) {
+                return;
+            }
+            if (COMPOUND_BUTTON_ATTRS.contains(name)
+                    && (kind.isCompoundButton() || kind == ViewKind.CUSTOM)) {
+                return;
+            }
+            if (PROGRESS_BAR_ATTRS.contains(name)
+                    && (kind == ViewKind.PROGRESS_BAR || kind == ViewKind.CUSTOM)) {
                 return;
             }
             throw unsupportedAttr(attr, tag, line);
@@ -528,7 +1180,8 @@ public final class LayoutJavaGenerator {
                 final String varName,
                 final String typeName,
                 final ViewKind kind,
-                final String styleExpr) {
+                final String styleExpr,
+                final boolean styleIsDynamic) {
             body.append("        final ")
                     .append(typeName)
                     .append(' ')
@@ -536,19 +1189,38 @@ public final class LayoutJavaGenerator {
                     .append(" = ");
             if (kind == ViewKind.CUSTOM) {
                 body.append("new ").append(typeName).append("(context, null);\n");
-            } else if (styleExpr != null && kind == ViewKind.TEXT_VIEW) {
-                needsCreateStyledTextView = true;
-                imports.add("android.util.TypedValue");
-                imports.add("android.view.ContextThemeWrapper");
-                body.append("createStyledTextView(context, ").append(styleExpr).append(");\n");
-            } else if (styleExpr != null) {
+                return;
+            }
+            if (styleExpr == null) {
+                body.append("new ").append(typeName).append("(context);\n");
+                return;
+            }
+            final String contextExpr;
+            if (kind.defStyleAttr != null) {
+                markNeedsWrapDefStyleAttr();
+                contextExpr = "wrapDefStyleAttr(context, " + kind.defStyleAttr + ")";
+            } else {
+                contextExpr = "context";
+            }
+            if (styleIsDynamic) {
+                body.append(styleExpr)
+                        .append(" != 0 ? new ")
+                        .append(typeName)
+                        .append('(')
+                        .append(contextExpr)
+                        .append(", null, 0, ")
+                        .append(styleExpr)
+                        .append(") : new ")
+                        .append(typeName)
+                        .append("(context);\n");
+            } else {
                 body.append("new ")
                         .append(typeName)
-                        .append("(context, null, 0, ")
+                        .append('(')
+                        .append(contextExpr)
+                        .append(", null, 0, ")
                         .append(styleExpr)
                         .append(");\n");
-            } else {
-                body.append("new ").append(typeName).append("(context);\n");
             }
         }
 
@@ -573,11 +1245,107 @@ public final class LayoutJavaGenerator {
                     imports.add("android.util.TypedValue");
                     needsSpToPxFloat = true;
                     break;
+                case THEME_DIMEN_PX:
+                    markNeedsResolveThemeDimenPx();
+                    break;
+                case THEME_DIMEN_FLOAT:
+                    markNeedsResolveThemeDimenFloat();
+                    break;
                 case NONE:
                 default:
                     break;
             }
             return dim.code;
+        }
+
+        private void markNeedsWrapDefStyleAttr() {
+            needsWrapDefStyleAttr = true;
+            imports.add("android.util.TypedValue");
+            imports.add("android.view.ContextThemeWrapper");
+        }
+
+        private void markNeedsResolveThemeResId() {
+            needsResolveThemeResId = true;
+            imports.add("android.util.TypedValue");
+        }
+
+        private void markNeedsResolveThemeDimenPx() {
+            needsResolveThemeDimenPx = true;
+            imports.add("android.util.TypedValue");
+        }
+
+        private void markNeedsResolveThemeDimenFloat() {
+            needsResolveThemeDimenFloat = true;
+            imports.add("android.util.TypedValue");
+        }
+
+        private void markNeedsResolveThemeDrawable() {
+            needsResolveThemeDrawable = true;
+            imports.add("android.graphics.drawable.ColorDrawable");
+            imports.add("android.graphics.drawable.Drawable");
+            imports.add("android.util.TypedValue");
+        }
+
+        private void markNeedsApplyThemeBackground() {
+            needsApplyThemeBackground = true;
+            imports.add("android.util.TypedValue");
+        }
+
+        private void markNeedsParseColorStateListXml() {
+            needsParseColorStateListXml = true;
+            imports.add("android.content.res.ColorStateList");
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.content.res.XmlResourceParser");
+            imports.add("android.graphics.Color");
+            imports.add("android.util.AttributeSet");
+            imports.add("android.util.StateSet");
+            imports.add("android.util.Xml");
+            imports.add("java.io.IOException");
+            imports.add("java.util.ArrayList");
+            imports.add("java.util.List");
+            imports.add("org.xmlpull.v1.XmlPullParser");
+            imports.add("org.xmlpull.v1.XmlPullParserException");
+        }
+
+        private void markNeedsApplyTextColor() {
+            needsApplyTextColor = true;
+            markNeedsParseColorStateListXml();
+            imports.add("android.os.Build");
+            imports.add("android.util.TypedValue");
+            imports.add("android.widget.TextView");
+        }
+
+        private void markNeedsApplyThemeTextColor() {
+            needsApplyThemeTextColor = true;
+            markNeedsApplyTextColor();
+        }
+
+        private void markNeedsResolveColorStateList() {
+            needsResolveColorStateList = true;
+            markNeedsParseColorStateListXml();
+            imports.add("android.os.Build");
+            imports.add("android.util.TypedValue");
+        }
+
+        private void markNeedsResolveThemeColorStateList() {
+            needsResolveThemeColorStateList = true;
+            markNeedsResolveColorStateList();
+        }
+
+        private void markNeedsApplyTextAppearance() {
+            needsApplyTextAppearance = true;
+            imports.add("android.content.res.ColorStateList");
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.graphics.Typeface");
+            imports.add("android.os.Build");
+            imports.add("android.util.TypedValue");
+            imports.add("android.widget.TextView");
+        }
+
+        private void markNeedsApplyThemeTextAppearance() {
+            needsApplyThemeTextAppearance = true;
+            markNeedsResolveThemeResId();
+            markNeedsApplyTextAppearance();
         }
 
         private void markNeedsApplyStyleGravityAndWeight() {
@@ -596,6 +1364,7 @@ public final class LayoutJavaGenerator {
                 final String widthExpr,
                 final String heightExpr,
                 final String styleExpr,
+                final boolean styleIsDynamic,
                 final Map<String, XmlAttribute> attrs,
                 final int line) {
             final Map<String, DimExpr> marginDims = parseAllMarginDims(attrs, line);
@@ -634,7 +1403,7 @@ public final class LayoutJavaGenerator {
                     .append(heightExpr)
                     .append(");\n");
             if (hasStyle || hasMargins) {
-                emitStyleAndMargins(lpVar, styleExpr, marginDims);
+                emitStyleAndMargins(lpVar, styleExpr, styleIsDynamic, marginDims);
             }
             emitDynamicParentLayoutParams(lpVar, varName, attrs, hasRelativeRules, line);
             body.append("        ")
@@ -651,6 +1420,7 @@ public final class LayoutJavaGenerator {
                 final String widthExpr,
                 final String heightExpr,
                 final String styleExpr,
+                final boolean styleIsDynamic,
                 final Map<String, XmlAttribute> attrs,
                 final int line) {
             final Map<String, DimExpr> marginDims = parseAllMarginDims(attrs, line);
@@ -689,7 +1459,7 @@ public final class LayoutJavaGenerator {
                         .append(heightExpr)
                         .append(");\n");
                 if (hasStyle || hasMargins) {
-                    emitStyleAndMargins(lpVar, styleExpr, marginDims);
+                    emitStyleAndMargins(lpVar, styleExpr, styleIsDynamic, marginDims);
                 }
                 emitDynamicParentLayoutParams(lpVar, varName, attrs, hasRelativeRules, line);
                 body.append("        ")
@@ -705,7 +1475,7 @@ public final class LayoutJavaGenerator {
             final String lpClass;
             if (parentKind == ViewKind.LINEAR_LAYOUT) {
                 lpClass = "LinearLayout.LayoutParams";
-            } else if (parentKind == ViewKind.FRAME_LAYOUT) {
+            } else if (parentKind.isFrameLayout()) {
                 lpClass = "FrameLayout.LayoutParams";
             } else {
                 lpClass = "RelativeLayout.LayoutParams";
@@ -739,7 +1509,7 @@ public final class LayoutJavaGenerator {
                     .append(heightExpr)
                     .append(");\n");
             if (hasStyle || hasMargins) {
-                emitStyleAndMargins(lpVar, styleExpr, marginDims);
+                emitStyleAndMargins(lpVar, styleExpr, styleIsDynamic, marginDims);
             }
             if (hasGravity) {
                 final String gravityExpr =
@@ -836,7 +1606,15 @@ public final class LayoutJavaGenerator {
             for (final String key : LAYOUT_MARGIN_ATTRS) {
                 final XmlAttribute attr = attrs.get(key);
                 if (attr != null) {
-                    parsed.put(key, parseDimPx(attr.getValue(), key, true, line));
+                    final int unresolvedThemeDefault =
+                            ("layout_margin".equals(key)
+                                            || "layout_marginHorizontal".equals(key)
+                                            || "layout_marginVertical".equals(key))
+                                    ? -1
+                                    : 0;
+                    parsed.put(
+                            key,
+                            parseDimPx(attr.getValue(), key, true, unresolvedThemeDefault, line));
                 }
             }
             return parsed;
@@ -866,6 +1644,34 @@ public final class LayoutJavaGenerator {
                     || dims.containsKey("layout_marginEnd");
         }
 
+        private void emitStyleLpCall(
+                final String indent,
+                final String helperName,
+                final String styleExpr,
+                final boolean styleIsDynamic,
+                final String lpVar) {
+            if (styleIsDynamic) {
+                body.append(indent).append("if (").append(styleExpr).append(" != 0) {\n");
+                body.append(indent)
+                        .append("    ")
+                        .append(helperName)
+                        .append("(context, ")
+                        .append(styleExpr)
+                        .append(", ")
+                        .append(lpVar)
+                        .append(");\n");
+                body.append(indent).append("}\n");
+            } else {
+                body.append(indent)
+                        .append(helperName)
+                        .append("(context, ")
+                        .append(styleExpr)
+                        .append(", ")
+                        .append(lpVar)
+                        .append(");\n");
+            }
+        }
+
         /**
          * Emits style layout params and margins matching exact AOSP {@code
          * ViewGroup.MarginLayoutParams(Context, AttributeSet)} precedence: {@code layout_margin >=
@@ -876,16 +1682,20 @@ public final class LayoutJavaGenerator {
          * identically to AOSP.
          */
         private void emitStyleAndMargins(
-                final String lpVar, final String styleExpr, final Map<String, DimExpr> dims) {
+                final String lpVar,
+                final String styleExpr,
+                final boolean styleIsDynamic,
+                final Map<String, DimExpr> dims) {
             final DimExpr all = dims.get("layout_margin");
             if (all != null && all.sign == SignKind.NON_NEGATIVE_LITERAL) {
                 if (styleExpr != null) {
                     markNeedsApplyStyleGravityAndWeight();
-                    body.append("        applyStyleGravityAndWeight(context, ")
-                            .append(styleExpr)
-                            .append(", ")
-                            .append(lpVar)
-                            .append(");\n");
+                    emitStyleLpCall(
+                            "        ",
+                            "applyStyleGravityAndWeight",
+                            styleExpr,
+                            styleIsDynamic,
+                            lpVar);
                 }
                 final String expr = emitDim(all);
                 final String val =
@@ -910,11 +1720,12 @@ public final class LayoutJavaGenerator {
                 body.append("        if (").append(val).append(" >= 0) {\n");
                 if (styleExpr != null) {
                     markNeedsApplyStyleGravityAndWeight();
-                    body.append("            applyStyleGravityAndWeight(context, ")
-                            .append(styleExpr)
-                            .append(", ")
-                            .append(lpVar)
-                            .append(");\n");
+                    emitStyleLpCall(
+                            "            ",
+                            "applyStyleGravityAndWeight",
+                            styleExpr,
+                            styleIsDynamic,
+                            lpVar);
                 }
                 body.append("            ")
                         .append(lpVar)
@@ -931,11 +1742,12 @@ public final class LayoutJavaGenerator {
                     body.append("        } else {\n");
                     if (styleExpr != null) {
                         markNeedsApplyStyleLayoutParams();
-                        body.append("            applyStyleLayoutParams(context, ")
-                                .append(styleExpr)
-                                .append(", ")
-                                .append(lpVar)
-                                .append(");\n");
+                        emitStyleLpCall(
+                                "            ",
+                                "applyStyleLayoutParams",
+                                styleExpr,
+                                styleIsDynamic,
+                                lpVar);
                     }
                     if (hasEffectiveNonAllMargins(dims)) {
                         emitNonAllMargins(lpVar, dims, "            ");
@@ -946,11 +1758,8 @@ public final class LayoutJavaGenerator {
             }
             if (styleExpr != null) {
                 markNeedsApplyStyleLayoutParams();
-                body.append("        applyStyleLayoutParams(context, ")
-                        .append(styleExpr)
-                        .append(", ")
-                        .append(lpVar)
-                        .append(");\n");
+                emitStyleLpCall(
+                        "        ", "applyStyleLayoutParams", styleExpr, styleIsDynamic, lpVar);
             }
             if (hasEffectiveNonAllMargins(dims)) {
                 emitNonAllMargins(lpVar, dims, "        ");
@@ -1258,11 +2067,12 @@ public final class LayoutJavaGenerator {
 
         private void emitViewAttributes(
                 final String varName,
+                final String tag,
                 final ViewKind kind,
                 final boolean hasStyle,
                 final Map<String, XmlAttribute> attrs,
                 final int line) {
-            // 1. android:id
+            // 1. android:id & android:layoutDirection (early so relative padding/drawables see it)
             if (attrs.containsKey("id")) {
                 final String idExpr = parseIdRef(attrs.get("id").getValue(), "id", line);
                 body.append("        ")
@@ -1271,8 +2081,42 @@ public final class LayoutJavaGenerator {
                         .append(idExpr)
                         .append(");\n");
             }
+            if (attrs.containsKey("layoutDirection")) {
+                final String val = attrs.get("layoutDirection").getValue();
+                final String dirExpr = LAYOUT_DIRECTIONS.get(val);
+                if (dirExpr == null) {
+                    throw invalidValue("android:layoutDirection", val, line);
+                }
+                body.append("        ")
+                        .append(varName)
+                        .append(".setLayoutDirection(")
+                        .append(dirExpr)
+                        .append(");\n");
+            }
 
-            // 2. LinearLayout / gravity attributes
+            // 2. Container / LinearLayout / ScrollView / gravity attributes
+            if (kind.isContainer() || kind == ViewKind.CUSTOM) {
+                if (attrs.containsKey("clipToPadding")) {
+                    final boolean clip =
+                            parseBoolean(
+                                    attrs.get("clipToPadding").getValue(), "clipToPadding", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setClipToPadding(")
+                            .append(clip)
+                            .append(");\n");
+                }
+                if (attrs.containsKey("clipChildren")) {
+                    final boolean clip =
+                            parseBoolean(
+                                    attrs.get("clipChildren").getValue(), "clipChildren", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setClipChildren(")
+                            .append(clip)
+                            .append(");\n");
+                }
+            }
             if (attrs.containsKey("orientation")) {
                 final String val = attrs.get("orientation").getValue();
                 final String orientationExpr;
@@ -1317,6 +2161,18 @@ public final class LayoutJavaGenerator {
                         .append(aligned)
                         .append(");\n");
             }
+            if (kind.isScrollView() || kind == ViewKind.CUSTOM) {
+                if (attrs.containsKey("fillViewport")) {
+                    final boolean fill =
+                            parseBoolean(
+                                    attrs.get("fillViewport").getValue(), "fillViewport", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setFillViewport(")
+                            .append(fill)
+                            .append(");\n");
+                }
+            }
 
             // 3. android:background (ALWAYS emitted BEFORE padding so drawable padding never
             // clobbers explicit XML padding)
@@ -1329,7 +2185,17 @@ public final class LayoutJavaGenerator {
                 emitPadding(varName, kind, hasStyle, attrs, line);
             }
 
-            // 5. Common View attributes
+            // 5. android:foreground & android:foregroundGravity (foreground ALWAYS before gravity)
+            if (attrs.containsKey("foreground") || attrs.containsKey("foregroundGravity")) {
+                emitForeground(
+                        varName,
+                        kind,
+                        attrs.get("foreground"),
+                        attrs.get("foregroundGravity"),
+                        line);
+            }
+
+            // 6. Common View attributes
             if (attrs.containsKey("visibility")) {
                 final String val = attrs.get("visibility").getValue();
                 final String visExpr;
@@ -1380,6 +2246,27 @@ public final class LayoutJavaGenerator {
                         .append(a11yExpr)
                         .append(");\n");
             }
+            if (attrs.containsKey("labelFor")) {
+                final String idExpr =
+                        parseIdRef(attrs.get("labelFor").getValue(), "labelFor", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setLabelFor(")
+                        .append(idExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("textAlignment")) {
+                final String val = attrs.get("textAlignment").getValue();
+                final String alignExpr = TEXT_ALIGNMENTS.get(val);
+                if (alignExpr == null) {
+                    throw invalidValue("android:textAlignment", val, line);
+                }
+                body.append("        ")
+                        .append(varName)
+                        .append(".setTextAlignment(")
+                        .append(alignExpr)
+                        .append(");\n");
+            }
             if (attrs.containsKey("alpha")) {
                 final String alphaExpr =
                         parseFloatLiteral(attrs.get("alpha").getValue(), "alpha", line);
@@ -1400,23 +2287,10 @@ public final class LayoutJavaGenerator {
                         .append(");\n");
             }
             if (attrs.containsKey("minWidth")) {
-                final String minW =
-                        parseDimensionPx(attrs.get("minWidth").getValue(), "minWidth", false, line);
-                body.append("        ")
-                        .append(varName)
-                        .append(".setMinimumWidth(")
-                        .append(minW)
-                        .append(");\n");
+                emitMinDimension(varName, kind, attrs.get("minWidth").getValue(), true, line);
             }
             if (attrs.containsKey("minHeight")) {
-                final String minH =
-                        parseDimensionPx(
-                                attrs.get("minHeight").getValue(), "minHeight", false, line);
-                body.append("        ")
-                        .append(varName)
-                        .append(".setMinimumHeight(")
-                        .append(minH)
-                        .append(");\n");
+                emitMinDimension(varName, kind, attrs.get("minHeight").getValue(), false, line);
             }
             if (attrs.containsKey("clickable")) {
                 final boolean clickable =
@@ -1451,9 +2325,29 @@ public final class LayoutJavaGenerator {
                         .append(focusable)
                         .append(");\n");
             }
+            if (attrs.containsKey("duplicateParentState")) {
+                final boolean duplicate =
+                        parseBoolean(
+                                attrs.get("duplicateParentState").getValue(),
+                                "duplicateParentState",
+                                line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setDuplicateParentStateEnabled(")
+                        .append(duplicate)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("tag")) {
+                final String tagExpr = parseTagExpr(attrs.get("tag").getValue(), line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setTag(")
+                        .append(tagExpr)
+                        .append(");\n");
+            }
 
-            // 6. ImageView attributes
-            if (kind == ViewKind.IMAGE_VIEW || kind == ViewKind.CUSTOM) {
+            // 7. ImageView / ImageButton attributes
+            if (kind.isImageViewFamily() || kind == ViewKind.CUSTOM) {
                 if (attrs.containsKey("scaleType")) {
                     final String val = attrs.get("scaleType").getValue();
                     final String enumName = SCALE_TYPES.get(val);
@@ -1482,12 +2376,14 @@ public final class LayoutJavaGenerator {
                             .append(adjust)
                             .append(");\n");
                 }
+                if (attrs.containsKey("tint")) {
+                    emitImageTint(varName, kind, hasStyle, attrs.get("tint").getValue(), line);
+                }
             }
 
-            // 7. maxWidth / maxHeight (valid on ImageView, TextView, and custom views)
-            if (kind == ViewKind.IMAGE_VIEW
-                    || kind == ViewKind.TEXT_VIEW
-                    || kind == ViewKind.CUSTOM) {
+            // 8. maxWidth / maxHeight (valid on ImageView family, TextView family, and custom
+            // views)
+            if (kind.isImageViewFamily() || kind.isTextViewFamily() || kind == ViewKind.CUSTOM) {
                 if (attrs.containsKey("maxWidth")) {
                     final String maxW =
                             parseDimensionPx(
@@ -1510,27 +2406,84 @@ public final class LayoutJavaGenerator {
                 }
             }
 
-            // 8. TextView attributes in exact AOSP TextView constructor order:
-            // textAppearance -> textColor/textSize/typeface/metrics -> allCaps(false) ->
-            // singleLine(false) -> maxLines/minLines/lines -> singleLine(true) -> ellipsize ->
-            // allCaps(true) -> text/hint.
-            if (kind == ViewKind.TEXT_VIEW || kind == ViewKind.CUSTOM) {
+            // 9. ProgressBar attributes in exact AOSP order:
+            // setIndeterminate(false) -> setMax -> setProgress -> setIndeterminate(true)
+            if (kind == ViewKind.PROGRESS_BAR || kind == ViewKind.CUSTOM) {
+                final Boolean indeterminate =
+                        attrs.containsKey("indeterminate")
+                                ? parseBoolean(
+                                        attrs.get("indeterminate").getValue(),
+                                        "indeterminate",
+                                        line)
+                                : null;
+                if (Boolean.FALSE.equals(indeterminate)) {
+                    body.append("        ").append(varName).append(".setIndeterminate(false);\n");
+                }
+                if (attrs.containsKey("max")) {
+                    final String maxExpr =
+                            parseNonNegativeIntExpr(attrs.get("max").getValue(), "max", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setMax(")
+                            .append(maxExpr)
+                            .append(");\n");
+                }
+                if (attrs.containsKey("progress")) {
+                    final String progressExpr =
+                            parseNonNegativeIntExpr(
+                                    attrs.get("progress").getValue(), "progress", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setProgress(")
+                            .append(progressExpr)
+                            .append(");\n");
+                }
+                if (Boolean.TRUE.equals(indeterminate)) {
+                    body.append("        ").append(varName).append(".setIndeterminate(true);\n");
+                }
+            }
+
+            // 10. CompoundButton attributes: button BEFORE checked
+            if (kind.isCompoundButton() || kind == ViewKind.CUSTOM) {
+                if (attrs.containsKey("button")) {
+                    emitCompoundButtonDrawable(varName, attrs.get("button").getValue(), line);
+                }
+                if (attrs.containsKey("checked")) {
+                    final boolean checked =
+                            parseBoolean(attrs.get("checked").getValue(), "checked", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setChecked(")
+                            .append(checked)
+                            .append(");\n");
+                }
+            }
+
+            // 11. TextView family attributes in exact AOSP TextView constructor order:
+            // textAppearance -> textColor/textSize -> inputType/imeOptions/selectAllOnFocus ->
+            // typeface -> letterSpacing/includeFontPadding/lineSpacing -> maxEms/ems/minEms ->
+            // compound drawables -> allCaps(false) -> singleLine(false) -> maxLines/minLines/lines
+            // -> singleLine(true) -> ellipsize -> allCaps(true) -> text/hint.
+            if (kind.isTextViewFamily() || kind == ViewKind.CUSTOM) {
                 if (attrs.containsKey("textAppearance")) {
-                    final String styleExpr =
+                    final StyleRef styleRef =
                             parseStyleRef(
                                     attrs.get("textAppearance").getValue(), "textAppearance", line);
-                    needsApplyTextAppearance = true;
-                    imports.add("android.content.res.ColorStateList");
-                    imports.add("android.content.res.TypedArray");
-                    imports.add("android.graphics.Typeface");
-                    imports.add("android.os.Build");
-                    imports.add("android.util.TypedValue");
-                    imports.add("android.widget.TextView");
-                    body.append("        applyTextAppearance(")
-                            .append(varName)
-                            .append(", context, ")
-                            .append(styleExpr)
-                            .append(");\n");
+                    if (styleRef.isThemeAttr) {
+                        markNeedsApplyThemeTextAppearance();
+                        body.append("        applyThemeTextAppearance(")
+                                .append(varName)
+                                .append(", context, ")
+                                .append(styleRef.code)
+                                .append(");\n");
+                    } else {
+                        markNeedsApplyTextAppearance();
+                        body.append("        applyTextAppearance(")
+                                .append(varName)
+                                .append(", context, ")
+                                .append(styleRef.code)
+                                .append(");\n");
+                    }
                 }
                 if (attrs.containsKey("textColor")) {
                     emitTextColor(varName, attrs.get("textColor").getValue(), line);
@@ -1538,8 +2491,50 @@ public final class LayoutJavaGenerator {
                 if (attrs.containsKey("textSize")) {
                     emitTextSize(varName, attrs.get("textSize").getValue(), line);
                 }
+                if (kind.isEditableText() || kind == ViewKind.CUSTOM) {
+                    if (attrs.containsKey("inputType")) {
+                        final String inputTypeExpr =
+                                parseInputType(attrs.get("inputType").getValue(), line);
+                        body.append("        ")
+                                .append(varName)
+                                .append(".setInputType(")
+                                .append(inputTypeExpr)
+                                .append(");\n");
+                    }
+                    if (attrs.containsKey("imeOptions")) {
+                        final String imeExpr =
+                                parseImeOptions(attrs.get("imeOptions").getValue(), line);
+                        body.append("        ")
+                                .append(varName)
+                                .append(".setImeOptions(")
+                                .append(imeExpr)
+                                .append(");\n");
+                    }
+                    if (attrs.containsKey("selectAllOnFocus")) {
+                        final boolean selectAll =
+                                parseBoolean(
+                                        attrs.get("selectAllOnFocus").getValue(),
+                                        "selectAllOnFocus",
+                                        line);
+                        body.append("        ")
+                                .append(varName)
+                                .append(".setSelectAllOnFocus(")
+                                .append(selectAll)
+                                .append(");\n");
+                    }
+                }
                 if (attrs.containsKey("fontFamily") || attrs.containsKey("textStyle")) {
                     emitTypeface(varName, attrs.get("fontFamily"), attrs.get("textStyle"), line);
+                }
+                if (attrs.containsKey("letterSpacing")) {
+                    final String spacingExpr =
+                            parseFloatLiteral(
+                                    attrs.get("letterSpacing").getValue(), "letterSpacing", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setLetterSpacing(")
+                            .append(spacingExpr)
+                            .append(");\n");
                 }
                 if (attrs.containsKey("includeFontPadding")) {
                     final boolean include =
@@ -1576,6 +2571,52 @@ public final class LayoutJavaGenerator {
                             .append(extraExpr)
                             .append(", ")
                             .append(multExpr)
+                            .append(");\n");
+                }
+
+                // Exact AOSP TextView constructor order: setMaxEms -> setEms -> setMinEms
+                if (attrs.containsKey("maxEms")) {
+                    final String emsExpr =
+                            parseNonNegativeIntExpr(attrs.get("maxEms").getValue(), "maxEms", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setMaxEms(")
+                            .append(emsExpr)
+                            .append(");\n");
+                }
+                if (attrs.containsKey("ems")) {
+                    final String emsExpr =
+                            parseNonNegativeIntExpr(attrs.get("ems").getValue(), "ems", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setEms(")
+                            .append(emsExpr)
+                            .append(");\n");
+                }
+                if (attrs.containsKey("minEms")) {
+                    final String emsExpr =
+                            parseNonNegativeIntExpr(attrs.get("minEms").getValue(), "minEms", line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setMinEms(")
+                            .append(emsExpr)
+                            .append(");\n");
+                }
+
+                if (hasAny(attrs, COMPOUND_DRAWABLE_ATTRS)) {
+                    emitCompoundDrawables(varName, tag, kind, hasStyle, attrs, line);
+                }
+                if (attrs.containsKey("drawablePadding")) {
+                    final String padExpr =
+                            parseDimensionPx(
+                                    attrs.get("drawablePadding").getValue(),
+                                    "drawablePadding",
+                                    true,
+                                    line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setCompoundDrawablePadding(")
+                            .append(padExpr)
                             .append(");\n");
                 }
 
@@ -1667,6 +2708,177 @@ public final class LayoutJavaGenerator {
             }
         }
 
+        private void emitMinDimension(
+                final String varName,
+                final ViewKind kind,
+                final String rawValue,
+                final boolean isWidth,
+                final int line) {
+            final String attrName = isWidth ? "minWidth" : "minHeight";
+            if (kind == ViewKind.PROGRESS_BAR) {
+                throw LayoutCompilationException.unsupported(
+                        sourceName,
+                        line,
+                        "Unsupported attribute 'android:"
+                                + attrName
+                                + "' on ProgressBar (requires API 29+).");
+            }
+            final String viewSetter = isWidth ? "setMinimumWidth" : "setMinimumHeight";
+            final String widgetSetter = isWidth ? "setMinWidth" : "setMinHeight";
+            final String localSuffix = isWidth ? "MinWidth" : "MinHeight";
+            final String dimExpr = parseDimensionPx(rawValue, attrName, false, line);
+            if (kind.isTextViewFamily()) {
+                final String val =
+                        isNonTrivialExpr(dimExpr)
+                                ? emitLocalIntIndented("        ", varName + localSuffix, dimExpr)
+                                : dimExpr;
+                body.append("        ")
+                        .append(varName)
+                        .append('.')
+                        .append(viewSetter)
+                        .append('(')
+                        .append(val)
+                        .append(");\n");
+                body.append("        ")
+                        .append(varName)
+                        .append('.')
+                        .append(widgetSetter)
+                        .append('(')
+                        .append(val)
+                        .append(");\n");
+            } else if (kind == ViewKind.CUSTOM) {
+                final String val =
+                        isNonTrivialExpr(dimExpr)
+                                ? emitLocalIntIndented("        ", varName + localSuffix, dimExpr)
+                                : dimExpr;
+                final String viewAlias = varName + localSuffix + "View";
+                imports.add("android.widget.TextView");
+                body.append("        final View ")
+                        .append(viewAlias)
+                        .append(" = ")
+                        .append(varName)
+                        .append(";\n");
+                body.append("        ")
+                        .append(viewAlias)
+                        .append('.')
+                        .append(viewSetter)
+                        .append('(')
+                        .append(val)
+                        .append(");\n");
+                body.append("        if (").append(viewAlias).append(" instanceof TextView) {\n");
+                body.append("            ((TextView) ")
+                        .append(viewAlias)
+                        .append(").")
+                        .append(widgetSetter)
+                        .append('(')
+                        .append(val)
+                        .append(");\n");
+                body.append("        }\n");
+            } else {
+                body.append("        ")
+                        .append(varName)
+                        .append('.')
+                        .append(viewSetter)
+                        .append('(')
+                        .append(dimExpr)
+                        .append(");\n");
+            }
+        }
+
+        private void emitForeground(
+                final String varName,
+                final ViewKind kind,
+                final XmlAttribute fgAttr,
+                final XmlAttribute fgGravAttr,
+                final int line) {
+            final String fgExpr =
+                    fgAttr != null
+                            ? parseDrawableExpr(fgAttr.getValue(), "foreground", line)
+                            : null;
+            final String fgGravExpr =
+                    fgGravAttr != null ? parseForegroundGravity(fgGravAttr.getValue(), line) : null;
+
+            if (kind.isFrameLayout()) {
+                if (fgExpr != null) {
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setForeground(")
+                            .append(fgExpr)
+                            .append(");\n");
+                }
+                if (fgGravExpr != null) {
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setForegroundGravity(")
+                            .append(fgGravExpr)
+                            .append(");\n");
+                }
+                return;
+            }
+
+            imports.add("android.os.Build");
+            if (kind == ViewKind.CUSTOM) {
+                final String viewAlias = varName + "ForegroundView";
+                body.append("        final View ")
+                        .append(viewAlias)
+                        .append(" = ")
+                        .append(varName)
+                        .append(";\n");
+                body.append("        if (")
+                        .append(viewAlias)
+                        .append(" instanceof FrameLayout) {\n");
+                if (fgExpr != null) {
+                    body.append("            ((FrameLayout) ")
+                            .append(viewAlias)
+                            .append(").setForeground(")
+                            .append(fgExpr)
+                            .append(");\n");
+                }
+                if (fgGravExpr != null) {
+                    body.append("            ((FrameLayout) ")
+                            .append(viewAlias)
+                            .append(").setForegroundGravity(")
+                            .append(fgGravExpr)
+                            .append(");\n");
+                }
+                body.append(
+                        "        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {\n");
+                if (fgExpr != null) {
+                    body.append("            ")
+                            .append(viewAlias)
+                            .append(".setForeground(")
+                            .append(fgExpr)
+                            .append(");\n");
+                }
+                if (fgGravExpr != null) {
+                    body.append("            ")
+                            .append(viewAlias)
+                            .append(".setForegroundGravity(")
+                            .append(fgGravExpr)
+                            .append(");\n");
+                }
+                body.append("        }\n");
+                return;
+            }
+
+            body.append("        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {\n");
+            if (fgExpr != null) {
+                body.append("            ")
+                        .append(varName)
+                        .append(".setForeground(")
+                        .append(fgExpr)
+                        .append(");\n");
+            }
+            if (fgGravExpr != null) {
+                body.append("            ")
+                        .append(varName)
+                        .append(".setForegroundGravity(")
+                        .append(fgGravExpr)
+                        .append(");\n");
+            }
+            body.append("        }\n");
+        }
+
         private void emitBackground(final String varName, final String value, final int line) {
             if ("@null".equals(value)) {
                 body.append("        ").append(varName).append(".setBackground(null);\n");
@@ -1678,6 +2890,16 @@ public final class LayoutJavaGenerator {
                         .append(varName)
                         .append(".setBackgroundColor(")
                         .append(hex)
+                        .append(");\n");
+                return;
+            }
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsApplyThemeBackground();
+                body.append("        applyThemeBackground(")
+                        .append(varName)
+                        .append(", context, ")
+                        .append(themeRef)
                         .append(");\n");
                 return;
             }
@@ -1708,6 +2930,16 @@ public final class LayoutJavaGenerator {
                         .append("));\n");
                 return;
             }
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsResolveThemeDrawable();
+                body.append("        ")
+                        .append(varName)
+                        .append(".setImageDrawable(resolveThemeDrawable(context, ")
+                        .append(themeRef)
+                        .append("));\n");
+                return;
+            }
             final String resRef = parseResourceRef(value, "drawable", "color", "mipmap");
             if (resRef != null) {
                 body.append("        ")
@@ -1718,6 +2950,381 @@ public final class LayoutJavaGenerator {
                 return;
             }
             throw invalidValue("android:src", value, line);
+        }
+
+        private void emitImageTint(
+                final String varName,
+                final ViewKind kind,
+                final boolean hasStyle,
+                final String value,
+                final int line) {
+            if ("@null".equals(value)) {
+                body.append("        ").append(varName).append(".setImageTintList(null);\n");
+                return;
+            }
+            if (value.startsWith("#")) {
+                final String hex = parseHexColor(value, "android:tint", line);
+                imports.add("android.content.res.ColorStateList");
+                body.append("        ")
+                        .append(varName)
+                        .append(".setImageTintList(ColorStateList.valueOf(")
+                        .append(hex)
+                        .append("));\n");
+                emitImageTintMode(varName, kind, hasStyle, "        ");
+                return;
+            }
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsResolveThemeColorStateList();
+                final String tintVar = varName + "Tint";
+                body.append("        final ColorStateList ")
+                        .append(tintVar)
+                        .append(" = resolveThemeColorStateList(context, ")
+                        .append(themeRef)
+                        .append(");\n");
+                body.append("        if (").append(tintVar).append(" != null) {\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(".setImageTintList(")
+                        .append(tintVar)
+                        .append(");\n");
+                emitImageTintMode(varName, kind, hasStyle, "            ");
+                body.append("        }\n");
+                return;
+            }
+            final String colorRef = parseResourceRef(value, "color", null, null);
+            if (colorRef != null) {
+                markNeedsResolveColorStateList();
+                final String tintVar = varName + "Tint";
+                body.append("        final ColorStateList ")
+                        .append(tintVar)
+                        .append(" = resolveColorStateList(context, ")
+                        .append(colorRef)
+                        .append(");\n");
+                body.append("        if (").append(tintVar).append(" != null) {\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(".setImageTintList(")
+                        .append(tintVar)
+                        .append(");\n");
+                emitImageTintMode(varName, kind, hasStyle, "            ");
+                body.append("        }\n");
+                return;
+            }
+            throw invalidValue("android:tint", value, line);
+        }
+
+        private void emitImageTintMode(
+                final String varName,
+                final ViewKind kind,
+                final boolean hasStyle,
+                final String indent) {
+            imports.add("android.graphics.PorterDuff");
+            if (!hasStyle && kind != ViewKind.CUSTOM) {
+                body.append(indent)
+                        .append(varName)
+                        .append(".setImageTintMode(PorterDuff.Mode.SRC_ATOP);\n");
+            } else {
+                body.append(indent)
+                        .append("if (")
+                        .append(varName)
+                        .append(".getImageTintMode() == null) {\n");
+                body.append(indent)
+                        .append("    ")
+                        .append(varName)
+                        .append(".setImageTintMode(PorterDuff.Mode.SRC_ATOP);\n");
+                body.append(indent).append("}\n");
+            }
+        }
+
+        private void emitCompoundButtonDrawable(
+                final String varName, final String value, final int line) {
+            if ("@null".equals(value)) {
+                body.append("        ").append(varName).append(".setButtonDrawable(null);\n");
+                return;
+            }
+            if (value.startsWith("#")) {
+                final String hex = parseHexColor(value, "android:button", line);
+                imports.add("android.graphics.drawable.ColorDrawable");
+                body.append("        ")
+                        .append(varName)
+                        .append(".setButtonDrawable(new ColorDrawable(")
+                        .append(hex)
+                        .append("));\n");
+                return;
+            }
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsResolveThemeDrawable();
+                body.append("        ")
+                        .append(varName)
+                        .append(".setButtonDrawable(resolveThemeDrawable(context, ")
+                        .append(themeRef)
+                        .append("));\n");
+                return;
+            }
+            final String resRef = parseResourceRef(value, "drawable", "color", null);
+            if (resRef != null) {
+                body.append("        ")
+                        .append(varName)
+                        .append(".setButtonDrawable(")
+                        .append(resRef)
+                        .append(");\n");
+                return;
+            }
+            throw invalidValue("android:button", value, line);
+        }
+
+        private void emitCompoundDrawables(
+                final String varName,
+                final String tag,
+                final ViewKind kind,
+                final boolean hasStyle,
+                final Map<String, XmlAttribute> attrs,
+                final int line) {
+            final XmlAttribute startAttr = attrs.get("drawableStart");
+            final XmlAttribute endAttr = attrs.get("drawableEnd");
+            final XmlAttribute leftAttr = attrs.get("drawableLeft");
+            final XmlAttribute rightAttr = attrs.get("drawableRight");
+            final XmlAttribute topAttr = attrs.get("drawableTop");
+            final XmlAttribute bottomAttr = attrs.get("drawableBottom");
+
+            final boolean hasRelative = startAttr != null || endAttr != null;
+            final boolean hasPhysical = leftAttr != null || rightAttr != null;
+            if (hasRelative && hasPhysical) {
+                throw LayoutCompilationException.unsupported(
+                        sourceName,
+                        line,
+                        "Cannot mix relative (drawableStart/drawableEnd) and physical"
+                                + " (drawableLeft/drawableRight) compound drawables on <"
+                                + tag
+                                + ">.");
+            }
+
+            final String startExpr =
+                    startAttr != null
+                            ? parseDrawableExpr(startAttr.getValue(), "drawableStart", line)
+                            : null;
+            final String endExpr =
+                    endAttr != null
+                            ? parseDrawableExpr(endAttr.getValue(), "drawableEnd", line)
+                            : null;
+            final String leftExpr =
+                    leftAttr != null
+                            ? parseDrawableExpr(leftAttr.getValue(), "drawableLeft", line)
+                            : null;
+            final String rightExpr =
+                    rightAttr != null
+                            ? parseDrawableExpr(rightAttr.getValue(), "drawableRight", line)
+                            : null;
+            final String topExpr =
+                    topAttr != null
+                            ? parseDrawableExpr(topAttr.getValue(), "drawableTop", line)
+                            : null;
+            final String bottomExpr =
+                    bottomAttr != null
+                            ? parseDrawableExpr(bottomAttr.getValue(), "drawableBottom", line)
+                            : null;
+
+            final boolean preserveExisting =
+                    hasStyle || kind == ViewKind.CUSTOM || kind.defStyleAttr != null;
+
+            if (hasRelative) {
+                final boolean allSet =
+                        startExpr != null
+                                && topExpr != null
+                                && endExpr != null
+                                && bottomExpr != null;
+                if (preserveExisting && !allSet) {
+                    imports.add("android.graphics.drawable.Drawable");
+                    final String arrVar = varName + "Drawables";
+                    body.append("        final Drawable[] ")
+                            .append(arrVar)
+                            .append(" = ")
+                            .append(varName)
+                            .append(".getCompoundDrawablesRelative();\n");
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setCompoundDrawablesRelativeWithIntrinsicBounds(")
+                            .append(startExpr != null ? startExpr : arrVar + "[0]")
+                            .append(", ")
+                            .append(topExpr != null ? topExpr : arrVar + "[1]")
+                            .append(", ")
+                            .append(endExpr != null ? endExpr : arrVar + "[2]")
+                            .append(", ")
+                            .append(bottomExpr != null ? bottomExpr : arrVar + "[3]")
+                            .append(");\n");
+                } else {
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setCompoundDrawablesRelativeWithIntrinsicBounds(")
+                            .append(startExpr != null ? startExpr : "null")
+                            .append(", ")
+                            .append(topExpr != null ? topExpr : "null")
+                            .append(", ")
+                            .append(endExpr != null ? endExpr : "null")
+                            .append(", ")
+                            .append(bottomExpr != null ? bottomExpr : "null")
+                            .append(");\n");
+                }
+                return;
+            }
+
+            if (hasPhysical) {
+                final boolean allSet =
+                        leftExpr != null
+                                && topExpr != null
+                                && rightExpr != null
+                                && bottomExpr != null;
+                if (preserveExisting && !allSet) {
+                    imports.add("android.graphics.drawable.Drawable");
+                    final String arrVar = varName + "Drawables";
+                    body.append("        final Drawable[] ")
+                            .append(arrVar)
+                            .append(" = ")
+                            .append(varName)
+                            .append(".getCompoundDrawables();\n");
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setCompoundDrawablesWithIntrinsicBounds(")
+                            .append(leftExpr != null ? leftExpr : arrVar + "[0]")
+                            .append(", ")
+                            .append(topExpr != null ? topExpr : arrVar + "[1]")
+                            .append(", ")
+                            .append(rightExpr != null ? rightExpr : arrVar + "[2]")
+                            .append(", ")
+                            .append(bottomExpr != null ? bottomExpr : arrVar + "[3]")
+                            .append(");\n");
+                } else {
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setCompoundDrawablesWithIntrinsicBounds(")
+                            .append(leftExpr != null ? leftExpr : "null")
+                            .append(", ")
+                            .append(topExpr != null ? topExpr : "null")
+                            .append(", ")
+                            .append(rightExpr != null ? rightExpr : "null")
+                            .append(", ")
+                            .append(bottomExpr != null ? bottomExpr : "null")
+                            .append(");\n");
+                }
+                return;
+            }
+
+            // Vertical-only compound drawables (drawableTop and/or drawableBottom)
+            if (preserveExisting) {
+                imports.add("android.graphics.drawable.Drawable");
+                final String topVal;
+                if (topExpr != null && isNonTrivialExpr(topExpr)) {
+                    topVal = varName + "DrawableTop";
+                    body.append("        final Drawable ")
+                            .append(topVal)
+                            .append(" = ")
+                            .append(topExpr)
+                            .append(";\n");
+                } else {
+                    topVal = topExpr;
+                }
+                final String bottomVal;
+                if (bottomExpr != null && isNonTrivialExpr(bottomExpr)) {
+                    bottomVal = varName + "DrawableBottom";
+                    body.append("        final Drawable ")
+                            .append(bottomVal)
+                            .append(" = ")
+                            .append(bottomExpr)
+                            .append(";\n");
+                } else {
+                    bottomVal = bottomExpr;
+                }
+                final String relVar = varName + "RelDrawables";
+                final String physVar = varName + "Drawables";
+                body.append("        final Drawable[] ")
+                        .append(relVar)
+                        .append(" = ")
+                        .append(varName)
+                        .append(".getCompoundDrawablesRelative();\n");
+                body.append("        if (")
+                        .append(relVar)
+                        .append("[0] != null || ")
+                        .append(relVar)
+                        .append("[2] != null) {\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(".setCompoundDrawablesRelativeWithIntrinsicBounds(")
+                        .append(relVar)
+                        .append("[0], ")
+                        .append(topVal != null ? topVal : relVar + "[1]")
+                        .append(", ")
+                        .append(relVar)
+                        .append("[2], ")
+                        .append(bottomVal != null ? bottomVal : relVar + "[3]")
+                        .append(");\n");
+                body.append("        } else {\n");
+                body.append("            final Drawable[] ")
+                        .append(physVar)
+                        .append(" = ")
+                        .append(varName)
+                        .append(".getCompoundDrawables();\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(".setCompoundDrawablesWithIntrinsicBounds(")
+                        .append(physVar)
+                        .append("[0], ")
+                        .append(topVal != null ? topVal : physVar + "[1]")
+                        .append(", ")
+                        .append(physVar)
+                        .append("[2], ")
+                        .append(bottomVal != null ? bottomVal : physVar + "[3]")
+                        .append(");\n");
+                body.append("        }\n");
+            } else {
+                body.append("        ")
+                        .append(varName)
+                        .append(".setCompoundDrawablesWithIntrinsicBounds(null, ")
+                        .append(topExpr != null ? topExpr : "null")
+                        .append(", null, ")
+                        .append(bottomExpr != null ? bottomExpr : "null")
+                        .append(");\n");
+            }
+        }
+
+        private String parseDrawableExpr(
+                final String value, final String attrName, final int line) {
+            if ("@null".equals(value)) {
+                return "null";
+            }
+            if (value.startsWith("#")) {
+                final String hex = parseHexColor(value, "android:" + attrName, line);
+                imports.add("android.graphics.drawable.ColorDrawable");
+                return "new ColorDrawable(" + hex + ")";
+            }
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsResolveThemeDrawable();
+                return "resolveThemeDrawable(context, " + themeRef + ")";
+            }
+            final String resRef = parseResourceRef(value, "drawable", "color", null);
+            if (resRef != null) {
+                return "context.getDrawable(" + resRef + ")";
+            }
+            throw invalidValue("android:" + attrName, value, line);
+        }
+
+        private String parseTagExpr(final String value, final int line) {
+            if ("@null".equals(value)) {
+                return "null";
+            }
+            if (value.startsWith("?")) {
+                throw invalidValue("android:tag", value, line);
+            }
+            if (value.startsWith("@")) {
+                final String strRef = parseResourceRef(value, "string", null, null);
+                if (strRef == null) {
+                    throw invalidValue("android:tag", value, line);
+                }
+                return "context.getText(" + strRef + ")";
+            }
+            return toJavaStringLiteral(unescapeAndroidString(value));
         }
 
         /**
@@ -1822,7 +3429,8 @@ public final class LayoutJavaGenerator {
             }
 
             if (verticalOnly) {
-                final boolean preserveRelative = hasStyle || kind == ViewKind.CUSTOM;
+                final boolean preserveRelative =
+                        hasStyle || kind == ViewKind.CUSTOM || kind.defStyleAttr != null;
                 final String baseVert =
                         emitSharedLocal(vert, vert != null ? 2 : 0, varName + "PaddingVertical");
                 String topExpr =
@@ -1998,24 +3606,19 @@ public final class LayoutJavaGenerator {
                         .append(");\n");
                 return;
             }
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsApplyThemeTextColor();
+                body.append("        applyThemeTextColor(")
+                        .append(varName)
+                        .append(", context, ")
+                        .append(themeRef)
+                        .append(");\n");
+                return;
+            }
             final String colorRef = parseResourceRef(value, "color", null, null);
             if (colorRef != null) {
-                needsApplyTextColor = true;
-                imports.add("android.content.res.ColorStateList");
-                imports.add("android.content.res.TypedArray");
-                imports.add("android.content.res.XmlResourceParser");
-                imports.add("android.graphics.Color");
-                imports.add("android.os.Build");
-                imports.add("android.util.AttributeSet");
-                imports.add("android.util.StateSet");
-                imports.add("android.util.TypedValue");
-                imports.add("android.util.Xml");
-                imports.add("android.widget.TextView");
-                imports.add("java.io.IOException");
-                imports.add("java.util.ArrayList");
-                imports.add("java.util.List");
-                imports.add("org.xmlpull.v1.XmlPullParser");
-                imports.add("org.xmlpull.v1.XmlPullParserException");
+                markNeedsApplyTextColor();
                 body.append("        applyTextColor(")
                         .append(varName)
                         .append(", context, ")
@@ -2028,6 +3631,25 @@ public final class LayoutJavaGenerator {
 
         private void emitTextSize(final String varName, final String rawValue, final int line) {
             final String value = rawValue.trim();
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsResolveThemeDimenPx();
+                imports.add("android.util.TypedValue");
+                final String sizeVar = varName + "TextSize";
+                body.append("        final int ")
+                        .append(sizeVar)
+                        .append(" = resolveThemeDimenPx(context, ")
+                        .append(themeRef)
+                        .append(", 0);\n");
+                body.append("        if (").append(sizeVar).append(" > 0) {\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(".setTextSize(TypedValue.COMPLEX_UNIT_PX, ")
+                        .append(sizeVar)
+                        .append(");\n");
+                body.append("        }\n");
+                return;
+            }
             final String dimenRef = parseResourceRef(value, "dimen", null, null);
             if (dimenRef != null) {
                 imports.add("android.util.TypedValue");
@@ -2166,7 +3788,28 @@ public final class LayoutJavaGenerator {
                 final String attrName,
                 final boolean allowNegative,
                 final int line) {
+            return parseDimPx(rawValue, attrName, allowNegative, 0, line);
+        }
+
+        private DimExpr parseDimPx(
+                final String rawValue,
+                final String attrName,
+                final boolean allowNegative,
+                final int unresolvedThemeDefault,
+                final int line) {
             final String value = rawValue.trim();
+            final ResourceRef themeRef = parseThemeAttrRefPure(value);
+            if (themeRef != null) {
+                return new DimExpr(
+                        "resolveThemeDimenPx(context, "
+                                + themeRef.code
+                                + ", "
+                                + unresolvedThemeDefault
+                                + ")",
+                        HelperKind.THEME_DIMEN_PX,
+                        themeRef.usesAppR,
+                        SignKind.RUNTIME_DIMEN);
+            }
             final ResourceRef dimenRef = parseResourceRefPure(value, "dimen", null, null);
             if (dimenRef != null) {
                 return new DimExpr(
@@ -2215,6 +3858,11 @@ public final class LayoutJavaGenerator {
                 final boolean allowNegative,
                 final int line) {
             final String value = rawValue.trim();
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                markNeedsResolveThemeDimenFloat();
+                return "resolveThemeDimenFloat(context, " + themeRef + ")";
+            }
             final String dimenRef = parseResourceRef(value, "dimen", null, null);
             if (dimenRef != null) {
                 return "context.getResources().getDimension(" + dimenRef + ")";
@@ -2299,24 +3947,67 @@ public final class LayoutJavaGenerator {
             throw invalidValue("android:" + attrName, rawValue, line);
         }
 
-        private String parseStyleRef(final String rawValue, final String attrName, final int line) {
+        private StyleRef parseStyleRef(
+                final String rawValue, final String attrName, final int line) {
             final String value = rawValue.trim();
+            final String themeRef = parseThemeAttrRef(value);
+            if (themeRef != null) {
+                return new StyleRef(themeRef, true);
+            }
             if (value.startsWith("@style/")) {
                 final String normalized = Identifiers.normalizeStyleName(value.substring(7));
                 if (normalized == null) {
                     throw invalidValue(attrName, rawValue, line);
                 }
                 useAppR();
-                return "R.style." + normalized;
+                return new StyleRef("R.style." + normalized, false);
             }
             if (value.startsWith("@android:style/")) {
                 final String normalized = Identifiers.normalizeStyleName(value.substring(15));
                 if (normalized == null) {
                     throw invalidValue(attrName, rawValue, line);
                 }
-                return "android.R.style." + normalized;
+                return new StyleRef("android.R.style." + normalized, false);
             }
             throw invalidValue(attrName, rawValue, line);
+        }
+
+        private String parseThemeAttrRef(final String value) {
+            final ResourceRef ref = parseThemeAttrRefPure(value);
+            if (ref == null) {
+                return null;
+            }
+            if (ref.usesAppR) {
+                useAppR();
+            }
+            return ref.code;
+        }
+
+        private ResourceRef parseThemeAttrRefPure(final String value) {
+            final String trimmed = value.trim();
+            if (!trimmed.startsWith("?") || trimmed.length() < 2) {
+                return null;
+            }
+            final String rest = trimmed.substring(1);
+            final boolean isAndroid = rest.startsWith("android:");
+            final String bodyPart = isAndroid ? rest.substring(8) : rest;
+            final String attrName;
+            final int slash = bodyPart.indexOf('/');
+            if (slash >= 0) {
+                if (!"attr".equals(bodyPart.substring(0, slash))) {
+                    return null;
+                }
+                attrName = bodyPart.substring(slash + 1);
+            } else {
+                attrName = bodyPart;
+            }
+            if (!Identifiers.isValidResourceName(attrName)) {
+                return null;
+            }
+            if (isAndroid) {
+                return new ResourceRef("android.R.attr." + attrName, false);
+            }
+            return new ResourceRef("R.attr." + attrName, true);
         }
 
         private String parseResourceRef(
@@ -2355,6 +4046,81 @@ public final class LayoutJavaGenerator {
                 return new ResourceRef("android.R." + resType + "." + resName, false);
             }
             return new ResourceRef("R." + resType + "." + resName, true);
+        }
+
+        private String parseForegroundGravity(final String rawValue, final int line) {
+            final String trimmed = rawValue.trim();
+            if (trimmed.isEmpty()) {
+                throw invalidValue("android:foregroundGravity", rawValue, line);
+            }
+            final String[] parts = trimmed.split("\\|", -1);
+            final Set<String> flags = new LinkedHashSet<>();
+            for (final String part : parts) {
+                final String token = part.trim();
+                final String constant = FOREGROUND_GRAVITY_FLAGS.get(token);
+                if (constant == null) {
+                    throw invalidValue("android:foregroundGravity", rawValue, line);
+                }
+                flags.add(constant);
+            }
+            imports.add("android.view.Gravity");
+            return String.join(" | ", flags);
+        }
+
+        private String parseInputType(final String rawValue, final int line) {
+            final String trimmed = rawValue.trim();
+            if (trimmed.isEmpty()) {
+                throw invalidValue("android:inputType", rawValue, line);
+            }
+            final String[] parts = trimmed.split("\\|", -1);
+            final Set<String> constants = new LinkedHashSet<>();
+            for (final String part : parts) {
+                final String token = part.trim();
+                final String unsupportedApi = UNSUPPORTED_INPUT_TYPE_FLAGS.get(token);
+                if (unsupportedApi != null) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Unsupported android:inputType flag '"
+                                    + token
+                                    + "' (requires "
+                                    + unsupportedApi
+                                    + ").");
+                }
+                final List<String> flagConsts = INPUT_TYPE_FLAGS.get(token);
+                if (flagConsts == null) {
+                    throw invalidValue("android:inputType", rawValue, line);
+                }
+                constants.addAll(flagConsts);
+            }
+            imports.add("android.text.InputType");
+            return String.join(" | ", constants);
+        }
+
+        private String parseImeOptions(final String rawValue, final int line) {
+            final String trimmed = rawValue.trim();
+            if (trimmed.isEmpty()) {
+                throw invalidValue("android:imeOptions", rawValue, line);
+            }
+            final String[] parts = trimmed.split("\\|", -1);
+            final Set<String> constants = new LinkedHashSet<>();
+            for (final String part : parts) {
+                final String token = part.trim();
+                if ("flagNoPersonalizedLearning".equals(token)) {
+                    throw LayoutCompilationException.unsupported(
+                            sourceName,
+                            line,
+                            "Unsupported android:imeOptions flag 'flagNoPersonalizedLearning'"
+                                    + " (requires API 26+).");
+                }
+                final String constant = IME_OPTIONS_FLAGS.get(token);
+                if (constant == null) {
+                    throw invalidValue("android:imeOptions", rawValue, line);
+                }
+                constants.add(constant);
+            }
+            imports.add("android.view.inputmethod.EditorInfo");
+            return String.join(" | ", constants);
         }
 
         private String parseCharSequenceExpr(
@@ -2596,8 +4362,29 @@ public final class LayoutJavaGenerator {
             if (needsChildLayoutParams) {
                 appendChildLayoutParamsHelper(out);
             }
-            if (needsCreateStyledTextView) {
-                appendCreateStyledTextViewHelper(out);
+            if (needsWrapDefStyleAttr) {
+                appendWrapDefStyleAttrHelper(out);
+            }
+            if (needsResolveThemeResId) {
+                appendResolveThemeResIdHelper(out);
+            }
+            if (needsResolveThemeDimenPx) {
+                appendResolveThemeDimenPxHelper(out);
+            }
+            if (needsResolveThemeDimenFloat) {
+                appendResolveThemeDimenFloatHelper(out);
+            }
+            if (needsResolveThemeDrawable) {
+                appendResolveThemeDrawableHelper(out);
+            }
+            if (needsApplyThemeBackground) {
+                appendApplyThemeBackgroundHelper(out);
+            }
+            if (needsApplyThemeTextColor) {
+                appendApplyThemeTextColorHelper(out);
+            }
+            if (needsApplyThemeTextAppearance) {
+                appendApplyThemeTextAppearanceHelper(out);
             }
             if (needsApplyStyleGravityAndWeight) {
                 appendApplyStyleGravityAndWeightHelper(out);
@@ -2619,6 +4406,15 @@ public final class LayoutJavaGenerator {
             }
             if (needsApplyTextColor) {
                 appendApplyTextColorHelper(out);
+            }
+            if (needsResolveColorStateList) {
+                appendResolveColorStateListHelper(out);
+            }
+            if (needsResolveThemeColorStateList) {
+                appendResolveThemeColorStateListHelper(out);
+            }
+            if (needsParseColorStateListXml) {
+                appendParseColorStateListXmlHelper(out);
             }
             if (needsApplyTextAppearance) {
                 appendApplyTextAppearanceHelper(out);
@@ -2666,22 +4462,141 @@ public final class LayoutJavaGenerator {
             out.append("    }\n");
         }
 
-        private void appendCreateStyledTextViewHelper(final StringBuilder out) {
-            out.append("\n    private static TextView createStyledTextView(\n");
-            out.append("            final Context context, final int styleResId) {\n");
+        private void appendWrapDefStyleAttrHelper(final StringBuilder out) {
+            out.append("\n    private static Context wrapDefStyleAttr(\n");
+            out.append("            final Context context, final int defStyleAttr) {\n");
             out.append("        final TypedValue tv = new TypedValue();\n");
             out.append("        if (context.getTheme() != null\n");
             out.append(
-                    "                &&"
-                            + " context.getTheme().resolveAttribute(android.R.attr.textViewStyle,"
-                            + " tv, true)\n");
+                    "                && context.getTheme().resolveAttribute(defStyleAttr, tv,"
+                            + " true)\n");
             out.append("                && tv.resourceId != 0) {\n");
-            out.append(
-                    "            final ContextThemeWrapper themed = new"
-                            + " ContextThemeWrapper(context, tv.resourceId);\n");
-            out.append("            return new TextView(themed, null, 0, styleResId);\n");
+            out.append("            return new ContextThemeWrapper(context, tv.resourceId);\n");
             out.append("        }\n");
-            out.append("        return new TextView(context, null, 0, styleResId);\n");
+            out.append("        return context;\n");
+            out.append("    }\n");
+        }
+
+        private void appendResolveThemeResIdHelper(final StringBuilder out) {
+            out.append("\n    private static int resolveThemeResId(\n");
+            out.append("            final Context context, final int attrResId) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv, true))"
+                            + " {\n");
+            out.append("            return tv.resourceId;\n");
+            out.append("        }\n");
+            out.append("        return 0;\n");
+            out.append("    }\n");
+        }
+
+        private void appendResolveThemeDimenPxHelper(final StringBuilder out) {
+            out.append("\n    private static int resolveThemeDimenPx(\n");
+            out.append(
+                    "            final Context context, final int attrResId, final int"
+                            + " defaultValue) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv,"
+                            + " true)\n");
+            out.append("                && tv.type == TypedValue.TYPE_DIMENSION) {\n");
+            out.append("            return TypedValue.complexToDimensionPixelSize(\n");
+            out.append(
+                    "                    tv.data, context.getResources().getDisplayMetrics());\n");
+            out.append("        }\n");
+            out.append("        return defaultValue;\n");
+            out.append("    }\n");
+        }
+
+        private void appendResolveThemeDimenFloatHelper(final StringBuilder out) {
+            out.append("\n    private static float resolveThemeDimenFloat(\n");
+            out.append("            final Context context, final int attrResId) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv,"
+                            + " true)\n");
+            out.append("                && tv.type == TypedValue.TYPE_DIMENSION) {\n");
+            out.append("            return TypedValue.complexToDimension(\n");
+            out.append(
+                    "                    tv.data, context.getResources().getDisplayMetrics());\n");
+            out.append("        }\n");
+            out.append("        return 0f;\n");
+            out.append("    }\n");
+        }
+
+        private void appendResolveThemeDrawableHelper(final StringBuilder out) {
+            out.append("\n    private static Drawable resolveThemeDrawable(\n");
+            out.append("            final Context context, final int attrResId) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv, true))"
+                            + " {\n");
+            out.append("            if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT\n");
+            out.append("                    && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {\n");
+            out.append("                return new ColorDrawable(tv.data);\n");
+            out.append("            }\n");
+            out.append("            if (tv.resourceId != 0) {\n");
+            out.append("                return context.getDrawable(tv.resourceId);\n");
+            out.append("            }\n");
+            out.append("        }\n");
+            out.append("        return null;\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyThemeBackgroundHelper(final StringBuilder out) {
+            out.append("\n    private static void applyThemeBackground(\n");
+            out.append(
+                    "            final View view, final Context context, final int attrResId) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv, true))"
+                            + " {\n");
+            out.append("            if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT\n");
+            out.append("                    && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {\n");
+            out.append("                view.setBackgroundColor(tv.data);\n");
+            out.append("            } else if (tv.resourceId != 0) {\n");
+            out.append("                view.setBackgroundResource(tv.resourceId);\n");
+            out.append("            } else if (tv.type == TypedValue.TYPE_NULL) {\n");
+            out.append("                view.setBackground(null);\n");
+            out.append("            }\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyThemeTextColorHelper(final StringBuilder out) {
+            out.append("\n    private static void applyThemeTextColor(\n");
+            out.append(
+                    "            final TextView view, final Context context, final int"
+                            + " attrResId) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv, true))"
+                            + " {\n");
+            out.append("            if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT\n");
+            out.append("                    && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {\n");
+            out.append("                view.setTextColor(tv.data);\n");
+            out.append("            } else if (tv.resourceId != 0) {\n");
+            out.append("                applyTextColor(view, context, tv.resourceId);\n");
+            out.append("            }\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyThemeTextAppearanceHelper(final StringBuilder out) {
+            out.append("\n    private static void applyThemeTextAppearance(\n");
+            out.append(
+                    "            final TextView view, final Context context, final int"
+                            + " attrResId) {\n");
+            out.append("        final int styleResId = resolveThemeResId(context, attrResId);\n");
+            out.append("        if (styleResId != 0) {\n");
+            out.append("            applyTextAppearance(view, context, styleResId);\n");
+            out.append("        }\n");
             out.append("    }\n");
         }
 
@@ -2903,6 +4818,48 @@ public final class LayoutJavaGenerator {
             out.append("            }\n");
             out.append("        }\n");
             out.append("    }\n");
+        }
+
+        private void appendResolveColorStateListHelper(final StringBuilder out) {
+            out.append("\n    private static ColorStateList resolveColorStateList(\n");
+            out.append("            final Context context, final int colorResId) {\n");
+            out.append("        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {\n");
+            out.append("            return context.getColorStateList(colorResId);\n");
+            out.append("        }\n");
+            out.append("        final TypedValue value = new TypedValue();\n");
+            out.append("        context.getResources().getValue(colorResId, value, true);\n");
+            out.append("        if (value.type >= TypedValue.TYPE_FIRST_COLOR_INT\n");
+            out.append("                && value.type <= TypedValue.TYPE_LAST_COLOR_INT) {\n");
+            out.append("            return ColorStateList.valueOf(value.data);\n");
+            out.append("        }\n");
+            out.append("        if (value.type == TypedValue.TYPE_STRING) {\n");
+            out.append("            return parseColorStateListXml(context, colorResId);\n");
+            out.append("        }\n");
+            out.append("        return null;\n");
+            out.append("    }\n");
+        }
+
+        private void appendResolveThemeColorStateListHelper(final StringBuilder out) {
+            out.append("\n    private static ColorStateList resolveThemeColorStateList(\n");
+            out.append("            final Context context, final int attrResId) {\n");
+            out.append("        final TypedValue tv = new TypedValue();\n");
+            out.append("        if (context.getTheme() != null\n");
+            out.append(
+                    "                && context.getTheme().resolveAttribute(attrResId, tv, true))"
+                            + " {\n");
+            out.append("            if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT\n");
+            out.append("                    && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {\n");
+            out.append("                return ColorStateList.valueOf(tv.data);\n");
+            out.append("            }\n");
+            out.append("            if (tv.resourceId != 0) {\n");
+            out.append("                return resolveColorStateList(context, tv.resourceId);\n");
+            out.append("            }\n");
+            out.append("        }\n");
+            out.append("        return null;\n");
+            out.append("    }\n");
+        }
+
+        private void appendParseColorStateListXmlHelper(final StringBuilder out) {
             out.append("\n    private static ColorStateList parseColorStateListXml(\n");
             out.append("            final Context context, final int colorResId) {\n");
             out.append(
@@ -3221,6 +5178,44 @@ public final class LayoutJavaGenerator {
         return map;
     }
 
+    private static Map<String, String> createForegroundGravityFlags() {
+        final Map<String, String> map = new LinkedHashMap<>();
+        map.put("top", "Gravity.TOP");
+        map.put("bottom", "Gravity.BOTTOM");
+        map.put("left", "Gravity.LEFT");
+        map.put("right", "Gravity.RIGHT");
+        map.put("center_vertical", "Gravity.CENTER_VERTICAL");
+        map.put("fill_vertical", "Gravity.FILL_VERTICAL");
+        map.put("center_horizontal", "Gravity.CENTER_HORIZONTAL");
+        map.put("fill_horizontal", "Gravity.FILL_HORIZONTAL");
+        map.put("center", "Gravity.CENTER");
+        map.put("fill", "Gravity.FILL");
+        map.put("clip_vertical", "Gravity.CLIP_VERTICAL");
+        map.put("clip_horizontal", "Gravity.CLIP_HORIZONTAL");
+        return map;
+    }
+
+    private static Map<String, String> createLayoutDirections() {
+        final Map<String, String> map = new LinkedHashMap<>();
+        map.put("ltr", "View.LAYOUT_DIRECTION_LTR");
+        map.put("rtl", "View.LAYOUT_DIRECTION_RTL");
+        map.put("inherit", "View.LAYOUT_DIRECTION_INHERIT");
+        map.put("locale", "View.LAYOUT_DIRECTION_LOCALE");
+        return map;
+    }
+
+    private static Map<String, String> createTextAlignments() {
+        final Map<String, String> map = new LinkedHashMap<>();
+        map.put("inherit", "View.TEXT_ALIGNMENT_INHERIT");
+        map.put("gravity", "View.TEXT_ALIGNMENT_GRAVITY");
+        map.put("textStart", "View.TEXT_ALIGNMENT_TEXT_START");
+        map.put("textEnd", "View.TEXT_ALIGNMENT_TEXT_END");
+        map.put("center", "View.TEXT_ALIGNMENT_CENTER");
+        map.put("viewStart", "View.TEXT_ALIGNMENT_VIEW_START");
+        map.put("viewEnd", "View.TEXT_ALIGNMENT_VIEW_END");
+        return map;
+    }
+
     private static Map<String, String> createScaleTypes() {
         final Map<String, String> map = new LinkedHashMap<>();
         map.put("matrix", "MATRIX");
@@ -3240,6 +5235,139 @@ public final class LayoutJavaGenerator {
         map.put("middle", "MIDDLE");
         map.put("end", "END");
         map.put("marquee", "MARQUEE");
+        return map;
+    }
+
+    private static Map<String, List<String>> createInputTypeFlags() {
+        final Map<String, List<String>> map = new LinkedHashMap<>();
+        map.put("none", List.of("InputType.TYPE_NULL"));
+        map.put("text", List.of("InputType.TYPE_CLASS_TEXT"));
+        map.put(
+                "textCapCharacters",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS"));
+        map.put(
+                "textCapWords",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_CAP_WORDS"));
+        map.put(
+                "textCapSentences",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_CAP_SENTENCES"));
+        map.put(
+                "textAutoCorrect",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_AUTO_CORRECT"));
+        map.put(
+                "textAutoComplete",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE"));
+        map.put(
+                "textMultiLine",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_MULTI_LINE"));
+        map.put(
+                "textImeMultiLine",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE"));
+        map.put(
+                "textNoSuggestions",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS"));
+        map.put(
+                "textUri",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_URI"));
+        map.put(
+                "textEmailAddress",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS"));
+        map.put(
+                "textEmailSubject",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT"));
+        map.put(
+                "textShortMessage",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE"));
+        map.put(
+                "textLongMessage",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE"));
+        map.put(
+                "textPersonName",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_PERSON_NAME"));
+        map.put(
+                "textPostalAddress",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS"));
+        map.put(
+                "textPassword",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_PASSWORD"));
+        map.put(
+                "textVisiblePassword",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD"));
+        map.put(
+                "textWebEditText",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT"));
+        map.put(
+                "textFilter",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_FILTER"));
+        map.put(
+                "textPhonetic",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_PHONETIC"));
+        map.put(
+                "textWebEmailAddress",
+                List.of(
+                        "InputType.TYPE_CLASS_TEXT",
+                        "InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS"));
+        map.put(
+                "textWebPassword",
+                List.of("InputType.TYPE_CLASS_TEXT", "InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD"));
+        map.put("number", List.of("InputType.TYPE_CLASS_NUMBER"));
+        map.put(
+                "numberSigned",
+                List.of("InputType.TYPE_CLASS_NUMBER", "InputType.TYPE_NUMBER_FLAG_SIGNED"));
+        map.put(
+                "numberDecimal",
+                List.of("InputType.TYPE_CLASS_NUMBER", "InputType.TYPE_NUMBER_FLAG_DECIMAL"));
+        map.put(
+                "numberPassword",
+                List.of("InputType.TYPE_CLASS_NUMBER", "InputType.TYPE_NUMBER_VARIATION_PASSWORD"));
+        map.put("phone", List.of("InputType.TYPE_CLASS_PHONE"));
+        map.put("datetime", List.of("InputType.TYPE_CLASS_DATETIME"));
+        map.put(
+                "date",
+                List.of("InputType.TYPE_CLASS_DATETIME", "InputType.TYPE_DATETIME_VARIATION_DATE"));
+        map.put(
+                "time",
+                List.of("InputType.TYPE_CLASS_DATETIME", "InputType.TYPE_DATETIME_VARIATION_TIME"));
+        return map;
+    }
+
+    private static Map<String, String> createUnsupportedInputTypeFlags() {
+        final Map<String, String> map = new LinkedHashMap<>();
+        map.put("textEnableTextConversionSuggestions", "API 33+");
+        map.put("textEnableTextSuggestionSelected", "API 35+");
+        return map;
+    }
+
+    private static Map<String, String> createImeOptionsFlags() {
+        final Map<String, String> map = new LinkedHashMap<>();
+        map.put("normal", "EditorInfo.IME_NULL");
+        map.put("actionUnspecified", "EditorInfo.IME_ACTION_UNSPECIFIED");
+        map.put("actionNone", "EditorInfo.IME_ACTION_NONE");
+        map.put("actionGo", "EditorInfo.IME_ACTION_GO");
+        map.put("actionSearch", "EditorInfo.IME_ACTION_SEARCH");
+        map.put("actionSend", "EditorInfo.IME_ACTION_SEND");
+        map.put("actionNext", "EditorInfo.IME_ACTION_NEXT");
+        map.put("actionDone", "EditorInfo.IME_ACTION_DONE");
+        map.put("actionPrevious", "EditorInfo.IME_ACTION_PREVIOUS");
+        map.put("flagNoFullscreen", "EditorInfo.IME_FLAG_NO_FULLSCREEN");
+        map.put("flagNavigatePrevious", "EditorInfo.IME_FLAG_NAVIGATE_PREVIOUS");
+        map.put("flagNavigateNext", "EditorInfo.IME_FLAG_NAVIGATE_NEXT");
+        map.put("flagNoExtractUi", "EditorInfo.IME_FLAG_NO_EXTRACT_UI");
+        map.put("flagNoAccessoryAction", "EditorInfo.IME_FLAG_NO_ACCESSORY_ACTION");
+        map.put("flagNoEnterAction", "EditorInfo.IME_FLAG_NO_ENTER_ACTION");
+        map.put("flagForceAscii", "EditorInfo.IME_FLAG_FORCE_ASCII");
         return map;
     }
 

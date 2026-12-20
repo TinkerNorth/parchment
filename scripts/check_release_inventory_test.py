@@ -5,7 +5,13 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from check_release_inventory import check_bundle, check_components
+from check_release_inventory import (
+    MARKER_ARTIFACT,
+    MARKER_GROUP,
+    PLUGIN_DESCRIPTOR,
+    check_bundle,
+    check_components,
+)
 
 
 class ReleaseInventoryTest(unittest.TestCase):
@@ -13,12 +19,22 @@ class ReleaseInventoryTest(unittest.TestCase):
     seed = {"components": [{"purl": purl}]}
     spdx = {"packages": [{"externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}]}
 
-    def _build_bundle(self, version="2.4.0", bridge_version=None, adpf_version=None, signed=True):
+    def _build_bundle(
+        self,
+        version="2.4.0",
+        bridge_version=None,
+        adpf_version=None,
+        plugin_version=None,
+        marker_version=None,
+        signed=True,
+    ):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         bundle = Path(temporary.name)
         bridge_version = version if bridge_version is None else bridge_version
         adpf_version = version if adpf_version is None else adpf_version
+        plugin_version = version if plugin_version is None else plugin_version
+        marker_version = plugin_version if marker_version is None else marker_version
         all_purls = []
         checksum_lines = []
 
@@ -28,6 +44,13 @@ class ReleaseInventoryTest(unittest.TestCase):
                 for entry, content in entries.items():
                     jar.writestr(entry, content)
             return path
+
+        def record_file(path):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            checksum_lines.append(f"{digest} *{path.name}")
+            if signed:
+                (bundle / f"{path.name}.sigstore.json").write_text("{}", encoding="utf-8")
+            return digest
 
         for artifact, ver in (
             ("parchment", version),
@@ -55,10 +78,56 @@ class ReleaseInventoryTest(unittest.TestCase):
             }
             (bundle / f"{artifact}-components.cdx.json").write_text(json.dumps(seed), encoding="utf-8")
             for path in (aar, pom, sources, javadoc):
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                checksum_lines.append(f"{digest} *{path.name}")
-                if signed:
-                    (bundle / f"{path.name}.sigstore.json").write_text("{}", encoding="utf-8")
+                record_file(path)
+
+        plugin_jar = write_zip(
+            f"parchment-layout-compiler-{plugin_version}.jar",
+            {
+                PLUGIN_DESCRIPTOR: "implementation-class=mobi.parchment.layoutcompiler.ParchmentLayoutCompilerPlugin\n",
+                "mobi/parchment/layoutcompiler/ParchmentLayoutCompilerPlugin.class": b"\xca\xfe\xba\xbe",
+            },
+        )
+        plugin_pom = bundle / f"parchment-layout-compiler-{plugin_version}.pom"
+        plugin_pom.write_text("<project/>", encoding="utf-8")
+        plugin_sources = write_zip(
+            f"parchment-layout-compiler-{plugin_version}-sources.jar",
+            {"mobi/parchment/layoutcompiler/ParchmentLayoutCompilerPlugin.java": "public class Plugin {}"},
+        )
+        plugin_javadoc = write_zip(
+            f"parchment-layout-compiler-{plugin_version}-javadoc.jar",
+            {"index.html": "<title>API</title>"},
+        )
+        marker_pom = bundle / f"{MARKER_ARTIFACT}-{marker_version}.pom"
+        marker_pom.write_text("<project><packaging>pom</packaging></project>", encoding="utf-8")
+
+        plugin_purl = f"pkg:maven/mobi.parchment/parchment-layout-compiler@{plugin_version}"
+        marker_purl = f"pkg:maven/{MARKER_GROUP}/{MARKER_ARTIFACT}@{marker_version}?type=pom"
+        all_purls.extend((plugin_purl, marker_purl))
+        plugin_seed = {
+            "components": [
+                {
+                    "type": "library",
+                    "group": "mobi.parchment",
+                    "name": "parchment-layout-compiler",
+                    "version": plugin_version,
+                    "purl": plugin_purl,
+                    "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(plugin_jar.read_bytes()).hexdigest()}],
+                },
+                {
+                    "type": "library",
+                    "group": MARKER_GROUP,
+                    "name": MARKER_ARTIFACT,
+                    "version": marker_version,
+                    "purl": marker_purl,
+                    "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(marker_pom.read_bytes()).hexdigest()}],
+                },
+            ]
+        }
+        (bundle / "parchment-layout-compiler-components.cdx.json").write_text(
+            json.dumps(plugin_seed), encoding="utf-8"
+        )
+        for path in (plugin_jar, plugin_pom, plugin_sources, plugin_javadoc, marker_pom):
+            record_file(path)
 
         spdx = {
             "packages": [
@@ -72,6 +141,17 @@ class ReleaseInventoryTest(unittest.TestCase):
         if signed:
             (bundle / "SHA256SUMS.sigstore.json").write_text("{}", encoding="utf-8")
         return bundle
+
+    def _update_sha256sums(self, bundle, path):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        lines = []
+        for line in (bundle / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+            if line.endswith(f"*{path.name}"):
+                lines.append(f"{digest} *{path.name}")
+            else:
+                lines.append(line)
+        (bundle / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return digest
 
     def test_accepts_two_inventories_that_include_the_maven_component(self):
         check_components(self.seed, self.spdx, self.seed)
@@ -92,17 +172,22 @@ class ReleaseInventoryTest(unittest.TestCase):
         bundle = self._build_bundle()
         check_bundle(bundle)
 
-    def test_rejects_missing_sources_or_javadoc_jar(self):
+    def test_rejects_missing_sources_javadoc_plugin_or_marker_pom(self):
         for missing in (
             "parchment-2.4.0-sources.jar",
             "parchment-recyclerview-2.4.0-javadoc.jar",
             "parchment-adpf-2.4.0-sources.jar",
             "parchment-adpf-2.4.0-javadoc.jar",
+            "parchment-layout-compiler-2.4.0.jar",
+            "parchment-layout-compiler-2.4.0-sources.jar",
+            "parchment-layout-compiler-2.4.0-javadoc.jar",
+            f"{MARKER_ARTIFACT}-2.4.0.pom",
         ):
-            bundle = self._build_bundle()
-            (bundle / missing).unlink()
-            with self.assertRaisesRegex(ValueError, missing):
-                check_bundle(bundle)
+            with self.subTest(missing=missing):
+                bundle = self._build_bundle()
+                (bundle / missing).unlink()
+                with self.assertRaisesRegex(ValueError, missing):
+                    check_bundle(bundle)
 
     def test_rejects_missing_or_mismatched_sha256sums_entry(self):
         bundle = self._build_bundle()
@@ -118,27 +203,78 @@ class ReleaseInventoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checksum|SHA256SUMS|corrupt|zip"):
             check_bundle(bundle2)
 
-    def test_rejects_empty_or_corrupt_companion_archives(self):
+    def test_rejects_empty_or_corrupt_companion_archives_and_invalid_plugin_jar(self):
         bundle = self._build_bundle()
         javadoc = bundle / "parchment-2.4.0-javadoc.jar"
         with ZipFile(javadoc, "w") as jar:
             jar.writestr("not-index.txt", "oops")
-        # Update SHA256SUMS so checksum matches, proving content validation catches it.
-        lines = []
-        for line in (bundle / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
-            if line.endswith(javadoc.name):
-                lines.append(f"{hashlib.sha256(javadoc.read_bytes()).hexdigest()} *{javadoc.name}")
-            else:
-                lines.append(line)
-        (bundle / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self._update_sha256sums(bundle, javadoc)
         with self.assertRaisesRegex(ValueError, "index.html"):
             check_bundle(bundle)
 
-    def test_rejects_missing_companion_sigstore_bundle_when_signed(self):
-        bundle = self._build_bundle(signed=True)
-        (bundle / "parchment-2.4.0-javadoc.jar.sigstore.json").unlink()
-        with self.assertRaisesRegex(ValueError, "sigstore.json"):
-            check_bundle(bundle)
+        # Plugin JAR missing Gradle plugin descriptor
+        bundle_no_desc = self._build_bundle()
+        plugin_jar = bundle_no_desc / "parchment-layout-compiler-2.4.0.jar"
+        with ZipFile(plugin_jar, "w") as jar:
+            jar.writestr("mobi/parchment/layoutcompiler/Plugin.class", b"\xca\xfe\xba\xbe")
+        new_digest = self._update_sha256sums(bundle_no_desc, plugin_jar)
+        seed_path = bundle_no_desc / "parchment-layout-compiler-components.cdx.json"
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        seed["components"][0]["hashes"][0]["content"] = new_digest
+        seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, PLUGIN_DESCRIPTOR):
+            check_bundle(bundle_no_desc)
+
+        # Plugin JAR with descriptor but no .class files
+        bundle_no_classes = self._build_bundle()
+        plugin_jar = bundle_no_classes / "parchment-layout-compiler-2.4.0.jar"
+        with ZipFile(plugin_jar, "w") as jar:
+            jar.writestr(PLUGIN_DESCRIPTOR, "implementation-class=x\n")
+        new_digest = self._update_sha256sums(bundle_no_classes, plugin_jar)
+        seed_path = bundle_no_classes / "parchment-layout-compiler-components.cdx.json"
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        seed["components"][0]["hashes"][0]["content"] = new_digest
+        seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "compiled classes"):
+            check_bundle(bundle_no_classes)
+
+    def test_rejects_wrong_plugin_or_marker_purl_and_inventory_hash_mismatch(self):
+        bundle_bad_purl = self._build_bundle()
+        seed_path = bundle_bad_purl / "parchment-layout-compiler-components.cdx.json"
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        wrong_purl = "pkg:maven/mobi.parchment/parchment-layout-compiler@2.4.0?type=jar"
+        seed["components"][0]["purl"] = wrong_purl
+        seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        for sbom_name in ("parchment.sbom.spdx.json", "parchment.sbom.cdx.json"):
+            sbom_path = bundle_bad_purl / sbom_name
+            sbom_path.write_text(
+                sbom_path.read_text(encoding="utf-8").replace(
+                    "pkg:maven/mobi.parchment/parchment-layout-compiler@2.4.0", wrong_purl
+                ),
+                encoding="utf-8",
+            )
+        with self.assertRaisesRegex(ValueError, "PURL"):
+            check_bundle(bundle_bad_purl)
+
+        bundle_bad_marker_hash = self._build_bundle()
+        seed_path = bundle_bad_marker_hash / "parchment-layout-compiler-components.cdx.json"
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        seed["components"][1]["hashes"][0]["content"] = "0" * 64
+        seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Inventory hash mismatch"):
+            check_bundle(bundle_bad_marker_hash)
+
+    def test_rejects_missing_companion_or_marker_sigstore_bundle_when_signed(self):
+        for missing_sig in (
+            "parchment-2.4.0-javadoc.jar.sigstore.json",
+            "parchment-layout-compiler-2.4.0.jar.sigstore.json",
+            f"{MARKER_ARTIFACT}-2.4.0.pom.sigstore.json",
+        ):
+            with self.subTest(missing_sig=missing_sig):
+                bundle = self._build_bundle(signed=True)
+                (bundle / missing_sig).unlink()
+                with self.assertRaisesRegex(ValueError, "sigstore.json"):
+                    check_bundle(bundle)
 
     def test_rejects_missing_or_empty_sha256sums_sigstore_bundle(self):
         bundle = self._build_bundle(signed=True)
@@ -167,3 +303,9 @@ class ReleaseInventoryTest(unittest.TestCase):
         bundle_adpf = self._build_bundle(version="2.4.0", adpf_version="2.5.0")
         with self.assertRaisesRegex(ValueError, "version"):
             check_bundle(bundle_adpf)
+        bundle_plugin = self._build_bundle(version="2.4.0", plugin_version="2.5.0")
+        with self.assertRaisesRegex(ValueError, "version"):
+            check_bundle(bundle_plugin)
+        bundle_marker = self._build_bundle(version="2.4.0", marker_version="2.5.0")
+        with self.assertRaisesRegex(ValueError, "version"):
+            check_bundle(bundle_marker)

@@ -46,26 +46,62 @@ def _http_error(url, code, *, headers=None, body=b"error"):
 
 
 class PublicationRetryTest(unittest.TestCase):
+    MAVEN_ROOT = "https://repo.maven.apache.org/maven2"
+    MODULE_FILES = {
+        "parchment": [
+            (f"mobi/parchment/parchment/3.0.0/parchment-3.0.0{s}", f"parchment-3.0.0{s}")
+            for s in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+        ],
+        "parchment-recyclerview": [
+            (
+                f"mobi/parchment/parchment-recyclerview/3.0.0/parchment-recyclerview-3.0.0{s}",
+                f"parchment-recyclerview-3.0.0{s}",
+            )
+            for s in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+        ],
+        "parchment-adpf": [
+            (f"mobi/parchment/parchment-adpf/3.0.0/parchment-adpf-3.0.0{s}", f"parchment-adpf-3.0.0{s}")
+            for s in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+        ],
+        "parchment-layout-compiler": [
+            (
+                f"mobi/parchment/parchment-layout-compiler/3.0.0/parchment-layout-compiler-3.0.0{s}",
+                f"parchment-layout-compiler-3.0.0{s}",
+            )
+            for s in (".jar", ".pom", "-sources.jar", "-javadoc.jar")
+        ]
+        + [
+            (
+                "mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin/3.0.0/"
+                "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom",
+                "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom",
+            ),
+        ],
+    }
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.bundle = Path(self.temporary.name)
         self.central = {}
-        for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf"):
-            for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
-                name = f"{artifact}-3.0.0{suffix}"
+        self.url_by_name = {}
+        for entries in self.MODULE_FILES.values():
+            for rel_url, name in entries:
                 (self.bundle / name).write_bytes(name.encode())
+                self.url_by_name[name] = f"{self.MAVEN_ROOT}/{rel_url}"
 
     def publish(self, artifact):
-        for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
-            name = f"{artifact}-3.0.0{suffix}"
-            self.central[name] = (self.bundle / name).read_bytes()
+        for rel_url, name in self.MODULE_FILES[artifact]:
+            self.central[f"{self.MAVEN_ROOT}/{rel_url}"] = (self.bundle / name).read_bytes()
+
+    def unpublish(self, artifact):
+        for rel_url, _ in self.MODULE_FILES[artifact]:
+            self.central.pop(f"{self.MAVEN_ROOT}/{rel_url}", None)
 
     def fetch(self, url, destination):
-        name = url.split("/")[-1]
-        if name not in self.central:
+        if url not in self.central:
             return 404
-        destination.write_bytes(self.central[name])
+        destination.write_bytes(self.central[url])
         return 200
 
     def tasks(self):
@@ -76,6 +112,7 @@ class PublicationRetryTest(unittest.TestCase):
             ":library:publishAndReleaseToMavenCentral",
             ":recyclerview:publishAndReleaseToMavenCentral",
             ":adpf:publishAndReleaseToMavenCentral",
+            ":layout-compiler:publishAndReleaseToMavenCentral",
         ])
 
     def test_retry_publishes_only_the_missing_coordinate(self):
@@ -83,39 +120,79 @@ class PublicationRetryTest(unittest.TestCase):
         self.assertEqual(self.tasks(), [
             ":recyclerview:publishAndReleaseToMavenCentral",
             ":adpf:publishAndReleaseToMavenCentral",
+            ":layout-compiler:publishAndReleaseToMavenCentral",
         ])
         self.publish("parchment-recyclerview")
-        self.assertEqual(self.tasks(), [":adpf:publishAndReleaseToMavenCentral"])
+        self.assertEqual(self.tasks(), [
+            ":adpf:publishAndReleaseToMavenCentral",
+            ":layout-compiler:publishAndReleaseToMavenCentral",
+        ])
         self.publish("parchment-adpf")
+        self.assertEqual(self.tasks(), [":layout-compiler:publishAndReleaseToMavenCentral"])
+        self.publish("parchment-layout-compiler")
         self.assertEqual(self.tasks(), [])
-        del self.central["parchment-3.0.0.aar"]
+        self.unpublish("parchment")
         self.assertEqual(self.tasks(), [":library:publishAndReleaseToMavenCentral"])
 
     def test_retry_rejects_different_or_missing_optional_publication_files(self):
-        self.publish("parchment")
-        self.publish("parchment-recyclerview")
-        self.publish("parchment-adpf")
-        self.central["parchment-recyclerview-3.0.0.aar"] = b"different"
+        for artifact in self.MODULE_FILES:
+            self.publish(artifact)
+        self.central[self.url_by_name["parchment-recyclerview-3.0.0.aar"]] = b"different"
         with self.assertRaisesRegex(ValueError, ".aar"):
             self.tasks()
         self.publish("parchment-recyclerview")
-        del self.central["parchment-adpf-3.0.0.pom"]
+        del self.central[self.url_by_name["parchment-adpf-3.0.0.pom"]]
         with self.assertRaisesRegex(ValueError, ".pom"):
+            self.tasks()
+        self.publish("parchment-adpf")
+        del self.central[self.url_by_name["parchment-3.0.0.aar"]]
+        with self.assertRaisesRegex(ValueError, "partial publication.*parchment-3.0.0.aar"):
             self.tasks()
 
     def test_retry_checks_both_companion_archives_before_skipping_a_module(self):
-        for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf"):
+        for artifact in (
+            "parchment",
+            "parchment-recyclerview",
+            "parchment-adpf",
+            "parchment-layout-compiler",
+        ):
             for kind in ("sources", "javadoc"):
                 with self.subTest(artifact=artifact, kind=kind):
                     self.publish(artifact)
                     name = f"{artifact}-3.0.0-{kind}.jar"
-                    self.central[name] = b"stale"
+                    self.central[self.url_by_name[name]] = b"stale"
                     with self.assertRaisesRegex(ValueError, name):
                         self.tasks()
-                    del self.central[name]
+                    del self.central[self.url_by_name[name]]
                     with self.assertRaisesRegex(ValueError, name):
                         self.tasks()
                     self.publish(artifact)
+
+    def test_layout_compiler_rejects_partial_plugin_marker_states_and_byte_mismatches(self):
+        for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf"):
+            self.publish(artifact)
+        marker_name = "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom"
+        plugin_jar = "parchment-layout-compiler-3.0.0.jar"
+
+        # Plugin files published (200) while marker POM is 404 -> partial publication error.
+        self.publish("parchment-layout-compiler")
+        del self.central[self.url_by_name[marker_name]]
+        with self.assertRaisesRegex(ValueError, f"partial publication.*{marker_name}"):
+            self.tasks()
+
+        # Marker POM published (200) while plugin files are 404 -> partial publication error.
+        self.unpublish("parchment-layout-compiler")
+        self.central[self.url_by_name[marker_name]] = (self.bundle / marker_name).read_bytes()
+        with self.assertRaisesRegex(ValueError, f"partial publication.*{plugin_jar}"):
+            self.tasks()
+
+        # Byte mismatch on plugin JAR or marker POM -> error.
+        for name in (plugin_jar, "parchment-layout-compiler-3.0.0.pom", marker_name):
+            with self.subTest(tampered=name):
+                self.publish("parchment-layout-compiler")
+                self.central[self.url_by_name[name]] = b"tampered"
+                with self.assertRaisesRegex(ValueError, name):
+                    self.tasks()
 
     def test_temporary_central_error_is_not_a_missing_artifact(self):
         for status in (429, 503):

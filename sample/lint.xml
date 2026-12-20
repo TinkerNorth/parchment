@@ -16,4 +16,16 @@
         <ignore path="src/main/java/mobi/parchment/AtlasCaption.java" />
         <ignore path="src/main/java/mobi/parchment/AtlasPrint.java" />
     </issue>
+    <!-- Debug-only layout-compiler Robolectric parity fixture deliberately exercises non-FrameLayout
+         API 23+ foreground guards, API 21-compatible EditText without API 26 autofill attrs, and
+         physical drawableLeft/drawableRight compound drawables. -->
+    <issue id="UnusedAttribute">
+        <ignore path="src/debug/res/layout/compiler_grammar_widgets.xml" />
+    </issue>
+    <issue id="Autofill">
+        <ignore path="src/debug/res/layout/compiler_grammar_widgets.xml" />
+    </issue>
+    <issue id="RtlHardcoded">
+        <ignore path="src/debug/res/layout/compiler_grammar_widgets.xml" />
+    </issue>
 </lint>
