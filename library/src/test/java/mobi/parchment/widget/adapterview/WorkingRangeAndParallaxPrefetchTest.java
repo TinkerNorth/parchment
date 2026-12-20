@@ -1578,6 +1578,93 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         mRoot.removeView(stage);
     }
 
+    @Test
+    public void
+            parallaxView_pendingPassiveS2Job_cancelledWhenPromotingWouldEvictEarlierUpcomingOrReversalOrCached() {
+        final Clock clock = new Clock();
+        clock.mNow = System.nanoTime() + 60_000_000_000L;
+        final ParallaxView stage = new ParallaxView(mActivity);
+        stage.setOptions(ONE_SCENE_START);
+        final TimedListView bg = new TimedListView(mActivity, clock);
+        final VerticalListView fg = new VerticalListView(mActivity);
+        final TimedStagedAdapter bgAdapter =
+                new TimedStagedAdapter(
+                        20, VIEWPORT, VIEWPORT, clock, 1_000_000L, 1_000_000L, 1_000_000L);
+        bg.setItemViewCacheSize(3);
+        bg.setItemPrefetchEnabled(true);
+        bg.setItemPrefetchCount(1);
+        bg.setAdapter(bgAdapter);
+        fg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        stage.addView(bg);
+        stage.addView(fg);
+        mountAndLayout(stage, VIEWPORT, VIEWPORT);
+
+        final LayoutManager<?> bgLayout = host(bg).sceneLayout();
+        final AdapterViewManager bgRecycler = bgLayout.getAdapterViewManager();
+
+        // Case 1: Pending STAGE_S2_DONE job for scene 4 must be cancelled rather than evicting
+        // earlier already-cached upcoming scenes [2, 3] when scenes = [2, 3, 4].
+        assertThat(bgRecycler.prefetch(bg, 2, 0, 0, Long.MAX_VALUE)).isTrue();
+        assertThat(bgRecycler.prefetch(bg, 3, 0, 0, Long.MAX_VALUE)).isTrue();
+        bgLayout.setPassivePrefetchScenes(new int[] {4}, 1, 1);
+        bgLayout.prefetchAdjacent(0, clock.mNow + 2_500_000L);
+        bg.setItemViewCacheSize(2);
+        assertThat(bgRecycler.hasBoundCached(2)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(3)).isTrue();
+        assertThat(bgRecycler.nextPendingMeasurePosition()).isEqualTo(4);
+        bgLayout.setPassivePrefetchScenes(new int[] {2, 3, 4}, 3, 3);
+        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        assertThat(bgRecycler.hasBoundCached(2)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(3)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(4)).isFalse();
+        assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
+
+        // Case 2: Pending STAGE_S2_DONE job for scene 5 when mBound is full of non-prefetched
+        // reversal entries and drag slows (imminentCount = 0) must cancel without evicting.
+        bg.setItemViewCacheSize(3);
+        bgRecycler.clearRecycledViews();
+        bg.setItemPrefetchEnabled(false);
+        assertThat(fg.scrollByPixels(VIEWPORT)).isPositive();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(fg.scrollByPixels(VIEWPORT)).isPositive();
+        shadowOf(Looper.getMainLooper()).idle();
+        bg.setItemPrefetchEnabled(true);
+        bgLayout.setPassivePrefetchScenes(new int[] {5}, 1, 1);
+        bgLayout.prefetchAdjacent(0, clock.mNow + 2_500_000L);
+        bg.setItemViewCacheSize(2);
+        assertThat(bgRecycler.hasBoundCached(0)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(1)).isTrue();
+        assertThat(bgRecycler.wouldEvictNonPrefetchedOnPrefetch()).isTrue();
+        assertThat(bgRecycler.nextPendingMeasurePosition()).isEqualTo(5);
+        bgLayout.setPassivePrefetchScenes(new int[] {5}, 1, 0);
+        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        assertThat(bgRecycler.hasBoundCached(0)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(1)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(5)).isFalse();
+        assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
+        assertThat(bgLayout.shouldSchedulePrefetch(0)).isFalse();
+
+        // Case 3: Stale non-S3 job on a currently drawn position that then recycles into mBound
+        // must be cancelled cleanly without looping shouldSchedulePrefetch or evicting it.
+        bg.setItemViewCacheSize(3);
+        bgRecycler.clearRecycledViews();
+        assertThat(bgLayout.getViewForPosition(2)).isNotNull();
+        bgRecycler.prefetch(bg, 2, 0, 0, clock.mNow + 1_500_000L);
+        assertThat(bgRecycler.nextPendingPreparedPosition(false)).isEqualTo(2);
+        dragVerticalDirected(fg, -VIEWPORT);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(bgRecycler.hasBoundCached(2)).isTrue();
+        assertThat(bgRecycler.nextPendingPreparedPosition(false)).isEqualTo(2);
+        bg.setItemViewCacheSize(2);
+        bgLayout.setPassivePrefetchScenes(new int[] {2}, 1, 0);
+        assertThat(bgLayout.shouldSchedulePrefetch(0)).isTrue();
+        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        assertThat(bgRecycler.hasBoundCached(2)).isTrue();
+        assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
+        assertThat(bgLayout.shouldSchedulePrefetch(0)).isFalse();
+        mRoot.removeView(stage);
+    }
+
     private void verifyWorkingRangeOnCollection(
             final AbstractAdapterView<?, ?> view,
             final WorkingRangeSpec spec,

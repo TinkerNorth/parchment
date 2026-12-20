@@ -1180,11 +1180,39 @@ public class AdapterViewManager {
         return fallbackS3;
     }
 
-    void cancelPreparedJob(final int position) {
+    int nextPendingMeasurePosition() {
+        final PreparedRowJob[] jobs = mPreparedJobs;
+        if (jobs == null || mAdapter == null) return LayoutManager.INVALID_POSITION;
+        final BindingGeneration generation = mBindings;
+        final int swapGeneration = adapterSwapGeneration();
+        for (int index = 0; index < jobs.length; index++) {
+            final PreparedRowJob job = jobs[index];
+            if (job != null
+                    && !job.isIdle()
+                    && job.matches(generation, swapGeneration)
+                    && job.mStage == PreparedRowJob.STAGE_S2_DONE) {
+                return job.mPosition;
+            }
+        }
+        return LayoutManager.INVALID_POSITION;
+    }
+
+    boolean cancelPreparedJob(final int position) {
         final PreparedRowJob job = findPreparedJob(position);
         if (job != null) {
             cancelSingleJob(job, true);
+            return true;
         }
+        return false;
+    }
+
+    boolean cancelNonWarmupPreparedJob(final int position) {
+        final PreparedRowJob job = findPreparedJob(position);
+        if (job != null && job.mStage != PreparedRowJob.STAGE_S3_DONE) {
+            cancelSingleJob(job, true);
+            return true;
+        }
+        return false;
     }
 
     void clearDisplayListWarmupJobs() {

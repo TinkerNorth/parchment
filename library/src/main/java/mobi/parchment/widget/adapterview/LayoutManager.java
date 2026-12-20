@@ -4880,6 +4880,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int sceneCap = Math.max(1, mAdapterViewManager.getPrefetchCount());
         int preparedScenes = 0;
         try {
+            if (mAdapterViewManager.nanoTime() >= deadline) {
+                return;
+            }
+            purgeDisallowedPassiveMeasureJobs();
             if (sceneCount <= 0 || scenes == null) {
                 drainPendingPassivePreparedJob(deadline);
                 return;
@@ -4956,34 +4960,100 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private void drainPendingPassivePreparedJob(final long deadline) {
-        if (mAdapterViewManager.nanoTime() >= deadline
-                || !mAdapterViewManager.hasPendingPreparedJob(mAllowDisplayListWarmup)) {
-            return;
-        }
-        mAdapterViewManager.prefetchStep(
-                mViewGroup, INVALID_POSITION, 0, 0, deadline, mAllowDisplayListWarmup);
-        if (mAdapterViewManager.nanoTime() >= deadline) {
-            return;
-        }
-        final int pendingPos =
-                mAdapterViewManager.nextPendingPreparedPosition(mAllowDisplayListWarmup);
-        if (pendingPos == INVALID_POSITION || mAdapterViewManager.hasBoundCached(pendingPos)) {
-            return;
-        }
+    private boolean canPromotePassivePreparedPosition(
+            final int pendingPos, final boolean allowEvictNonPrefetched) {
         final int adapterCount = getAdapterCount();
-        if (pendingPos >= 0
-                && pendingPos < adapterCount
-                && !isPositionMaterialized(pendingPos)
-                && !mAdapterViewManager.wouldEvictNonPrefetchedOnPrefetch()) {
-            prefetchPosition(pendingPos, deadline);
-        } else {
-            mAdapterViewManager.cancelPreparedJob(pendingPos);
+        if (pendingPos < 0
+                || pendingPos >= adapterCount
+                || mAdapterViewManager.hasBoundCached(pendingPos)
+                || isPositionMaterialized(pendingPos)) {
+            return false;
+        }
+        if (!allowEvictNonPrefetched && mAdapterViewManager.wouldEvictNonPrefetchedOnPrefetch()) {
+            return false;
+        }
+        final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
+        return !wouldEvictHigherPriorityPassiveScene(pendingPos, eviction);
+    }
+
+    private boolean wouldEvictHigherPriorityPassiveScene(final int pendingPos, final int eviction) {
+        if (eviction == INVALID_POSITION || eviction == pendingPos) {
+            return false;
+        }
+        final int count = mPassivePrefetchCount;
+        final int[] scenes = mPassivePrefetchScenes;
+        final int cellCount = getCellCount();
+        final int adapterCount = getAdapterCount();
+        if (count <= 0 || scenes == null || cellCount <= 0 || adapterCount <= 0) {
+            return false;
+        }
+        for (int index = 0; index < count; index++) {
+            final int scene = scenes[index];
+            if (scene < 0 || scene >= cellCount) {
+                continue;
+            }
+            final int first = Math.max(0, getFirstAdapterPositionInCell(scene));
+            final int last = Math.min(adapterCount - 1, getLastAdapterPositionInCell(scene));
+            if (pendingPos >= first && pendingPos <= last) {
+                return eviction >= first && eviction < pendingPos;
+            }
+            if (eviction >= first && eviction <= last) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void purgeDisallowedPassiveMeasureJobs() {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            final int measurePos = mAdapterViewManager.nextPendingMeasurePosition();
+            if (measurePos == INVALID_POSITION) {
+                return;
+            }
+            final boolean allowEvictNonPrefetched =
+                    isInPassivePrefetchScenes(measurePos, mPassiveImminentCount);
+            if (canPromotePassivePreparedPosition(measurePos, allowEvictNonPrefetched)) {
+                return;
+            }
+            if (!mAdapterViewManager.cancelPreparedJob(measurePos)) {
+                return;
+            }
+        }
+    }
+
+    private void drainPendingPassivePreparedJob(final long deadline) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            if (mAdapterViewManager.nanoTime() >= deadline) {
+                return;
+            }
+            final int pendingPos =
+                    mAdapterViewManager.nextPendingPreparedPosition(mAllowDisplayListWarmup);
+            if (pendingPos == INVALID_POSITION) {
+                return;
+            }
+            if (mAdapterViewManager.hasBoundCached(pendingPos)) {
+                if (mAdapterViewManager.cancelNonWarmupPreparedJob(pendingPos)) {
+                    continue;
+                }
+                prefetchPosition(pendingPos, deadline);
+                return;
+            }
+            if (canPromotePassivePreparedPosition(pendingPos, false)) {
+                prefetchPosition(pendingPos, deadline);
+                return;
+            }
+            if (!mAdapterViewManager.cancelPreparedJob(pendingPos)) {
+                return;
+            }
         }
     }
 
     private boolean isInPassivePrefetchScenes(final int position) {
-        final int count = mPassivePrefetchCount;
+        return isInPassivePrefetchScenes(position, mPassivePrefetchCount);
+    }
+
+    private boolean isInPassivePrefetchScenes(final int position, final int maxCount) {
+        final int count = Math.min(mPassivePrefetchCount, maxCount);
         final int[] scenes = mPassivePrefetchScenes;
         if (position < 0 || count <= 0 || scenes == null) {
             return false;
