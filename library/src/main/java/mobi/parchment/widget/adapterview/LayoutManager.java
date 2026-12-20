@@ -3951,10 +3951,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         final int cellCount = windowCellLimit();
         int hits = 0;
-        final int trailingLimit =
+        final long trailingLimit =
                 viewportEnd > Integer.MAX_VALUE - mTrailingAdmissionMargin
                         ? Integer.MAX_VALUE
-                        : viewportEnd + mTrailingAdmissionMargin;
+                        : (long) viewportEnd + mTrailingAdmissionMargin;
         if (mNextCellOffset <= trailingLimit) {
             int cellPosition = getNextCellPosition();
             long cursor = mNextCellOffset;
@@ -3973,10 +3973,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 cellPosition = incrementCellPosition(cellPosition);
             }
         }
-        final int prependThreshold =
+        final long prependThreshold =
                 mLeadingAdmissionMargin > 0
-                        ? Math.min(0, spacing - mLeadingAdmissionMargin - 1)
-                        : 0;
+                        ? Math.min(0L, (long) spacing - mLeadingAdmissionMargin - 1L)
+                        : 0L;
         if (mOffset > prependThreshold) {
             int cellPosition = decrementCellPosition(mStartCellPosition);
             long cursor = mOffset;
