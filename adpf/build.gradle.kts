@@ -2,6 +2,7 @@ import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.SourcesJar
 import java.io.File
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.library)
@@ -27,8 +28,15 @@ android {
         ndkVersion = explicitNdkVersion
     } else if (preinstalledNdkPath != null) {
         val ndkDir = File(preinstalledNdkPath)
-        if (ndkDir.isAbsolute && ndkDir.isDirectory && ndkDir.resolve("source.properties").isFile) {
-            ndkPath = ndkDir.absolutePath
+        val sourceProps = ndkDir.resolve("source.properties")
+        if (ndkDir.isAbsolute && ndkDir.isDirectory && sourceProps.isFile) {
+            val props = Properties()
+            sourceProps.inputStream().use(props::load)
+            val revision = props.getProperty("Pkg.Revision")?.trim()?.takeIf { it.isNotEmpty() }
+            if (revision != null) {
+                ndkVersion = revision
+                ndkPath = ndkDir.absolutePath
+            }
         }
     }
 
