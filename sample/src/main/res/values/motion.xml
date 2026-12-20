@@ -9,6 +9,17 @@
     <string name="motion_touch_prediction">Touch prediction (240 Hz)</string>
     <string name="motion_prediction_off">Touch prediction: off</string>
     <string name="motion_prediction_active">Touch prediction: active · live %1$.1f px · peak %2$.1f px</string>
+    <string name="motion_adpf_hints">ADPF workload hints (API 36+)</string>
+    <string name="motion_adpf_off">ADPF hints off</string>
+    <plurals name="motion_adpf_active">
+        <item quantity="one">ADPF active · %1$d burst (%2$d accepted) · %3$s</item>
+        <item quantity="other">ADPF active · %1$d bursts (%2$d accepted) · %3$s</item>
+    </plurals>
+    <plurals name="motion_adpf_unavailable">
+        <item quantity="one">ADPF unavailable · %1$d SPI burst · %2$s</item>
+        <item quantity="other">ADPF unavailable · %1$d SPI bursts · %2$s</item>
+    </plurals>
+    <string name="motion_adpf_reason_none">idle</string>
     <string name="motion_end">Last print</string>
     <string name="motion_top">Back to the first print</string>
     <string name="motion_effect_hint">Pull at either edge. Try a wheel or focus the grid for rotary input.</string>

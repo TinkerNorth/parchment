@@ -15,6 +15,27 @@ from zipfile import BadZipFile, ZipFile
 ACC_PUBLIC = 0x0001
 ACC_SYNTHETIC = 0x1000
 BOOKMARKS_MANIFEST = Path(__file__).resolve().parent / "dokka_2_4_0_bookmarks.json"
+PRODUCT_NAMES = {
+    "library": "Parchment",
+    "recyclerview": "Parchment RecyclerView",
+    "adpf": "Parchment ADPF",
+}
+ADPF_EXPECTED_SOS = (
+    "jni/arm64-v8a/libparchment_adpf.so",
+    "jni/x86_64/libparchment_adpf.so",
+    "jni/armeabi-v7a/libparchment_adpf.so",
+    "jni/x86/libparchment_adpf.so",
+)
+ADPF_ELF64_SOS = (
+    "jni/arm64-v8a/libparchment_adpf.so",
+    "jni/x86_64/libparchment_adpf.so",
+)
+ADPF_ELF32_SOS = (
+    "jni/armeabi-v7a/libparchment_adpf.so",
+    "jni/x86/libparchment_adpf.so",
+)
+ELF64_PAGE_ALIGNMENT = 0x4000
+ELF_PT_LOAD = 1
 
 
 class Page(HTMLParser):
@@ -235,7 +256,121 @@ def _open_verified_zip(path):
     return jar
 
 
-def check_docs(jar, title, public_pages, bridge, extra_bookmarks=()):
+def check_elf64_16kb_alignment(data, label):
+    """Validate ELF64 little-endian headers, 16 KB power-of-two alignment, and mmap congruence."""
+    if len(data) < 64:
+        raise ValueError(f"{label} is too small to be an ELF64 binary ({len(data)} bytes)")
+    if data[:4] != b"\x7fELF":
+        raise ValueError(f"{label} does not start with ELF magic")
+    ei_class, ei_data = data[4], data[5]
+    if ei_class != 2:
+        raise ValueError(f"{label} expected ELF64 (EI_CLASS=2), got EI_CLASS={ei_class}")
+    if ei_data != 1:
+        raise ValueError(f"{label} expected little-endian ELF64 (EI_DATA=1), got EI_DATA={ei_data}")
+    e_phoff, = struct.unpack_from("<Q", data, 32)
+    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+    if e_phoff < 64 or e_phentsize < 56 or e_phnum == 0:
+        raise ValueError(
+            f"{label} has invalid ELF64 program header table "
+            f"(e_phoff={e_phoff}, e_phentsize={e_phentsize}, e_phnum={e_phnum})"
+        )
+    table_end = e_phoff + e_phentsize * e_phnum
+    if table_end > len(data):
+        raise ValueError(
+            f"{label} ELF64 program header table extends past EOF ({table_end} > {len(data)})"
+        )
+    pt_load_count = 0
+    for index in range(e_phnum):
+        offset = e_phoff + index * e_phentsize
+        p_type, _, p_offset, p_vaddr, _, _, _, p_align = struct.unpack_from("<IIQQQQQQ", data, offset)
+        if p_type == ELF_PT_LOAD:
+            pt_load_count += 1
+            if (
+                p_align < ELF64_PAGE_ALIGNMENT
+                or (p_align & (p_align - 1)) != 0
+                or (p_align % ELF64_PAGE_ALIGNMENT) != 0
+            ):
+                raise ValueError(
+                    f"{label} PT_LOAD segment {index} has p_align=0x{p_align:x}; "
+                    f"expected a power-of-two 16 KB multiple (>= 0x{ELF64_PAGE_ALIGNMENT:x})"
+                )
+            if (p_vaddr % p_align) != (p_offset % p_align):
+                raise ValueError(
+                    f"{label} PT_LOAD segment {index} violates mmap congruence "
+                    f"(p_vaddr=0x{p_vaddr:x}, p_offset=0x{p_offset:x}, p_align=0x{p_align:x})"
+                )
+    if pt_load_count == 0:
+        raise ValueError(f"{label} contains no PT_LOAD segments")
+
+
+def check_elf32_binary(data, label):
+    """Validate ELF32 little-endian headers and program header table in pure Python."""
+    if len(data) < 52:
+        raise ValueError(f"{label} is too small to be an ELF32 binary ({len(data)} bytes)")
+    if data[:4] != b"\x7fELF":
+        raise ValueError(f"{label} does not start with ELF magic")
+    ei_class, ei_data = data[4], data[5]
+    if ei_class != 1:
+        raise ValueError(f"{label} expected ELF32 (EI_CLASS=1), got EI_CLASS={ei_class}")
+    if ei_data != 1:
+        raise ValueError(f"{label} expected little-endian ELF32 (EI_DATA=1), got EI_DATA={ei_data}")
+    e_phoff, = struct.unpack_from("<I", data, 28)
+    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 42)
+    if e_phoff < 52 or e_phentsize < 32 or e_phnum == 0:
+        raise ValueError(
+            f"{label} has invalid ELF32 program header table "
+            f"(e_phoff={e_phoff}, e_phentsize={e_phentsize}, e_phnum={e_phnum})"
+        )
+    table_end = e_phoff + e_phentsize * e_phnum
+    if table_end > len(data):
+        raise ValueError(
+            f"{label} ELF32 program header table extends past EOF ({table_end} > {len(data)})"
+        )
+    pt_load_count = 0
+    for index in range(e_phnum):
+        offset = e_phoff + index * e_phentsize
+        p_type, = struct.unpack_from("<I", data, offset)
+        if p_type == ELF_PT_LOAD:
+            pt_load_count += 1
+    if pt_load_count == 0:
+        raise ValueError(f"{label} contains no PT_LOAD segments")
+
+
+def check_aar_native_libs(module, aar_path):
+    """Enforce pure-Java (library/recyclerview) and ELF64 16 KB / ELF32 / no-stray-so (adpf) invariants."""
+    with _open_verified_zip(aar_path) as aar:
+        names = aar.namelist()
+        if module in ("library", "recyclerview"):
+            stray_sos = sorted(name for name in names if name.endswith(".so"))
+            if stray_sos:
+                raise ValueError(
+                    f"{aar_path.name} must not contain native .so libraries: {stray_sos}"
+                )
+            return
+        if module == "adpf":
+            libcxx = sorted(
+                name for name in names if posixpath.basename(name) == "libc++_shared.so"
+            )
+            if libcxx:
+                raise ValueError(f"{aar_path.name} must not bundle libc++_shared.so: {libcxx}")
+            expected_set = set(ADPF_EXPECTED_SOS)
+            actual_sos = [name for name in names if name.endswith(".so")]
+            unexpected = sorted(so for so in actual_sos if so not in expected_set)
+            if unexpected:
+                raise ValueError(
+                    f"{aar_path.name} contains unexpected native libraries: {unexpected}"
+                )
+            name_set = set(names)
+            missing = [expected for expected in ADPF_EXPECTED_SOS if expected not in name_set]
+            if missing:
+                raise ValueError(f"{aar_path.name} is missing native libraries: {missing}")
+            for so_name in ADPF_ELF64_SOS:
+                check_elf64_16kb_alignment(aar.read(so_name), f"{aar_path.name}:{so_name}")
+            for so_name in ADPF_ELF32_SOS:
+                check_elf32_binary(aar.read(so_name), f"{aar_path.name}:{so_name}")
+
+
+def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False):
     files = set(jar.namelist())
     pages = {}
     for path in sorted(files):
@@ -270,6 +405,23 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=()):
     for path, links in navigation.items():
         if links - pages[path].links:
             raise ValueError(f"Missing navigation on {path} to {sorted(links - pages[path].links)}")
+    if adpf:
+        adpf_page = "mobi/parchment/adpf/AdpfWorkloadHintSink.html"
+        if adpf_page not in pages:
+            raise ValueError(f"Missing Javadoc pages ['{adpf_page}']")
+        target = base + "WorkloadHintSink.html"
+        adpf_dir = posixpath.dirname(adpf_page)
+        resolved_targets = set()
+        for href in pages[adpf_page].links:
+            parsed = urlsplit(href)
+            if not parsed.scheme and not parsed.netloc and parsed.path:
+                resolved_targets.add(
+                    posixpath.normpath(posixpath.join(adpf_dir, unquote(parsed.path)))
+                )
+        if target not in resolved_targets:
+            raise ValueError(
+                f"Missing navigation on {adpf_page} to ['../widget/adapterview/WorkloadHintSink.html']"
+            )
 
     bookmarks = [
         grid + "#JustifiedGridView(android.content.Context)",
@@ -312,11 +464,13 @@ def archive(prefix, variants, kind):
 
 def check_resolved_archives(module, version, aar_path, sources_jar, javadoc_jar, repo_root=Path(".")):
     bridge = module == "recyclerview"
-    product = "Parchment RecyclerView" if bridge else "Parchment"
+    adpf = module == "adpf"
+    product = PRODUCT_NAMES[module]
     with _open_verified_zip(sources_jar) as jar:
         public_pages = check_sources(jar, repo_root / module / "src/main/java")
+    check_aar_native_libs(module, aar_path)
     public_pages |= public_pages_from_aar(aar_path)
-    if bridge:
+    if module != "library":
         core_aar = aar_path.parent.parent.parent / "parchment" / version / f"parchment-{version}.aar"
         if not core_aar.is_file():
             raise ValueError(f"Missing core AAR {core_aar}")
@@ -328,6 +482,7 @@ def check_resolved_archives(module, version, aar_path, sources_jar, javadoc_jar,
             public_pages,
             bridge,
             extra_bookmarks=published_dokka_bookmarks(module),
+            adpf=adpf,
         )
 
 
@@ -336,12 +491,15 @@ def check_publication(module, prefix):
     variants = {variant["attributes"]["org.gradle.docstype"]: variant["files"]
                 for variant in metadata["variants"] if "org.gradle.docstype" in variant["attributes"]}
     bridge = module == "recyclerview"
-    product = "Parchment RecyclerView" if bridge else "Parchment"
+    adpf = module == "adpf"
+    product = PRODUCT_NAMES[module]
     version = prefix.parent.name
+    aar_path = Path(f"{prefix}.aar")
     with archive(prefix, variants, "sources") as jar:
         public_pages = check_sources(jar, Path(module) / "src/main/java")
-    public_pages |= public_pages_from_aar(Path(f"{prefix}.aar"))
-    if bridge:
+    check_aar_native_libs(module, aar_path)
+    public_pages |= public_pages_from_aar(aar_path)
+    if module != "library":
         core_aar = prefix.parent.parent.parent / "parchment" / version / f"parchment-{version}.aar"
         if not core_aar.is_file():
             raise ValueError(f"Missing core AAR {core_aar}")
@@ -353,6 +511,7 @@ def check_publication(module, prefix):
             public_pages,
             bridge,
             extra_bookmarks=published_dokka_bookmarks(module),
+            adpf=adpf,
         )
     print(f"Verified {prefix.name} sources and {page_count} Javadoc pages")
 
@@ -364,11 +523,13 @@ def check_built(module, repo_root=Path(".")):
         if line.startswith("VERSION_NAME=")
     )
     bridge = module == "recyclerview"
-    product = "Parchment RecyclerView" if bridge else "Parchment"
+    adpf = module == "adpf"
+    product = PRODUCT_NAMES[module]
     aar_path = repo_root / module / f"build/outputs/aar/{module}-release.aar"
     javadoc_path = repo_root / module / f"build/libs/{module}-javadoc.jar"
+    check_aar_native_libs(module, aar_path)
     public_pages = public_pages_from_aar(aar_path)
-    if bridge:
+    if module != "library":
         core_aar = repo_root / "library/build/outputs/aar/library-release.aar"
         if not core_aar.is_file():
             raise ValueError(f"Missing core AAR {core_aar}")
@@ -380,6 +541,7 @@ def check_built(module, repo_root=Path(".")):
             public_pages,
             bridge,
             extra_bookmarks=published_dokka_bookmarks(module),
+            adpf=adpf,
         )
     print(f"Verified built {module} {version} ({len(public_pages)} public types, {page_count} Javadoc pages)")
 
@@ -387,7 +549,7 @@ def check_built(module, repo_root=Path(".")):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--built", action="store_true", help="Verify module build outputs directly")
-    parser.add_argument("module", choices=["library", "recyclerview"])
+    parser.add_argument("module", choices=["library", "recyclerview", "adpf"])
     parser.add_argument("prefix", nargs="?", type=Path)
     args = parser.parse_args()
     try:

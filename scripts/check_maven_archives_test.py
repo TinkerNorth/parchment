@@ -10,11 +10,15 @@ from unittest import mock
 from zipfile import ZipFile
 
 from check_maven_archives import (
+    ADPF_EXPECTED_SOS,
     Page,
     _parse_classfile,
     archive,
+    check_aar_native_libs,
     check_built,
     check_docs,
+    check_elf32_binary,
+    check_elf64_16kb_alignment,
     check_link,
     check_publication,
     check_resolved_archives,
@@ -22,6 +26,93 @@ from check_maven_archives import (
     public_pages_from_aar,
     published_dokka_bookmarks,
 )
+
+
+def _elf64_bytes(
+    pt_loads=((1, 0x4000),),
+    *,
+    magic=b"\x7fELF",
+    ei_class=2,
+    ei_data=1,
+    e_phoff=64,
+    e_phentsize=56,
+    e_phnum=None,
+):
+    """Build a minimal valid ELF64 binary with (p_type, p_align[, p_offset, p_vaddr]) headers."""
+    ident = magic + bytes([ei_class, ei_data, 1]) + b"\x00" * 9
+    phnum = len(pt_loads) if e_phnum is None else e_phnum
+    header = struct.pack(
+        "<16sHHIQQQIHHHHHH",
+        ident,
+        3,  # ET_DYN
+        183,  # EM_AARCH64
+        1,
+        0,
+        e_phoff,
+        0,
+        0,
+        64,
+        e_phentsize,
+        phnum,
+        0,
+        0,
+        0,
+    )
+    out = bytearray(header)
+    if e_phoff > len(out):
+        out.extend(b"\x00" * (e_phoff - len(out)))
+    for seg in pt_loads:
+        if len(seg) == 2:
+            p_type, p_align = seg
+            p_offset, p_vaddr = 0, 0
+        else:
+            p_type, p_align, p_offset, p_vaddr = seg
+        entry = struct.pack("<IIQQQQQQ", p_type, 5, p_offset, p_vaddr, p_vaddr, 0x100, 0x100, p_align)
+        if e_phentsize > len(entry):
+            entry += b"\x00" * (e_phentsize - len(entry))
+        out.extend(entry[:e_phentsize])
+    return bytes(out)
+
+
+def _elf32_bytes(
+    pt_types=(1,),
+    *,
+    magic=b"\x7fELF",
+    ei_class=1,
+    ei_data=1,
+    e_phoff=52,
+    e_phentsize=32,
+    e_phnum=None,
+):
+    """Build a minimal valid ELF32 binary with the specified program header p_type values."""
+    ident = magic + bytes([ei_class, ei_data, 1]) + b"\x00" * 9
+    phnum = len(pt_types) if e_phnum is None else e_phnum
+    header = struct.pack(
+        "<16sHHIIIIIHHHHHH",
+        ident,
+        3,  # ET_DYN
+        40,  # EM_ARM
+        1,
+        0,
+        e_phoff,
+        0,
+        0,
+        52,
+        e_phentsize,
+        phnum,
+        0,
+        0,
+        0,
+    )
+    out = bytearray(header)
+    if e_phoff > len(out):
+        out.extend(b"\x00" * (e_phoff - len(out)))
+    for p_type in pt_types:
+        entry = struct.pack("<IIIIIIII", p_type, 0, 0, 0, 0x100, 0x100, 5, 0x1000)
+        if e_phentsize > len(entry):
+            entry += b"\x00" * (e_phentsize - len(entry))
+        out.extend(entry[:e_phentsize])
+    return bytes(out)
 
 
 def _utf8(text):
@@ -316,7 +407,7 @@ class MavenArchivesTest(unittest.TestCase):
                 with archive(self.prefix, variants, "sources"):
                     self.fail("Opened a mismatched artifact")
 
-    def _write_aar(self, path, classes):
+    def _write_aar(self, path, classes, extra_entries=None):
         classes_buf = io.BytesIO()
         with ZipFile(classes_buf, "w") as cj:
             for name, payload in classes.items():
@@ -324,6 +415,9 @@ class MavenArchivesTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         with ZipFile(path, "w") as aar:
             aar.writestr("classes.jar", classes_buf.getvalue())
+            if extra_entries:
+                for name, payload in extra_entries.items():
+                    aar.writestr(name, payload)
         return path
 
     def _write_docs_zip(self, path, documents):
@@ -634,3 +728,266 @@ class MavenArchivesTest(unittest.TestCase):
             (repo_root / "library/build/outputs/aar/library-release.aar").unlink()
             with self.assertRaisesRegex(ValueError, "Missing core AAR"):
                 check_built("recyclerview", repo_root=repo_root)
+
+    def _valid_adpf_native_entries(self):
+        return {
+            "jni/arm64-v8a/libparchment_adpf.so": _elf64_bytes(
+                ((1, 0x4000, 0x1234, 0x15234), (1, 0x10000, 0x2000, 0x12000), (2, 8))
+            ),
+            "jni/x86_64/libparchment_adpf.so": _elf64_bytes(((1, 0x4000),)),
+            "jni/armeabi-v7a/libparchment_adpf.so": _elf32_bytes((1, 2)),
+            "jni/x86/libparchment_adpf.so": _elf32_bytes((1,)),
+        }
+
+    def test_adpf_archives_verify_end_to_end_and_merge_core_pages_and_bookmarks(self):
+        self.assertEqual(published_dokka_bookmarks("adpf"), published_dokka_bookmarks("library"))
+
+        repo_root = self.root / "adpf-workspace"
+        (repo_root / "gradle.properties").parent.mkdir(parents=True)
+        (repo_root / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
+
+        adpf_java_dir = repo_root / "adpf/src/main/java/mobi/parchment/adpf"
+        adpf_java_dir.mkdir(parents=True)
+        adpf_src = "public final class AdpfWorkloadHintSink {}"
+        (adpf_java_dir / "AdpfWorkloadHintSink.java").write_text(adpf_src, encoding="utf-8")
+
+        core_classes = {
+            "mobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView.class": _class_bytes(
+                "mobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView", 0x0001
+            ),
+            "mobi/parchment/widget/adapterview/WorkloadHintSink.class": _class_bytes(
+                "mobi/parchment/widget/adapterview/WorkloadHintSink", 0x0001
+            ),
+            "mobi/parchment/widget/adapterview/WorkloadHintSink$Reason.class": _class_bytes(
+                "mobi/parchment/widget/adapterview/WorkloadHintSink$Reason",
+                0x0001,
+                [
+                    (
+                        "mobi/parchment/widget/adapterview/WorkloadHintSink$Reason",
+                        "mobi/parchment/widget/adapterview/WorkloadHintSink",
+                        "Reason",
+                        0x0009,
+                    )
+                ],
+            ),
+        }
+        adpf_classes = {
+            "mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes(
+                "mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001
+            ),
+        }
+
+        adpf_docs = dict(self.documents)
+        adpf_docs["index.html"] = adpf_docs["index.html"].replace(
+            "Parchment 3.0.0 API", "Parchment ADPF 3.0.0 API"
+        )
+        adpf_docs[self.base + "WorkloadHintSink.html"] = ""
+        adpf_docs[self.base + "WorkloadHintSink.Reason.html"] = ""
+        adpf_docs["mobi/parchment/adpf/AdpfWorkloadHintSink.html"] = (
+            '<a href="../widget/adapterview/WorkloadHintSink.html">WorkloadHintSink</a>'
+        )
+
+        # check_built("adpf")
+        self._write_aar(repo_root / "library/build/outputs/aar/library-release.aar", core_classes)
+        self._write_aar(
+            repo_root / "adpf/build/outputs/aar/adpf-release.aar",
+            adpf_classes,
+            extra_entries=self._valid_adpf_native_entries(),
+        )
+        self._write_docs_zip(repo_root / "adpf/build/libs/adpf-javadoc.jar", adpf_docs)
+
+        # check_resolved_archives("adpf", ...) & check_publication("adpf", ...)
+        m2 = self.root / "m2-adpf"
+        self._write_aar(m2 / "mobi/parchment/parchment/3.0.0/parchment-3.0.0.aar", core_classes)
+        adpf_prefix = m2 / "mobi/parchment/parchment-adpf/3.0.0/parchment-adpf-3.0.0"
+        adpf_aar = self._write_aar(
+            Path(f"{adpf_prefix}.aar"),
+            adpf_classes,
+            extra_entries=self._valid_adpf_native_entries(),
+        )
+        adpf_sources = Path(f"{adpf_prefix}-sources.jar")
+        with ZipFile(adpf_sources, "w") as jar:
+            jar.writestr("mobi/parchment/adpf/AdpfWorkloadHintSink.java", adpf_src)
+        adpf_javadoc = self._write_docs_zip(Path(f"{adpf_prefix}-javadoc.jar"), adpf_docs)
+        module_json = {
+            "variants": [
+                {
+                    "attributes": {"org.gradle.docstype": "sources"},
+                    "files": [
+                        {
+                            "url": adpf_sources.name,
+                            "sha256": hashlib.sha256(adpf_sources.read_bytes()).hexdigest(),
+                        }
+                    ],
+                },
+                {
+                    "attributes": {"org.gradle.docstype": "javadoc"},
+                    "files": [
+                        {
+                            "url": adpf_javadoc.name,
+                            "sha256": hashlib.sha256(adpf_javadoc.read_bytes()).hexdigest(),
+                        }
+                    ],
+                },
+            ]
+        }
+        Path(f"{adpf_prefix}.module").write_text(json.dumps(module_json), encoding="utf-8")
+
+        with mock.patch("check_maven_archives.published_dokka_bookmarks", return_value=[]):
+            check_built("adpf", repo_root=repo_root)
+            page_count = check_resolved_archives(
+                "adpf", "3.0.0", adpf_aar, adpf_sources, adpf_javadoc, repo_root=repo_root
+            )
+            self.assertGreater(page_count, 0)
+            cwd_check = Path.cwd()
+            try:
+                os.chdir(repo_root)
+                check_publication("adpf", adpf_prefix)
+            finally:
+                os.chdir(cwd_check)
+
+            # Missing link from AdpfWorkloadHintSink.html to WorkloadHintSink.html must fail.
+            broken_nav_docs = dict(adpf_docs)
+            broken_nav_docs["mobi/parchment/adpf/AdpfWorkloadHintSink.html"] = "<span>no link</span>"
+            broken_nav_jar = self._write_docs_zip(self.root / "broken-adpf-nav.jar", broken_nav_docs)
+            with self.assertRaisesRegex(ValueError, "Missing navigation.*AdpfWorkloadHintSink.html"):
+                check_resolved_archives(
+                    "adpf", "3.0.0", adpf_aar, adpf_sources, broken_nav_jar, repo_root=repo_root
+                )
+
+            # Missing core AAR nested WorkloadHintSink.Reason.html must fail.
+            missing_core_page_docs = dict(adpf_docs)
+            del missing_core_page_docs[self.base + "WorkloadHintSink.Reason.html"]
+            missing_core_jar = self._write_docs_zip(
+                self.root / "missing-core-page.jar", missing_core_page_docs
+            )
+            with self.assertRaisesRegex(ValueError, "WorkloadHintSink.Reason.html"):
+                check_resolved_archives(
+                    "adpf", "3.0.0", adpf_aar, adpf_sources, missing_core_jar, repo_root=repo_root
+                )
+
+            # Missing core AAR itself must fail check_built("adpf") loudly.
+            (repo_root / "library/build/outputs/aar/library-release.aar").unlink()
+            with self.assertRaisesRegex(ValueError, "Missing core AAR"):
+                check_built("adpf", repo_root=repo_root)
+
+    def test_pure_java_aars_reject_stray_native_shared_libraries(self):
+        for module in ("library", "recyclerview"):
+            with self.subTest(module=module):
+                aar_path = self._write_aar(
+                    self.root / f"{module}-with-so.aar",
+                    {
+                        "mobi/parchment/Demo.class": _class_bytes("mobi/parchment/Demo", 0x0001),
+                    },
+                    extra_entries={"jni/arm64-v8a/libstray.so": _elf64_bytes()},
+                )
+                with self.assertRaisesRegex(ValueError, r"must not contain native \.so"):
+                    check_aar_native_libs(module, aar_path)
+
+    def test_adpf_aar_rejects_libcxx_shared_unexpected_sos_and_missing_abis(self):
+        with_libcxx = self._valid_adpf_native_entries()
+        with_libcxx["jni/arm64-v8a/libc++_shared.so"] = _elf64_bytes()
+        aar_libcxx = self._write_aar(
+            self.root / "adpf-libcxx.aar",
+            {"mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes("mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001)},
+            extra_entries=with_libcxx,
+        )
+        with self.assertRaisesRegex(ValueError, r"libc\+\+_shared\.so"):
+            check_aar_native_libs("adpf", aar_libcxx)
+
+        with_unexpected = self._valid_adpf_native_entries()
+        with_unexpected["jni/arm64-v8a/libunexpected.so"] = _elf64_bytes()
+        aar_unexpected = self._write_aar(
+            self.root / "adpf-unexpected.aar",
+            {"mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes("mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001)},
+            extra_entries=with_unexpected,
+        )
+        with self.assertRaisesRegex(ValueError, r"unexpected native libraries.*libunexpected\.so"):
+            check_aar_native_libs("adpf", aar_unexpected)
+
+        for missing_so in ADPF_EXPECTED_SOS:
+            with self.subTest(missing=missing_so):
+                entries = self._valid_adpf_native_entries()
+                del entries[missing_so]
+                aar_missing = self._write_aar(
+                    self.root / f"adpf-missing-{Path(missing_so).parent.name}.aar",
+                    {"mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes("mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001)},
+                    extra_entries=entries,
+                )
+                with self.assertRaisesRegex(ValueError, "missing native libraries"):
+                    check_aar_native_libs("adpf", aar_missing)
+
+    def test_adpf_aar_rejects_4kb_aligned_non_pow2_incongruent_and_malformed_elf64_segments(self):
+        for abi in ("arm64-v8a", "x86_64"):
+            with self.subTest(abi=abi):
+                entries = self._valid_adpf_native_entries()
+                entries[f"jni/{abi}/libparchment_adpf.so"] = _elf64_bytes(((1, 0x4000), (1, 0x1000)))
+                aar_4kb = self._write_aar(
+                    self.root / f"adpf-4kb-{abi}.aar",
+                    {"mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes("mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001)},
+                    extra_entries=entries,
+                )
+                with self.assertRaisesRegex(ValueError, "p_align=0x1000"):
+                    check_aar_native_libs("adpf", aar_4kb)
+
+        # Direct ELF64 header, alignment, power-of-two, and mmap congruence edge cases
+        check_elf64_16kb_alignment(
+            _elf64_bytes(((1, 0x4000, 0x1234, 0x15234), (1, 0x10000, 0x4000, 0x24000))),
+            "valid.so",
+        )
+        for label, payload, pattern in (
+            ("short", b"\x7fELF", "too small"),
+            ("bad-magic", _elf64_bytes(magic=b"NOPE"), "ELF magic"),
+            ("elf32", _elf64_bytes(ei_class=1), "EI_CLASS=1"),
+            ("big-endian", _elf64_bytes(ei_data=2), "EI_DATA=2"),
+            ("bad-phoff", _elf64_bytes(e_phoff=0), "program header table"),
+            ("bad-phentsize", _elf64_bytes(e_phentsize=32), "program header table"),
+            ("zero-phnum", _elf64_bytes(pt_loads=()), "program header table"),
+            ("truncated-phdr", _elf64_bytes(e_phnum=9), "extends past EOF"),
+            ("no-pt-load", _elf64_bytes(((2, 8), (6, 8))), "no PT_LOAD"),
+            ("non-multiple-align", _elf64_bytes(((1, 0x5000),)), "p_align=0x5000"),
+            ("non-pow2-align", _elf64_bytes(((1, 0xC000),)), "p_align=0xc000"),
+            ("zero-align", _elf64_bytes(((1, 0),)), "p_align=0x0"),
+            (
+                "incongruent-16kb",
+                _elf64_bytes(((1, 0x4000, 0x1000, 0x2000),)),
+                "mmap congruence",
+            ),
+            (
+                "incongruent-64kb",
+                _elf64_bytes(((1, 0x10000, 0x4000, 0x8000),)),
+                "mmap congruence",
+            ),
+        ):
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    check_elf64_16kb_alignment(payload, f"{label}.so")
+
+    def test_adpf_aar_rejects_malformed_elf32_binaries(self):
+        for abi in ("armeabi-v7a", "x86"):
+            with self.subTest(abi=abi):
+                entries = self._valid_adpf_native_entries()
+                entries[f"jni/{abi}/libparchment_adpf.so"] = _elf32_bytes(pt_types=(2,))
+                aar_bad_elf32 = self._write_aar(
+                    self.root / f"adpf-bad-elf32-{abi}.aar",
+                    {"mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes("mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001)},
+                    extra_entries=entries,
+                )
+                with self.assertRaisesRegex(ValueError, "no PT_LOAD"):
+                    check_aar_native_libs("adpf", aar_bad_elf32)
+
+        check_elf32_binary(_elf32_bytes((1, 2)), "valid32.so")
+        for label, payload, pattern in (
+            ("short", b"\x7fELF", "too small"),
+            ("bad-magic", _elf32_bytes(magic=b"NOPE"), "ELF magic"),
+            ("elf64", _elf32_bytes(ei_class=2), "EI_CLASS=2"),
+            ("big-endian", _elf32_bytes(ei_data=2), "EI_DATA=2"),
+            ("bad-phoff", _elf32_bytes(e_phoff=0), "program header table"),
+            ("bad-phentsize", _elf32_bytes(e_phentsize=16), "program header table"),
+            ("zero-phnum", _elf32_bytes(pt_types=()), "program header table"),
+            ("truncated-phdr", _elf32_bytes(e_phnum=9), "extends past EOF"),
+            ("no-pt-load", _elf32_bytes((2, 6)), "no PT_LOAD"),
+        ):
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    check_elf32_binary(payload, f"{label}.so")

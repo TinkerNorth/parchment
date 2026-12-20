@@ -162,6 +162,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             if (!isCurrentItemCommand(command)) return true;
             final int target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, distance);
             snapIfCurrent(command, target, distance);
+            if (isCurrentItemCommand(command)
+                    && mState == State.flinging
+                    && !mScrollAnimator.isFinished()) {
+                notifyFlingStarted(mIsVerticalScroll ? velocityY : velocityX);
+            }
             return true;
         }
 
@@ -190,7 +195,16 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         // The parent and child share this trajectory. The child snaps after their consumption.
         if (!sharedDistance) endTheFlingOnASnapPosition();
         mFrameScheduler.requestAnimationFrame();
+        if (mState == State.flinging && !mScrollAnimator.isFinished()) {
+            notifyFlingStarted(mIsVerticalScroll ? effectiveVelocityY : effectiveVelocityX);
+        }
         return true;
+    }
+
+    private void notifyFlingStarted(final float launchVelocityPxPerSec) {
+        if (mViewGroup instanceof AbstractAdapterView) {
+            ((AbstractAdapterView<?, ?>) mViewGroup).onFlingStarted(launchVelocityPxPerSec);
+        }
     }
 
     private void endTheFlingOnASnapPosition() {

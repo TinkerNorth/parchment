@@ -1,14 +1,19 @@
 // The Android doclet links inherited methods to the subclass, where no declaration exists.
-// The standard JDK doclet links to the declaring type. Include the bridge's core dependency
-// in its offline reference because both modules contribute types to the same Java packages.
+// The standard JDK doclet links to the declaring type. Include the companion's core dependency
+// in its offline reference so cross-module links resolve within the archive.
 val coreSources = rootProject.fileTree("library/src/main/java") { include("**/*.java") }
-val bridge = project.name == "recyclerview"
-val productName = if (bridge) "Parchment RecyclerView" else "Parchment"
+val companion = project.name != "library"
+val productName =
+    when (project.name) {
+        "recyclerview" -> "Parchment RecyclerView"
+        "adpf" -> "Parchment ADPF"
+        else -> "Parchment"
+    }
 val apiVersion = providers.gradleProperty("VERSION_NAME").get()
 val apiDocs = tasks.register<Javadoc>("releaseJavadoc") {
     val compile = tasks.named<JavaCompile>("compileReleaseJavaWithJavac")
     source(coreSources)
-    if (bridge) source(fileTree("src/main/java") { include("**/*.java") })
+    if (companion) source(fileTree("src/main/java") { include("**/*.java") })
     classpath = files(compile.map { it.classpath }, compile.map { it.options.bootstrapClasspath ?: files() })
     destinationDir = layout.buildDirectory.dir("docs/javadoc").get().asFile
     title = "$productName $apiVersion API"

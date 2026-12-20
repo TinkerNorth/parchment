@@ -1,0 +1,457 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.adpf;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import android.app.Activity;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import mobi.parchment.widget.adapterview.WorkloadHintSink;
+import mobi.parchment.widget.adapterview.listview.ListView;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
+
+@RunWith(RobolectricTestRunner.class)
+public final class AdpfWorkloadHintSinkTest {
+
+    @Before
+    public void setUp() {
+        AdpfNativeBridge.setOpsForTest(null);
+        AdpfNativeBridge.resetNativeLoadStateForTest();
+    }
+
+    @After
+    public void tearDown() {
+        AdpfNativeBridge.setOpsForTest(null);
+        AdpfNativeBridge.resetNativeLoadStateForTest();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void belowApi36_isUnavailableNeverLoadsNativeLibraryAndCreatesNoOpSink() {
+        assertThat(AdpfWorkloadHintSink.isAvailable()).isFalse();
+        assertThat(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest()).isFalse();
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        assertThat(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest()).isFalse();
+        assertThat(sink.isActive()).isFalse();
+        assertThat(sink.getDispatchedHintCount()).isZero();
+        assertThat(sink.getAcceptedHintCount()).isZero();
+        assertThat(sink.getRateLimitedHintCount()).isZero();
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_UNAVAILABLE);
+
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isZero();
+        assertThat(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest()).isFalse();
+
+        sink.close();
+        sink.close();
+        assertThat(sink.isActive()).isFalse();
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_isAvailableReflectsNativeSupportAndCreateHandlesFailureSafely() {
+        final FakeOps ops = new FakeOps();
+        ops.mSupported = false;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        assertThat(AdpfWorkloadHintSink.isAvailable()).isFalse();
+        final AdpfWorkloadHintSink unsupported = AdpfWorkloadHintSink.create();
+        assertThat(unsupported.isActive()).isFalse();
+        assertThat(ops.mCreateCalls).isZero();
+        unsupported.close();
+
+        ops.mSupported = true;
+        ops.mNextHandle = 0L;
+        assertThat(AdpfWorkloadHintSink.isAvailable()).isTrue();
+        final AdpfWorkloadHintSink nullSession = AdpfWorkloadHintSink.create();
+        assertThat(ops.mCreateCalls).isEqualTo(1);
+        assertThat(ops.mLastInitialTargetNanos).isZero();
+        assertThat(nullSession.isActive()).isFalse();
+        nullSession.close();
+        assertThat(ops.mClosedHandles).isEmpty();
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_dispatchesHintsTracksAllTelemetryStatusCodesAndEnforcesValidation() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x1234ABCDL;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        assertThat(sink.isActive()).isTrue();
+        assertThat(ops.mLastInitialTargetNanos).isZero();
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_UNAVAILABLE);
+
+        // Null reason throws NPE without calling native.
+        assertThatThrownBy(() -> sink.notifyWorkloadIncrease(true, false, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(sink.getDispatchedHintCount()).isZero();
+
+        // (!cpu && !gpu) is skipped cleanly.
+        sink.notifyWorkloadIncrease(false, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isZero();
+        assertThat(ops.mDispatches).isEmpty();
+
+        // OK -> TOUCH_DOWN (0)
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertThat(sink.getRateLimitedHintCount()).isZero();
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_OK);
+
+        // RATE_LIMITED -> FLING_START (1)
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_RATE_LIMITED;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_RATE_LIMITED);
+
+        // NOT_SUPPORTED -> PROGRAMMATIC_JUMP (2)
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
+
+        // PIPE
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_PIPE;
+        sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_PIPE);
+
+        // INVALID_ARG
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_INVALID_ARG;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_INVALID_ARG);
+
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(5);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
+
+        assertThat(ops.mDispatches).hasSize(5);
+        assertDispatch(ops.mDispatches.get(0), 0x1234ABCDL, true, false, 0);
+        assertDispatch(ops.mDispatches.get(1), 0x1234ABCDL, true, false, 1);
+        assertDispatch(ops.mDispatches.get(2), 0x1234ABCDL, false, true, 2);
+        assertDispatch(ops.mDispatches.get(3), 0x1234ABCDL, true, true, 0);
+        assertDispatch(ops.mDispatches.get(4), 0x1234ABCDL, true, false, 1);
+
+        // Idempotent close and post-close no-op.
+        sink.close();
+        assertThat(sink.isActive()).isFalse();
+        assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL);
+
+        sink.close();
+        assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL);
+
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(5);
+        assertThat(ops.mDispatches).hasSize(5);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_supportsHighBitSet64BitTaggedPointerHandle() {
+        final long taggedHandle = 0xB400007A12345678L;
+        assertThat(taggedHandle).isNegative();
+
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = taggedHandle;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        assertThat(sink.isActive()).isTrue();
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertDispatch(
+                ops.mDispatches.get(0),
+                taggedHandle,
+                true,
+                false,
+                AdpfNativeBridge.REASON_FLING_START);
+
+        sink.close();
+        assertThat(sink.isActive()).isFalse();
+        assertThat(ops.mClosedHandles).containsExactly(taggedHandle);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_concurrentNotifyAndCloseNeverUseAfterFreeOrDoubleClose() throws Exception {
+        final AtomicBoolean closed = new AtomicBoolean(false);
+        final AtomicBoolean usedAfterClose = new AtomicBoolean(false);
+        final AtomicBoolean closedWhileNotifyInFlight = new AtomicBoolean(false);
+        final AtomicInteger inFlightNotify = new AtomicInteger(0);
+        final AtomicInteger closeCount = new AtomicInteger(0);
+        final AtomicInteger notifyCount = new AtomicInteger(0);
+
+        AdpfNativeBridge.setOpsForTest(
+                new AdpfNativeBridge.Ops() {
+                    @Override
+                    public boolean isSupported() {
+                        return true;
+                    }
+
+                    @Override
+                    public long createSessionForCurrentThread(
+                            final long initialTargetWorkDurationNanos) {
+                        return 42L;
+                    }
+
+                    @Override
+                    public int notifyWorkloadIncrease(
+                            final long sessionHandle,
+                            final boolean cpu,
+                            final boolean gpu,
+                            final int reasonCode) {
+                        inFlightNotify.incrementAndGet();
+                        try {
+                            if (closed.get() || sessionHandle != 42L) {
+                                usedAfterClose.set(true);
+                            }
+                            Thread.yield();
+                            notifyCount.incrementAndGet();
+                            return AdpfWorkloadHintSink.RESULT_OK;
+                        } finally {
+                            inFlightNotify.decrementAndGet();
+                        }
+                    }
+
+                    @Override
+                    public void closeSession(final long sessionHandle) {
+                        if (inFlightNotify.get() != 0) {
+                            closedWhileNotifyInFlight.set(true);
+                        }
+                        if (sessionHandle != 42L) {
+                            usedAfterClose.set(true);
+                        }
+                        closed.set(true);
+                        closeCount.incrementAndGet();
+                    }
+                });
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        final int workers = 4;
+        final ExecutorService pool = Executors.newFixedThreadPool(workers + 1);
+        final CountDownLatch start = new CountDownLatch(1);
+        final CountDownLatch done = new CountDownLatch(workers + 1);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        try {
+            for (int w = 0; w < workers; w++) {
+                pool.execute(() -> {
+                    try {
+                        start.await(5, TimeUnit.SECONDS);
+                        for (int i = 0; i < 200; i++) {
+                            sink.notifyWorkloadIncrease(
+                                    true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+                        }
+                    } catch (final Throwable error) {
+                        failure.compareAndSet(null, error);
+                    } finally {
+                        done.countDown();
+                    }
+                });
+            }
+            pool.execute(() -> {
+                try {
+                    start.await(5, TimeUnit.SECONDS);
+                    Thread.yield();
+                    sink.close();
+                    sink.close();
+                } catch (final Throwable error) {
+                    failure.compareAndSet(null, error);
+                } finally {
+                    done.countDown();
+                }
+            });
+            start.countDown();
+            assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(failure.get()).isNull();
+        assertThat(usedAfterClose.get()).isFalse();
+        assertThat(closedWhileNotifyInFlight.get()).isFalse();
+        assertThat(inFlightNotify.get()).isZero();
+        assertThat(closeCount.get()).isEqualTo(1);
+        assertThat(sink.isActive()).isFalse();
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(notifyCount.get());
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(notifyCount.get());
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_endToEndListViewRoutesBurstHintsToAdpfSink() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 77L;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final Activity activity =
+                Robolectric.buildActivity(Activity.class)
+                        .setup()
+                        .visible()
+                        .windowFocusChanged(true)
+                        .get();
+        final FrameLayout root = new FrameLayout(activity);
+        activity.setContentView(root);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        final ListView<BaseAdapter> list = new ListView<>(activity);
+        list.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return 25;
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        if (convertView != null) {
+                            return convertView;
+                        }
+                        final View row = new View(parent.getContext());
+                        row.setLayoutParams(new ViewGroup.LayoutParams(300, 100));
+                        return row;
+                    }
+                });
+        root.addView(list, new FrameLayout.LayoutParams(300, 300));
+        list.measure(
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, 300, 300);
+        // Robolectric's headless window leaves AttachInfo.mWindowVisibility as GONE after attach.
+        final Object attachInfo = ReflectionHelpers.getField(list, "mAttachInfo");
+        if (attachInfo != null) {
+            ReflectionHelpers.setField(attachInfo, "mWindowVisibility", View.VISIBLE);
+        }
+
+        try (AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create()) {
+            list.setWorkloadHintSink(sink);
+            final long now = SystemClock.uptimeMillis();
+            final MotionEvent down =
+                    MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 150f, 150f, 0);
+            final MotionEvent up =
+                    MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, 150f, 150f, 0);
+            try {
+                list.dispatchTouchEvent(down);
+                list.dispatchTouchEvent(up);
+            } finally {
+                down.recycle();
+                up.recycle();
+            }
+            assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+            assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+            assertDispatch(
+                    ops.mDispatches.get(0), 77L, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN);
+            list.setWorkloadHintSink(null);
+        }
+        assertThat(ops.mClosedHandles).containsExactly(77L);
+    }
+
+    private static void assertDispatch(
+            final DispatchRecord record,
+            final long handle,
+            final boolean cpu,
+            final boolean gpu,
+            final int reasonCode) {
+        assertThat(record.mHandle).isEqualTo(handle);
+        assertThat(record.mCpu).isEqualTo(cpu);
+        assertThat(record.mGpu).isEqualTo(gpu);
+        assertThat(record.mReasonCode).isEqualTo(reasonCode);
+    }
+
+    private static final class DispatchRecord {
+        final long mHandle;
+        final boolean mCpu;
+        final boolean mGpu;
+        final int mReasonCode;
+
+        DispatchRecord(
+                final long handle, final boolean cpu, final boolean gpu, final int reasonCode) {
+            mHandle = handle;
+            mCpu = cpu;
+            mGpu = gpu;
+            mReasonCode = reasonCode;
+        }
+    }
+
+    private static final class FakeOps implements AdpfNativeBridge.Ops {
+        boolean mSupported = true;
+        long mNextHandle = 1L;
+        int mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        int mCreateCalls;
+        long mLastInitialTargetNanos = -1L;
+        final List<DispatchRecord> mDispatches = new ArrayList<>();
+        final List<Long> mClosedHandles = new ArrayList<>();
+
+        @Override
+        public boolean isSupported() {
+            return mSupported;
+        }
+
+        @Override
+        public long createSessionForCurrentThread(final long initialTargetWorkDurationNanos) {
+            mCreateCalls++;
+            mLastInitialTargetNanos = initialTargetWorkDurationNanos;
+            return mNextHandle;
+        }
+
+        @Override
+        public int notifyWorkloadIncrease(
+                final long sessionHandle,
+                final boolean cpu,
+                final boolean gpu,
+                final int reasonCode) {
+            mDispatches.add(new DispatchRecord(sessionHandle, cpu, gpu, reasonCode));
+            return mNextResult;
+        }
+
+        @Override
+        public void closeSession(final long sessionHandle) {
+            mClosedHandles.add(sessionHandle);
+        }
+    }
+}

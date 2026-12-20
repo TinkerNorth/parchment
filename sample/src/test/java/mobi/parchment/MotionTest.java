@@ -15,8 +15,10 @@ import android.widget.CheckBox;
 import android.widget.TextView;
 import java.time.Duration;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.WorkloadHintSink;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -27,6 +29,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(qualifiers = "w360dp-h720dp-mdpi")
@@ -39,6 +42,11 @@ public final class MotionTest {
 
     private final ActivityController<MotionActivity> mScreen =
             Robolectric.buildActivity(MotionActivity.class).setup();
+
+    @Before
+    public void ensureWindowVisible() {
+        markWindowVisible(mScreen.get().findViewById(R.id.parchment_view));
+    }
 
     @After
     public void closeScreen() {
@@ -304,6 +312,28 @@ public final class MotionTest {
     }
 
     @Test
+    @Config(qualifiers = "w540dp-h320dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void landscapeInstructionsAndGridRetainUsableDimensionsAtTwiceNormalTextSize() {
+        RuntimeEnvironment.setFontScale(2f);
+        mScreen.recreate();
+        final View instructions = mScreen.get().findViewById(R.id.demo_instructions);
+        final View windowRoot = (View) instructions.getParent();
+        final int availableHeight =
+                windowRoot.getHeight() - windowRoot.getPaddingTop() - windowRoot.getPaddingBottom();
+        assertThat(availableHeight).isPositive();
+        assertThat(instructions.getHeight()).isEqualTo(availableHeight);
+        assertThat(instructions.getHeight()).isEqualTo(page().getHeight());
+        assertThat(grid().getHeight()).isEqualTo(page().getHeight());
+        assertThat(grid().getHeight()).isGreaterThan(100);
+        assertThat(grid().getWidth()).isGreaterThan(100);
+        assertThat(mScreen.get().<View>findViewById(R.id.motion_adpf_hints).getVisibility())
+                .isEqualTo(View.VISIBLE);
+        assertThat(mScreen.get().<View>findViewById(R.id.motion_adpf_status).getVisibility())
+                .isEqualTo(View.VISIBLE);
+    }
+
+    @Test
     public void handoffModeKeepsVisualDragPredictionZeroAcrossNestedScrolling() {
         final String zeroActiveText =
                 mScreen.get().getString(R.string.motion_prediction_active, 0f, 0f);
@@ -350,6 +380,141 @@ public final class MotionTest {
         } finally {
             cancelDrag(returnDrag);
         }
+    }
+
+    @Test
+    public void adpfWorkloadHintsDefaultToOffAndLeaveGridSinkUnset() {
+        final CheckBox toggle = mScreen.get().findViewById(R.id.motion_adpf_hints);
+        final String offText = mScreen.get().getString(R.string.motion_adpf_off);
+        assertThat(toggle.isChecked()).isFalse();
+        assertThat(grid().getWorkloadHintSink()).isNull();
+        assertThat(adpfStatus()).isEqualTo(offText);
+
+        click(R.id.motion_end);
+        assertThat(grid().getWorkloadHintSink()).isNull();
+        assertThat(adpfStatus()).isEqualTo(offText);
+    }
+
+    @Test
+    public void adpfWorkloadHintsTrackJumpTouchRecreationAndCleanReset() {
+        final String offText = mScreen.get().getString(R.string.motion_adpf_off);
+        final String idleLabel = mScreen.get().getString(R.string.motion_adpf_reason_none);
+        final String zeroUnavailable =
+                mScreen.get()
+                        .getResources()
+                        .getQuantityString(R.plurals.motion_adpf_unavailable, 0, 0, idleLabel);
+
+        click(R.id.motion_adpf_hints);
+        final CheckBox toggle = mScreen.get().findViewById(R.id.motion_adpf_hints);
+        assertThat(toggle.isChecked()).isTrue();
+        assertThat(grid().getWindowVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(grid().getWorkloadHintSink()).isNotNull();
+        assertThat(mScreen.get().isAdpfStatusPending()).isFalse();
+        assertThat(adpfStatus()).isEqualTo(zeroUnavailable);
+
+        // Clicking Last print emits PROGRAMMATIC_JUMP and queues an async status update.
+        mScreen.get().findViewById(R.id.motion_end).performClick();
+        assertThat(mScreen.get().isAdpfStatusPending()).isTrue();
+        assertThat(adpfStatus()).isEqualTo(zeroUnavailable);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(mScreen.get().isAdpfStatusPending()).isFalse();
+        final String jumpReason = WorkloadHintSink.Reason.PROGRAMMATIC_JUMP.name();
+        final String afterJump =
+                mScreen.get()
+                        .getResources()
+                        .getQuantityString(R.plurals.motion_adpf_unavailable, 1, 1, jumpReason);
+        assertThat(adpfStatus()).isEqualTo(afterJump);
+
+        // Advance past the burst cooldown, then verify a post-idle touch emits TOUCH_DOWN.
+        settle();
+        final View parent = page();
+        final long downTime = SystemClock.uptimeMillis();
+        final float y = parent.getHeight() * 0.5f;
+        dispatchPointer(parent, downTime, downTime, MotionEvent.ACTION_DOWN, 70f, y);
+        dispatchPointer(parent, downTime, downTime + 4L, MotionEvent.ACTION_CANCEL, 70f, y);
+        assertThat(mScreen.get().isAdpfStatusPending()).isTrue();
+        assertThat(adpfStatus()).isEqualTo(afterJump);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(mScreen.get().isAdpfStatusPending()).isFalse();
+        final String touchReason = WorkloadHintSink.Reason.TOUCH_DOWN.name();
+        final String afterTouch =
+                mScreen.get()
+                        .getResources()
+                        .getQuantityString(R.plurals.motion_adpf_unavailable, 2, 2, touchReason);
+        assertThat(adpfStatus()).isEqualTo(afterTouch);
+
+        // Checked state, attached sink, burst count, and last reason survive activity recreation.
+        mScreen.recreate();
+        markWindowVisible(grid());
+        final CheckBox restoredToggle = mScreen.get().findViewById(R.id.motion_adpf_hints);
+        assertThat(restoredToggle.isChecked()).isTrue();
+        assertThat(grid().getWorkloadHintSink()).isNotNull();
+        assertThat(adpfStatus()).isEqualTo(afterTouch);
+
+        // Unchecking detaches the sink and resets telemetry back to off.
+        click(R.id.motion_adpf_hints);
+        assertThat(restoredToggle.isChecked()).isFalse();
+        assertThat(grid().getWorkloadHintSink()).isNull();
+        assertThat(adpfStatus()).isEqualTo(offText);
+
+        // Re-enabling starts cleanly with zero bursts and idle reason.
+        click(R.id.motion_adpf_hints);
+        assertThat(restoredToggle.isChecked()).isTrue();
+        assertThat(grid().getWorkloadHintSink()).isNotNull();
+        assertThat(adpfStatus()).isEqualTo(zeroUnavailable);
+    }
+
+    @Test
+    public void destroyingWhileAdpfHintsEnabledDetachesSinkWithoutCrashing() {
+        final ActivityController<MotionActivity> controller =
+                Robolectric.buildActivity(MotionActivity.class).setup();
+        final MotionActivity activity = controller.get();
+        final GridView<?> prints = activity.findViewById(R.id.parchment_view);
+        markWindowVisible(prints);
+        final String idleLabel = activity.getString(R.string.motion_adpf_reason_none);
+        final String zeroUnavailable =
+                activity.getResources()
+                        .getQuantityString(R.plurals.motion_adpf_unavailable, 0, 0, idleLabel);
+        activity.findViewById(R.id.motion_adpf_hints).performClick();
+        final TextView status = activity.findViewById(R.id.motion_adpf_status);
+        assertThat(prints.getWorkloadHintSink()).isNotNull();
+        assertThat(activity.isAdpfStatusPending()).isFalse();
+        assertThat(status.getText().toString()).isEqualTo(zeroUnavailable);
+        // Queue a burst status update and destroy before the posted runnable runs.
+        activity.findViewById(R.id.motion_end).performClick();
+        assertThat(activity.isAdpfStatusPending()).isTrue();
+        assertThat(status.getText().toString()).isEqualTo(zeroUnavailable);
+        controller.pause().stop().destroy();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(activity.isAdpfStatusPending()).isFalse();
+        assertThat(status.getText().toString()).isEqualTo(zeroUnavailable);
+        assertThat(prints.getWorkloadHintSink()).isNull();
+    }
+
+    @Test
+    public void adpfStatusFormatterCoversActiveAndUnavailablePluralsAndReasons() {
+        final MotionActivity activity = mScreen.get();
+        final WorkloadHintSink.Reason jump = WorkloadHintSink.Reason.PROGRAMMATIC_JUMP;
+        final WorkloadHintSink.Reason touch = WorkloadHintSink.Reason.TOUCH_DOWN;
+        final WorkloadHintSink.Reason fling = WorkloadHintSink.Reason.FLING_START;
+
+        assertThat(activity.formatAdpfStatus(true, 0, 0, null))
+                .isEqualTo("ADPF active · 0 bursts (0 accepted) · idle");
+        assertThat(activity.formatAdpfStatus(true, 1, 1, jump))
+                .isEqualTo("ADPF active · 1 burst (1 accepted) · PROGRAMMATIC_JUMP");
+        assertThat(activity.formatAdpfStatus(true, 2, 1, touch))
+                .isEqualTo("ADPF active · 2 bursts (1 accepted) · TOUCH_DOWN");
+        assertThat(activity.formatAdpfStatus(true, 2, 2, fling))
+                .isEqualTo("ADPF active · 2 bursts (2 accepted) · FLING_START");
+
+        assertThat(activity.formatAdpfStatus(false, 0, 0, null))
+                .isEqualTo("ADPF unavailable · 0 SPI bursts · idle");
+        assertThat(activity.formatAdpfStatus(false, 1, 0, jump))
+                .isEqualTo("ADPF unavailable · 1 SPI burst · PROGRAMMATIC_JUMP");
+        assertThat(activity.formatAdpfStatus(false, 2, 0, touch))
+                .isEqualTo("ADPF unavailable · 2 SPI bursts · TOUCH_DOWN");
+        assertThat(activity.formatAdpfStatus(false, 2, 0, fling))
+                .isEqualTo("ADPF unavailable · 2 SPI bursts · FLING_START");
     }
 
     private int flingDistance() {
@@ -409,6 +574,10 @@ public final class MotionTest {
                 .<TextView>findViewById(R.id.motion_prediction_status)
                 .getText()
                 .toString();
+    }
+
+    private String adpfStatus() {
+        return mScreen.get().<TextView>findViewById(R.id.motion_adpf_status).getText().toString();
     }
 
     private DragResult fastDragWithFingerDown() {
@@ -531,6 +700,13 @@ public final class MotionTest {
     private GridView<?> grid() {
         shadowOf(Looper.getMainLooper()).idle();
         return mScreen.get().findViewById(R.id.parchment_view);
+    }
+
+    private static void markWindowVisible(final View view) {
+        final Object attachment = ReflectionHelpers.getField(view, "mAttachInfo");
+        if (attachment != null) {
+            ReflectionHelpers.setField(attachment, "mWindowVisibility", View.VISIBLE);
+        }
     }
 
     private static void settle() {

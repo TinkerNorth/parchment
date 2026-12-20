@@ -33,6 +33,7 @@ import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Objects;
 import mobi.parchment.R;
@@ -148,6 +149,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mTouchFocusable;
     private static final long SCROLL_ACCESSIBILITY_EVENT_INTERVAL_MS = 100L;
     private static final long NO_SCROLL_ACCESSIBILITY_EVENT = -1L;
+    static final long WORKLOAD_HINT_COOLDOWN_NANOS = 250_000_000L;
+    static final long POST_IDLE_REST_NANOS = 100_000_000L;
+    private WorkloadHintSink mWorkloadHintSink;
+    private boolean mHasLastWorkloadHint;
+    private long mLastWorkloadHintNanos;
+    private boolean mHasLastMotionEnd;
+    private long mLastMotionEndNanos;
+    private boolean mWasMovingForWorkloadHint;
     private AccessibilityManager mAccessibilityManager;
     private boolean mHasAccessibilityDelegate;
     private long mLastScrollAccessibilityEventTime = NO_SCROLL_ACCESSIBILITY_EVENT;
@@ -547,6 +556,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mUnbufferedRequestedThisGesture = false;
             mHasCoalescedDragPending = false;
             mHasLastTouchCrossAxis = false;
+            mWasMovingForWorkloadHint = false;
             mFrameRateController.onIdle();
             if (passive) {
                 discardFlingLayers(false);
@@ -1351,7 +1361,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 .getChildTouchListener()
                 .discreteScroll(0, ScrollCompletion.Outcome.REPLACED);
         mNestedDrag.stopFling();
-        armProgrammaticJumpVote();
+        armProgrammaticJumpVote(true);
         if (isInLayout()) layout.postRequestLayout();
         else requestLayout();
     }
@@ -1431,6 +1441,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         clearDragPredictionAndInvalidateIfNeeded();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         final ChildTouchGestureListener motion = mAdapterViewInitializer.getChildTouchListener();
+        final boolean wasMoving =
+                currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         motion.clearPendingScrollDisplacement();
         if (motion.isAFingerDown()) cancelTouchMotion();
         else {
@@ -1453,6 +1465,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final ScrollState state = ScrollState.from(motion.getState());
         if (state == ScrollState.idle) {
+            if (wasMoving || mWasMovingForWorkloadHint) {
+                recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+            }
             mPointerDown = false;
             clearPendingProgrammaticJumpVote();
             mHasPendingVsyncFrame = false;
@@ -1496,15 +1511,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
         if (mPassive) return false;
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
+        final boolean wasMoving =
+                currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         final boolean accepted = animator.smoothScrollToItemId(this, itemId, alignment, completion);
         if (accepted) {
             discardFlingLayers(false);
             clearPendingProgrammaticJumpVote();
             if (ScrollState.from(animator.getState()) == ScrollState.settling) {
-                mFrameRateController.onProgrammaticJump(
-                        mThermalGovernor.update(nowFrameTimeNanos()));
+                mWasMovingForWorkloadHint = true;
+                final long nowNanos = nowFrameTimeNanos();
+                final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(nowNanos);
+                mFrameRateController.onProgrammaticJump(thermalTier);
                 mFrameRateController.markSettlingStart(animator.nowNanos());
+                maybeNotifyWorkloadIncrease(
+                        WorkloadHintSink.Reason.PROGRAMMATIC_JUMP, thermalTier, nowNanos);
             } else if (!mPointerDown) {
+                if (wasMoving || mWasMovingForWorkloadHint) {
+                    recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+                }
                 mFrameRateController.onIdle();
             }
             mNestedDrag.stopFling();
@@ -1533,15 +1557,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
         if (mPassive) return false;
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
+        final boolean wasMoving =
+                currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         final boolean accepted = animator.smoothScrollToPosition(position, completion);
         if (accepted) {
             discardFlingLayers(false);
             clearPendingProgrammaticJumpVote();
             if (ScrollState.from(animator.getState()) == ScrollState.settling) {
-                mFrameRateController.onProgrammaticJump(
-                        mThermalGovernor.update(nowFrameTimeNanos()));
+                mWasMovingForWorkloadHint = true;
+                final long nowNanos = nowFrameTimeNanos();
+                final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(nowNanos);
+                mFrameRateController.onProgrammaticJump(thermalTier);
                 mFrameRateController.markSettlingStart(animator.nowNanos());
+                maybeNotifyWorkloadIncrease(
+                        WorkloadHintSink.Reason.PROGRAMMATIC_JUMP, thermalTier, nowNanos);
             } else if (!mPointerDown) {
+                if (wasMoving || mWasMovingForWorkloadHint) {
+                    recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+                }
                 mFrameRateController.onIdle();
             }
             final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1696,16 +1729,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setSelection(final int position) {
         if (mPassive) return;
+        final boolean wasMoving =
+                currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         discardFlingLayers(false);
-        mAdapterViewInitializer.getLayoutManager().cancelReveal();
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        layoutManager.cancelReveal();
         mAdapterViewInitializer
                 .getChildTouchListener()
                 .cancelItemSeek(ScrollCompletion.Outcome.REPLACED);
         mNestedDrag.stopFling();
-        armProgrammaticJumpVote();
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         cancelPrefetch();
         layoutManager.setSelected(position, this);
+        final boolean hasPendingJump = layoutManager.hasPendingJump();
+        if (!hasPendingJump
+                && !mPointerDown
+                && currentScrollState() == ScrollState.idle
+                && (wasMoving || mWasMovingForWorkloadHint)) {
+            recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+        }
+        armProgrammaticJumpVote(hasPendingJump);
         requestLayout();
     }
 
@@ -1765,6 +1807,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAnimationFrameRequested = false;
         mHasPendingVsyncFrame = false;
         mPointerDown = false;
+        mHasLastWorkloadHint = false;
+        mLastWorkloadHintNanos = 0L;
+        mHasLastMotionEnd = false;
+        mLastMotionEndNanos = 0L;
+        mWasMovingForWorkloadHint = false;
         clearPendingProgrammaticJumpVote();
         mFrameRateController.onDetached();
         final AdapterViewManager adapterViewManager =
@@ -1792,6 +1839,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final AdapterAnimator animator = mAdapterViewInitializer.getChildTouchListener();
         if (ScrollState.from(animator.getState()) == ScrollState.settling) {
             mFrameRateController.markSettlingStart(animator.nowNanos());
+            if (!animator.isScrollAnimatorFinished()) {
+                mWasMovingForWorkloadHint = true;
+            }
         }
         if (mAnimationFrameRequested) return;
         mAnimationFrameRequested = true;
@@ -1964,6 +2014,31 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public int getCachedFlingLayerCount() {
         return mFlingLayerCache == null ? 0 : mFlingLayerCache.getLiveLayerCount();
+    }
+
+    /**
+     * Installs or clears an optional sink notified of transient scroll-burst workload increases
+     * (post-idle touch-downs, fast fling launches, and programmatic jumps).
+     *
+     * <p>The default sink is {@code null}, in which case workload hinting incurs a single null
+     * check with zero allocations. The caller owns the lifecycle of any installed sink (including
+     * closing native resources such as {@code mobi.parchment.adpf.AdpfWorkloadHintSink} when the
+     * host screen is destroyed).
+     *
+     * @param sink workload hint sink to receive burst notifications, or {@code null} to disable
+     */
+    public void setWorkloadHintSink(@Nullable final WorkloadHintSink sink) {
+        mWorkloadHintSink = sink;
+    }
+
+    /**
+     * Returns the currently installed workload hint sink, or {@code null} if none is set.
+     *
+     * @return installed workload hint sink, or {@code null}
+     */
+    @Nullable
+    public WorkloadHintSink getWorkloadHintSink() {
+        return mWorkloadHintSink;
     }
 
     @Override
@@ -2310,6 +2385,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         cancelItemInteractions();
         clearScrollItems();
         mHasPendingVsyncFrame = false;
+        mWasMovingForWorkloadHint = false;
         clearPendingProgrammaticJumpVote();
         setSubpixelOffset(0f);
         mFrameRateController.onIdle();
@@ -2504,6 +2580,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void cancelTouchMotion() {
+        if (currentScrollState() != ScrollState.idle
+                || mHasCoalescedDragPending
+                || mWasMovingForWorkloadHint) {
+            mWasMovingForWorkloadHint = true;
+        }
         cancelPrefetch();
         mTouchPredictionController.reset();
         mHasCoalescedDragPending = false;
@@ -2772,11 +2853,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         setDragPredictionOffset(nextDragPrediction);
         final boolean wasMoving = scrollStateDuringTheFrame != ScrollState.idle;
         if (scrollStateAtTheEnd != ScrollState.idle) {
+            mWasMovingForWorkloadHint = true;
             clearPendingProgrammaticJumpVote();
             if (scrollStateAtTheEnd == ScrollState.dragging && mDragPredictionOffset != 0f) {
                 requestAnimationFrame();
             }
         } else {
+            if (!mPointerDown && (wasMoving || mWasMovingForWorkloadHint)) {
+                recordMotionEndedForWorkloadHint(frameTimeNanos);
+            }
             setSubpixelOffset(0f);
             setDragPredictionOffset(0f);
             if (wasMoving && mSceneHost != null) {
@@ -3646,6 +3731,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && (request != layout.viewportRequest()
                         || generation != layout.bindingGeneration())) return 0;
         final ChildTouchGestureListener motion = mAdapterViewInitializer.getChildTouchListener();
+        final boolean wasMoving =
+                currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         final ScrollCompletion.Outcome outcome =
                 measurePixels
                         ? ScrollCompletion.Outcome.REPLACED
@@ -3686,6 +3773,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mScrollBarAwakenedThisFrame = awakenScrollBars();
         }
         if (!mPointerDown) {
+            if (moved || wasMoving || mWasMovingForWorkloadHint) {
+                recordMotionEndedForWorkloadHint(now);
+            }
             mFrameRateController.onIdle();
         }
         commitScrollItems(ScrollState.idle);
@@ -3784,6 +3874,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!canCoalesceTouchDrag()) {
             return false;
         }
+        mWasMovingForWorkloadHint = true;
         mHasCoalescedDragPending = true;
         requestAnimationFrame();
         return true;
@@ -3981,7 +4072,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private boolean dispatchCollectionTouch(final MotionEvent event) {
         final int action = event.getActionMasked();
+        final boolean wasMovingBeforeTouchEnd =
+                (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP)
+                        && (currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint);
         if (action == MotionEvent.ACTION_DOWN) {
+            final boolean wasIdle = currentScrollState() == ScrollState.idle;
+            mWasMovingForWorkloadHint = !wasIdle;
             mPointerDown = true;
             mDisallowInterceptThisGesture = false;
             mMultiPointerThisGesture = event.getPointerCount() != 1;
@@ -3996,7 +4092,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             discardFlingLayers(false);
             sceneLayout().clearSettlingLandingZone();
             sceneLayout().clearPlannedCandidates();
-            mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+            final long nowNanos = nowFrameTimeNanos();
+            final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(nowNanos);
+            mFrameRateController.onTouchDown(thermalTier);
+            if (wasIdle && hasSatisfiedPostIdleRest(nowNanos)) {
+                maybeNotifyWorkloadIncrease(
+                        WorkloadHintSink.Reason.TOUCH_DOWN, thermalTier, nowNanos);
+            }
             if (mTouchPredictionEnabled && !mMultiPointerThisGesture) {
                 recordTouchPredictionSample(event);
             }
@@ -4051,6 +4153,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mEdges.release();
             stopNestedScroll();
             if (currentScrollState() == ScrollState.idle) {
+                if (wasMovingBeforeTouchEnd || mWasMovingForWorkloadHint) {
+                    recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+                }
                 if (mAnimationFrameRequested
                         && !mScrollListenerDispatcher.hasUndispatchedScrollState(
                                 ScrollState.idle)) {
@@ -4083,8 +4188,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
         final int action = event.getActionMasked();
+        final boolean wasMovingBeforeTouchEnd =
+                !mDispatchingTouch
+                        && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                        && (currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint);
         if (!mDispatchingTouch) {
             if (action == MotionEvent.ACTION_DOWN) {
+                final boolean wasIdle = currentScrollState() == ScrollState.idle;
+                mWasMovingForWorkloadHint = !wasIdle;
                 mPointerDown = true;
                 mDisallowInterceptThisGesture = false;
                 mMultiPointerThisGesture = event.getPointerCount() != 1;
@@ -4099,7 +4210,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 discardFlingLayers(false);
                 sceneLayout().clearSettlingLandingZone();
                 sceneLayout().clearPlannedCandidates();
-                mFrameRateController.onTouchDown(mThermalGovernor.update(nowFrameTimeNanos()));
+                final long nowNanos = nowFrameTimeNanos();
+                final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(nowNanos);
+                mFrameRateController.onTouchDown(thermalTier);
+                if (wasIdle && hasSatisfiedPostIdleRest(nowNanos)) {
+                    maybeNotifyWorkloadIncrease(
+                            WorkloadHintSink.Reason.TOUCH_DOWN, thermalTier, nowNanos);
+                }
                 if (mTouchPredictionEnabled && !mMultiPointerThisGesture) {
                     recordTouchPredictionSample(event);
                     if (!isNestedScrollingEnabled()) {
@@ -4137,6 +4254,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mHasLastTouchCrossAxis = false;
             mNestedDrag.resetGestureState();
             if (currentScrollState() == ScrollState.idle) {
+                if (wasMovingBeforeTouchEnd || mWasMovingForWorkloadHint) {
+                    recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+                }
                 if (mAnimationFrameRequested
                         && !mScrollListenerDispatcher.hasUndispatchedScrollState(
                                 ScrollState.idle)) {
@@ -4294,14 +4414,80 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    private void armProgrammaticJumpVote() {
+    private void armProgrammaticJumpVote(final boolean emitWorkloadHint) {
         clearPendingProgrammaticJumpVote();
         if (isAttachedToWindow() && getVisibility() == View.VISIBLE && isShown()) {
             mPendingProgrammaticJumpVote = true;
-            mFrameRateController.onProgrammaticJump(mThermalGovernor.update(nowFrameTimeNanos()));
+            final long nowNanos = nowFrameTimeNanos();
+            final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(nowNanos);
+            mFrameRateController.onProgrammaticJump(thermalTier);
+            if (emitWorkloadHint) {
+                maybeNotifyWorkloadIncrease(
+                        WorkloadHintSink.Reason.PROGRAMMATIC_JUMP, thermalTier, nowNanos);
+            }
         } else if (!mPointerDown && currentScrollState() == ScrollState.idle) {
             mFrameRateController.onIdle();
         }
+    }
+
+    final void onFlingStarted(final float launchVelocityPxPerSec) {
+        if (mPassive) {
+            return;
+        }
+        mWasMovingForWorkloadHint = true;
+        if (mWorkloadHintSink == null || !Float.isFinite(launchVelocityPxPerSec)) {
+            return;
+        }
+        final float rawDensity = getResources().getDisplayMetrics().density;
+        final float density = rawDensity > 0f && Float.isFinite(rawDensity) ? rawDensity : 1f;
+        final float speedDpPerSec = Math.abs(launchVelocityPxPerSec) / density;
+        if (speedDpPerSec < FlingLayerCache.ENTER_VELOCITY_DP_PER_SEC) {
+            return;
+        }
+        final long nowNanos = nowFrameTimeNanos();
+        maybeNotifyWorkloadIncrease(
+                WorkloadHintSink.Reason.FLING_START, mThermalGovernor.update(nowNanos), nowNanos);
+    }
+
+    private void recordMotionEndedForWorkloadHint(final long nowNanos) {
+        mWasMovingForWorkloadHint = false;
+        mHasLastMotionEnd = true;
+        mLastMotionEndNanos = nowNanos;
+    }
+
+    private boolean hasSatisfiedPostIdleRest(final long nowNanos) {
+        if (!mHasLastMotionEnd) {
+            return true;
+        }
+        final long elapsed = nowNanos - mLastMotionEndNanos;
+        return elapsed >= POST_IDLE_REST_NANOS;
+    }
+
+    private void maybeNotifyWorkloadIncrease(
+            final WorkloadHintSink.Reason reason,
+            final ThermalGovernor.Tier thermalTier,
+            final long nowNanos) {
+        final WorkloadHintSink sink = mWorkloadHintSink;
+        if (sink == null
+                || mPassive
+                || !isAttachedToWindow()
+                || getVisibility() != View.VISIBLE
+                || getWindowVisibility() != View.VISIBLE
+                || !isShown()
+                || !isEnabled()
+                || getCount() == 0
+                || thermalTier == ThermalGovernor.Tier.SEVERE) {
+            return;
+        }
+        if (mHasLastWorkloadHint) {
+            final long elapsed = nowNanos - mLastWorkloadHintNanos;
+            if (elapsed < WORKLOAD_HINT_COOLDOWN_NANOS) {
+                return;
+            }
+        }
+        mHasLastWorkloadHint = true;
+        mLastWorkloadHintNanos = nowNanos;
+        sink.notifyWorkloadIncrease(true, false, reason);
     }
 
     private void clearPendingProgrammaticJumpVote() {
