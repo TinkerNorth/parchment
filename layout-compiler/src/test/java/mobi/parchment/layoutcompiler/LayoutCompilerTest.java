@@ -214,12 +214,14 @@ public final class LayoutCompilerTest {
                     + "            android:layout_width=\"8dp\"\n"
                     + "            android:layout_height=\"@android:dimen/app_icon_size\"\n"
                     + "            android:layout_toEndOf=\"@id/title\"\n"
-                    + "            android:layout_centerInParent=\"true\" />\n"
+                    + "            android:layout_centerInParent=\"true\"\n"
+                    + "            android:elevation=\"@dimen/suite_space_sm\" />\n"
                     + "    </RelativeLayout>\n"
                     + "    <View\n"
                     + "        android:layout_width=\"1px\"\n"
                     + "        android:layout_height=\"match_parent\"\n"
-                    + "        android:background=\"#f0f0\" />\n"
+                    + "        android:background=\"#f0f0\"\n"
+                    + "        android:elevation=\"2sp\" />\n"
                     + "</LinearLayout>\n";
 
         final String generated =
@@ -246,12 +248,12 @@ public final class LayoutCompilerTest {
                 .contains("applyTextAppearance(v4, context, R.style.Text_Title);")
                 .contains("v4.setText(\"Hello \\\"World\\\"\\n@tag\");")
                 .contains("v4.setTextColor(0xFF123456);")
-                .contains("v4.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);")
+                .contains("v4.setTextSize(TypedValue.COMPLEX_UNIT_PX, spToPx(context, 16f));")
                 .contains("v4.setEllipsize(TextUtils.TruncateAt.END);")
                 .contains(
                         "v4.setTypeface(Typeface.create(\"sans-serif-medium\", Typeface.NORMAL),"
                                 + " Typeface.BOLD_ITALIC);")
-                .contains("v4.setLineSpacing(spToPxFloat(context, 2f), 1.2f);")
+                .contains("v4.setLineSpacing(spToPx(context, 2f), 1.2f);")
                 .contains("v4Lp.addRule(RelativeLayout.ALIGN_PARENT_START);")
                 .contains("v4Lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);")
                 .doesNotContain("CENTER_VERTICAL);")
@@ -259,11 +261,20 @@ public final class LayoutCompilerTest {
                 .contains("v5Lp.addRule(RelativeLayout.BELOW, R.id.title);")
                 .contains("v5Lp.addRule(RelativeLayout.ALIGN_START, R.id.title);")
                 .contains("v5Lp.alignWithParent = true;")
+                .contains(
+                        "v5.setTextSize(TypedValue.COMPLEX_UNIT_PX,"
+                                + " context.getResources().getDimensionPixelSize("
+                                + "R.dimen.caption_size));")
                 .contains("v5.setTypeface(v5.getTypeface(), Typeface.ITALIC);")
                 .contains("v5.setEllipsize(null);")
-                .contains("v5.getLineSpacingMultiplier()")
+                .contains(
+                        "v5.setLineSpacing(context.getResources().getDimensionPixelSize("
+                                + "R.dimen.line_extra), v5.getLineSpacingMultiplier());")
                 .contains("final Space v6 = new Space(context);")
+                .contains(
+                        "v6.setElevation(context.getResources().getDimension(R.dimen.suite_space_sm));")
                 .contains("v7.setBackgroundColor(0xFF00FF00);")
+                .contains("v7.setElevation(spToPxFloat(context, 2f));")
                 .contains("private static int dpToPx(")
                 .contains("private static int spToPx(")
                 .contains("private static float dpToPxFloat(")
@@ -275,7 +286,7 @@ public final class LayoutCompilerTest {
                 .contains("android.R.attr.shadowColor")
                 .contains("android.R.attr.elegantTextHeight")
                 .contains("android.R.attr.fontFeatureSettings")
-                .contains("if (textSize > 0)")
+                .contains("if (textSize >= 0)")
                 .doesNotContain("if (dp == 0f)")
                 .doesNotContain("if (sp == 0f)")
                 .doesNotContain("createChildLayoutParams")
@@ -1272,6 +1283,9 @@ public final class LayoutCompilerTest {
                 .contains("resolveThemeDimenPx(context, R.attr.sample_margin, 0)")
                 .contains("resolveThemeDimenPx(context, R.attr.sample_padding, 0)")
                 .contains(
+                        "root.setElevation(resolveThemeDimenFloat(context,"
+                                + " R.attr.sample_elevation));")
+                .contains(
                         "applyThemeBackground(root, context,"
                                 + " android.R.attr.selectableItemBackground);")
                 .contains("root.setClipToPadding(false);")
@@ -1284,16 +1298,26 @@ public final class LayoutCompilerTest {
                                 + " android.R.attr.selectableItemBackground));")
                 .contains("root.setForegroundGravity(Gravity.FILL | Gravity.CLIP_VERTICAL);")
                 .contains(
-                        "applyThemeTextAppearance(v1, context,"
-                                + " android.R.attr.textAppearanceMedium);")
+                        "final Typeface v1StyleTypeface = v1.getTypeface();\n"
+                                + "        applyThemeTextAppearance(v1, context,"
+                                + " android.R.attr.textAppearanceMedium);\n"
+                                + "        applyStyleTextAppearanceOverrides(v1, context,"
+                                + " R.style.SuiteBody, v1StyleTypeface, false);")
                 .contains("applyThemeTextColor(v1, context, android.R.attr.textColorPrimary);")
                 .contains(
                         "final int v1TextSize = resolveThemeDimenPx(context,"
-                                + " R.attr.sample_text_size, 0);")
-                .contains("if (v1TextSize > 0) {")
+                                + " R.attr.sample_text_size, -1);")
+                .contains("if (v1TextSize >= 0) {")
+                .contains(
+                        "applyDefaultTextSize(v1, context, android.R.attr.textViewStyle,"
+                                + " R.style.SuiteBody, resolveThemeResId(context,"
+                                + " android.R.attr.textAppearanceMedium));")
                 .contains("v1.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);")
                 .contains("v1.setLabelFor(R.id.subtitle);")
                 .contains("v1.setLetterSpacing(0.05f);")
+                .contains(
+                        "v1.setLineSpacing(resolveThemeDimenPx(context, R.attr.sample_elevation,"
+                                + " 0), v1.getLineSpacingMultiplier());")
                 .contains("v1.getCompoundDrawablesRelative()")
                 .contains("v1.setCompoundDrawablePadding(dpToPx(context, -2f));")
                 .contains("v1.setDuplicateParentStateEnabled(true);")
@@ -1332,6 +1356,243 @@ public final class LayoutCompilerTest {
 
         compileGeneratedJavaWithXlintWerror(
                 "mobi.parchment.sample.generated", "ThemeAndAttrsFactory", generated);
+    }
+
+    @Test
+    public void roundsTextSizeAndLineSpacingExtraToIntegerPixelsLikeAospTextView()
+            throws IOException {
+        final String xml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:orientation=\"vertical\">\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"@dimen/caption_size\"\n"
+                        + "        android:lineSpacingExtra=\"@dimen/line_extra\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"14sp\"\n"
+                        + "        android:lineSpacingExtra=\"3sp\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"14.5dp\"\n"
+                        + "        android:lineSpacingExtra=\"-2dp\"\n"
+                        + "        android:lineSpacingMultiplier=\"1.1\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"13dip\"\n"
+                        + "        android:lineSpacingExtra=\"2.6px\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"16.4px\"\n"
+                        + "        android:lineSpacingExtra=\"-0.1px\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"16.6px\"\n"
+                        + "        android:lineSpacingExtra=\"0dp\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"0.1sp\"\n"
+                        + "        android:lineSpacingExtra=\"?attr/sample_elevation\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"0sp\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"?attr/sample_text_size\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"16.5px\"\n"
+                        + "        android:lineSpacingExtra=\"-0.5px\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textSize=\"0px\"\n"
+                        + "        android:lineSpacingExtra=\"-0.1dp\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:lineSpacingMultiplier=\"1.25\" />\n"
+                        + "    <TextView\n"
+                        + "        style=\"@style/SuiteHeading\"\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textAppearance=\"@style/Text.Title\" />\n"
+                        + "    <TextView\n"
+                        + "        style=\"?attr/sample_text_size\"\n"
+                        + "        android:layout_width=\"wrap_content\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:textAppearance=\"@style/Text.Title\"\n"
+                        + "        android:textSize=\"?attr/sample_text_size\" />\n"
+                        + "</LinearLayout>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "text_rounding",
+                        "mobi.parchment.sample.generated",
+                        "TextRoundingFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .contains("import android.util.TypedValue;")
+                .contains(
+                        "v1.setTextSize(TypedValue.COMPLEX_UNIT_PX,"
+                                + " context.getResources().getDimensionPixelSize("
+                                + "R.dimen.caption_size));")
+                .contains(
+                        "v1.setLineSpacing(context.getResources().getDimensionPixelSize("
+                                + "R.dimen.line_extra), v1.getLineSpacingMultiplier());")
+                .contains("v2.setTextSize(TypedValue.COMPLEX_UNIT_PX, spToPx(context, 14f));")
+                .contains(
+                        "v2.setLineSpacing(spToPx(context, 3f),"
+                                + " v2.getLineSpacingMultiplier());")
+                .contains("v3.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpToPx(context, 14.5f));")
+                .contains("v3.setLineSpacing(dpToPx(context, -2f), 1.1f);")
+                .contains("v4.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpToPx(context, 13f));")
+                .contains("v4.setLineSpacing(3, v4.getLineSpacingMultiplier());")
+                .contains("v5.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16);")
+                .contains("v5.setLineSpacing(-1, v5.getLineSpacingMultiplier());")
+                .contains("v6.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17);")
+                .contains("v6.setLineSpacing(0, v6.getLineSpacingMultiplier());")
+                .contains("v7.setTextSize(TypedValue.COMPLEX_UNIT_PX, spToPx(context, 0.1f));")
+                .contains(
+                        "v7.setLineSpacing(resolveThemeDimenPx(context, R.attr.sample_elevation,"
+                                + " 0), v7.getLineSpacingMultiplier());")
+                .contains("v8.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0);")
+                .contains(
+                        "final int v9TextSize = resolveThemeDimenPx(context,"
+                                + " R.attr.sample_text_size, -1);")
+                .contains("if (v9TextSize >= 0) {")
+                .contains("v9.setTextSize(TypedValue.COMPLEX_UNIT_PX, v9TextSize);")
+                .contains("applyDefaultTextSize(v9, context, android.R.attr.textViewStyle, 0, -1);")
+                .contains("v10.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17);")
+                .contains("v10.setLineSpacing(-1, v10.getLineSpacingMultiplier());")
+                .contains("v11.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0);")
+                .contains(
+                        "v11.setLineSpacing(dpToPx(context, -0.1f),"
+                                + " v11.getLineSpacingMultiplier());")
+                .contains("v12.setLineSpacing(v12.getLineSpacingExtra(), 1.25f);")
+                .contains(
+                        "applyStyleTextAppearanceOverrides(v13, context, R.style.SuiteHeading,"
+                                + " v13StyleTypeface, true);")
+                .contains("if (v14Style != 0) {")
+                .contains(
+                        "applyStyleTextAppearanceOverrides(v14, context, v14Style,"
+                                + " v14StyleTypeface, false);")
+                .contains(
+                        "        } else {\n"
+                                + "            applyDefaultTextSize(v14, context,"
+                                + " android.R.attr.textViewStyle, v14Style, R.style.Text_Title);")
+                .contains("if (typefaceIndex == 0) {")
+                .contains("Typeface.create(styleTypeface, Typeface.NORMAL),")
+                .contains(
+                        "if (ta.hasValue(7) || ta.hasValue(8) || ta.hasValue(9) || ta.hasValue(10))"
+                                + " {")
+                .contains("final int shadowColor = ta.getColor(7, view.getShadowColor());")
+                .contains("if (textAppearanceResId >= 0) {")
+                .contains("base.obtainStyledAttributes(null, taAttr, 0, styleResId)")
+                .contains("return dp == 0f ? 0 : (dp > 0f ? 1 : -1);")
+                .contains("return sp == 0f ? 0 : (sp > 0f ? 1 : -1);")
+                .doesNotContain("getDimension(")
+                .doesNotContain("dpToPxFloat")
+                .doesNotContain("spToPxFloat")
+                .doesNotContain("resolveThemeDimenFloat")
+                .doesNotContain("setTextSize(TypedValue.COMPLEX_UNIT_SP")
+                .doesNotContain("setTextSize(TypedValue.COMPLEX_UNIT_DIP");
+
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "TextRoundingFactory", generated);
+
+        // Framework-only @android:dimen and ?android:attr on textSize/lineSpacingExtra must not
+        // emit an unused app R import.
+        final String frameworkOnlyXml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    android:layout_width=\"match_parent\"\n"
+                    + "    android:layout_height=\"wrap_content\">\n"
+                    + "    <TextView\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:textSize=\"@android:dimen/app_icon_size\"\n"
+                    + "        android:lineSpacingExtra=\"?android:attr/listPreferredItemHeight\""
+                    + " />\n"
+                    + "    <TextView\n"
+                    + "        android:layout_width=\"wrap_content\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:textSize=\"?android:attr/listPreferredItemHeight\"\n"
+                    + "        android:lineSpacingExtra=\"@android:dimen/app_icon_size\" />\n"
+                    + "</LinearLayout>\n";
+        final String frameworkOnly =
+                LayoutCompiler.compileXml(
+                        frameworkOnlyXml,
+                        "framework_text_rounding",
+                        "mobi.parchment.sample.generated",
+                        "FrameworkTextRoundingFactory",
+                        "mobi.parchment.sample",
+                        false);
+        assertThat(frameworkOnly)
+                .contains(
+                        "v1.setTextSize(TypedValue.COMPLEX_UNIT_PX,"
+                                + " context.getResources().getDimensionPixelSize("
+                                + "android.R.dimen.app_icon_size));")
+                .contains(
+                        "v1.setLineSpacing(resolveThemeDimenPx(context,"
+                                + " android.R.attr.listPreferredItemHeight, 0),"
+                                + " v1.getLineSpacingMultiplier());")
+                .contains(
+                        "final int v2TextSize = resolveThemeDimenPx(context,"
+                                + " android.R.attr.listPreferredItemHeight, -1);")
+                .contains("applyDefaultTextSize(v2, context, android.R.attr.textViewStyle, 0, -1);")
+                .contains(
+                        "v2.setLineSpacing(context.getResources().getDimensionPixelSize("
+                                + "android.R.dimen.app_icon_size),"
+                                + " v2.getLineSpacingMultiplier());")
+                .doesNotContain("import mobi.parchment.sample.R;");
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "FrameworkTextRoundingFactory", frameworkOnly);
+
+        // Standalone px / zero textSize must still import TypedValue without emitting unused
+        // spToPx/dpToPx helpers.
+        final String zeroSizeXml =
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:textSize=\"0sp\" />\n";
+        final String zeroSize =
+                LayoutCompiler.compileXml(
+                        zeroSizeXml,
+                        "zero_text_size",
+                        "mobi.parchment.sample.generated",
+                        "ZeroTextSizeFactory",
+                        "mobi.parchment.sample",
+                        false);
+        assertThat(zeroSize)
+                .contains("import android.util.TypedValue;")
+                .contains("root.setTextSize(TypedValue.COMPLEX_UNIT_PX, 0);")
+                .doesNotContain("spToPx")
+                .doesNotContain("dpToPx");
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "ZeroTextSizeFactory", zeroSize);
+
+        assertStrictFailure(
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:textSize=\"-1sp\" />\n",
+                "bad.xml:4:",
+                "android:textSize");
     }
 
     @Test
@@ -1833,6 +2094,7 @@ public final class LayoutCompilerTest {
                         + "        public static final int radioButtonStyle = 16842878;\n"
                         + "        public static final int scrollViewStyle = 16842880;\n"
                         + "        public static final int textViewStyle = 16842884;\n"
+                        + "        public static final int textAppearance = 16842804;\n"
                         + "        public static final int textColorPrimary = 16842806;\n"
                         + "        public static final int textAppearanceMedium = 16842817;\n"
                         + "        public static final int listPreferredItemHeight = 16842829;\n"
@@ -1964,6 +2226,7 @@ public final class LayoutCompilerTest {
                     + "public final class TypedArray {\n"
                     + "    public int getDimensionPixelSize(int index, int defValue) { return"
                     + " defValue; }\n"
+                    + "    public int getResourceId(int index, int defValue) { return defValue; }\n"
                     + "    public int getInt(int index, int defValue) { return defValue; }\n"
                     + "    public int getColor(int index, int defValue) { return defValue; }\n"
                     + "    public String getString(int index) { return null; }\n"
@@ -2026,6 +2289,8 @@ public final class LayoutCompilerTest {
                     + " return new TypedArray(); }\n"
                     + "    public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs)"
                     + " { return new TypedArray(); }\n"
+                    + "    public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs,"
+                    + " int defStyleAttr, int defStyleRes) { return new TypedArray(); }\n"
                     + "}\n");
         writeSource(
                 root,
@@ -2054,6 +2319,7 @@ public final class LayoutCompilerTest {
                     + "    public static final Typeface SANS_SERIF = new Typeface();\n"
                     + "    public static final Typeface SERIF = new Typeface();\n"
                     + "    public static final Typeface MONOSPACE = new Typeface();\n"
+                    + "    public int getStyle() { return 0; }\n"
                     + "    public static Typeface create(String familyName, int style) { return new"
                     + " Typeface(); }\n"
                     + "    public static Typeface create(Typeface family, int style) { return new"
@@ -2461,6 +2727,10 @@ public final class LayoutCompilerTest {
                     + "    public void setLinkTextColor(ColorStateList colors) {}\n"
                     + "    public void setShadowLayer(float radius, float dx, float dy, int color)"
                     + " {}\n"
+                    + "    public int getShadowColor() { return 0; }\n"
+                    + "    public float getShadowRadius() { return 0f; }\n"
+                    + "    public float getShadowDx() { return 0f; }\n"
+                    + "    public float getShadowDy() { return 0f; }\n"
                     + "    public void setTextSize(int unit, float size) {}\n"
                     + "    public void setMaxLines(int maxLines) {}\n"
                     + "    public void setMinLines(int minLines) {}\n"

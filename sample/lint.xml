@@ -28,4 +28,8 @@
     <issue id="RtlHardcoded">
         <ignore path="src/debug/res/layout/compiler_grammar_widgets.xml" />
     </issue>
+    <!-- Debug-only 420dpi rounding fixture deliberately exercises literal dp on android:textSize. -->
+    <issue id="SpUsage">
+        <ignore path="src/debug/res/layout/compiler_grammar_text_rounding.xml" />
+    </issue>
 </lint>

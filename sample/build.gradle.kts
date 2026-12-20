@@ -116,6 +116,9 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
                         "compiler_grammar_widgets" to "CompilerGrammarWidgetsFactory",
                         "compiler_grammar_theme_attrs" to "CompilerGrammarThemeAttrsFactory",
                         "compiler_grammar_include_host" to "CompilerGrammarIncludeHostFactory",
+                        "compiler_grammar_text_rounding" to "CompilerGrammarTextRoundingFactory",
+                        "compiler_grammar_neg_line_spacing" to "CompilerGrammarNegLineSpacingFactory",
+                        "compiler_grammar_zero_ta" to "CompilerGrammarZeroTaFactory",
                     ),
                 )
                 fallbackToLayoutInflater.set(false)
@@ -123,6 +126,9 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
                     fixtureLayoutDir.file("compiler_grammar_widgets.xml"),
                     fixtureLayoutDir.file("compiler_grammar_theme_attrs.xml"),
                     fixtureLayoutDir.file("compiler_grammar_include_host.xml"),
+                    fixtureLayoutDir.file("compiler_grammar_text_rounding.xml"),
+                    fixtureLayoutDir.file("compiler_grammar_neg_line_spacing.xml"),
+                    fixtureLayoutDir.file("compiler_grammar_zero_ta.xml"),
                 )
                 includedLayoutFiles.from(
                     fileTree(fixtureLayoutDir) { include("*.xml") },

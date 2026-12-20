@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rounding_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <TextView
+        android:id="@+id/rounding_dimen_14sp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="@dimen/compiler_grammar_line_extra_2"
+        android:text="@string/compiler_grammar_multiline"
+        android:textSize="@dimen/compiler_grammar_text_size_14" />
+
+    <TextView
+        android:id="@+id/rounding_dimen_12sp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="3sp"
+        android:text="@string/compiler_grammar_multiline"
+        android:textSize="@dimen/compiler_grammar_text_size_12" />
+
+    <TextView
+        android:id="@+id/rounding_literal_14sp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="?attr/compilerTestLineExtra"
+        android:text="@string/compiler_grammar_multiline"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/rounding_literal_13dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="2dp"
+        android:text="@string/compiler_grammar_multiline"
+        android:textSize="13dp" />
+
+    <TextView
+        android:id="@+id/rounding_theme_attr"
+        style="@style/CompilerGrammarStyledSpacing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="?attr/compilerTestNullMargin"
+        android:text="@string/compiler_grammar_multiline"
+        android:textSize="?attr/compilerTestTextSize" />
+
+    <TextView
+        android:id="@+id/rounding_style_spacing_preserved"
+        style="@style/CompilerGrammarStyledSpacing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingMultiplier="1.2"
+        android:text="@string/compiler_grammar_multiline" />
+
+    <TextView
+        android:id="@+id/rounding_theme_zero"
+        style="@style/CompilerGrammarStyledText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textSize="?attr/compilerTestZeroDimen" />
+
+    <TextView
+        android:id="@+id/rounding_theme_null"
+        style="@style/CompilerGrammarStyledText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textSize="?attr/compilerTestNullMargin" />
+
+    <TextView
+        android:id="@+id/rounding_style_beats_text_appearance"
+        style="@style/CompilerGrammarStyledText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textAppearance="@style/CompilerGrammarSmallTextAppearance" />
+
+    <TextView
+        android:id="@+id/rounding_style_ta_null_text_size"
+        style="@style/CompilerGrammarStyledText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textAppearance="@style/CompilerGrammarSmallTextAppearance"
+        android:textSize="?attr/compilerTestNullMargin" />
+
+    <TextView
+        android:id="@+id/rounding_style_null_ta_null_size"
+        style="@style/CompilerGrammarStyledNullTa"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textSize="?attr/compilerTestNullMargin" />
+
+    <TextView
+        android:id="@+id/rounding_xml_null_ta_null_size"
+        style="@style/CompilerGrammarStyledText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textAppearance="?attr/compilerTestNullMargin"
+        android:textSize="?attr/compilerTestNullMargin" />
+
+    <TextView
+        android:id="@+id/rounding_style_normal_typeface_partial_shadow"
+        style="@style/CompilerGrammarStyledNormalShadow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/compiler_grammar_label"
+        android:textAppearance="@style/CompilerGrammarShadowMonoTextAppearance" />
+
+    <TextView
+        android:id="@+id/rounding_neg_dimen_spacing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="@dimen/compiler_grammar_line_extra_neg"
+        android:text="@string/compiler_grammar_multiline"
+        android:textSize="14sp" />
+</LinearLayout>
