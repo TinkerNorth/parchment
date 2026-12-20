@@ -262,6 +262,7 @@ public final class ShelfStateStore {
             return mReady
                     && mPrepared
                     && mPreparedState == mEntry.mState
+                    && mEntry.owner() == null
                     && mStore.mEntries.get(mEntry.mKey) == mEntry;
         }
     }

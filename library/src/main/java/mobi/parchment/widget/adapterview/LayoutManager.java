@@ -333,6 +333,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mDetached;
     }
 
+    final void markDetached() {
+        mDetached = true;
+    }
+
     final boolean hasDrawnCells() {
         return !mCells.isEmpty();
     }
@@ -661,6 +665,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     final void setPassive(final boolean passive) {
         mPlannedPredictor = null;
         mPassivePrefetchCount = 0;
+        mPassiveImminentCount = 0;
         mSettlingLandingFirst = INVALID_POSITION;
         mSettlingLandingLast = INVALID_POSITION;
         mLeadingAdmissionMargin = 0;
@@ -3952,7 +3957,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         : viewportEnd + mTrailingAdmissionMargin;
         if (mNextCellOffset <= trailingLimit) {
             int cellPosition = getNextCellPosition();
-            int cursor = mNextCellOffset;
+            long cursor = mNextCellOffset;
             while (cursor <= trailingLimit
                     && cellPosition >= 0
                     && cellPosition < cellCount
@@ -3964,7 +3969,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 final int extent = boundCellExtentIfAllCached(firstPos, lastPos);
                 if (extent <= 0) break;
                 hits += (lastPos - firstPos + 1);
-                cursor += extent + spacing;
+                cursor += (long) extent + spacing;
                 cellPosition = incrementCellPosition(cellPosition);
             }
         }
@@ -3974,7 +3979,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         : 0;
         if (mOffset > prependThreshold) {
             int cellPosition = decrementCellPosition(mStartCellPosition);
-            int cursor = mOffset;
+            long cursor = mOffset;
             while (cursor > prependThreshold && cellPosition >= 0 && hits < boundCount) {
                 final int firstPos = getFirstAdapterPositionInCell(cellPosition);
                 if (firstPos < 0 || firstPos >= adapterCount) break;
@@ -3983,7 +3988,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 final int extent = boundCellExtentIfAllCached(firstPos, lastPos);
                 if (extent <= 0) break;
                 hits += (lastPos - firstPos + 1);
-                cursor -= extent + spacing;
+                cursor -= (long) extent + spacing;
                 cellPosition = decrementCellPosition(cellPosition);
             }
         }
@@ -4694,13 +4699,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final boolean shouldSchedulePrefetch(final int displacement) {
         if (isPassive()) {
-            if (mPassivePrefetchCount <= 0
-                    || mAdapterViewManager.getPrefetchCount() <= 0
-                    || getAdapterCount() <= 0) {
+            if (mAdapterViewManager.getPrefetchCount() <= 0 || getAdapterCount() <= 0) {
                 return false;
             }
-            if (mPassiveImminentCount > 0
-                    || mAdapterViewManager.hasPendingPreparedJob(mAllowDisplayListWarmup)) {
+            if (mAdapterViewManager.hasPendingPreparedJob(mAllowDisplayListWarmup)) {
+                return true;
+            }
+            if (mPassivePrefetchCount <= 0) {
+                return false;
+            }
+            if (mPassiveImminentCount > 0) {
                 return true;
             }
             return mAdapterViewManager.boundCapacity() > 2
@@ -4866,13 +4874,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int[] scenes = mPassivePrefetchScenes;
         final int cellCount = getCellCount();
         final int adapterCount = getAdapterCount();
-        if (sceneCount <= 0 || scenes == null || cellCount <= 0 || adapterCount <= 0) {
+        if (cellCount <= 0 || adapterCount <= 0) {
             return;
         }
         final int sceneCap = Math.max(1, mAdapterViewManager.getPrefetchCount());
         int preparedScenes = 0;
-        int preparedPositions = 0;
         try {
+            if (sceneCount <= 0 || scenes == null) {
+                drainPendingPassivePreparedJob(deadline);
+                return;
+            }
             for (int sceneIndex = 0; sceneIndex < sceneCount; sceneIndex++) {
                 if (mAdapterViewManager.nanoTime() >= deadline) {
                     return;
@@ -4883,12 +4894,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 if (!imminent) {
                     if (boundCapacity <= 2
                             || mAdapterViewManager.wouldEvictNonPrefetchedOnPrefetch()) {
+                        drainPendingPassivePreparedJob(deadline);
                         return;
                     }
                     if (preparedScenes >= sceneCap && freeSlots <= 2) {
+                        drainPendingPassivePreparedJob(deadline);
                         return;
                     }
                 } else if (preparedScenes >= sceneCap && (boundCapacity <= 2 || freeSlots <= 2)) {
+                    drainPendingPassivePreparedJob(deadline);
                     return;
                 }
                 final int scene = scenes[sceneIndex];
@@ -4910,13 +4924,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                             && !imminent
                             && (boundCapacity <= 2
                                     || mAdapterViewManager.wouldEvictNonPrefetchedOnPrefetch())) {
+                        drainPendingPassivePreparedJob(deadline);
                         return;
                     }
-                    if (!alreadyCached && preparedPositions > 0) {
+                    if (!alreadyCached) {
                         final int eviction = mAdapterViewManager.getPrefetchEvictionPosition();
                         if (eviction != INVALID_POSITION
                                 && eviction != pos
                                 && isUpcomingPassivePosition(scenes, sceneIndex, pos, eviction)) {
+                            drainPendingPassivePreparedJob(deadline);
                             return;
                         }
                     }
@@ -4924,7 +4940,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         return;
                     }
                     if (!alreadyCached) {
-                        preparedPositions++;
                         preparedAnyInScene = true;
                     }
                     if (mAdapterViewManager.hasIncompleteUiJob(pos, mAllowDisplayListWarmup)) {
@@ -4935,8 +4950,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     preparedScenes++;
                 }
             }
+            drainPendingPassivePreparedJob(deadline);
         } catch (final AdapterViewManager.StaleSceneBinding stale) {
             // Adapter mutated mid-prefetch; abort cleanly until next layout pass.
+        }
+    }
+
+    private void drainPendingPassivePreparedJob(final long deadline) {
+        if (mAdapterViewManager.nanoTime() >= deadline
+                || !mAdapterViewManager.hasPendingPreparedJob(mAllowDisplayListWarmup)) {
+            return;
+        }
+        mAdapterViewManager.prefetchStep(
+                mViewGroup, INVALID_POSITION, 0, 0, deadline, mAllowDisplayListWarmup);
+        if (mAdapterViewManager.nanoTime() >= deadline) {
+            return;
+        }
+        final int pendingPos =
+                mAdapterViewManager.nextPendingPreparedPosition(mAllowDisplayListWarmup);
+        if (pendingPos == INVALID_POSITION || mAdapterViewManager.hasBoundCached(pendingPos)) {
+            return;
+        }
+        final int adapterCount = getAdapterCount();
+        if (pendingPos >= 0
+                && pendingPos < adapterCount
+                && !isPositionMaterialized(pendingPos)
+                && !mAdapterViewManager.wouldEvictNonPrefetchedOnPrefetch()) {
+            prefetchPosition(pendingPos, deadline);
+        } else {
+            mAdapterViewManager.cancelPreparedJob(pendingPos);
         }
     }
 
@@ -4946,12 +4988,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (position < 0 || count <= 0 || scenes == null) {
             return false;
         }
+        final int cellCount = getCellCount();
         final int adapterCount = getAdapterCount();
-        if (adapterCount <= 0) {
+        if (cellCount <= 0 || adapterCount <= 0) {
             return false;
         }
         for (int index = 0; index < count; index++) {
             final int scene = scenes[index];
+            if (scene < 0 || scene >= cellCount) {
+                continue;
+            }
             final int first = Math.max(0, getFirstAdapterPositionInCell(scene));
             final int last = Math.min(adapterCount - 1, getLastAdapterPositionInCell(scene));
             if (position >= first && position <= last) {

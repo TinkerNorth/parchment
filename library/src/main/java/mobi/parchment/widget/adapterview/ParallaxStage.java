@@ -1124,7 +1124,7 @@ abstract class ParallaxStage extends FrameLayout {
                                         .predictDragDisplacement(frameSeconds));
                 final double fgStepPx =
                         Math.max(
-                                (double) Math.abs(nativeForeground.lastPhysicalFrameDisplacement()),
+                                Math.abs((double) nativeForeground.lastPhysicalFrameDisplacement()),
                                 predFgStep);
                 if (projection.mIsolated) {
                     final int handoffScene = projection.handoffScene(dir);

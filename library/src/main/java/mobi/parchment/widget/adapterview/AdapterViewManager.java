@@ -618,11 +618,26 @@ public class AdapterViewManager {
                 return false;
             }
         }
+        final int poolCount = mScrap.size();
+        for (int poolIndex = 0; poolIndex < poolCount; poolIndex++) {
+            final ArrayDeque<Entry> views = mScrap.get(poolIndex).mViews;
+            for (final Entry entry : views) {
+                if (entry.mSharedPool != null
+                        || entry.mView instanceof RowLifecycle
+                        || entry.mView.hasTransientState()) {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
     private static void enterParentBoundCache(final View view) {
         AbstractAdapterView.enterParentBoundCache(view);
+    }
+
+    private static void clearRetainedInParentBoundCache(final View view) {
+        AbstractAdapterView.clearRetainedInParentBoundCache(view);
     }
 
     private static void teardownParentBoundCache(final View view) {
@@ -648,6 +663,7 @@ public class AdapterViewManager {
 
     void discard(final View row) {
         if (detachEntry(row) == null) return;
+        teardownParentBoundCache(row);
         finalizeDetached(row);
         if (!(row instanceof RowLifecycle)) return;
         if (row.isAttachedToWindow()) {
@@ -676,6 +692,7 @@ public class AdapterViewManager {
         @Override
         public void onViewDetachedFromWindow(final View row) {
             row.removeOnAttachStateChangeListener(this);
+            teardownParentBoundCache(row);
             unbind(row);
             release(row);
         }
@@ -738,6 +755,7 @@ public class AdapterViewManager {
 
     private void addToScrap(final Entry entry) {
         final BindingGeneration generation = mBindings;
+        entry.mFromDataUpdate = false;
         teardownParentBoundCache(entry.mView);
         final boolean keepTemporarilyDetached =
                 mPassiveLayoutPassDepth > 0 && canKeepBinding(entry) && entry.mSharedPool == null;
@@ -785,6 +803,7 @@ public class AdapterViewManager {
 
     private void addUnboundToScrap(final Entry entry) {
         final BindingGeneration generation = mBindings;
+        entry.mFromDataUpdate = false;
         finalizeDetached(entry.mView);
         entry.mPrefetchMeasured = false;
         entry.mDisplayListWarmed = false;
@@ -1125,6 +1144,49 @@ public class AdapterViewManager {
         return false;
     }
 
+    int nextPendingPreparedPosition(final boolean allowDisplayListWarmup) {
+        final PreparedRowJob[] jobs = mPreparedJobs;
+        if (jobs == null || mAdapter == null) return LayoutManager.INVALID_POSITION;
+        final BindingGeneration generation = mBindings;
+        final int swapGeneration = adapterSwapGeneration();
+        int fallbackS1 = LayoutManager.INVALID_POSITION;
+        int fallbackS0 = LayoutManager.INVALID_POSITION;
+        int fallbackS3 = LayoutManager.INVALID_POSITION;
+        for (int index = 0; index < jobs.length; index++) {
+            final PreparedRowJob job = jobs[index];
+            if (job == null || job.isIdle() || !job.matches(generation, swapGeneration)) {
+                continue;
+            }
+            final int stage = job.mStage;
+            if (stage == PreparedRowJob.STAGE_S2_DONE) {
+                return job.mPosition;
+            }
+            if (stage == PreparedRowJob.STAGE_S1_DONE
+                    && fallbackS1 == LayoutManager.INVALID_POSITION) {
+                fallbackS1 = job.mPosition;
+            } else if (stage == PreparedRowJob.STAGE_S0_DONE
+                    && fallbackS0 == LayoutManager.INVALID_POSITION) {
+                fallbackS0 = job.mPosition;
+            } else if (allowDisplayListWarmup
+                    && stage == PreparedRowJob.STAGE_S3_DONE
+                    && fallbackS3 == LayoutManager.INVALID_POSITION
+                    && PreparedRowJob.supportsDisplayListWarmup()
+                    && hasUnwarmedBoundEntry(job.mPosition, job.mViewType)) {
+                fallbackS3 = job.mPosition;
+            }
+        }
+        if (fallbackS1 != LayoutManager.INVALID_POSITION) return fallbackS1;
+        if (fallbackS0 != LayoutManager.INVALID_POSITION) return fallbackS0;
+        return fallbackS3;
+    }
+
+    void cancelPreparedJob(final int position) {
+        final PreparedRowJob job = findPreparedJob(position);
+        if (job != null) {
+            cancelSingleJob(job, true);
+        }
+    }
+
     void clearDisplayListWarmupJobs() {
         if (mPreparedJobs == null) return;
         for (int index = 0; index < mPreparedJobs.length; index++) {
@@ -1383,6 +1445,7 @@ public class AdapterViewManager {
 
     private void recycleOutgoingEntry(final Entry entry) {
         final BindingGeneration generation = mBindings;
+        entry.mFromDataUpdate = false;
         if (mLayoutPassDepth == 0) {
             finalizeDetached(entry.mView);
             if (!generation.mCurrent || !canKeepBinding(entry)) {
@@ -1607,6 +1670,8 @@ public class AdapterViewManager {
                     recycleOutgoingEntry(entry);
                 } else if (retainInBound && tryAdmitUpdateScrapToBound(entry, generation)) {
                     // Entry admitted to mBound.
+                } else if (!generation.mCurrent) {
+                    retireBoundEntry(entry);
                 } else {
                     addToScrap(entry);
                 }
@@ -1740,6 +1805,7 @@ public class AdapterViewManager {
     void recycleDetached(final View view) {
         final Entry entry = detachEntry(view);
         if (entry == null) return;
+        entry.mFromDataUpdate = false;
         if (entry.mType == Adapter.IGNORE_ITEM_VIEW_TYPE || view.hasTransientState()) {
             addToScrap(entry);
             return;
@@ -1751,7 +1817,10 @@ public class AdapterViewManager {
                 addToScrap(entry);
                 return;
             }
-            final int currentLimit = baseLimit + mFillBoundHeadroom;
+            final int currentLimit =
+                    mFillBoundHeadroom > Integer.MAX_VALUE - baseLimit
+                            ? Integer.MAX_VALUE
+                            : baseLimit + mFillBoundHeadroom;
             if (mBound.size() < currentLimit) {
                 enterParentBoundCache(entry.mView);
                 mBoundCache.onAdmit(mBound, entry, false);
@@ -3033,7 +3102,6 @@ public class AdapterViewManager {
             if (slot >= 0) {
                 final Entry entry = mUpdateScrap.valueAt(slot);
                 mUpdateScrap.removeAt(slot);
-                entry.mFromDataUpdate = false;
                 if (entry.mType == type && canKeepBinding(entry)) {
                     final View retained =
                             takeView(entry, widthMeasureSpec, heightMeasureSpec, false);
@@ -3057,6 +3125,7 @@ public class AdapterViewManager {
         if (index >= 0) {
             clearS3DoneJob(position);
             final Entry bound = removeBound(index);
+            clearRetainedInParentBoundCache(bound.mView);
             if (mFillBoundHeadroom > 0) {
                 mFillBoundHeadroom--;
             }

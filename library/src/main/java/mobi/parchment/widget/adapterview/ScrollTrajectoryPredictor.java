@@ -154,8 +154,13 @@ final class ScrollTrajectoryPredictor {
         final double dt = clampedDtNanos * SECONDS_PER_NANO;
         mLastTimeNanos = nowNanos;
         mObservedX += displacementPx;
-        if (mDragSampleCount < Integer.MAX_VALUE) {
-            mDragSampleCount++;
+        if (mReversalTriggered) {
+            mDragSampleCount = 1;
+        } else if (displacementPx != 0.0) {
+            final int sign = displacementPx > 0.0 ? 1 : -1;
+            if (sign == mConfirmedDirection && mDragSampleCount < Integer.MAX_VALUE) {
+                mDragSampleCount++;
+            }
         }
 
         // Predict step with light acceleration decay: F = [[1, dt, 0.5*dt^2], [0, 1, dt], [0, 0,
@@ -228,7 +233,7 @@ final class ScrollTrajectoryPredictor {
 
     private void initializeKinematics(final double displacementPx, final long nowNanos) {
         mHasSample = true;
-        mDragSampleCount = 1;
+        mDragSampleCount = displacementPx == 0.0 ? 0 : 1;
         mLastTimeNanos = nowNanos;
         mObservedX = displacementPx;
         mX = displacementPx;

@@ -1499,6 +1499,85 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         mRoot.removeView(oneStage);
     }
 
+    @Test
+    public void
+            parallaxView_settlingPassivePrefetch_alreadyCachedUpcomingScenesNotEvictedByFurtherScene() {
+        final ParallaxView stage = new ParallaxView(mActivity);
+        stage.setOptions(ONE_SCENE_START);
+        final TrackingStagedAdapter bgAdapter =
+                new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
+        final VerticalListView bg = new VerticalListView(mActivity);
+        final VerticalListView fg = new VerticalListView(mActivity);
+        bg.setItemViewCacheSize(2);
+        bg.setItemPrefetchEnabled(true);
+        bg.setItemPrefetchCount(1);
+        bg.setAdapter(bgAdapter);
+        fg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        stage.addView(bg);
+        stage.addView(fg);
+        mountAndLayout(stage, VIEWPORT, VIEWPORT);
+
+        final LayoutManager<?> bgLayout = host(bg).sceneLayout();
+        final AdapterViewManager bgRecycler = bgLayout.getAdapterViewManager();
+        // Pre-populate mBound (capacity 2) with already-cached upcoming scenes 2 and 3.
+        assertThat(bgRecycler.prefetch(bg, 2, 0, 0, Long.MAX_VALUE)).isTrue();
+        assertThat(bgRecycler.prefetch(bg, 3, 0, 0, Long.MAX_VALUE)).isTrue();
+        bgAdapter.resetCounters();
+
+        // Settling passive prefetch announces [2, 3, 4] as imminent; considering scene 4 must NOT
+        // evict already-cached earlier upcoming scene 2 or 3.
+        bgLayout.setPassivePrefetchScenes(new int[] {2, 3, 4}, 3, 3);
+        bgLayout.prefetchAdjacent(0, Long.MAX_VALUE);
+
+        assertThat(bgRecycler.hasBoundCached(2)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(3)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(4)).isFalse();
+        assertThat(bgAdapter.mBoundPositions).isEmpty();
+        mRoot.removeView(stage);
+    }
+
+    @Test
+    public void parallaxView_pendingPassivePreparedJob_drainsWhenDragSlowsWithoutLooping() {
+        final Clock clock = new Clock();
+        final ParallaxView stage = new ParallaxView(mActivity);
+        stage.setOptions(ONE_SCENE_START);
+        final TimedListView bg = new TimedListView(mActivity, clock);
+        final VerticalListView fg = new VerticalListView(mActivity);
+        final TimedStagedAdapter bgAdapter =
+                new TimedStagedAdapter(
+                        20, VIEWPORT, VIEWPORT, clock, 1_000_000L, 1_000_000L, 1_000_000L);
+        bg.setItemViewCacheSize(2);
+        bg.setItemPrefetchEnabled(true);
+        bg.setItemPrefetchCount(1);
+        bg.setAdapter(bgAdapter);
+        fg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        stage.addView(bg);
+        stage.addView(fg);
+        mountAndLayout(stage, VIEWPORT, VIEWPORT);
+
+        final LayoutManager<?> bgLayout = host(bg).sceneLayout();
+        final AdapterViewManager bgRecycler = bgLayout.getAdapterViewManager();
+        bgAdapter.resetCounters();
+
+        // Start a staged PreparedRowJob for imminent scene 1 with a tight deadline so it pauses
+        // mid-preparation (after create/bind, before measure completes).
+        bgLayout.setPassivePrefetchScenes(new int[] {1}, 1, 1);
+        bgLayout.prefetchAdjacent(0, clock.mNow + 1_500_000L);
+        assertThat(bgRecycler.hasPendingPreparedJob(false)).isTrue();
+        assertThat(bgRecycler.hasBoundCached(1)).isFalse();
+
+        // Drag slows so scene 1 is no longer imminent (imminentCount = 0) with boundCapacity == 2:
+        // shouldSchedulePrefetch() must stay true to drain the pending job, prefetchAdjacent() must
+        // finish draining it into mBound, and subsequent shouldSchedulePrefetch() must be false.
+        bgLayout.setPassivePrefetchScenes(new int[] {1}, 1, 0);
+        assertThat(bgLayout.shouldSchedulePrefetch(0)).isTrue();
+        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
+        assertThat(bgRecycler.hasBoundCached(1)).isTrue();
+        assertThat(bgLayout.shouldSchedulePrefetch(0)).isFalse();
+        mRoot.removeView(stage);
+    }
+
     private void verifyWorkingRangeOnCollection(
             final AbstractAdapterView<?, ?> view,
             final WorkingRangeSpec spec,

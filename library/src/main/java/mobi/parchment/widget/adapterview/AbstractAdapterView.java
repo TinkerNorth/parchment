@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Canvas;
@@ -84,6 +85,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mAnimationFrameRequested;
     private boolean mAttachAnimationLayoutOnly;
     private boolean mCleanPreAttachLayout;
+    private boolean mInSetLayoutParams;
+    private boolean mRequestedLayoutDuringOnLayout;
+    private boolean mLastLayoutFrameAborted;
     private int mPreAttachBindingGen;
     private int mPreAttachWidth;
     private int mPreAttachHeight;
@@ -91,6 +95,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private int mPreAttachPaddingTop;
     private int mPreAttachPaddingRight;
     private int mPreAttachPaddingBottom;
+    private int mPreAttachLayoutDirection;
+    private float mPreAttachFontScale;
+    private int mPreAttachDensityDpi;
+    private int mPreAttachUiMode;
     private boolean mInMeasurePass;
     private boolean mRetainedInParentBoundCache;
     private boolean mPreservedInParentBoundCache;
@@ -109,6 +117,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private int mCachedBoundPaddingTop;
     private int mCachedBoundPaddingRight;
     private int mCachedBoundPaddingBottom;
+    private int mCachedBoundLayoutDirection;
+    private float mCachedBoundFontScale;
+    private int mCachedBoundDensityDpi;
+    private int mCachedBoundUiMode;
     private DataSetObserver mCachedDataSetObserver;
     private Adapter mCachedObservedAdapter;
     private boolean mCachedDataSetDirty;
@@ -395,6 +407,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void requestLayoutForCollection() {
         if (mDeferredLayoutDepth > 0) {
+            mAttachAnimationLayoutOnly = false;
+            mPreservedReattachLayoutOnly = false;
+            mCleanPreAttachLayout = false;
             mDeferredLayoutRequested = true;
             return;
         }
@@ -429,6 +444,23 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int childCount = group.getChildCount();
             for (int index = 0; index < childCount; index++) {
                 enterParentBoundCache(group.getChildAt(index));
+            }
+        }
+    }
+
+    static void clearRetainedInParentBoundCache(final View view) {
+        if (view == null) {
+            return;
+        }
+        if (view instanceof AbstractAdapterView) {
+            ((AbstractAdapterView<?, ?>) view).mRetainedInParentBoundCache = false;
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            final int childCount = group.getChildCount();
+            for (int index = 0; index < childCount; index++) {
+                clearRetainedInParentBoundCache(group.getChildAt(index));
             }
         }
     }
@@ -469,7 +501,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 || mAdapter == null
                 || mCheckedItems != null
                 || initializer == null
-                || isLayoutRequested()) {
+                || isLayoutRequested()
+                || hasChildLayoutRequested()) {
             return false;
         }
         final LayoutManager<Cell> layoutManager = initializer.getLayoutManager();
@@ -498,10 +531,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int boundCount = manager.boundCount();
         final int totalCount = viewportCount + boundCount;
         if (totalCount > 0) {
-            if (mCachedBoundPositions == null || mCachedBoundPositions.length < totalCount) {
-                mCachedBoundPositions = new int[totalCount];
-                mCachedBoundViewTypes = new int[totalCount];
-                mCachedBoundStableIds = new long[totalCount];
+            int[] positions = mCachedBoundPositions;
+            int[] viewTypes = mCachedBoundViewTypes;
+            long[] stableIds = mCachedBoundStableIds;
+            if (positions == null
+                    || positions.length < totalCount
+                    || viewTypes == null
+                    || viewTypes.length < totalCount
+                    || stableIds == null
+                    || stableIds.length < totalCount) {
+                positions = new int[totalCount];
+                viewTypes = new int[totalCount];
+                stableIds = new long[totalCount];
+                mCachedBoundPositions = positions;
+                mCachedBoundViewTypes = viewTypes;
+                mCachedBoundStableIds = stableIds;
             }
             int writeIndex = 0;
             for (int index = 0; index < viewportCount; index++) {
@@ -511,10 +555,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         || manager.viewportHasStableIdAt(index) != hasStableIds) {
                     return false;
                 }
-                mCachedBoundPositions[writeIndex] = position;
-                mCachedBoundViewTypes[writeIndex] = manager.viewportViewTypeAt(index);
-                mCachedBoundStableIds[writeIndex] =
-                        hasStableIds ? manager.viewportStableIdAt(index) : 0L;
+                positions[writeIndex] = position;
+                viewTypes[writeIndex] = manager.viewportViewTypeAt(index);
+                stableIds[writeIndex] = hasStableIds ? manager.viewportStableIdAt(index) : 0L;
                 writeIndex++;
             }
             for (int index = 0; index < boundCount; index++) {
@@ -524,13 +567,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         || manager.boundHasStableIdAt(index) != hasStableIds) {
                     return false;
                 }
-                mCachedBoundPositions[writeIndex] = position;
-                mCachedBoundViewTypes[writeIndex] = manager.boundViewTypeAt(index);
-                mCachedBoundStableIds[writeIndex] =
-                        hasStableIds ? manager.boundStableIdAt(index) : 0L;
+                positions[writeIndex] = position;
+                viewTypes[writeIndex] = manager.boundViewTypeAt(index);
+                stableIds[writeIndex] = hasStableIds ? manager.boundStableIdAt(index) : 0L;
                 writeIndex++;
             }
         }
+        final Resources resources = getResources();
+        final Configuration config = resources == null ? null : resources.getConfiguration();
         mCachedBoundAdapter = adapter;
         mCachedBoundShelfBinding = mShelfBinding;
         mCachedBoundAdapterCount = adapterCount;
@@ -542,6 +586,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mCachedBoundPaddingTop = getPaddingTop();
         mCachedBoundPaddingRight = getPaddingRight();
         mCachedBoundPaddingBottom = getPaddingBottom();
+        mCachedBoundLayoutDirection = getLayoutDirection();
+        mCachedBoundFontScale = config == null ? 0f : config.fontScale;
+        mCachedBoundDensityDpi = config == null ? 0 : config.densityDpi;
+        mCachedBoundUiMode = config == null ? 0 : config.uiMode;
         mCachedDataSetDirty = false;
         if (mCachedDataSetObserver == null) {
             mCachedDataSetObserver = new CachedBoundDataSetObserver(this);
@@ -552,11 +600,41 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return layoutManager.hasDrawnCells();
     }
 
+    private boolean matchesCachedBoundEnvironment() {
+        if (getLayoutDirection() != mCachedBoundLayoutDirection) {
+            return false;
+        }
+        final Resources resources = getResources();
+        final Configuration config = resources == null ? null : resources.getConfiguration();
+        final float fontScale = config == null ? 0f : config.fontScale;
+        final int densityDpi = config == null ? 0 : config.densityDpi;
+        final int uiMode = config == null ? 0 : config.uiMode;
+        return Float.compare(fontScale, mCachedBoundFontScale) == 0
+                && densityDpi == mCachedBoundDensityDpi
+                && uiMode == mCachedBoundUiMode;
+    }
+
+    private boolean matchesPreAttachEnvironment() {
+        if (getLayoutDirection() != mPreAttachLayoutDirection) {
+            return false;
+        }
+        final Resources resources = getResources();
+        final Configuration config = resources == null ? null : resources.getConfiguration();
+        final float fontScale = config == null ? 0f : config.fontScale;
+        final int densityDpi = config == null ? 0 : config.densityDpi;
+        final int uiMode = config == null ? 0 : config.uiMode;
+        return Float.compare(fontScale, mPreAttachFontScale) == 0
+                && densityDpi == mPreAttachDensityDpi
+                && uiMode == mPreAttachUiMode;
+    }
+
     private boolean validateParentBoundCacheSnapshot() {
         final Adapter adapter = mAdapter;
         if (!mPreservedInParentBoundCache
                 || mCachedDataSetDirty
                 || isLayoutRequested()
+                || hasChildLayoutRequested()
+                || !matchesCachedBoundEnvironment()
                 || adapter == null
                 || adapter != mCachedBoundAdapter
                 || mCheckedItems != null
@@ -573,25 +651,37 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             return false;
         }
         final int entryCount = mCachedBoundEntryCount;
-        final int[] positions = mCachedBoundPositions;
-        final int[] viewTypes = mCachedBoundViewTypes;
-        final long[] stableIds = mCachedBoundStableIds;
-        if (entryCount > 0 && (positions == null || viewTypes == null || stableIds == null)) {
-            return false;
-        }
-        for (int index = 0; index < entryCount; index++) {
-            final int position = positions[index];
-            if (position < 0 || position >= count) {
+        if (entryCount > 0) {
+            final int[] positions = mCachedBoundPositions;
+            final int[] viewTypes = mCachedBoundViewTypes;
+            final long[] stableIds = mCachedBoundStableIds;
+            if (positions == null
+                    || positions.length < entryCount
+                    || viewTypes == null
+                    || viewTypes.length < entryCount
+                    || stableIds == null
+                    || stableIds.length < entryCount) {
                 return false;
             }
-            if (adapter.getItemViewType(position) != viewTypes[index]) {
-                return false;
-            }
-            if (mCachedBoundHasStableIds && adapter.getItemId(position) != stableIds[index]) {
-                return false;
+            for (int index = 0; index < entryCount; index++) {
+                final int position = positions[index];
+                if (position < 0 || position >= count) {
+                    return false;
+                }
+                if (adapter.getItemViewType(position) != viewTypes[index]) {
+                    return false;
+                }
+                if (mCachedBoundHasStableIds && adapter.getItemId(position) != stableIds[index]) {
+                    return false;
+                }
             }
         }
         return true;
+    }
+
+    private void onCachedDataSetInvalidated() {
+        mCachedDataSetDirty = true;
+        unregisterCachedDataSetObserver();
     }
 
     private void unregisterCachedDataSetObserver() {
@@ -631,9 +721,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public void setLayoutParams(final ViewGroup.LayoutParams params) {
+        final boolean previous = mInSetLayoutParams;
+        mInSetLayoutParams = true;
+        try {
+            super.setLayoutParams(params);
+        } finally {
+            mInSetLayoutParams = previous;
+        }
+    }
+
+    @Override
     public void requestLayout() {
+        mRequestedLayoutDuringOnLayout = true;
         mAttachAnimationLayoutOnly = false;
         mPreservedReattachLayoutOnly = false;
+        if (!mInSetLayoutParams || isAttachedToWindow()) {
+            mCleanPreAttachLayout = false;
+        }
         super.requestLayout();
     }
 
@@ -2058,15 +2163,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mAnimationFrameRequested && !mPassive) {
             if (!isInLayout()) {
                 final boolean attachAnimationOnly =
-                        (!isLayoutRequested()
-                                        || (mCleanPreAttachLayout
-                                                && adapterViewManager.bindingGeneration()
-                                                        == mPreAttachBindingGen
-                                                && !layoutManager.hasPendingJump()
-                                                && !layoutManager.hasPendingReveal()
-                                                && !layoutManager.hasPendingShelfRestore()
-                                                && !layoutManager.isDetached()))
-                                && layoutManager.hasDrawnCells();
+                        mCleanPreAttachLayout
+                                && adapterViewManager.bindingGeneration() == mPreAttachBindingGen
+                                && !layoutManager.hasPendingJump()
+                                && !layoutManager.hasPendingReveal()
+                                && !layoutManager.hasPendingShelfRestore()
+                                && !layoutManager.isDetached()
+                                && layoutManager.hasDrawnCells()
+                                && !hasChildLayoutRequested();
                 requestLayoutForCollection();
                 if (attachAnimationOnly && mDeferredLayoutDepth == 0) {
                     mAttachAnimationLayoutOnly = true;
@@ -2121,6 +2225,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mRetainedInParentBoundCache
                         && captureParentBoundCacheSnapshot(layoutManager, adapterViewManager);
         if (preserveChildren) {
+            adapterViewManager.unregisterDataSetObserver(layoutManager);
             mPreservedInParentBoundCache = true;
             finishDetachedViews();
             cancelPendingDetachedCleanup();
@@ -2658,8 +2763,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private void replaceAdapterInternal(
             final ADAPTER adapter, final boolean preserveRecycledViews) {
         if (mCheckedItems != null) CheckedItems.requireKeys(adapter);
-        clearParentBoundCacheState();
         mAttachAnimationLayoutOnly = false;
+        mCleanPreAttachLayout = false;
         mGenericScroll.reset();
         mEdges.finish();
         boolean preserve = preserveRecycledViews;
@@ -2677,6 +2782,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mShelfBinding != outgoing) return;
             setShelfBinding(null);
         }
+        final LayoutManager<Cell> layoutForReset = mAdapterViewInitializer.getLayoutManager();
+        if (!isAttachedToWindow() && mPreservedInParentBoundCache && !preserve) {
+            teardownPreservedParentBoundCache();
+        } else {
+            final boolean wasPreserved = mPreservedInParentBoundCache;
+            clearParentBoundCacheState();
+            if (wasPreserved && !isAttachedToWindow()) {
+                layoutForReset.markDetached();
+            }
+        }
         mNestedDrag.stopFling();
         cancelPrefetch();
         mTrajectoryPredictor.reset();
@@ -2686,7 +2801,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         clearDragPredictionAndInvalidateIfNeeded();
         discardFlingLayers(true);
-        final LayoutManager<Cell> layoutForReset = mAdapterViewInitializer.getLayoutManager();
         layoutForReset.clearSettlingLandingZone();
         layoutForReset.clearPlannedCandidates();
         layoutForReset.clearPassivePrefetchScenes();
@@ -2715,6 +2829,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void onAdapterDataSetChanged() {
+        mCleanPreAttachLayout = false;
+        mAttachAnimationLayoutOnly = false;
         mAdapterViewInitializer.getChildTouchListener().updateTrackedPosition(this, null);
         clearScrollItems();
         if (mCheckedItems != null) mCheckedItems.updated(null);
@@ -2784,7 +2900,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     && getPaddingLeft() == mCachedBoundPaddingLeft
                     && getPaddingTop() == mCachedBoundPaddingTop
                     && getPaddingRight() == mCachedBoundPaddingRight
-                    && getPaddingBottom() == mCachedBoundPaddingBottom) {
+                    && getPaddingBottom() == mCachedBoundPaddingBottom
+                    && matchesCachedBoundEnvironment()
+                    && !hasChildLayoutRequested()) {
                 return;
             }
             mPreservedReattachLayoutOnly = false;
@@ -2909,14 +3027,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void cancelTouchMotion() {
         final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
+        final boolean wasMoving =
+                currentScrollState() != ScrollState.idle
+                        || mHasCoalescedDragPending
+                        || mWasMovingForWorkloadHint;
+        final boolean hadActiveEdges = mEdges.isActive();
         final boolean activeGesture =
                 mPointerDown
                         || listener.isAFingerDown()
                         || mHasCoalescedDragPending
                         || mMultiPointerThisGesture;
-        if (currentScrollState() != ScrollState.idle
-                || mHasCoalescedDragPending
-                || mWasMovingForWorkloadHint) {
+        if (wasMoving) {
             mWasMovingForWorkloadHint = true;
         }
         cancelPrefetch();
@@ -2940,6 +3061,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 cancel.recycle();
             }
             mDiscardTouchUntilDown = true;
+        } else if (wasMoving || hadActiveEdges) {
+            mEdges.release();
+            if (currentScrollState() == ScrollState.idle) {
+                if (wasMoving || mWasMovingForWorkloadHint) {
+                    recordMotionEndedForWorkloadHint(nowFrameTimeNanos());
+                }
+                if (mAnimationFrameRequested
+                        && !mScrollListenerDispatcher.hasUndispatchedScrollState(
+                                ScrollState.idle)) {
+                    mVsyncScheduler.cancel();
+                    mAnimationFrameRequested = false;
+                }
+                final LayoutManager<Cell> layout = sceneLayout();
+                layout.clearSettlingLandingZone();
+                layout.clearPlannedCandidates();
+                refreshWorkingRangeAtRest();
+                mFrameRateController.onIdle();
+                if (mSceneHost != null) mSceneHost.onForegroundCommitted();
+                if (mScrollAccessibilityEventPending) {
+                    flushScrollAccessibilityEvent();
+                }
+            }
         }
     }
 
@@ -2993,6 +3136,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int right,
             final int bottom) {
         if (!mPassive) {
+            mRequestedLayoutDuringOnLayout = false;
             final boolean attachAnimationOnly =
                     !changed
                             && mAttachAnimationLayoutOnly
@@ -3002,6 +3146,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                             && getPaddingTop() == mPreAttachPaddingTop
                             && getPaddingRight() == mPreAttachPaddingRight
                             && getPaddingBottom() == mPreAttachPaddingBottom
+                            && matchesPreAttachEnvironment()
                             && !hasChildLayoutRequested();
             final boolean preservedSameSize =
                     mPreservedReattachLayoutOnly
@@ -3010,7 +3155,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                             && getPaddingLeft() == mCachedBoundPaddingLeft
                             && getPaddingTop() == mCachedBoundPaddingTop
                             && getPaddingRight() == mCachedBoundPaddingRight
-                            && getPaddingBottom() == mCachedBoundPaddingBottom;
+                            && getPaddingBottom() == mCachedBoundPaddingBottom
+                            && matchesCachedBoundEnvironment()
+                            && !hasChildLayoutRequested();
             mAttachAnimationLayoutOnly = false;
             mCleanPreAttachLayout = false;
             mPreservedReattachLayoutOnly = false;
@@ -3036,10 +3183,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             }
             if (mFocusKeyline != null) mFocusKeyline.afterLayout(this);
             final AdapterViewInitializer<Cell> initializer = mAdapterViewInitializer;
-            if (!isAttachedToWindow() && initializer != null) {
+            if (!isAttachedToWindow()
+                    && !mLastLayoutFrameAborted
+                    && !mRequestedLayoutDuringOnLayout
+                    && !mDeferredLayoutRequested
+                    && initializer != null) {
                 final LayoutManager<Cell> layoutManager = initializer.getLayoutManager();
                 final AdapterViewManager recycler = initializer.getAdapterViewManager();
-                if (layoutManager != null && recycler != null && layoutManager.hasDrawnCells()) {
+                if (layoutManager != null
+                        && recycler != null
+                        && layoutManager.hasDrawnCells()
+                        && !layoutManager.isDetached()
+                        && !layoutManager.hasPendingJump()
+                        && !layoutManager.hasPendingReveal()
+                        && !layoutManager.hasPendingShelfRestore()
+                        && !hasChildLayoutRequested()) {
+                    final Resources resources = getResources();
+                    final Configuration config =
+                            resources == null ? null : resources.getConfiguration();
                     mCleanPreAttachLayout = true;
                     mPreAttachBindingGen = recycler.bindingGeneration();
                     mPreAttachWidth = right - left;
@@ -3048,15 +3209,30 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     mPreAttachPaddingTop = getPaddingTop();
                     mPreAttachPaddingRight = getPaddingRight();
                     mPreAttachPaddingBottom = getPaddingBottom();
+                    mPreAttachLayoutDirection = getLayoutDirection();
+                    mPreAttachFontScale = config == null ? 0f : config.fontScale;
+                    mPreAttachDensityDpi = config == null ? 0 : config.densityDpi;
+                    mPreAttachUiMode = config == null ? 0 : config.uiMode;
                 }
             }
         }
     }
 
     private boolean hasChildLayoutRequested() {
-        final int count = getChildCount();
+        return hasDescendantLayoutRequested(this);
+    }
+
+    private static boolean hasDescendantLayoutRequested(final ViewGroup parent) {
+        final int count = parent.getChildCount();
         for (int index = 0; index < count; index++) {
-            if (getChildAt(index).isLayoutRequested()) {
+            final View child = parent.getChildAt(index);
+            if (child == null) {
+                continue;
+            }
+            if (child.isLayoutRequested()) {
+                return true;
+            }
+            if (child instanceof ViewGroup && hasDescendantLayoutRequested((ViewGroup) child)) {
                 return true;
             }
         }
@@ -3110,6 +3286,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int bottom,
             final boolean movementFrame) {
         mScrollBarAwakenedThisFrame = false;
+        mLastLayoutFrameAborted = false;
         if (!movementFrame) {
             discardFlingLayers(false);
         }
@@ -3781,7 +3958,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final boolean movementFrame,
             final boolean isDragFrame,
             final float stagedDragPrediction) {
-        if (layoutManager == null) return ScrollListenerDispatcher.NO_DISPLACEMENT;
+        if (layoutManager == null) {
+            mLastLayoutFrameAborted = true;
+            return ScrollListenerDispatcher.NO_DISPLACEMENT;
+        }
 
         final float previousSubpixel = mSubpixelOffset;
         final boolean supportsSubpixel =
@@ -3827,6 +4007,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             try {
                 layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
             } catch (final AdapterViewManager.StaleSceneBinding changed) {
+                mLastLayoutFrameAborted = true;
                 mSubpixelOffset = previousSubpixel;
                 mStagedDragPredictionOffset = 0f;
                 layoutManager.setDragAdmissionMargins(0, 0);
@@ -5272,6 +5453,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
+            mView.mCleanPreAttachLayout = false;
+            mView.mAttachAnimationLayoutOnly = false;
             mView.discardFlingLayers(true);
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
@@ -5399,12 +5582,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
         @Override
         public void onChanged() {
-            mView.mCachedDataSetDirty = true;
+            mView.onCachedDataSetInvalidated();
         }
 
         @Override
         public void onInvalidated() {
-            mView.mCachedDataSetDirty = true;
+            mView.onCachedDataSetInvalidated();
         }
     }
 

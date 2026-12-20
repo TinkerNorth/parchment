@@ -830,4 +830,47 @@ public final class ScrollTrajectoryPredictorTest {
         predictor.reset();
         assertThat(predictor.hasSustainedDrag()).isFalse();
     }
+
+    @Test
+    public void hasSustainedDrag_ignoresZeroSamplesOppositeJitterAndResetsOnReversal() {
+        final ScrollTrajectoryPredictor predictor = new ScrollTrajectoryPredictor(8);
+        long now = 1_000_000_000L;
+
+        // Zero-displacement samples must never establish sustained drag.
+        predictor.observeDrag(0.0, now);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(0.0, now);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        // First real forward sample sets direction, still only 1 sample.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(-20.0, now);
+        assertThat(predictor.confirmedDirection()).isEqualTo(-1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        // Zero and sub-threshold opposite jitter samples must not increment the count.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(0.0, now);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(4.0, now);
+        assertThat(predictor.confirmedDirection()).isEqualTo(-1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        // Second same-direction sample establishes sustained drag.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(-20.0, now);
+        assertThat(predictor.hasSustainedDrag()).isTrue();
+
+        // Confirmed reversal resets mDragSampleCount back to 1 until sustained in new direction.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(64.0, now);
+        assertThat(predictor.confirmedDirection()).isEqualTo(1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(20.0, now);
+        assertThat(predictor.hasSustainedDrag()).isTrue();
+    }
 }

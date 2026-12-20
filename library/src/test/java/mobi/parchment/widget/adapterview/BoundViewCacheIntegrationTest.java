@@ -1106,6 +1106,31 @@ public final class BoundViewCacheIntegrationTest {
         assertThat(adapter.mBinds).isEqualTo(bindsBeforeReEntry);
     }
 
+    @Test
+    public void recycleDetached_maxValueCacheSizeWithFillBoundHeadroom_doesNotOverflowLimit() {
+        final FixedItemsAdapter adapter = new FixedItemsAdapter(40);
+        final int viewport = ITEM_EXTENT * 3 - 24;
+        final ListView<FixedItemsAdapter> list = createVerticalList(adapter, viewport);
+        list.setItemViewCacheSize(Integer.MAX_VALUE);
+        list.setItemPrefetchEnabled(false);
+
+        final AbstractAdapterView<?, ?> host = list;
+        final LayoutManager<?> layout = host.sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+
+        host.scrollForInput(-(ITEM_EXTENT + 32));
+        assertThat(boundPositions(recycler)).contains(0);
+
+        // Reversal sets mFillBoundHeadroom > 0 while baseLimit == Integer.MAX_VALUE; saturation
+        // prevents signed int overflow so exiting trailing views are still admitted to mBound.
+        host.scrollForInput(ITEM_EXTENT + 32);
+        assertThat(boundPositions(recycler)).contains(3, 4);
+
+        final int bindsBeforeReEntry = adapter.mBinds;
+        host.scrollForInput(-(ITEM_EXTENT + 32));
+        assertThat(adapter.mBinds).isEqualTo(bindsBeforeReEntry);
+    }
+
     private static List<Integer> boundPositions(final AdapterViewManager recycler) {
         final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
         final List<Integer> positions = new ArrayList<>(bound.size());

@@ -335,6 +335,65 @@ public final class AdaptiveGridReflowTest {
         mRoot.removeView(probe);
     }
 
+    @Test
+    public void
+            cancelForGridReflow_interruptingSettlingFlingWithoutActiveGesture_runsIdleCleanupWithoutActionCancel() {
+        final List<Integer> touchActions = new ArrayList<>();
+        final GridView<Rows> probe =
+                new GridView<Rows>(mRoot.getContext()) {
+                    @Override
+                    public boolean onTouchEvent(final MotionEvent event) {
+                        touchActions.add(event.getActionMasked());
+                        return super.onTouchEvent(event);
+                    }
+                };
+        probe.setMinLaneSize(LANE);
+        probe.setItemViewCacheSize(2);
+        probe.setItemPrefetchEnabled(true);
+        probe.setAdapter(mRows);
+        mRoot.addView(probe, new FrameLayout.LayoutParams(WIDTH, LANE * 2));
+        probe.measure(exact(WIDTH), exact(LANE * 2));
+        probe.layout(0, 0, WIDTH, LANE * 2);
+
+        final AbstractAdapterView<?, ?> probeHost = probe;
+        final AdapterViewInitializer<?> initializer =
+                ReflectionHelpers.getField(probeHost, "mAdapterViewInitializer");
+        final ChildTouchGestureListener gestureListener = initializer.getChildTouchListener();
+        final MotionEvent down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 40f, 80f, 0);
+        final MotionEvent move = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, 40f, 10f, 0);
+        try {
+            gestureListener.onDown(down);
+            gestureListener.onFling(down, move, 0f, -4000f);
+            gestureListener.onUp();
+        } finally {
+            down.recycle();
+            move.recycle();
+        }
+        assertThat(probeHost.currentScrollState()).isEqualTo(ScrollState.settling);
+        assertThat(gestureListener.isAFingerDown()).isFalse();
+
+        final LayoutManager<?> layout = probeHost.sceneLayout();
+        layout.setSettlingLandingZone(20, 28);
+        layout.setPlannedCandidates(probeHost.trajectoryPredictor());
+        touchActions.clear();
+
+        // Interrupt settling fling via cancelForGridReflow() while no finger is down: must skip
+        // synthetic ACTION_CANCEL while still executing full post-motion idle cleanup.
+        probeHost.cancelForGridReflow();
+
+        assertThat(touchActions).doesNotContain(MotionEvent.ACTION_CANCEL);
+        assertThat(probeHost.currentScrollState()).isEqualTo(ScrollState.idle);
+        assertThat((Boolean) ReflectionHelpers.getField(probeHost, "mAnimationFrameRequested"))
+                .isFalse();
+        assertThat((Boolean) ReflectionHelpers.getField(probeHost, "mWasMovingForWorkloadHint"))
+                .isFalse();
+        assertThat((Integer) ReflectionHelpers.getField(layout, "mSettlingLandingFirst"))
+                .isEqualTo(LayoutManager.INVALID_POSITION);
+        final Object planned = ReflectionHelpers.getField(layout, "mPlannedPredictor");
+        assertThat(planned).isNull();
+        mRoot.removeView(probe);
+    }
+
     private static List<Integer> boundPositions(final AdapterViewManager recycler) {
         final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
         final List<Integer> positions = new ArrayList<>(bound.size());
