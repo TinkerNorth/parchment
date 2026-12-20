@@ -428,8 +428,16 @@ public final class RecyclingActivity extends Activity
 
         @Override
         public Integer getItemPreparationKey(
-                final int position, final int width, final int height) {
+                final int position, final int widthMeasureSpec, final int heightMeasureSpec) {
+            if (isCollapsedSpec(widthMeasureSpec) || isCollapsedSpec(heightMeasureSpec)) {
+                return null;
+            }
             return getItem(position);
+        }
+
+        private static boolean isCollapsedSpec(final int measureSpec) {
+            return View.MeasureSpec.getMode(measureSpec) == View.MeasureSpec.EXACTLY
+                    && View.MeasureSpec.getSize(measureSpec) == 0;
         }
 
         @Override

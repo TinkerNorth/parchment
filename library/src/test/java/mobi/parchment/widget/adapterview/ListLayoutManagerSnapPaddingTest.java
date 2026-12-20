@@ -6,12 +6,14 @@ package mobi.parchment.widget.adapterview;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.content.Context;
+import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
@@ -140,6 +142,156 @@ public class ListLayoutManagerSnapPaddingTest {
 
         assertThat(view(0).getLeft()).isEqualTo(45);
         assertThat(view(1).getLeft()).isEqualTo(145);
+    }
+
+    @Test
+    public void setSelected_preservesPendingJumpHostAcrossRemapAndNonLayoutApplyWhenCellHostIsNull()
+            throws Exception {
+        setup(SnapPosition.center);
+        final LayoutManager<?> manager = mListLayoutManager;
+        final int drawnCount = mViewGroup.mViews.size();
+        assertThat(drawnCount).isPositive();
+        final RecordingHost fallbackHost = new RecordingHost();
+        clearCellHost();
+
+        mListLayoutManager.setSelected(5, fallbackHost);
+        assertThat(pendingJumpHost()).isSameAs(fallbackHost);
+
+        manager.onItemsUpdated(
+                new AdapterUpdate() {
+                    @Override
+                    public boolean changesStructure() {
+                        return true;
+                    }
+
+                    @Override
+                    public int mapPosition(final int previous) {
+                        return previous + 2;
+                    }
+
+                    @Override
+                    public Object payloadAt(final int position) {
+                        return UNCHANGED;
+                    }
+                });
+
+        assertThat(fallbackHost.mRemoved).hasSize(drawnCount);
+        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(pendingJumpHost()).isNull();
+
+        layout();
+        assertThat(view(7)).isNotNull();
+    }
+
+    @Test
+    public void setSelected_usesPendingJumpHostOnDataSetChangedWhenCellHostIsNull()
+            throws Exception {
+        setup(SnapPosition.center);
+        final LayoutManager<?> manager = mListLayoutManager;
+        final int drawnCount = mViewGroup.mViews.size();
+        final RecordingHost changedHost = new RecordingHost();
+        clearCellHost();
+
+        mListLayoutManager.setSelected(5, changedHost);
+        mTestAdapter.setAdapterSize(ADAPTER_SIZE);
+
+        assertThat(changedHost.mRemoved).hasSize(drawnCount);
+        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(pendingJumpHost()).isNull();
+    }
+
+    @Test
+    public void setSelected_usesPendingJumpHostOnSaveStateWhenCellHostIsNull() throws Exception {
+        setup(SnapPosition.center);
+        final LayoutManager<?> manager = mListLayoutManager;
+        final int savedDrawnCount = mViewGroup.mViews.size();
+        final RecordingHost saveHost = new RecordingHost();
+        clearCellHost();
+
+        mListLayoutManager.setSelected(6, saveHost);
+        final Parcelable saved =
+                mListLayoutManager.onSaveInstanceState(View.BaseSavedState.EMPTY_STATE);
+
+        assertThat(saved).isInstanceOf(LayoutManagerState.class);
+        assertThat(((LayoutManagerState<?>) saved).getStartCellPosition()).isEqualTo(6);
+        assertThat(saveHost.mRemoved).hasSize(savedDrawnCount);
+        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(pendingJumpHost()).isNull();
+    }
+
+    @Test
+    public void setSelected_releasesPendingJumpHostOnClearAndDestroy() throws Exception {
+        setup(SnapPosition.center);
+        final LayoutManager<?> manager = mListLayoutManager;
+        final RecordingHost clearedHost = new RecordingHost();
+
+        mListLayoutManager.setSelected(5, clearedHost);
+        assertThat(pendingJumpHost()).isSameAs(clearedHost);
+
+        manager.clearPendingJump();
+        assertThat(pendingJumpHost()).isNull();
+        assertThat(clearedHost.mRemoved).isEmpty();
+
+        final int drawnCount = mViewGroup.mViews.size();
+        final RecordingHost destroyHost = new RecordingHost();
+        clearCellHost();
+
+        mListLayoutManager.setSelected(5, destroyHost);
+        mListLayoutManager.destroy();
+
+        assertThat(destroyHost.mRemoved).hasSize(drawnCount);
+        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(pendingJumpHost()).isNull();
+    }
+
+    @Test
+    public void setSelected_prefersActiveCellHostWhenNonNullAndClearsPendingJumpHost()
+            throws Exception {
+        setup(SnapPosition.center);
+        final LayoutManager<?> manager = mListLayoutManager;
+        assertThat(mViewGroup.mViews).isNotEmpty();
+        final RecordingHost fallbackHost = new RecordingHost();
+
+        mListLayoutManager.setSelected(5, fallbackHost);
+        assertThat(pendingJumpHost()).isSameAs(fallbackHost);
+
+        mListLayoutManager.onSaveInstanceState(View.BaseSavedState.EMPTY_STATE);
+
+        assertThat(fallbackHost.mRemoved).isEmpty();
+        assertThat(mViewGroup.mViews).isEmpty();
+        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(pendingJumpHost()).isNull();
+    }
+
+    private void clearCellHost() throws Exception {
+        final Field cellHost = LayoutManager.class.getDeclaredField("mCellHost");
+        cellHost.setAccessible(true);
+        cellHost.set(mListLayoutManager, null);
+    }
+
+    private AdapterViewHandler pendingJumpHost() throws Exception {
+        final Field jumpHost = LayoutManager.class.getDeclaredField("mPendingJumpHost");
+        jumpHost.setAccessible(true);
+        return (AdapterViewHandler) jumpHost.get(mListLayoutManager);
+    }
+
+    private static final class RecordingHost extends LinearLayout implements AdapterViewHandler {
+        private final List<View> mRemoved = new ArrayList<>();
+
+        RecordingHost() {
+            super(ApplicationProvider.getApplicationContext());
+        }
+
+        @Override
+        public boolean addViewInAdapterView(
+                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
+            return true;
+        }
+
+        @Override
+        public void removeViewInAdapterView(final View view) {
+            mRemoved.add(view);
+        }
     }
 
     public static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {

@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1160,22 +1161,58 @@ class AdbDevice:
         return result.stdout.strip()
 
 
+def _restore_setting_args(namespace, setting, prior):
+    if prior is None:
+        return ("shell", "settings", "delete", namespace, setting)
+    return ("shell", "settings", "put", namespace, setting, prior)
+
+
+def _format_adb_command(device, args):
+    prefix = getattr(device, "command", None)
+    if not prefix:
+        serial = getattr(device, "serial", None)
+        prefix = ["adb", "-s", serial] if serial else ["adb"]
+    return shlex.join(str(part) for part in (*prefix, *args))
+
+
+def _restore_settings(device, namespace, previous, *, root_error):
+    failures = []
+    for setting, prior in previous.items():
+        restore_args = _restore_setting_args(namespace, setting, prior)
+        try:
+            device.run(*restore_args)
+        except Exception as exc:
+            failures.append((setting, _format_adb_command(device, restore_args), exc))
+    if not failures:
+        return
+    lines = [
+        f"WARNING: Failed to restore Android {namespace} settings during cleanup "
+        f"({len(failures)} of {len(previous)} failed):"
+    ]
+    for setting, recovery_cmd, exc in failures:
+        lines.append(f"  - {setting}: {exc}")
+        lines.append(f"    Recovery: {recovery_cmd}")
+    print("\n".join(lines), file=sys.stderr, flush=True)
+    if root_error is None:
+        raise failures[0][2]
+
+
 @contextmanager
 def configured_animation_scale(device, motion_mode):
     desired = target_animation_scale(motion_mode)
     previous = {}
+    root_error = None
     try:
         for setting in ANIMATION_SETTINGS:
             current = (device.run("shell", "settings", "get", "global", setting) or "").strip()
             previous[setting] = None if current in ("", "null") else current
             device.run("shell", "settings", "put", "global", setting, desired)
         yield desired
+    except BaseException as exc:
+        root_error = exc
+        raise
     finally:
-        for setting, prior in previous.items():
-            if prior is None:
-                device.run("shell", "settings", "delete", "global", setting)
-            else:
-                device.run("shell", "settings", "put", "global", setting, prior)
+        _restore_settings(device, "global", previous, root_error=root_error)
 
 
 @contextmanager
@@ -1187,18 +1224,18 @@ def configured_refresh_rate(device, refresh_rate_hz):
         raise ValueError(f"Unsupported refresh rate: {refresh_rate_hz!r}")
     desired = f"{refresh_rate_hz}.0"
     previous = {}
+    root_error = None
     try:
         for setting in REFRESH_RATE_SETTINGS:
             current = (device.run("shell", "settings", "get", "system", setting) or "").strip()
             previous[setting] = None if current in ("", "null") else current
             device.run("shell", "settings", "put", "system", setting, desired)
         yield desired
+    except BaseException as exc:
+        root_error = exc
+        raise
     finally:
-        for setting, prior in previous.items():
-            if prior is None:
-                device.run("shell", "settings", "delete", "system", setting)
-            else:
-                device.run("shell", "settings", "put", "system", setting, prior)
+        _restore_settings(device, "system", previous, root_error=root_error)
 
 
 def _trust_device_locked(trust_dump):
@@ -1230,8 +1267,36 @@ def _keyguard_is_showing(window_policy_dump):
     return False
 
 
+def _window_touch_mode(window_dump):
+    in_display_zero = False
+    display_indent = -1
+    for raw_line in window_dump.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        if re.match(r"^Display\s+#0\b", stripped):
+            inline = re.search(r"\bmInTouchMode=(true|false)\b", stripped)
+            if inline:
+                return inline.group(1) == "true"
+            in_display_zero = True
+            display_indent = indent
+            continue
+        if in_display_zero:
+            if indent <= display_indent:
+                in_display_zero = False
+            else:
+                match = re.search(r"\bmInTouchMode=(true|false)\b", stripped)
+                if match:
+                    return match.group(1) == "true"
+    fallback = re.search(r"\bmInTouchMode=(true|false)\b", window_dump)
+    if fallback:
+        return fallback.group(1) == "true"
+    return None
+
+
 def ensure_screen_ready(device):
-    """Fail fast if the target Android device is asleep/dozing or locked."""
+    """Fail fast if the target Android device is asleep/dozing, locked, or not in touch mode."""
     power_dump = device.run("shell", "dumpsys", "power")
     wake_match = re.search(r"\bmWakefulness=(\w+)", power_dump)
     wakefulness = wake_match.group(1) if wake_match else "unknown"
@@ -1254,6 +1319,17 @@ def ensure_screen_ready(device):
             "Android device keyguard is showing (dumpsys window policy reports "
             "KeyguardServiceDelegate showing=true). "
             "Wake and unlock the device before running benchmarks."
+        )
+
+    window_dump = device.run("shell", "dumpsys", "window")
+    touch_mode = _window_touch_mode(window_dump)
+    if touch_mode is not True:
+        reported = "false" if touch_mode is False else "unknown"
+        serial = getattr(device, "serial", "<serial>")
+        raise RuntimeError(
+            f"Android device is not in touch mode (dumpsys window reports "
+            f"mInTouchMode={reported}). Tap the device screen or run "
+            f"`adb -s {serial} shell input tap 1 1` before running benchmarks."
         )
 
 
