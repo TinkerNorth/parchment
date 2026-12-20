@@ -21,12 +21,33 @@ import device
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-STABLE = "2.4.0"
-PUBLISHED = {
-    "parchment": "3785e72f3e6dfc2f1d878b0f7fe7d4be94cdeda780bd5d0cbdd021b46f166df7",
-    "parchment-recyclerview": "31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9",
-}
-SURFACES = {"core": ["parchment"], "bridge": list(PUBLISHED)}
+ARTIFACTS = ("parchment", "parchment-recyclerview")
+BASELINES = (
+    (
+        "2.4.0",
+        "2.4.0",
+        {
+            "parchment": "3785e72f3e6dfc2f1d878b0f7fe7d4be94cdeda780bd5d0cbdd021b46f166df7",
+            "parchment-recyclerview": "31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9",
+        },
+    ),
+    (
+        "3.0.0",
+        "3.0.0",
+        {
+            "parchment": "98a4db2a13d6bf7a89dd4c17b9792b2ac1b00051df8de6bcb9d72a2352a607c9",
+            "parchment-recyclerview": "66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569",
+        },
+    ),
+)
+SURFACES = {"core": ["parchment"], "bridge": list(ARTIFACTS)}
+PHASES = (
+    "control-2.4.0",
+    "binary-2.4.0",
+    "control-3.0.0",
+    "binary-3.0.0",
+    "source",
+)
 TYPES = ("Debug", "Release")
 EXPECTED_HOST_SUITES = {
     "UpgradeTest": 6,
@@ -171,7 +192,7 @@ def stage(work, offline):
     gradle(ROOT, offline, f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={version}",
            ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal")
     hashes = {}
-    for artifact in PUBLISHED:
+    for artifact in ARTIFACTS:
         folder = repo / "mobi/parchment" / artifact / version
         hashes[artifact] = digest(folder / f"{artifact}-{version}.aar")
     return version, hashes, repo
@@ -228,7 +249,7 @@ def project(work, module, library, offline, clients=None, api_level=None):
     return build
 
 
-def compile_clients(work, library, offline, api_level="baseline"):
+def compile_clients(work, library, offline, api_level="2.4.0"):
     build = project(work, "client", library, offline, api_level=api_level)
     clients = {}
     for surface in SURFACES:
@@ -266,35 +287,48 @@ def run_apps(work, library, clients, args):
     return results
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies")
     parser.add_argument("--serial", action="append", default=[],
                         help="Install, exercise and remove each APK on this test device. Repeat for more devices.")
-    parser.add_argument("--output", type=Path, help="Store 12 APKs and a digest manifest in a new directory")
-    args = parser.parse_args()
+    parser.add_argument("--output", type=Path, help="Store 20 APKs and a digest manifest in a new directory")
+    args = parser.parse_args(argv)
     if args.output:
         args.output.mkdir(parents=True)
     build = HERE / "build"
     build.mkdir(exist_ok=True)
-    baseline = (STABLE, PUBLISHED, None)
+    results = {}
     with tempfile.TemporaryDirectory(prefix="trial-", dir=build) as scratch:
         work = Path(scratch)
         candidate = stage(work, args.offline)
-        clients = compile_clients(work / "published-clients", baseline, args.offline, api_level="baseline")
-        results = {"control": run_apps(work / "control", baseline, clients, args),
-                   "binary": run_apps(work / "binary", candidate, clients, args)}
-        if results["binary"]["clients"] != results["control"]["clients"]:
-            raise ValueError("The client changed during the runtime swap")
-        rebuilt = compile_clients(work / "rebuilt-clients", candidate, args.offline, api_level="candidate")
+        for version, api_level, digests in BASELINES:
+            baseline = (version, digests, None)
+            clients = compile_clients(
+                work / f"published-clients-{version}",
+                baseline,
+                args.offline,
+                api_level=api_level,
+            )
+            control_phase = f"control-{version}"
+            binary_phase = f"binary-{version}"
+            results[control_phase] = run_apps(work / control_phase, baseline, clients, args)
+            results[binary_phase] = run_apps(work / binary_phase, candidate, clients, args)
+            if results[binary_phase]["clients"] != results[control_phase]["clients"]:
+                raise ValueError(f"The {version} client changed during the runtime swap")
+        rebuilt = compile_clients(
+            work / "rebuilt-clients", candidate, args.offline, api_level="candidate"
+        )
         results["source"] = run_apps(work / "source", candidate, rebuilt, args)
+    if tuple(results.keys()) != PHASES:
+        raise ValueError(f"Unexpected upgrade phases: expected {PHASES}, got {tuple(results.keys())}")
     report = json.dumps(results, indent=2, sort_keys=True)
     if args.output:
         (args.output / "results.json").write_text(report + "\n", encoding="utf-8")
     print(report)
     if not args.serial:
         print("No devices selected. APK installation and minified runtime checks were skipped.")
-    print("Verified published, binary-swap and recompiled clients.")
+    print("Verified 2.4.0 and 3.0.0 published, binary-swap, and recompiled clients.")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 package test.parchment.upgrade;
 
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.SparseArray;
@@ -23,6 +24,21 @@ final class Parcels {
             final Parcelable restored = readParcelable(parcel, loader);
             if (restored == null) {
                 throw new IllegalStateException("Parcel round-trip produced null state");
+            }
+            return restored;
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    static Bundle roundTripBundle(final Bundle value, final ClassLoader loader) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeBundle(value);
+            parcel.setDataPosition(PARCEL_START);
+            final Bundle restored = parcel.readBundle(loader);
+            if (restored == null) {
+                throw new IllegalStateException("Parcel round-trip produced null bundle");
             }
             return restored;
         } finally {

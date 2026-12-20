@@ -3,8 +3,11 @@
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 """Unit tests for the expanded Parchment release benchmark runner and analyzer."""
 
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -947,10 +950,19 @@ class RunnerAndPlanTests(unittest.TestCase):
 
     def test_ensure_screen_ready_covers_awake_unlocked_dozing_and_locked_states(self):
         class FakeDevice:
-            def __init__(self, power, trust, policy):
+            def __init__(
+                self,
+                power,
+                trust,
+                policy,
+                window="  All tokens:\n  Display #0\n    mInTouchMode=true\n",
+                serial="TESTSERIAL",
+            ):
                 self.power = power
                 self.trust = trust
                 self.policy = policy
+                self.window = window
+                self.serial = serial
 
             def run(self, *args, timeout=90):
                 if args == ("shell", "dumpsys", "power"):
@@ -959,6 +971,8 @@ class RunnerAndPlanTests(unittest.TestCase):
                     return self.trust
                 if args == ("shell", "dumpsys", "window", "policy"):
                     return self.policy
+                if args == ("shell", "dumpsys", "window"):
+                    return self.window
                 raise AssertionError(f"Unexpected command: {args}")
 
         awake_unlocked = FakeDevice(
@@ -1014,6 +1028,359 @@ class RunnerAndPlanTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as locked_kg_ctx:
             suite.ensure_screen_ready(locked_keyguard)
         self.assertIn("Keyguard", str(locked_kg_ctx.exception))
+
+        non_touch = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window="  All tokens:\n  Display #0\n    mInTouchMode=false\n",
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as non_touch_ctx:
+            suite.ensure_screen_ready(non_touch)
+        self.assertIn("mInTouchMode=false", str(non_touch_ctx.exception))
+        self.assertIn("adb -s PIXEL8SERIAL shell input tap 1 1", str(non_touch_ctx.exception))
+
+        unknown_touch = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window="  All tokens:\n  Display #0\n    mCurrentFocus=null\n",
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as unknown_touch_ctx:
+            suite.ensure_screen_ready(unknown_touch)
+        self.assertIn("mInTouchMode=unknown", str(unknown_touch_ctx.exception))
+        self.assertIn("adb -s PIXEL8SERIAL shell input tap 1 1", str(unknown_touch_ctx.exception))
+
+        multi_display_pass = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  All tokens:\n"
+                "  Display #0\n"
+                "    mInTouchMode=true\n"
+                "  Display #1\n"
+                "    mInTouchMode=false\n"
+            ),
+        )
+        suite.ensure_screen_ready(multi_display_pass)
+
+        multi_display_fail = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  All tokens:\n"
+                "  Display #0\n"
+                "    mInTouchMode=false\n"
+                "  Display #1\n"
+                "    mInTouchMode=true\n"
+            ),
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as multi_fail_ctx:
+            suite.ensure_screen_ready(multi_display_fail)
+        self.assertIn("mInTouchMode=false", str(multi_fail_ctx.exception))
+
+        inline_display_zero = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window="  Display #0 mInTouchMode=true\n  Display #1 mInTouchMode=false\n",
+        )
+        suite.ensure_screen_ready(inline_display_zero)
+
+        legacy_flat_window = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window="WINDOW MANAGER POLICY STATE:\n  mInTouchMode=true\n",
+        )
+        suite.ensure_screen_ready(legacy_flat_window)
+
+        secondary_only_indented = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  All tokens:\n"
+                "  Display #0\n"
+                "    mCurrentFocus=null\n"
+                "  Display #1\n"
+                "    mInTouchMode=true\n"
+            ),
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as secondary_indented_ctx:
+            suite.ensure_screen_ready(secondary_only_indented)
+        self.assertIn("mInTouchMode=unknown", str(secondary_indented_ctx.exception))
+
+        secondary_only_inline = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window="  Display #1 mInTouchMode=true\n",
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as secondary_inline_ctx:
+            suite.ensure_screen_ready(secondary_only_inline)
+        self.assertIn("mInTouchMode=unknown", str(secondary_inline_ctx.exception))
+
+        display_content_format_fail = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  Display: mDisplayId=1\n"
+                "    mInTouchMode=true\n"
+                "  Display: mDisplayId=0\n"
+                "    mInTouchMode=false\n"
+            ),
+            serial="PIXEL8SERIAL",
+        )
+        with self.assertRaises(RuntimeError) as display_content_ctx:
+            suite.ensure_screen_ready(display_content_format_fail)
+        self.assertIn("mInTouchMode=false", str(display_content_ctx.exception))
+
+        display_content_format_pass = FakeDevice(
+            power="  mWakefulness=Awake\n",
+            trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+            policy="  KeyguardServiceDelegate\n    showing=false\n",
+            window=(
+                "  Display: mDisplayId=1\n"
+                "    mInTouchMode=false\n"
+                "  Display: mDisplayId=0\n"
+                "    mInTouchMode=true\n"
+            ),
+        )
+        suite.ensure_screen_ready(display_content_format_pass)
+
+        for raw_serial, expected_arg in (
+            (None, "<serial>"),
+            ("", "<serial>"),
+            ("my device 1", "'my device 1'"),
+        ):
+            device_with_serial = FakeDevice(
+                power="  mWakefulness=Awake\n",
+                trust=' User "Owner" (id=0): trusted=0, deviceLocked=0\n',
+                policy="  KeyguardServiceDelegate\n    showing=false\n",
+                window="  Display #0\n    mInTouchMode=false\n",
+                serial=raw_serial,
+            )
+            with self.assertRaises(RuntimeError) as serial_ctx:
+                suite.ensure_screen_ready(device_with_serial)
+            self.assertIn(
+                f"adb -s {expected_arg} shell input tap 1 1",
+                str(serial_ctx.exception),
+            )
+
+    def test_settings_context_disconnect_preserves_root_error_and_logs_all_recovery_commands(self):
+        attempts = []
+
+        class DisconnectDevice:
+            def __init__(self):
+                self.serial = "PIXEL8SERIAL"
+                self.command = ["adb", "-s", self.serial]
+                self.disconnected = False
+
+            def run(self, *args, timeout=90):
+                attempts.append(args)
+                if args == ("shell", "settings", "get", "global", "window_animation_scale"):
+                    return "1.0"
+                if args == ("shell", "settings", "get", "global", "transition_animation_scale"):
+                    return "0.5"
+                if args == ("shell", "settings", "get", "global", "animator_duration_scale"):
+                    return "null"
+                if args == ("shell", "settings", "get", "system", "peak_refresh_rate"):
+                    return "120.0"
+                if args == ("shell", "settings", "get", "system", "min_refresh_rate"):
+                    return "null"
+                if self.disconnected:
+                    raise subprocess.CalledProcessError(
+                        1, self.command + list(args), stderr="error: device 'PIXEL8SERIAL' not found"
+                    )
+                return ""
+
+        device = DisconnectDevice()
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            with self.assertRaises(RuntimeError) as root_ctx:
+                with suite.configured_animation_scale(
+                    device, "ci-deterministic"
+                ), suite.configured_refresh_rate(device, 60):
+                    device.disconnected = True
+                    raise RuntimeError("root failure")
+
+        self.assertEqual(str(root_ctx.exception), "root failure")
+        expected_restores = [
+            ("shell", "settings", "put", "system", "peak_refresh_rate", "120.0"),
+            ("shell", "settings", "delete", "system", "min_refresh_rate"),
+            ("shell", "settings", "put", "global", "window_animation_scale", "1.0"),
+            ("shell", "settings", "put", "global", "transition_animation_scale", "0.5"),
+            ("shell", "settings", "delete", "global", "animator_duration_scale"),
+        ]
+        for expected in expected_restores:
+            self.assertIn(expected, attempts)
+            expected_cmd = "adb -s PIXEL8SERIAL " + " ".join(expected)
+            self.assertIn(expected_cmd, stderr.getvalue())
+
+    def test_settings_context_clean_body_cleanup_failure_attempts_all_and_is_not_masked(self):
+        attempts = []
+        inner_failure = subprocess.CalledProcessError(
+            1,
+            ["adb", "-s", "PIXEL8SERIAL", "shell", "settings", "put", "system", "peak_refresh_rate", "120.0"],
+            stderr="error: device offline",
+        )
+
+        class PartialDisconnectDevice:
+            def __init__(self):
+                self.serial = "PIXEL8SERIAL"
+                self.command = ["adb", "-s", self.serial]
+                self.in_cleanup = False
+
+            def run(self, *args, timeout=90):
+                attempts.append(args)
+                if args == ("shell", "settings", "get", "global", "window_animation_scale"):
+                    return "1.0"
+                if args == ("shell", "settings", "get", "global", "transition_animation_scale"):
+                    return "1.0"
+                if args == ("shell", "settings", "get", "global", "animator_duration_scale"):
+                    return "null"
+                if args == ("shell", "settings", "get", "system", "peak_refresh_rate"):
+                    return "120.0"
+                if args == ("shell", "settings", "get", "system", "min_refresh_rate"):
+                    return "null"
+                if self.in_cleanup and args == (
+                    "shell",
+                    "settings",
+                    "put",
+                    "system",
+                    "peak_refresh_rate",
+                    "120.0",
+                ):
+                    raise inner_failure
+                if self.in_cleanup and args == (
+                    "shell",
+                    "settings",
+                    "put",
+                    "global",
+                    "transition_animation_scale",
+                    "1.0",
+                ):
+                    raise subprocess.CalledProcessError(
+                        1, self.command + list(args), stderr="outer cleanup failed"
+                    )
+                return ""
+
+        device = PartialDisconnectDevice()
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            with self.assertRaises(subprocess.CalledProcessError) as cleanup_ctx:
+                with suite.configured_animation_scale(
+                    device, "ci-deterministic"
+                ), suite.configured_refresh_rate(device, 60):
+                    device.in_cleanup = True
+
+        self.assertIs(cleanup_ctx.exception, inner_failure)
+        self.assertIn(("shell", "settings", "delete", "system", "min_refresh_rate"), attempts)
+        self.assertIn(("shell", "settings", "put", "global", "window_animation_scale", "1.0"), attempts)
+        self.assertIn(("shell", "settings", "delete", "global", "animator_duration_scale"), attempts)
+        err_text = stderr.getvalue()
+        self.assertIn(
+            "adb -s PIXEL8SERIAL shell settings put system peak_refresh_rate 120.0", err_text
+        )
+        self.assertIn(
+            "adb -s PIXEL8SERIAL shell settings put global transition_animation_scale 1.0", err_text
+        )
+
+    def test_settings_context_keyboard_interrupt_is_never_masked_by_cleanup_disconnect(self):
+        attempts = []
+
+        class DisconnectOnInterruptDevice:
+            def __init__(self):
+                self.serial = "PIXEL8SERIAL"
+                self.command = ["adb", "-s", self.serial]
+                self.disconnected = False
+
+            def run(self, *args, timeout=90):
+                attempts.append(args)
+                if args[:4] == ("shell", "settings", "get", "global"):
+                    return "1.0"
+                if args[:4] == ("shell", "settings", "get", "system"):
+                    return "null"
+                if self.disconnected:
+                    raise subprocess.CalledProcessError(
+                        1, self.command + list(args), stderr="error: device not found"
+                    )
+                return ""
+
+        device = DisconnectOnInterruptDevice()
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            with self.assertRaises(KeyboardInterrupt):
+                with suite.configured_animation_scale(
+                    device, "ci-deterministic"
+                ), suite.configured_refresh_rate(device, 120):
+                    device.disconnected = True
+                    raise KeyboardInterrupt()
+
+        err_text = stderr.getvalue()
+        self.assertIn("adb -s PIXEL8SERIAL shell settings delete system peak_refresh_rate", err_text)
+        self.assertIn("adb -s PIXEL8SERIAL shell settings delete system min_refresh_rate", err_text)
+        self.assertIn(
+            "adb -s PIXEL8SERIAL shell settings put global window_animation_scale 1.0", err_text
+        )
+        self.assertIn(
+            "adb -s PIXEL8SERIAL shell settings put global transition_animation_scale 1.0", err_text
+        )
+        self.assertIn(
+            "adb -s PIXEL8SERIAL shell settings put global animator_duration_scale 1.0", err_text
+        )
+        self.assertIn(("shell", "settings", "delete", "system", "min_refresh_rate"), attempts)
+        self.assertIn(("shell", "settings", "put", "global", "animator_duration_scale", "1.0"), attempts)
+
+    def test_settings_context_setup_failure_plus_cleanup_disconnect_preserves_setup_error(self):
+        attempts = []
+
+        class SerialOnlyDisconnectDevice:
+            def __init__(self):
+                self.serial = "SERIAL ONLY"
+
+            def run(self, *args, timeout=90):
+                attempts.append(args)
+                if args == ("shell", "settings", "get", "system", "peak_refresh_rate"):
+                    return "120.0"
+                if args == ("shell", "settings", "get", "system", "min_refresh_rate"):
+                    return "null"
+                if args == ("shell", "settings", "put", "system", "min_refresh_rate", "60.0"):
+                    raise RuntimeError("setup put failed")
+                if args in (
+                    ("shell", "settings", "put", "system", "peak_refresh_rate", "120.0"),
+                    ("shell", "settings", "delete", "system", "min_refresh_rate"),
+                ):
+                    raise subprocess.CalledProcessError(
+                        1, ["adb", "-s", self.serial, *args], stderr="device offline"
+                    )
+                return ""
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            with self.assertRaises(RuntimeError) as setup_ctx:
+                with suite.configured_refresh_rate(SerialOnlyDisconnectDevice(), 60):
+                    pass
+
+        self.assertEqual(str(setup_ctx.exception), "setup put failed")
+        self.assertIn(("shell", "settings", "put", "system", "peak_refresh_rate", "120.0"), attempts)
+        self.assertIn(("shell", "settings", "delete", "system", "min_refresh_rate"), attempts)
+        err_text = stderr.getvalue()
+        self.assertIn(
+            "adb -s 'SERIAL ONLY' shell settings put system peak_refresh_rate 120.0", err_text
+        )
+        self.assertIn(
+            "adb -s 'SERIAL ONLY' shell settings delete system min_refresh_rate", err_text
+        )
 
     def test_resolve_android_tracks_and_parser_support_baseline_only_and_refresh_rate(self):
         cand = Path("/tmp/cand.apk")
@@ -1085,6 +1452,8 @@ class RunnerAndPlanTests(unittest.TestCase):
                         return ' User "Owner" (id=0): deviceLocked=0'
                     if args == ("shell", "dumpsys", "window", "policy"):
                         return "  KeyguardServiceDelegate\n    showing=false"
+                    if args == ("shell", "dumpsys", "window"):
+                        return "  All tokens:\n  Display #0\n    mInTouchMode=true\n"
                     if args[:4] == ("shell", "settings", "get", "global"):
                         return "1.0"
                     if args[:4] == ("shell", "settings", "get", "system"):
@@ -1241,6 +1610,39 @@ class RunnerAndPlanTests(unittest.TestCase):
             self.assertIn("Dozing", str(locked_err.exception))
             self.assertFalse(locked_out.exists())
             self.assertFalse(any(cmd[:3] == ("shell", "settings", "put") for cmd in locked_commands))
+
+            # Verify mInTouchMode=false fails BEFORE modifying settings or creating output
+            non_touch_out = Path(tmp) / "non-touch-device.jsonl"
+            non_touch_commands = []
+
+            class NonTouchAdbDevice(FakeAdbDevice):
+                def run(self, *args, timeout=90):
+                    non_touch_commands.append(args)
+                    if args == ("shell", "dumpsys", "window"):
+                        return "  All tokens:\n  Display #0\n    mInTouchMode=false\n"
+                    return super().run(*args, timeout=timeout)
+
+            with mock.patch.object(suite, "AdbDevice", NonTouchAdbDevice):
+                with self.assertRaises(RuntimeError) as non_touch_err:
+                    suite.main(
+                        [
+                            "run-android",
+                            "--serial",
+                            "PIXEL8SERIAL",
+                            "--baseline-apk",
+                            str(base_apk),
+                            "--refresh-rate",
+                            "60",
+                            "--output",
+                            str(non_touch_out),
+                        ]
+                    )
+            self.assertIn("mInTouchMode=false", str(non_touch_err.exception))
+            self.assertIn("adb -s PIXEL8SERIAL shell input tap 1 1", str(non_touch_err.exception))
+            self.assertFalse(non_touch_out.exists())
+            self.assertFalse(
+                any(cmd[:3] == ("shell", "settings", "put") for cmd in non_touch_commands)
+            )
 
     def test_baseline_3_0_0_track_resolution_strict_validation_and_ordering(self):
         self.assertIn("baseline-3.0.0", suite.ARTIFACT_TRACKS)
@@ -1488,6 +1890,8 @@ class RunnerAndPlanTests(unittest.TestCase):
                         return ' User "Owner" (id=0): deviceLocked=0'
                     if args == ("shell", "dumpsys", "window", "policy"):
                         return "  KeyguardServiceDelegate\n    showing=false"
+                    if args == ("shell", "dumpsys", "window"):
+                        return "  All tokens:\n  Display #0\n    mInTouchMode=true\n"
                     if args[:4] == ("shell", "settings", "get", "global"):
                         return "1.0"
                     if args[:4] == ("shell", "settings", "get", "system"):

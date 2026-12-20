@@ -798,6 +798,22 @@ public final class RecyclingTest {
                 .isTrue();
     }
 
+    @Test
+    public void preparationKeySkipsCollapsedMeasureSpecsAndPreparesVisibleOrUnspecifiedSpecs() {
+        final RecyclingActivity.Tides adapter = charts().getAdapter();
+        final int zeroExact = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY);
+        final int positiveExact = View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY);
+        final int zeroAtMost = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.AT_MOST);
+        final int unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+
+        assertThat(adapter.getItemPreparationKey(0, zeroExact, positiveExact)).isNull();
+        assertThat(adapter.getItemPreparationKey(0, positiveExact, zeroExact)).isNull();
+        assertThat(adapter.getItemPreparationKey(0, zeroExact, zeroExact)).isNull();
+        assertThat(adapter.getItemPreparationKey(0, positiveExact, positiveExact)).isEqualTo(1);
+        assertThat(adapter.getItemPreparationKey(0, unspecified, unspecified)).isEqualTo(1);
+        assertThat(adapter.getItemPreparationKey(0, zeroAtMost, positiveExact)).isEqualTo(1);
+    }
+
     private static TideCard assertCompiledMatchesInflatedCard(
             final RecyclingActivity screen, final ListView<RecyclingActivity.Tides> strip) {
         final TypedViewFactory singletonFactory = RecyclingCardFactory.INSTANCE;

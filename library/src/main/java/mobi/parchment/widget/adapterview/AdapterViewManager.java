@@ -584,20 +584,23 @@ public class AdapterViewManager {
         release(row);
     }
 
-    private static boolean canOfferToSharedPool(final Entry entry) {
-        return entry.mSharedPool != null
-                && entry.mView.getParent() == null
-                && !entry.mView.isAttachedToWindow()
-                && !entry.mView.hasTransientState();
+    private static boolean offerToSharedPool(final Entry entry) {
+        final SharedRowPool sharedPool = entry.mSharedPool;
+        if (sharedPool == null
+                || entry.mView.getParent() != null
+                || entry.mView.isAttachedToWindow()
+                || entry.mView.hasTransientState()) {
+            return false;
+        }
+        sharedPool.offer(entry.mHostContext, entry.mView);
+        return true;
     }
 
     private void retireBoundEntry(final Entry entry) {
         final View view = entry.mView;
         finalizeDetached(view);
         unbind(view);
-        if (canOfferToSharedPool(entry)) {
-            entry.mSharedPool.offer(entry.mHostContext, view);
-        } else {
+        if (!offerToSharedPool(entry)) {
             release(view);
         }
     }
@@ -605,9 +608,7 @@ public class AdapterViewManager {
     private void retireUnboundEntry(final Entry entry) {
         final View view = entry.mView;
         finalizeDetached(view);
-        if (canOfferToSharedPool(entry)) {
-            entry.mSharedPool.offer(entry.mHostContext, view);
-        } else {
+        if (!offerToSharedPool(entry)) {
             release(view);
         }
     }
@@ -644,8 +645,7 @@ public class AdapterViewManager {
             retireUnboundEntry(entry);
             return;
         }
-        if (mPriorBindingBudget == NO_BOUND_JUMP && canOfferToSharedPool(entry)) {
-            entry.mSharedPool.offer(entry.mHostContext, entry.mView);
+        if (mPriorBindingBudget == NO_BOUND_JUMP && offerToSharedPool(entry)) {
             return;
         }
         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;
@@ -681,8 +681,7 @@ public class AdapterViewManager {
             retireUnboundEntry(entry);
             return;
         }
-        if (mPriorBindingBudget == NO_BOUND_JUMP && canOfferToSharedPool(entry)) {
-            entry.mSharedPool.offer(entry.mHostContext, entry.mView);
+        if (mPriorBindingBudget == NO_BOUND_JUMP && offerToSharedPool(entry)) {
             return;
         }
         final ArrayDeque<Entry> scrap = mScrap.get(entry.mType).mViews;

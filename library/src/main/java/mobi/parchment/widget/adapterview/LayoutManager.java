@@ -64,6 +64,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private long mPendingJumpId;
     private boolean mPendingJumpHasId;
     private boolean mPendingJumpBindingsCurrent;
+    private AdapterViewHandler mPendingJumpHost;
     private boolean mDetached;
 
     /** Cumulative scroll-axis extent of the currently laid-out cells in pixels. */
@@ -6191,15 +6192,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPendingJumpId = 0L;
         mPendingJumpHasId = false;
         mPendingJumpBindingsCurrent = false;
+        mPendingJumpHost = null;
         syncPendingLandingZone();
     }
 
-    private void schedulePendingJump(final int position, final boolean bindingsAreCurrent) {
+    private void schedulePendingJump(
+            final int position,
+            final boolean bindingsAreCurrent,
+            final AdapterViewHandler adapterViewHandler) {
         mPendingJumpPosition = position;
         final boolean hasId = hasStableIdAt(position);
         mPendingJumpHasId = hasId;
         mPendingJumpId = hasId ? stableIdValueAt(position) : 0L;
         mPendingJumpBindingsCurrent = bindingsAreCurrent;
+        mPendingJumpHost = adapterViewHandler;
         syncPendingLandingZone();
     }
 
@@ -6221,13 +6227,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mapped = previous < getAdapterCount() ? previous : INVALID_POSITION;
         }
         final int nextPosition = mapped == INVALID_POSITION ? clampToAdapter(previous) : mapped;
-        schedulePendingJump(nextPosition, false);
+        schedulePendingJump(nextPosition, false, mPendingJumpHost);
     }
 
     private void applyPendingJump(
             final AdapterViewHandler adapterViewHandler, final boolean insideLayout) {
         final int requestedPosition = mPendingJumpPosition;
         final boolean bindingsAreCurrent = mPendingJumpBindingsCurrent;
+        final AdapterViewHandler jumpHost =
+                adapterViewHandler != null ? adapterViewHandler : mPendingJumpHost;
         clearPendingJump();
         final int adapterCount = getAdapterCount();
         if (adapterCount == 0) {
@@ -6246,7 +6254,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
                 return;
             }
-            jumpToPosition(adapterViewHandler, position, bindingsAreCurrent, insideLayout);
+            jumpToPosition(jumpHost, position, bindingsAreCurrent, insideLayout);
             mAStopIsOwedToAJump = true;
         } finally {
             syncPendingLandingZone();
@@ -6293,7 +6301,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (this instanceof SpatialLayout) {
             selectPosition(position);
             if (!isPositionDrawn(position)) {
-                schedulePendingJump(position, true);
+                schedulePendingJump(position, true, adapterViewHandler);
             } else {
                 clearPendingJump();
             }
@@ -6316,7 +6324,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
 
-        schedulePendingJump(position, true);
+        schedulePendingJump(position, true, adapterViewHandler);
     }
 
     private int getSelectionPosition(final int requestedPosition, final int adapterCount) {

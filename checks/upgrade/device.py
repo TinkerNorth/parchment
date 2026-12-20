@@ -11,6 +11,15 @@ import subprocess
 import tempfile
 
 
+PHASES = (
+    "control-2.4.0",
+    "binary-2.4.0",
+    "control-3.0.0",
+    "binary-3.0.0",
+    "source",
+)
+
+
 def _adb_path():
     adb = shutil.which("adb")
     if adb:
@@ -373,9 +382,14 @@ def prepare_avd(avd, image, min_ram_mb=0, min_heap_mb=0):
 
 
 def check_bundle(directory, serial, sdk):
-    prepare_device(serial, sdk)
     results = json.loads((directory / "results.json").read_text(encoding="utf-8"))
-    for phase in ("control", "binary", "source"):
+    if not isinstance(results, dict) or set(results.keys()) != set(PHASES):
+        got = sorted(results) if isinstance(results, dict) else type(results).__name__
+        raise ValueError(
+            f"Unexpected phases in {directory / 'results.json'}: expected {list(PHASES)}, got {got}"
+        )
+    prepare_device(serial, sdk)
+    for phase in PHASES:
         for surface in ("core", "bridge"):
             for variant in ("Debug", "Release"):
                 key = surface + variant

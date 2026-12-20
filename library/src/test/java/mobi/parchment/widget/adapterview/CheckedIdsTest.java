@@ -4,7 +4,9 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import android.os.BadParcelableException;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcel;
@@ -407,20 +409,20 @@ public final class CheckedIdsTest {
         verifyModernCreators(singleState, new long[] {SINGLE_TEST_ID}, true);
         verifyModernCreators(emptySuperState, new long[] {SELECTION_ID, 15L}, false);
 
-        verifyLegacyParcel(
+        verifyWireFormat(
                 layoutState, CheckedIds.capture(directSet), new long[] {SELECTION_ID, 15L}, true);
-        verifyLegacyParcel(layoutState, CheckedIds.capture(denseSet), orderedIds(denseSet), true);
-        verifyLegacyParcel(layoutState, CheckedIds.EXTERNAL, null, true);
-        verifyLegacyParcel(
+        verifyWireFormat(layoutState, CheckedIds.capture(denseSet), orderedIds(denseSet), true);
+        verifyWireFormat(layoutState, CheckedIds.EXTERNAL, null, true);
+        verifyWireFormat(
                 layoutState, CheckedIds.capture(Collections.<Long>emptySet()), new long[0], true);
-        verifyLegacyParcel(
+        verifyWireFormat(
                 layoutState, CheckedIds.capture(singleSet), new long[] {SINGLE_TEST_ID}, true);
-        verifyLegacyParcel(
+        verifyWireFormat(
                 View.BaseSavedState.EMPTY_STATE,
                 CheckedIds.capture(directSet),
                 new long[] {SELECTION_ID, 15L},
                 false);
-        verifyLegacyParcel(null, CheckedIds.EXTERNAL, null, false);
+        verifyWireFormat(null, CheckedIds.EXTERNAL, null, false);
 
         final CheckedItemsState[] array = CheckedItemsState.CREATOR.newArray(CREATOR_ARRAY_SIZE);
         assertThat(array).hasSize(CREATOR_ARRAY_SIZE).containsOnlyNulls();
@@ -534,15 +536,12 @@ public final class CheckedIdsTest {
             parcel.setDataPosition(0);
             final CheckedItemsState explicit =
                     CheckedItemsState.readFromParcel(
-                            parcel,
-                            CheckedItemsState.class.getClassLoader(),
-                            Build.VERSION_CODES.M);
+                            parcel, CheckedItemsState.class.getClassLoader());
             assertRestoredState(explicit, new long[] {2L, 5L}, true);
             assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
 
             parcel.setDataPosition(0);
-            final CheckedItemsState nullLoader =
-                    CheckedItemsState.readFromParcel(parcel, null, Build.VERSION_CODES.M);
+            final CheckedItemsState nullLoader = CheckedItemsState.readFromParcel(parcel, null);
             assertRestoredState(nullLoader, new long[] {2L, 5L}, true);
             assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
         } finally {
@@ -550,28 +549,202 @@ public final class CheckedIdsTest {
         }
     }
 
-    private static void verifyLegacyParcel(
-            final Parcelable superState,
-            final CheckedIds ids,
+    @Test
+    public void superStateWireFormatCoversEmptyStableLayoutPlainLayoutAndValueKinds() {
+        final StableLayoutManagerState stableState =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        LAYOUT_OFFSET,
+                        LAYOUT_START,
+                        new UpdateTarget(LAYOUT_START, ANCHOR_ID),
+                        new UpdateTarget(1, SELECTION_ID),
+                        null,
+                        View.NO_ID);
+        final LayoutManagerState<Object> plainLayoutState =
+                new LayoutManagerState<>(
+                        View.BaseSavedState.EMPTY_STATE, LAYOUT_OFFSET, LAYOUT_START);
+        final Bundle customBundle = new Bundle();
+        customBundle.putString("origin", "custom-super");
+        customBundle.putInt("page", 4);
+        final CustomLayoutManagerState customSubclassState =
+                new CustomLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE, LAYOUT_OFFSET, LAYOUT_START, 73);
+        final CheckedIds checked = CheckedIds.capture(setOf(SELECTION_ID, 15L));
+
+        assertEncodedSuperKind(View.BaseSavedState.EMPTY_STATE, CheckedItemsState.SUPER_EMPTY);
+        assertEncodedSuperKind(null, CheckedItemsState.SUPER_EMPTY);
+        assertEncodedSuperKind(stableState, CheckedItemsState.SUPER_STABLE_LAYOUT);
+        assertEncodedSuperKind(plainLayoutState, CheckedItemsState.SUPER_LAYOUT);
+        assertEncodedSuperKind(customBundle, CheckedItemsState.SUPER_VALUE);
+        assertEncodedSuperKind(customSubclassState, CheckedItemsState.SUPER_VALUE);
+
+        final CheckedItemsState plainSaved = new CheckedItemsState(plainLayoutState, checked);
+        verifySuperStateRoundTrip(
+                plainSaved,
+                new long[] {SELECTION_ID, 15L},
+                restored -> {
+                    assertThat(restored.getSuperState().getClass())
+                            .isEqualTo(LayoutManagerState.class);
+                    final LayoutManagerState<?> layout =
+                            (LayoutManagerState<?>) restored.getSuperState();
+                    assertThat(layout.getOffset()).isEqualTo(LAYOUT_OFFSET);
+                    assertThat(layout.getStartCellPosition()).isEqualTo(LAYOUT_START);
+                });
+
+        final CheckedItemsState bundleSaved = new CheckedItemsState(customBundle, checked);
+        verifySuperStateRoundTrip(
+                bundleSaved,
+                new long[] {SELECTION_ID, 15L},
+                restored -> {
+                    assertThat(restored.getSuperState()).isInstanceOf(Bundle.class);
+                    final Bundle restoredBundle = (Bundle) restored.getSuperState();
+                    assertThat(restoredBundle.getString("origin")).isEqualTo("custom-super");
+                    assertThat(restoredBundle.getInt("page")).isEqualTo(4);
+                });
+
+        final CheckedItemsState subclassSaved = new CheckedItemsState(customSubclassState, checked);
+        verifySuperStateRoundTrip(
+                subclassSaved,
+                new long[] {SELECTION_ID, 15L},
+                restored -> {
+                    assertThat(restored.getSuperState().getClass())
+                            .isEqualTo(CustomLayoutManagerState.class);
+                    final CustomLayoutManagerState subclass =
+                            (CustomLayoutManagerState) restored.getSuperState();
+                    assertThat(subclass.getOffset()).isEqualTo(LAYOUT_OFFSET);
+                    assertThat(subclass.getStartCellPosition()).isEqualTo(LAYOUT_START);
+                    assertThat(subclass.tag()).isEqualTo(73);
+                });
+    }
+
+    @Test
+    public void superValueNullAndNonParcelableNormalizeToEmptyState() {
+        final Parcel nullValueParcel = Parcel.obtain();
+        try {
+            nullValueParcel.writeInt(CheckedItemsState.SUPER_VALUE);
+            nullValueParcel.writeValue(null);
+            CheckedIds.capture(setOf(7L, 9L)).writeTo(nullValueParcel);
+            nullValueParcel.writeInt(TRAILING_SENTINEL);
+
+            nullValueParcel.setDataPosition(0);
+            final CheckedItemsState explicit =
+                    CheckedItemsState.readFromParcel(
+                            nullValueParcel, CheckedItemsState.class.getClassLoader());
+            assertThat(explicit.getSuperState()).isSameAs(View.BaseSavedState.EMPTY_STATE);
+            assertThat(explicit.ids()).containsExactly(7L, 9L);
+            assertThat(nullValueParcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            nullValueParcel.setDataPosition(0);
+            final CheckedItemsState nullLoader =
+                    CheckedItemsState.readFromParcel(nullValueParcel, null);
+            assertThat(nullLoader.getSuperState()).isSameAs(View.BaseSavedState.EMPTY_STATE);
+            assertThat(nullLoader.ids()).containsExactly(7L, 9L);
+            assertThat(nullValueParcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            nullValueParcel.recycle();
+        }
+
+        final Parcel nonParcelableParcel = Parcel.obtain();
+        try {
+            nonParcelableParcel.writeInt(CheckedItemsState.SUPER_VALUE);
+            nonParcelableParcel.writeValue("not-a-parcelable");
+            CheckedIds.EXTERNAL.writeTo(nonParcelableParcel);
+            nonParcelableParcel.writeInt(TRAILING_SENTINEL);
+
+            nonParcelableParcel.setDataPosition(0);
+            final CheckedItemsState restored =
+                    CheckedItemsState.CREATOR.createFromParcel(nonParcelableParcel);
+            assertThat(restored.getSuperState()).isSameAs(View.BaseSavedState.EMPTY_STATE);
+            assertThat(restored.ids()).isNull();
+            assertThat(nonParcelableParcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            nonParcelableParcel.recycle();
+        }
+    }
+
+    @Test
+    public void unknownSuperStateKindThrowsBadParcelableException() {
+        for (final int invalidKind : new int[] {-1, 99}) {
+            final Parcel parcel = Parcel.obtain();
+            try {
+                parcel.writeInt(invalidKind);
+                CheckedIds.EXTERNAL.writeTo(parcel);
+
+                parcel.setDataPosition(0);
+                assertThatThrownBy(() ->
+                                CheckedItemsState.readFromParcel(
+                                        parcel, CheckedItemsState.class.getClassLoader()))
+                        .isInstanceOf(BadParcelableException.class)
+                        .hasMessageContaining(String.valueOf(invalidKind));
+
+                parcel.setDataPosition(0);
+                assertThatThrownBy(() -> CheckedItemsState.CREATOR.createFromParcel(parcel))
+                        .isInstanceOf(BadParcelableException.class)
+                        .hasMessageContaining(String.valueOf(invalidKind));
+            } finally {
+                parcel.recycle();
+            }
+        }
+    }
+
+    private interface StateAssertion {
+        void verify(CheckedItemsState state);
+    }
+
+    private static void assertEncodedSuperKind(
+            final Parcelable superState, final int expectedKind) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            CheckedItemsState.writeSuperState(parcel, superState, 0);
+            parcel.setDataPosition(0);
+            assertThat(parcel.readInt()).isEqualTo(expectedKind);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static void verifySuperStateRoundTrip(
+            final CheckedItemsState saved,
             final long[] expectedIds,
-            final boolean expectStableSuper) {
-        verifyWireFormat(
-                superState, ids, expectedIds, expectStableSuper, Build.VERSION_CODES.LOLLIPOP);
-        verifyWireFormat(superState, ids, expectedIds, expectStableSuper, Build.VERSION_CODES.M);
-        verifyWireFormat(superState, ids, expectedIds, expectStableSuper, Build.VERSION_CODES.S_V2);
-        verifyWireFormat(
-                superState, ids, expectedIds, expectStableSuper, Build.VERSION_CODES.TIRAMISU);
+            final StateAssertion assertion) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            saved.writeToParcel(parcel, 0);
+            parcel.writeInt(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState explicit =
+                    CheckedItemsState.CREATOR.createFromParcel(
+                            parcel, CheckedItemsState.class.getClassLoader());
+            assertThat(explicit.ids()).isEqualTo(expectedIds);
+            assertion.verify(explicit);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState nullLoader =
+                    CheckedItemsState.CREATOR.createFromParcel(parcel, null);
+            assertThat(nullLoader.ids()).isEqualTo(expectedIds);
+            assertion.verify(nullLoader);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+
+            parcel.setDataPosition(0);
+            final CheckedItemsState singleArg = CheckedItemsState.CREATOR.createFromParcel(parcel);
+            assertThat(singleArg.ids()).isEqualTo(expectedIds);
+            assertion.verify(singleArg);
+            assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
+        } finally {
+            parcel.recycle();
+        }
     }
 
     private static void verifyWireFormat(
             final Parcelable superState,
             final CheckedIds ids,
             final long[] expectedIds,
-            final boolean expectStableSuper,
-            final int sdkInt) {
+            final boolean expectStableSuper) {
         final Parcel parcel = Parcel.obtain();
         try {
-            parcel.writeParcelable(superState, 0);
+            CheckedItemsState.writeSuperState(parcel, superState, 0);
             ids.writeTo(parcel);
             assertThat(parcel.dataSize()).isLessThan(MAX_STATE_PARCEL_BYTES);
             parcel.writeInt(TRAILING_SENTINEL);
@@ -579,13 +752,12 @@ public final class CheckedIdsTest {
             parcel.setDataPosition(0);
             final CheckedItemsState explicit =
                     CheckedItemsState.readFromParcel(
-                            parcel, CheckedItemsState.class.getClassLoader(), sdkInt);
+                            parcel, CheckedItemsState.class.getClassLoader());
             assertRestoredState(explicit, expectedIds, expectStableSuper);
             assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
 
             parcel.setDataPosition(0);
-            final CheckedItemsState nullLoader =
-                    CheckedItemsState.readFromParcel(parcel, null, sdkInt);
+            final CheckedItemsState nullLoader = CheckedItemsState.readFromParcel(parcel, null);
             assertRestoredState(nullLoader, expectedIds, expectStableSuper);
             assertThat(parcel.readInt()).isEqualTo(TRAILING_SENTINEL);
         } finally {
@@ -672,5 +844,46 @@ public final class CheckedIdsTest {
         } finally {
             parcel.recycle();
         }
+    }
+
+    public static final class CustomLayoutManagerState extends LayoutManagerState<Object> {
+        private final int mTag;
+
+        CustomLayoutManagerState(
+                final Parcelable superState,
+                final int offset,
+                final int startOffset,
+                final int tag) {
+            super(superState, offset, startOffset);
+            mTag = tag;
+        }
+
+        private CustomLayoutManagerState(final Parcel in) {
+            super(in);
+            mTag = in.readInt();
+        }
+
+        int tag() {
+            return mTag;
+        }
+
+        @Override
+        public void writeToParcel(final Parcel out, final int flags) {
+            super.writeToParcel(out, flags);
+            out.writeInt(mTag);
+        }
+
+        public static final Parcelable.Creator<CustomLayoutManagerState> CREATOR =
+                new Parcelable.Creator<CustomLayoutManagerState>() {
+                    @Override
+                    public CustomLayoutManagerState createFromParcel(final Parcel in) {
+                        return new CustomLayoutManagerState(in);
+                    }
+
+                    @Override
+                    public CustomLayoutManagerState[] newArray(final int size) {
+                        return new CustomLayoutManagerState[size];
+                    }
+                };
     }
 }

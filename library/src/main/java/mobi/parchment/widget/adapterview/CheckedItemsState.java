@@ -3,7 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.os.Build;
+import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.view.View;
@@ -11,6 +11,10 @@ import android.view.View;
 /** Adds stable checked IDs to an otherwise ordinary collection layout state. */
 public final class CheckedItemsState implements Parcelable {
     private static final int NO_CONTENTS = 0;
+    static final int SUPER_EMPTY = 0;
+    static final int SUPER_STABLE_LAYOUT = 1;
+    static final int SUPER_LAYOUT = 2;
+    static final int SUPER_VALUE = 3;
 
     private final Parcelable mSuperState;
     private final CheckedIds mIds;
@@ -25,10 +29,9 @@ public final class CheckedItemsState implements Parcelable {
         mIds = CheckedIds.readFrom(parcel);
     }
 
-    static CheckedItemsState readFromParcel(
-            final Parcel parcel, final ClassLoader loader, final int sdkInt) {
+    static CheckedItemsState readFromParcel(final Parcel parcel, final ClassLoader loader) {
         final ClassLoader resolved = resolveLoader(loader);
-        final Parcelable layout = readSuperState(parcel, resolved, sdkInt);
+        final Parcelable layout = readSuperState(parcel, resolved);
         return new CheckedItemsState(layout, parcel);
     }
 
@@ -52,8 +55,24 @@ public final class CheckedItemsState implements Parcelable {
 
     @Override
     public void writeToParcel(final Parcel parcel, final int flags) {
-        parcel.writeParcelable(mSuperState, flags);
+        writeSuperState(parcel, mSuperState, flags);
         mIds.writeTo(parcel);
+    }
+
+    static void writeSuperState(final Parcel parcel, final Parcelable layout, final int flags) {
+        final Parcelable safe = nonNullSuperState(layout);
+        if (safe == View.BaseSavedState.EMPTY_STATE) {
+            parcel.writeInt(SUPER_EMPTY);
+        } else if (safe.getClass() == StableLayoutManagerState.class) {
+            parcel.writeInt(SUPER_STABLE_LAYOUT);
+            safe.writeToParcel(parcel, flags);
+        } else if (safe.getClass() == LayoutManagerState.class) {
+            parcel.writeInt(SUPER_LAYOUT);
+            safe.writeToParcel(parcel, flags);
+        } else {
+            parcel.writeInt(SUPER_VALUE);
+            parcel.writeValue(safe);
+        }
     }
 
     private static ClassLoader resolveLoader(final ClassLoader loader) {
@@ -68,18 +87,24 @@ public final class CheckedItemsState implements Parcelable {
         return ids == null ? CheckedIds.EXTERNAL : ids;
     }
 
-    private static Parcelable readSuperState(
-            final Parcel parcel, final ClassLoader loader, final int sdkInt) {
-        if (sdkInt >= Build.VERSION_CODES.TIRAMISU
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return parcel.readParcelable(loader, Parcelable.class);
+    private static Parcelable readSuperState(final Parcel parcel, final ClassLoader loader) {
+        final int kind = parcel.readInt();
+        switch (kind) {
+            case SUPER_EMPTY:
+                return View.BaseSavedState.EMPTY_STATE;
+            case SUPER_STABLE_LAYOUT:
+                return StableLayoutManagerState.CREATOR.createFromParcel(parcel);
+            case SUPER_LAYOUT:
+                return LayoutManagerState.CREATOR.createFromParcel(parcel);
+            case SUPER_VALUE:
+                final Object value = parcel.readValue(loader);
+                return value instanceof Parcelable
+                        ? (Parcelable) value
+                        : View.BaseSavedState.EMPTY_STATE;
+            default:
+                throw new BadParcelableException(
+                        "Unknown CheckedItemsState super state kind: " + kind);
         }
-        return readLegacySuperState(parcel, loader);
-    }
-
-    @SuppressWarnings("deprecation") // API 21–32 do not provide typed Parcel.readParcelable.
-    private static Parcelable readLegacySuperState(final Parcel parcel, final ClassLoader loader) {
-        return parcel.readParcelable(loader);
     }
 
     /** Parcel creator for restoring saved checked-item state. */
@@ -90,7 +115,7 @@ public final class CheckedItemsState implements Parcelable {
             implements Parcelable.ClassLoaderCreator<CheckedItemsState> {
         @Override
         public CheckedItemsState createFromParcel(final Parcel parcel, final ClassLoader loader) {
-            return readFromParcel(parcel, loader, Build.VERSION.SDK_INT);
+            return readFromParcel(parcel, loader);
         }
 
         @Override
