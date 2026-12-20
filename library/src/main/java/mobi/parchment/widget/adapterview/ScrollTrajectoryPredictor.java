@@ -45,6 +45,7 @@ final class ScrollTrajectoryPredictor {
 
     // 3-state constant-acceleration Kalman state (zero heap allocation).
     private boolean mHasSample;
+    private int mDragSampleCount;
     private long mLastTimeNanos;
     private double mObservedX;
     private double mX;
@@ -94,6 +95,7 @@ final class ScrollTrajectoryPredictor {
     /** Resets Kalman kinematics, reversal hysteresis, and planned candidates. */
     void reset() {
         mHasSample = false;
+        mDragSampleCount = 0;
         mLastTimeNanos = 0L;
         mObservedX = 0.0;
         mX = 0.0;
@@ -152,6 +154,14 @@ final class ScrollTrajectoryPredictor {
         final double dt = clampedDtNanos * SECONDS_PER_NANO;
         mLastTimeNanos = nowNanos;
         mObservedX += displacementPx;
+        if (mReversalTriggered) {
+            mDragSampleCount = 1;
+        } else if (displacementPx != 0.0) {
+            final int sign = displacementPx > 0.0 ? 1 : -1;
+            if (sign == mConfirmedDirection && mDragSampleCount < Integer.MAX_VALUE) {
+                mDragSampleCount++;
+            }
+        }
 
         // Predict step with light acceleration decay: F = [[1, dt, 0.5*dt^2], [0, 1, dt], [0, 0,
         // g]]
@@ -223,6 +233,7 @@ final class ScrollTrajectoryPredictor {
 
     private void initializeKinematics(final double displacementPx, final long nowNanos) {
         mHasSample = true;
+        mDragSampleCount = displacementPx == 0.0 ? 0 : 1;
         mLastTimeNanos = nowNanos;
         mObservedX = displacementPx;
         mX = displacementPx;
@@ -337,6 +348,10 @@ final class ScrollTrajectoryPredictor {
 
     boolean hasDragSample() {
         return mHasSample;
+    }
+
+    boolean hasSustainedDrag() {
+        return mDragSampleCount >= 2;
     }
 
     /**
@@ -559,7 +574,7 @@ final class ScrollTrajectoryPredictor {
         } else if (prioritizeLanding) {
             tier = TIER_LANDING;
             workerOnly = false;
-        } else if (inDisplayRange) {
+        } else if (inDisplayRange && enterNanos != Long.MAX_VALUE) {
             tier = TIER_DISPLAY;
             workerOnly = false;
         } else if (inPreloadRange) {

@@ -8,6 +8,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -2252,6 +2253,161 @@ public class AnimationFrameSchedulingTest {
         assertThat(mListView.mLayoutManager.getViewForPosition(SEVENTH_CELL).getLeft())
                 .isEqualTo(CENTRED_CELL_START);
         assertThat(listener.mScrollStates).containsExactly(ScrollState.settling, ScrollState.idle);
+    }
+
+    @Test
+    public void
+            preAttachAnimationDrain_atUnchangedBounds_usesMovementFrameWithoutRelayingOutChildren() {
+        final Context context = mContent.getContext();
+        final CountingListView detached =
+                (CountingListView) View.inflate(context, R.layout.counting_list_view, null);
+        final int[] childLayouts = {0};
+        detached.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return ADAPTER_SIZE;
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        if (convertView != null) return convertView;
+                        final FrameLayout row =
+                                new FrameLayout(context) {
+                                    @Override
+                                    protected void onLayout(
+                                            final boolean changed,
+                                            final int left,
+                                            final int top,
+                                            final int right,
+                                            final int bottom) {
+                                        childLayouts[0]++;
+                                        super.onLayout(changed, left, top, right, bottom);
+                                    }
+                                };
+                        row.setLayoutParams(new ViewGroup.LayoutParams(CELL_SIZE, CELL_SIZE));
+                        return row;
+                    }
+                });
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        assertThat(detached.isAttachedToWindow()).isFalse();
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(100);
+        childLayouts[0] = 0;
+
+        // Queue a pre-attach drag frame, then attach and lay out at unchanged bounds.
+        detached.mGestureListener.onDown(down());
+        detached.mGestureListener.onScroll(down(), moveTo(180f), 20f, 0f);
+        mContent.addView(detached, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+
+        // Pre-attach drag drained cleanly without re-laying out already-placed visible children.
+        assertThat(detached.getChildAt(0).getLeft()).isEqualTo(80);
+        assertThat(childLayouts[0]).isZero();
+        mContent.removeView(detached);
+    }
+
+    @Test
+    public void preAttachAnimationDrain_invalidatedByRtlOrRequestLayout_performsFullLayout() {
+        final Context context = mContent.getContext();
+        context.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+
+        // 1) Pre-attach layoutDirection change (LTR -> RTL) must invalidate the clean pre-attach
+        // fast-path and perform a full layout on attach even when bounds are unchanged.
+        final int[] rtlChildLayouts = {0};
+        final CountingListView rtlList = createDetachedCountingList(context, rtlChildLayouts);
+        rtlList.mGestureListener.onDown(down());
+        rtlList.mGestureListener.onScroll(down(), moveTo(180f), 20f, 0f);
+        rtlList.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mContent.addView(rtlList, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+        rtlList.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        rtlList.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        assertThat(rtlChildLayouts[0]).isGreaterThan(0);
+        mContent.removeView(rtlList);
+
+        // 2) Explicit pre-attach requestLayout() must invalidate the clean pre-attach fast-path
+        // and perform a full layout on attach even when bounds are unchanged.
+        final int[] relayoutChildLayouts = {0};
+        final CountingListView relayoutList =
+                createDetachedCountingList(context, relayoutChildLayouts);
+        relayoutList.mGestureListener.onDown(down());
+        relayoutList.mGestureListener.onScroll(down(), moveTo(180f), 20f, 0f);
+        relayoutList.requestLayout();
+        mContent.addView(relayoutList, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
+        relayoutList.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        relayoutList.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        assertThat(relayoutChildLayouts[0]).isGreaterThan(0);
+        mContent.removeView(relayoutList);
+    }
+
+    private static CountingListView createDetachedCountingList(
+            final Context context, final int[] childLayouts) {
+        final CountingListView detached =
+                (CountingListView) View.inflate(context, R.layout.counting_list_view, null);
+        detached.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return ADAPTER_SIZE;
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        if (convertView != null) return convertView;
+                        final FrameLayout row =
+                                new FrameLayout(context) {
+                                    @Override
+                                    protected void onLayout(
+                                            final boolean changed,
+                                            final int left,
+                                            final int top,
+                                            final int right,
+                                            final int bottom) {
+                                        childLayouts[0]++;
+                                        super.onLayout(changed, left, top, right, bottom);
+                                    }
+                                };
+                        row.setLayoutParams(new ViewGroup.LayoutParams(CELL_SIZE, CELL_SIZE));
+                        return row;
+                    }
+                });
+        detached.measure(
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(VIEW_SIZE, View.MeasureSpec.EXACTLY));
+        detached.layout(0, 0, VIEW_SIZE, VIEW_SIZE);
+        childLayouts[0] = 0;
+        return detached;
     }
 
     private static void layOut(final View view) {

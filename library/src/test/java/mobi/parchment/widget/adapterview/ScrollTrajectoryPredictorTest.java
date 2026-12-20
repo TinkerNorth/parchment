@@ -768,4 +768,109 @@ public final class ScrollTrajectoryPredictorTest {
         assertThat(ScrollTrajectoryPredictor.computeStepsAhead(17, 18, 0, false, true, 20))
                 .isZero();
     }
+
+    @Test
+    public void offerCandidate_unreachableDisplayRangeItem_notScheduledForUiThread() {
+        final ScrollTrajectoryPredictor predictor = new ScrollTrajectoryPredictor(8);
+        predictor.beginPlan();
+
+        // Unreachable non-landing item inside display and preload ranges must not enter UI-thread
+        // TIER_DISPLAY; it remains eligible only as worker-only TIER_PRELOAD.
+        final boolean admittedWithPreload =
+                predictor.offerCandidate(
+                        15,
+                        Long.MAX_VALUE,
+                        Long.MAX_VALUE,
+                        2_000_000L,
+                        1_000_000L,
+                        FRAME_60HZ_NANOS,
+                        1200.0,
+                        480,
+                        200_000_000L,
+                        false,
+                        true,
+                        true);
+        assertThat(admittedWithPreload).isTrue();
+        assertThat(predictor.candidateCount()).isEqualTo(1);
+        assertThat(predictor.candidatePosition(0)).isEqualTo(15);
+        assertThat(predictor.candidateTier(0)).isEqualTo(ScrollTrajectoryPredictor.TIER_PRELOAD);
+        assertThat(predictor.isCandidateWorkerOnly(0)).isTrue();
+
+        predictor.beginPlan();
+        final boolean admittedDisplayOnly =
+                predictor.offerCandidate(
+                        15,
+                        Long.MAX_VALUE,
+                        Long.MAX_VALUE,
+                        2_000_000L,
+                        1_000_000L,
+                        FRAME_60HZ_NANOS,
+                        1200.0,
+                        480,
+                        200_000_000L,
+                        false,
+                        true,
+                        false);
+        assertThat(admittedDisplayOnly).isFalse();
+        assertThat(predictor.candidateCount()).isZero();
+    }
+
+    @Test
+    public void dragTrajectory_singleStepVersusSustainedDrag_tracksSustainedMotion() {
+        final ScrollTrajectoryPredictor predictor = new ScrollTrajectoryPredictor(8);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        predictor.observeDrag(-32.0, 1_000_000_000L);
+        assertThat(predictor.confirmedDirection()).isEqualTo(-1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        predictor.observeDrag(-32.0, 1_016_666_667L);
+        assertThat(predictor.hasSustainedDrag()).isTrue();
+
+        predictor.reset();
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+    }
+
+    @Test
+    public void hasSustainedDrag_ignoresZeroSamplesOppositeJitterAndResetsOnReversal() {
+        final ScrollTrajectoryPredictor predictor = new ScrollTrajectoryPredictor(8);
+        long now = 1_000_000_000L;
+
+        // Zero-displacement samples must never establish sustained drag.
+        predictor.observeDrag(0.0, now);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(0.0, now);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        // First real forward sample sets direction, still only 1 sample.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(-20.0, now);
+        assertThat(predictor.confirmedDirection()).isEqualTo(-1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        // Zero and sub-threshold opposite jitter samples must not increment the count.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(0.0, now);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(4.0, now);
+        assertThat(predictor.confirmedDirection()).isEqualTo(-1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        // Second same-direction sample establishes sustained drag.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(-20.0, now);
+        assertThat(predictor.hasSustainedDrag()).isTrue();
+
+        // Confirmed reversal resets mDragSampleCount back to 1 until sustained in new direction.
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(64.0, now);
+        assertThat(predictor.confirmedDirection()).isEqualTo(1);
+        assertThat(predictor.hasSustainedDrag()).isFalse();
+
+        now += FRAME_60HZ_NANOS;
+        predictor.observeDrag(20.0, now);
+        assertThat(predictor.hasSustainedDrag()).isTrue();
+    }
 }

@@ -159,7 +159,9 @@ public final class ShelfStateStore {
         final boolean prepared =
                 binding.mPrepared
                         && binding.mPreparedState == entry.mState
-                        && (!binding.mFromDetach || !shelf.hasDrawnCells())
+                        && (!binding.mFromDetach
+                                || !shelf.hasDrawnCells()
+                                || shelf.isPreservedInParentBoundCache())
                         && (entry.mState == null
                                 || shelf.getCount() > 0
                                 || shelf.hasPendingShelfRestore());
@@ -254,6 +256,14 @@ public final class ShelfStateStore {
 
         ShelfStateStore store() {
             return mStore;
+        }
+
+        boolean hasMatchingPreparedState() {
+            return mReady
+                    && mPrepared
+                    && mPreparedState == mEntry.mState
+                    && mEntry.owner() == null
+                    && mStore.mEntries.get(mEntry.mKey) == mEntry;
         }
     }
 }

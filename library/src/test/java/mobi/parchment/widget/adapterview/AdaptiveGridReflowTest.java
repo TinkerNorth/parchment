@@ -8,10 +8,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import android.app.Activity;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import java.util.ArrayList;
+import java.util.List;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import org.junit.Before;
@@ -19,6 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public final class AdaptiveGridReflowTest {
@@ -229,6 +233,176 @@ public final class AdaptiveGridReflowTest {
         assertThat(row(61).getLeft()).isEqualTo(row(60).getLeft());
     }
 
+    @Test
+    public void narrowingThenWideningReflow_retainsExcessBoundViewsInBoundCache() {
+        mGrid.setItemViewCacheSize(2);
+        mGrid.setItemPrefetchEnabled(false);
+
+        // Widen to 3 lanes, then narrow to 2 lanes: excess valid views from mUpdateScrap must be
+        // retained in mBound up to capacity (2) rather than unbound into mScrap.
+        resize(3);
+        resize(2);
+        final AdapterViewManager recycler = host().sceneLayout().getAdapterViewManager();
+        assertThat(recycler.boundCount()).isEqualTo(2);
+
+        final int createsBeforeWiden = mRows.mCreates;
+        final int bindsBeforeWiden = mRows.mBinds;
+        resize(3);
+        assertThat(mRows.mCreates).isEqualTo(createsBeforeWiden);
+        assertThat(mRows.mBinds - bindsBeforeWiden).isLessThanOrEqualTo(4);
+    }
+
+    @Test
+    public void warmJumpAfterGridReflow_preservesPreExistingScrapDonorsWithoutExtraCreates() {
+        mGrid.setItemViewCacheSize(2);
+        mGrid.setItemPrefetchEnabled(false);
+
+        // Widen to 3 lanes then narrow to 2 lanes so mScrap accumulates reusable donors.
+        resize(3);
+        resize(2);
+        final int createsBeforeJump = mRows.mCreates;
+
+        // Re-anchor via setSelection, then widen back to 3 lanes: pre-existing scrap donors must
+        // survive finishJump() so zero new views are created.
+        mGrid.setSelection(8);
+        resize(2);
+        resize(3);
+        assertThat(mRows.mCreates).isEqualTo(createsBeforeJump);
+    }
+
+    @Test
+    public void contiguousJump_cachesAdjacentOutgoingViewsForImmediateReflowOrScrollBack() {
+        mRoot.removeView(mGrid);
+        createGrid();
+        mGrid.setItemViewCacheSize(2);
+        mGrid.setItemPrefetchEnabled(false);
+        mGrid.setAdapter(mRows);
+        resize(2);
+
+        final int lastDrawn = mGrid.getLastVisiblePosition();
+        final int adjacentTarget = lastDrawn + 1;
+        mGrid.scrollToPositionWithOffset(adjacentTarget, 0);
+        resize(2);
+
+        final AdapterViewManager recycler = host().sceneLayout().getAdapterViewManager();
+        final List<Integer> cachedPositions = boundPositions(recycler);
+        assertThat(cachedPositions).containsExactlyInAnyOrder(lastDrawn, lastDrawn - 1);
+
+        // Disjoint jump must not bypass donor budgets or create extra views beyond window+cache.
+        final int createsBeforeDisjoint = mRows.mCreates;
+        mGrid.scrollToPositionWithOffset(60, 0);
+        resize(2);
+        assertThat(mRows.mCreates).isEqualTo(createsBeforeDisjoint);
+    }
+
+    @Test
+    public void idleGridReflow_skipsSyntheticActionCancelAndChoreographerPostChurn() {
+        final List<Integer> touchActions = new ArrayList<>();
+        final int[] postOnAnimationCalls = {0};
+        final GridView<Rows> probe =
+                new GridView<Rows>(mRoot.getContext()) {
+                    @Override
+                    public boolean onTouchEvent(final MotionEvent event) {
+                        touchActions.add(event.getActionMasked());
+                        return super.onTouchEvent(event);
+                    }
+
+                    @Override
+                    public void postOnAnimation(final Runnable action) {
+                        postOnAnimationCalls[0]++;
+                        super.postOnAnimation(action);
+                    }
+                };
+        probe.setMinLaneSize(LANE);
+        probe.setItemViewCacheSize(2);
+        probe.setItemPrefetchEnabled(false);
+        probe.setAdapter(mRows);
+        mRoot.addView(probe, new FrameLayout.LayoutParams(WIDTH, LANE * 2));
+        probe.measure(exact(WIDTH), exact(LANE * 2));
+        probe.layout(0, 0, WIDTH, LANE * 2);
+        touchActions.clear();
+        postOnAnimationCalls[0] = 0;
+
+        // Measure-only reflow while idle must neither synthesize ACTION_CANCEL nor post a
+        // Choreographer postOnAnimation callback before onLayout() drains detached views.
+        probe.measure(exact(WIDTH), exact(LANE * 3));
+        assertThat(touchActions).doesNotContain(MotionEvent.ACTION_CANCEL);
+        assertThat(postOnAnimationCalls[0]).isZero();
+
+        probe.layout(0, 0, WIDTH, LANE * 3);
+        final List<?> pendingDetached = ReflectionHelpers.getField(probe, "mDetachedViews");
+        assertThat(pendingDetached).isEmpty();
+        mRoot.removeView(probe);
+    }
+
+    @Test
+    public void
+            cancelForGridReflow_interruptingSettlingFlingWithoutActiveGesture_runsIdleCleanupWithoutActionCancel() {
+        final List<Integer> touchActions = new ArrayList<>();
+        final GridView<Rows> probe =
+                new GridView<Rows>(mRoot.getContext()) {
+                    @Override
+                    public boolean onTouchEvent(final MotionEvent event) {
+                        touchActions.add(event.getActionMasked());
+                        return super.onTouchEvent(event);
+                    }
+                };
+        probe.setMinLaneSize(LANE);
+        probe.setItemViewCacheSize(2);
+        probe.setItemPrefetchEnabled(true);
+        probe.setAdapter(mRows);
+        mRoot.addView(probe, new FrameLayout.LayoutParams(WIDTH, LANE * 2));
+        probe.measure(exact(WIDTH), exact(LANE * 2));
+        probe.layout(0, 0, WIDTH, LANE * 2);
+
+        final AbstractAdapterView<?, ?> probeHost = probe;
+        final AdapterViewInitializer<?> initializer =
+                ReflectionHelpers.getField(probeHost, "mAdapterViewInitializer");
+        final ChildTouchGestureListener gestureListener = initializer.getChildTouchListener();
+        final MotionEvent down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 40f, 80f, 0);
+        final MotionEvent move = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, 40f, 10f, 0);
+        try {
+            gestureListener.onDown(down);
+            gestureListener.onFling(down, move, 0f, -4000f);
+            gestureListener.onUp();
+        } finally {
+            down.recycle();
+            move.recycle();
+        }
+        assertThat(probeHost.currentScrollState()).isEqualTo(ScrollState.settling);
+        assertThat(gestureListener.isAFingerDown()).isFalse();
+
+        final LayoutManager<?> layout = probeHost.sceneLayout();
+        layout.setSettlingLandingZone(20, 28);
+        layout.setPlannedCandidates(probeHost.trajectoryPredictor());
+        touchActions.clear();
+
+        // Interrupt settling fling via cancelForGridReflow() while no finger is down: must skip
+        // synthetic ACTION_CANCEL while still executing full post-motion idle cleanup.
+        probeHost.cancelForGridReflow();
+
+        assertThat(touchActions).doesNotContain(MotionEvent.ACTION_CANCEL);
+        assertThat(probeHost.currentScrollState()).isEqualTo(ScrollState.idle);
+        assertThat((Boolean) ReflectionHelpers.getField(probeHost, "mAnimationFrameRequested"))
+                .isFalse();
+        assertThat((Boolean) ReflectionHelpers.getField(probeHost, "mWasMovingForWorkloadHint"))
+                .isFalse();
+        assertThat((Integer) ReflectionHelpers.getField(layout, "mSettlingLandingFirst"))
+                .isEqualTo(LayoutManager.INVALID_POSITION);
+        final Object planned = ReflectionHelpers.getField(layout, "mPlannedPredictor");
+        assertThat(planned).isNull();
+        mRoot.removeView(probe);
+    }
+
+    private static List<Integer> boundPositions(final AdapterViewManager recycler) {
+        final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
+        final List<Integer> positions = new ArrayList<>(bound.size());
+        for (final Object entry : bound) {
+            positions.add(ReflectionHelpers.getField(entry, "mPosition"));
+        }
+        return positions;
+    }
+
     private void createGrid() {
         createGrid(R.layout.surface_grid_view);
     }
@@ -274,6 +448,8 @@ public final class AdaptiveGridReflowTest {
         private int mCount = ROW_COUNT;
         private boolean mStable;
         private int mIdShift;
+        private int mCreates;
+        private int mBinds;
 
         @Override
         public int getCount() {
@@ -297,7 +473,14 @@ public final class AdaptiveGridReflowTest {
 
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
-            final Row row = recycled == null ? new Row(parent) : (Row) recycled;
+            final Row row;
+            if (recycled == null) {
+                mCreates++;
+                row = new Row(parent);
+            } else {
+                row = (Row) recycled;
+            }
+            mBinds++;
             row.mBinds++;
             row.setTag(this);
             return row;

@@ -51,6 +51,10 @@ public class AdapterViewManager {
     private int mPriorBindings;
     private int mPriorBindingBudget = NO_BOUND_JUMP;
     private int mPartialJumpRemaining = NO_BOUND_JUMP;
+    private int mPreJumpDetachedCount;
+    private int mAdjacentCacheBudget;
+    private int mFillBoundHeadroom;
+    private int mJumpTargetPosition = LayoutManager.INVALID_POSITION;
     private boolean mRetainedPartialRow;
     private int mCacheSize;
     private int mPrefetchCount;
@@ -288,6 +292,7 @@ public class AdapterViewManager {
         private int mMeasuredWidth;
         private int mMeasuredHeight;
         private boolean mFromUpdateScrap;
+        private boolean mFromDataUpdate;
         private int mViewportSlot = -1;
         private SharedRowPool mSharedPool;
         private Context mHostContext;
@@ -518,6 +523,127 @@ public class AdapterViewManager {
         return mViewportEntries.get(index).mPosition;
     }
 
+    int viewportViewTypeAt(final int index) {
+        return mViewportEntries.get(index).mType;
+    }
+
+    boolean viewportHasStableIdAt(final int index) {
+        return mViewportEntries.get(index).mHasId;
+    }
+
+    long viewportStableIdAt(final int index) {
+        return mViewportEntries.get(index).mId;
+    }
+
+    int boundCount() {
+        return mBound.size();
+    }
+
+    int boundCapacity() {
+        return capacity();
+    }
+
+    int boundPositionAt(final int index) {
+        return mBound.get(index).mPosition;
+    }
+
+    int boundViewTypeAt(final int index) {
+        return mBound.get(index).mType;
+    }
+
+    boolean boundHasStableIdAt(final int index) {
+        return mBound.get(index).mHasId;
+    }
+
+    long boundStableIdAt(final int index) {
+        return mBound.get(index).mId;
+    }
+
+    boolean hasBoundCached(final int position) {
+        final Adapter adapter = mAdapter;
+        if (adapter == null || position < 0 || position >= getAdapterCount()) {
+            return false;
+        }
+        final int type = adapter.getItemViewType(position);
+        return type >= 0 && hasBoundEntry(position, type);
+    }
+
+    View peekBoundView(final int position) {
+        final Adapter adapter = mAdapter;
+        if (adapter == null || position < 0 || position >= getAdapterCount()) {
+            return null;
+        }
+        final int type = adapter.getItemViewType(position);
+        if (type < 0) {
+            return null;
+        }
+        for (int index = mBound.size() - 1; index >= 0; index--) {
+            final Entry entry = mBound.get(index);
+            if (entry.mPosition == position
+                    && entry.mType == type
+                    && !entry.mView.hasTransientState()) {
+                return entry.mView;
+            }
+        }
+        return null;
+    }
+
+    void setFillBoundHeadroom(final int headroom) {
+        mFillBoundHeadroom = Math.max(0, headroom);
+    }
+
+    void clearFillBoundHeadroom() {
+        mFillBoundHeadroom = 0;
+        if (mPriorBindingBudget == NO_BOUND_JUMP) {
+            trimBoundViews(true, true);
+        }
+    }
+
+    boolean canPreserveDrawnChildrenInParentCache() {
+        final int viewportCount = mViewportEntries.size();
+        for (int index = 0; index < viewportCount; index++) {
+            final Entry entry = mViewportEntries.get(index);
+            if (entry.mSharedPool != null
+                    || entry.mView instanceof RowLifecycle
+                    || entry.mView.hasTransientState()) {
+                return false;
+            }
+        }
+        final int boundCount = mBound.size();
+        for (int index = 0; index < boundCount; index++) {
+            final Entry entry = mBound.get(index);
+            if (entry.mSharedPool != null
+                    || entry.mView instanceof RowLifecycle
+                    || entry.mView.hasTransientState()) {
+                return false;
+            }
+        }
+        final int poolCount = mScrap.size();
+        for (int poolIndex = 0; poolIndex < poolCount; poolIndex++) {
+            final ArrayDeque<Entry> views = mScrap.get(poolIndex).mViews;
+            for (final Entry entry : views) {
+                if (entry.mSharedPool != null
+                        || entry.mView instanceof RowLifecycle
+                        || entry.mView.hasTransientState()) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void enterParentBoundCache(final View view) {
+        AbstractAdapterView.enterParentBoundCache(view);
+    }
+
+    private static void clearRetainedInParentBoundCache(final View view) {
+        AbstractAdapterView.clearRetainedInParentBoundCache(view);
+    }
+
+    private static void teardownParentBoundCache(final View view) {
+        AbstractAdapterView.teardownParentBoundCache(view);
+    }
+
     void remapViewportPositions(final AdapterUpdate update) {
         final int count = mViewportEntries.size();
         for (int index = 0; index < count; index++) {
@@ -537,6 +663,7 @@ public class AdapterViewManager {
 
     void discard(final View row) {
         if (detachEntry(row) == null) return;
+        teardownParentBoundCache(row);
         finalizeDetached(row);
         if (!(row instanceof RowLifecycle)) return;
         if (row.isAttachedToWindow()) {
@@ -565,6 +692,7 @@ public class AdapterViewManager {
         @Override
         public void onViewDetachedFromWindow(final View row) {
             row.removeOnAttachStateChangeListener(this);
+            teardownParentBoundCache(row);
             unbind(row);
             release(row);
         }
@@ -579,6 +707,7 @@ public class AdapterViewManager {
     }
 
     private void releaseBound(final View row) {
+        teardownParentBoundCache(row);
         finalizeDetached(row);
         unbind(row);
         release(row);
@@ -598,6 +727,7 @@ public class AdapterViewManager {
 
     private void retireBoundEntry(final Entry entry) {
         final View view = entry.mView;
+        teardownParentBoundCache(view);
         finalizeDetached(view);
         unbind(view);
         if (!offerToSharedPool(entry)) {
@@ -625,6 +755,8 @@ public class AdapterViewManager {
 
     private void addToScrap(final Entry entry) {
         final BindingGeneration generation = mBindings;
+        entry.mFromDataUpdate = false;
+        teardownParentBoundCache(entry.mView);
         final boolean keepTemporarilyDetached =
                 mPassiveLayoutPassDepth > 0 && canKeepBinding(entry) && entry.mSharedPool == null;
         if (!keepTemporarilyDetached) {
@@ -671,6 +803,7 @@ public class AdapterViewManager {
 
     private void addUnboundToScrap(final Entry entry) {
         final BindingGeneration generation = mBindings;
+        entry.mFromDataUpdate = false;
         finalizeDetached(entry.mView);
         entry.mPrefetchMeasured = false;
         entry.mDisplayListWarmed = false;
@@ -838,14 +971,35 @@ public class AdapterViewManager {
     }
 
     void beginJump(final int outgoingViewCount, final boolean bindingsAreCurrent) {
+        beginJump(outgoingViewCount, bindingsAreCurrent, LayoutManager.INVALID_POSITION);
+    }
+
+    void beginJump(
+            final int outgoingViewCount,
+            final boolean bindingsAreCurrent,
+            final int jumpTargetPosition) {
         finishJump();
+        mPreJumpDetachedCount = mBound.size() + totalScrapCount();
+        mJumpTargetPosition = jumpTargetPosition;
         final int limit = capacity();
+        mAdjacentCacheBudget =
+                jumpTargetPosition != LayoutManager.INVALID_POSITION
+                        ? Math.max(0, limit - mPreJumpDetachedCount)
+                        : 0;
         if (bindingsAreCurrent && outgoingViewCount > 0 && limit > 0) {
             mPriorBindingBudget = Math.max(0, limit - outgoingViewCount);
             if (outgoingViewCount > limit) reserveJumpDonors(limit);
             mPriorBindings = mBound.size();
         }
         mScrapLimit = Math.max(MAX_SCRAP_PER_TYPE, outgoingViewCount);
+    }
+
+    private int totalScrapCount() {
+        int total = 0;
+        for (int index = 0; index < mScrap.size(); index++) {
+            total += mScrap.get(index).mViews.size();
+        }
+        return total;
     }
 
     private void reserveJumpDonors(final int limit) {
@@ -874,19 +1028,27 @@ public class AdapterViewManager {
             mJumpTarget = null;
             addToScrap(target);
         }
+        final int preJumpDetached = mPreJumpDetachedCount;
         if (mPriorBindingBudget != NO_BOUND_JUMP) {
             mPriorBindingBudget = NO_BOUND_JUMP;
             mPriorBindings = 0;
             trimBoundViews(true, true);
             final boolean reservedBindings =
                     mPartialJumpRemaining == NO_BOUND_JUMP || mRetainedPartialRow;
-            trimScrap(reservedBindings ? capacity() - mBound.size() : Integer.MAX_VALUE);
+            final int retainedBudget = Math.max(capacity(), preJumpDetached);
+            trimScrap(
+                    reservedBindings
+                            ? Math.max(0, retainedBudget - mBound.size())
+                            : Integer.MAX_VALUE);
         } else if (mScrapLimit > MAX_SCRAP_PER_TYPE) {
             trimScrap(Integer.MAX_VALUE);
         }
         mScrapLimit = MAX_SCRAP_PER_TYPE;
         mPartialJumpRemaining = NO_BOUND_JUMP;
         mRetainedPartialRow = false;
+        mPreJumpDetachedCount = 0;
+        mAdjacentCacheBudget = 0;
+        mJumpTargetPosition = LayoutManager.INVALID_POSITION;
     }
 
     int adapterSwapGeneration() {
@@ -978,6 +1140,77 @@ public class AdapterViewManager {
                     && hasUnwarmedBoundEntry(job.mPosition, job.mViewType)) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    int nextPendingPreparedPosition(final boolean allowDisplayListWarmup) {
+        final PreparedRowJob[] jobs = mPreparedJobs;
+        if (jobs == null || mAdapter == null) return LayoutManager.INVALID_POSITION;
+        final BindingGeneration generation = mBindings;
+        final int swapGeneration = adapterSwapGeneration();
+        int fallbackS1 = LayoutManager.INVALID_POSITION;
+        int fallbackS0 = LayoutManager.INVALID_POSITION;
+        int fallbackS3 = LayoutManager.INVALID_POSITION;
+        for (int index = 0; index < jobs.length; index++) {
+            final PreparedRowJob job = jobs[index];
+            if (job == null || job.isIdle() || !job.matches(generation, swapGeneration)) {
+                continue;
+            }
+            final int stage = job.mStage;
+            if (stage == PreparedRowJob.STAGE_S2_DONE) {
+                return job.mPosition;
+            }
+            if (stage == PreparedRowJob.STAGE_S1_DONE
+                    && fallbackS1 == LayoutManager.INVALID_POSITION) {
+                fallbackS1 = job.mPosition;
+            } else if (stage == PreparedRowJob.STAGE_S0_DONE
+                    && fallbackS0 == LayoutManager.INVALID_POSITION) {
+                fallbackS0 = job.mPosition;
+            } else if (allowDisplayListWarmup
+                    && stage == PreparedRowJob.STAGE_S3_DONE
+                    && fallbackS3 == LayoutManager.INVALID_POSITION
+                    && PreparedRowJob.supportsDisplayListWarmup()
+                    && hasUnwarmedBoundEntry(job.mPosition, job.mViewType)) {
+                fallbackS3 = job.mPosition;
+            }
+        }
+        if (fallbackS1 != LayoutManager.INVALID_POSITION) return fallbackS1;
+        if (fallbackS0 != LayoutManager.INVALID_POSITION) return fallbackS0;
+        return fallbackS3;
+    }
+
+    int nextPendingMeasurePosition() {
+        final PreparedRowJob[] jobs = mPreparedJobs;
+        if (jobs == null || mAdapter == null) return LayoutManager.INVALID_POSITION;
+        final BindingGeneration generation = mBindings;
+        final int swapGeneration = adapterSwapGeneration();
+        for (int index = 0; index < jobs.length; index++) {
+            final PreparedRowJob job = jobs[index];
+            if (job != null
+                    && !job.isIdle()
+                    && job.matches(generation, swapGeneration)
+                    && job.mStage == PreparedRowJob.STAGE_S2_DONE) {
+                return job.mPosition;
+            }
+        }
+        return LayoutManager.INVALID_POSITION;
+    }
+
+    boolean cancelPreparedJob(final int position) {
+        final PreparedRowJob job = findPreparedJob(position);
+        if (job != null) {
+            cancelSingleJob(job, true);
+            return true;
+        }
+        return false;
+    }
+
+    boolean cancelNonWarmupPreparedJob(final int position) {
+        final PreparedRowJob job = findPreparedJob(position);
+        if (job != null && job.mStage != PreparedRowJob.STAGE_S3_DONE) {
+            cancelSingleJob(job, true);
+            return true;
         }
         return false;
     }
@@ -1240,6 +1473,7 @@ public class AdapterViewManager {
 
     private void recycleOutgoingEntry(final Entry entry) {
         final BindingGeneration generation = mBindings;
+        entry.mFromDataUpdate = false;
         if (mLayoutPassDepth == 0) {
             finalizeDetached(entry.mView);
             if (!generation.mCurrent || !canKeepBinding(entry)) {
@@ -1252,14 +1486,23 @@ public class AdapterViewManager {
         }
         if (mPartialJumpRemaining != NO_BOUND_JUMP) {
             final Pool pool = mScrap.get(entry.mType);
-            if (mPartialJumpRemaining == 0 || pool.mJumpDonors == 0) {
+            final boolean adjacentToTarget =
+                    mAdjacentCacheBudget > 0
+                            && mJumpTargetPosition != LayoutManager.INVALID_POSITION
+                            && Math.abs((long) entry.mPosition - mJumpTargetPosition) <= capacity();
+            if (mPartialJumpRemaining == 0 || (pool.mJumpDonors == 0 && !adjacentToTarget)) {
                 addToScrap(entry);
                 return;
             }
             mPartialJumpRemaining--;
-            pool.mJumpDonors--;
+            if (pool.mJumpDonors > 0) {
+                pool.mJumpDonors--;
+            } else {
+                mAdjacentCacheBudget--;
+            }
             mRetainedPartialRow = true;
         }
+        enterParentBoundCache(entry.mView);
         mBoundCache.onAdmit(mBound, entry, false);
     }
 
@@ -1432,11 +1675,16 @@ public class AdapterViewManager {
             addToScrap(entry);
             return;
         }
+        entry.mFromDataUpdate = update != null;
         if (mUpdateScrap == null) mUpdateScrap = obtainUpdateScrap();
         mUpdateScrap.put(entry.mPosition, entry);
     }
 
     void finishUpdateLayout() {
+        finishUpdateLayout(true);
+    }
+
+    void finishUpdateLayout(final boolean retainInBound) {
         if (mUpdateScrap == null) return;
         final SparseArray<Entry> remaining = mUpdateScrap;
         mUpdateScrap = null;
@@ -1448,6 +1696,10 @@ public class AdapterViewManager {
                     retireBoundEntry(entry);
                 } else if (mPriorBindingBudget != NO_BOUND_JUMP) {
                     recycleOutgoingEntry(entry);
+                } else if (retainInBound && tryAdmitUpdateScrapToBound(entry, generation)) {
+                    // Entry admitted to mBound.
+                } else if (!generation.mCurrent) {
+                    retireBoundEntry(entry);
                 } else {
                     addToScrap(entry);
                 }
@@ -1455,6 +1707,26 @@ public class AdapterViewManager {
         } finally {
             recycleUpdateScrap(remaining);
         }
+    }
+
+    private boolean tryAdmitUpdateScrapToBound(
+            final Entry entry, final BindingGeneration generation) {
+        final int limit = capacity();
+        if (entry.mFromDataUpdate
+                || limit <= 0
+                || mBound.size() >= limit
+                || !canKeepBinding(entry)) {
+            return false;
+        }
+        enterParentBoundCache(entry.mView);
+        finalizeDetached(entry.mView);
+        if (!generation.mCurrent || !canKeepBinding(entry) || mBound.size() >= capacity()) {
+            teardownParentBoundCache(entry.mView);
+            return false;
+        }
+        entry.mFromDataUpdate = false;
+        mBoundCache.onAdmit(mBound, entry, false);
+        return true;
     }
 
     void recycleMeasured(final View view, final int generation) {
@@ -1491,7 +1763,7 @@ public class AdapterViewManager {
         final Entry jumpTarget = mJumpTarget;
         mJumpTarget = null;
         resetJumpState();
-        finishUpdateLayout();
+        finishUpdateLayout(false);
         if (jumpTarget != null) {
             if (isCurrent(generation)) {
                 addToScrap(jumpTarget);
@@ -1532,19 +1804,26 @@ public class AdapterViewManager {
             final View view,
             final int incomingFirst,
             final int incomingLast,
-            final boolean incomingWraps) {
+            final boolean incomingWraps,
+            final boolean protectVictim) {
         final int limit = capacity();
-        if (limit > 0 && mBound.size() >= limit && incomingFirst >= 0 && incomingLast >= 0) {
-            final int victim = mBoundCache.selectEvictionIndex(mBound, 0, limit, false);
-            if (victim >= 0 && victim < mBound.size()) {
-                final int victimPos = mBound.get(victim).mPosition;
-                final boolean protectsIncoming =
-                        incomingWraps
-                                ? (victimPos >= incomingFirst || victimPos <= incomingLast)
-                                : (victimPos >= incomingFirst && victimPos <= incomingLast);
-                if (protectsIncoming) {
-                    recycle(view);
-                    return;
+        if (limit > 0 && mBound.size() >= limit) {
+            if (protectVictim) {
+                recycle(view);
+                return;
+            }
+            if (incomingFirst >= 0 && incomingLast >= 0) {
+                final int victim = mBoundCache.selectEvictionIndex(mBound, 0, limit, false);
+                if (victim >= 0 && victim < mBound.size()) {
+                    final int victimPos = mBound.get(victim).mPosition;
+                    final boolean protectsIncoming =
+                            incomingWraps
+                                    ? (victimPos >= incomingFirst || victimPos <= incomingLast)
+                                    : (victimPos >= incomingFirst && victimPos <= incomingLast);
+                    if (protectsIncoming) {
+                        recycle(view);
+                        return;
+                    }
                 }
             }
         }
@@ -1554,19 +1833,29 @@ public class AdapterViewManager {
     void recycleDetached(final View view) {
         final Entry entry = detachEntry(view);
         if (entry == null) return;
+        entry.mFromDataUpdate = false;
         if (entry.mType == Adapter.IGNORE_ITEM_VIEW_TYPE || view.hasTransientState()) {
             addToScrap(entry);
             return;
         }
         final BindingGeneration generation = mBindings;
         while (isCurrent(generation) && !view.hasTransientState()) {
-            final int currentLimit = capacity();
-            if (currentLimit == 0) {
+            final int baseLimit = capacity();
+            if (baseLimit == 0) {
                 addToScrap(entry);
                 return;
             }
+            final int currentLimit =
+                    mFillBoundHeadroom > Integer.MAX_VALUE - baseLimit
+                            ? Integer.MAX_VALUE
+                            : baseLimit + mFillBoundHeadroom;
             if (mBound.size() < currentLimit) {
+                enterParentBoundCache(entry.mView);
                 mBoundCache.onAdmit(mBound, entry, false);
+                return;
+            }
+            if (!mBoundCache.shouldAdmitDetached(mBound, 0, currentLimit, entry.mPosition)) {
+                addToScrap(entry);
                 return;
             }
             final int victim = mBoundCache.selectEvictionIndex(mBound, 0, currentLimit, true);
@@ -1611,6 +1900,7 @@ public class AdapterViewManager {
             if (prior.mType != type) continue;
             removeBound(index);
             mBoundCache.recordEviction(prior.mPosition);
+            teardownParentBoundCache(prior.mView);
             finalizeDetached(prior.mView);
             if (!generation.mCurrent || prior.mView.hasTransientState()) {
                 releaseBound(prior.mView);
@@ -1635,6 +1925,13 @@ public class AdapterViewManager {
         if (mBound.isEmpty() || mBound.size() < limit) return LayoutManager.INVALID_POSITION;
         final int victim = mBoundCache.selectEvictionIndex(mBound, 0, limit, false);
         return victim < 0 ? LayoutManager.INVALID_POSITION : mBound.get(victim).mPosition;
+    }
+
+    boolean wouldEvictNonPrefetchedOnPrefetch() {
+        final int limit = capacity();
+        if (mBound.isEmpty() || mBound.size() < limit) return false;
+        final int victim = mBoundCache.selectEvictionIndex(mBound, 0, limit, false);
+        return victim >= 0 && !mBound.get(victim).mPrefetched;
     }
 
     boolean prefetch(
@@ -2762,6 +3059,7 @@ public class AdapterViewManager {
         }
         removeBound(victim);
         mBoundCache.recordEviction(donor.mPosition);
+        teardownParentBoundCache(donor.mView);
         unbind(donor.mView);
         if (!canPrefetch(generation) || donor.mView.hasTransientState()) {
             retireUnboundEntry(donor);
@@ -2855,6 +3153,10 @@ public class AdapterViewManager {
         if (index >= 0) {
             clearS3DoneJob(position);
             final Entry bound = removeBound(index);
+            clearRetainedInParentBoundCache(bound.mView);
+            if (mFillBoundHeadroom > 0) {
+                mFillBoundHeadroom--;
+            }
             mBoundCache.onCacheHit(bound);
             return takeView(bound, widthMeasureSpec, heightMeasureSpec, false);
         }
@@ -3312,7 +3614,7 @@ public class AdapterViewManager {
 
         resetJumpState();
         if (preserveScrap) {
-            finishUpdateLayout();
+            finishUpdateLayout(false);
         } else {
             retireUpdateScrap();
         }
@@ -3379,6 +3681,9 @@ public class AdapterViewManager {
         mPriorBindingBudget = NO_BOUND_JUMP;
         mPartialJumpRemaining = NO_BOUND_JUMP;
         mPriorBindings = 0;
+        mPreJumpDetachedCount = 0;
+        mAdjacentCacheBudget = 0;
+        mJumpTargetPosition = LayoutManager.INVALID_POSITION;
         mRetainedPartialRow = false;
     }
 

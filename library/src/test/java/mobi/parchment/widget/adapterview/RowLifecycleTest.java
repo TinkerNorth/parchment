@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
+import android.app.Activity;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,9 +15,11 @@ import android.widget.FrameLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 
 @RunWith(RobolectricTestRunner.class)
@@ -443,6 +446,64 @@ public final class RowLifecycleTest {
         assertThat(retained.mEvents).containsExactly("bind 0", "unbind", "release");
         assertThat(attached.mEvents).containsExactly("bind 1", "unbind", "release");
         assertThat(sharing(pool).getView(mParent, 2, 0, 0)).isNotIn(retained, attached);
+    }
+
+    @Test
+    public void
+            finishUpdateLayout_reentrantSetAdapterDuringFinalizeDetached_retiresEntryWithoutCorruptingNewScrap() {
+        final AdapterViewManager recycler = new AdapterViewManager();
+        final Rows firstAdapter = new Rows();
+        final Rows secondAdapter = new Rows();
+        recycler.setAdapter(firstAdapter);
+        recycler.setItemViewCacheSize(2);
+
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final ListView<Rows> host = new ListView<>(activity);
+        activity.setContentView(host, new FrameLayout.LayoutParams(200, 200));
+        final AbstractAdapterView<?, ?> hostView = host;
+        recycler.setDetachedHost(hostView);
+
+        final Row row = (Row) recycler.getView(host, 0, 0, 0);
+        hostView.addViewInAdapterView(row, 0, new ViewGroup.LayoutParams(200, 50));
+        assertThat(row.isAttachedToWindow()).isTrue();
+        hostView.detachViewForLayout(row);
+        recycler.scrapForUpdate(row, null);
+
+        row.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(final View view) {}
+
+                    @Override
+                    public void onViewDetachedFromWindow(final View view) {
+                        view.removeOnAttachStateChangeListener(this);
+                        recycler.setAdapter(secondAdapter);
+                    }
+                });
+
+        recycler.finishUpdateLayout();
+        assertThat(row.mEvents).containsExactly("bind 0", "unbind", "release");
+        final Row newRow = (Row) recycler.getView(host, 0, 0, 0);
+        assertThat(newRow).isNotSameAs(row);
+    }
+
+    @Test
+    public void
+            updateScrapEntryFromRangeUpdate_survivesObtainViewAndRecycleMeasuredWithoutAdmittingToBound() {
+        mRecycler.setItemViewCacheSize(2);
+        final Row row = obtain(0);
+        final RangeUpdate tailInsert = new RangeUpdate(RangeUpdate.Kind.INSERT, 6, 1, 0, null);
+        mRecycler.scrapForUpdate(row, tailInsert);
+
+        final int generation = mRecycler.bindingGeneration();
+        assertThat(obtain(0)).isSameAs(row);
+        mRecycler.recycleMeasured(row, generation);
+        mRecycler.finishUpdateLayout();
+
+        // Must have bypassed mBound (because mFromDataUpdate survived obtainView ->
+        // recycleMeasured)
+        // and transitioned to mScrap with onRowUnbound().
+        assertThat(row.mEvents).containsExactly("bind 0", "unbind");
     }
 
     private static AdapterViewManager sharing(final SharedRowPool pool) {

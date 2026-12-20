@@ -193,6 +193,10 @@ final class ParallaxProjection {
     int mScene;
     int mForegroundFirstCell = -1;
     int mForegroundLastCell = -1;
+    int mForwardHandoffScene = -1;
+    double mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
+    int mBackwardHandoffScene = -1;
+    double mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
     long mStart;
     double mSubpixel;
     boolean mIsolated;
@@ -241,6 +245,10 @@ final class ParallaxProjection {
         mForegroundSubpixel = 0.0;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
+        mForwardHandoffScene = -1;
+        mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
+        mBackwardHandoffScene = -1;
+        mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
         clearMap();
     }
 
@@ -340,6 +348,10 @@ final class ParallaxProjection {
         mScene = -1;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
+        mForwardHandoffScene = -1;
+        mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
+        mBackwardHandoffScene = -1;
+        mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
         mSubpixel = 0.0;
         if (Double.isNaN(foregroundSubpixel) || Double.isInfinite(foregroundSubpixel)) return false;
         long start = foregroundStart;
@@ -724,7 +736,15 @@ final class ParallaxProjection {
 
     private boolean place() {
         if (mLower.mPose == null) return mUpper.mPose != null && hold(mUpper);
-        if (mUpper.mPose == null || mLower.mSource == mUpper.mSource) return hold(mLower);
+        if (mUpper.mPose == null || mLower.mSource == mUpper.mSource) {
+            if (mIsolated && mAnchor.mExtent > 0L) {
+                final double stride =
+                        (double) Math.max(1L, mAnchor.mExtent + mForeground.spacing());
+                mForwardHandoffDistancePx = mOptions.mHandoff * stride;
+                mBackwardHandoffDistancePx = (1.0 - mOptions.mHandoff) * stride;
+            }
+            return hold(mLower);
+        }
         if (mLower.mTarget < 0 || mUpper.mTarget < 0) return false;
         final long span = mUpper.mSource - mLower.mSource;
         final double fraction;
@@ -748,9 +768,37 @@ final class ParallaxProjection {
                     fraction > mOptions.mHandoff
                             || (fraction == mOptions.mHandoff && fractionLo >= 0.0);
             final boolean later = !holdAcrossSeam && reachedHandoff;
+            if (mIsolated) {
+                final double spanPx = (double) span;
+                if (!later) {
+                    if (!holdAcrossSeam && mUpper.mTarget != mLower.mTarget) {
+                        mForwardHandoffScene = mUpper.mTarget;
+                        mForwardHandoffDistancePx =
+                                Math.max(0.0, (mOptions.mHandoff - fraction) * spanPx);
+                    }
+                    mBackwardHandoffDistancePx =
+                            Math.max(0.0, (fraction + (1.0 - mOptions.mHandoff)) * spanPx);
+                } else {
+                    if (mLower.mTarget != mUpper.mTarget) {
+                        mBackwardHandoffScene = mLower.mTarget;
+                        mBackwardHandoffDistancePx =
+                                Math.max(0.0, (fraction - mOptions.mHandoff) * spanPx);
+                    }
+                    mForwardHandoffDistancePx =
+                            Math.max(0.0, ((1.0 - fraction) + mOptions.mHandoff) * spanPx);
+                }
+            }
             return hold(later ? mUpper : mLower);
         }
         return interpolate(fraction, seam);
+    }
+
+    int handoffScene(final int adapterDirection) {
+        return adapterDirection > 0 ? mForwardHandoffScene : mBackwardHandoffScene;
+    }
+
+    double handoffDistancePx(final int adapterDirection) {
+        return adapterDirection > 0 ? mForwardHandoffDistancePx : mBackwardHandoffDistancePx;
     }
 
     private long targetTravel(final int from, final int to, final boolean seam) {
