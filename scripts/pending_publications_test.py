@@ -51,7 +51,7 @@ class PublicationRetryTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.bundle = Path(self.temporary.name)
         self.central = {}
-        for artifact in ("parchment", "parchment-recyclerview"):
+        for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf"):
             for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
                 name = f"{artifact}-3.0.0{suffix}"
                 (self.bundle / name).write_bytes(name.encode())
@@ -71,16 +71,22 @@ class PublicationRetryTest(unittest.TestCase):
     def tasks(self):
         return pending_tasks(self.bundle, "3.0.0", self.fetch)
 
-    def test_new_tag_publishes_both_modules(self):
+    def test_new_tag_publishes_all_modules(self):
         self.assertEqual(self.tasks(), [
             ":library:publishAndReleaseToMavenCentral",
             ":recyclerview:publishAndReleaseToMavenCentral",
+            ":adpf:publishAndReleaseToMavenCentral",
         ])
 
     def test_retry_publishes_only_the_missing_coordinate(self):
         self.publish("parchment")
-        self.assertEqual(self.tasks(), [":recyclerview:publishAndReleaseToMavenCentral"])
+        self.assertEqual(self.tasks(), [
+            ":recyclerview:publishAndReleaseToMavenCentral",
+            ":adpf:publishAndReleaseToMavenCentral",
+        ])
         self.publish("parchment-recyclerview")
+        self.assertEqual(self.tasks(), [":adpf:publishAndReleaseToMavenCentral"])
+        self.publish("parchment-adpf")
         self.assertEqual(self.tasks(), [])
         del self.central["parchment-3.0.0.aar"]
         self.assertEqual(self.tasks(), [":library:publishAndReleaseToMavenCentral"])
@@ -88,16 +94,17 @@ class PublicationRetryTest(unittest.TestCase):
     def test_retry_rejects_different_or_missing_optional_publication_files(self):
         self.publish("parchment")
         self.publish("parchment-recyclerview")
+        self.publish("parchment-adpf")
         self.central["parchment-recyclerview-3.0.0.aar"] = b"different"
         with self.assertRaisesRegex(ValueError, ".aar"):
             self.tasks()
         self.publish("parchment-recyclerview")
-        del self.central["parchment-recyclerview-3.0.0.pom"]
+        del self.central["parchment-adpf-3.0.0.pom"]
         with self.assertRaisesRegex(ValueError, ".pom"):
             self.tasks()
 
     def test_retry_checks_both_companion_archives_before_skipping_a_module(self):
-        for artifact in ("parchment", "parchment-recyclerview"):
+        for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf"):
             for kind in ("sources", "javadoc"):
                 with self.subTest(artifact=artifact, kind=kind):
                     self.publish(artifact)

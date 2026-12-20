@@ -12,9 +12,11 @@ case "${1:-}" in
       :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug \
       :benchmark:lintRelease :benchmark:testDebugUnitTest :benchmark:assembleRelease \
       :recyclerview:lintDebug :recyclerview:testDebugUnitTest :recyclerview:assembleRelease \
-      :library:releaseJavadocJar :recyclerview:releaseJavadocJar
+      :adpf:lintDebug :adpf:testDebugUnitTest :adpf:assembleRelease \
+      :library:releaseJavadocJar :recyclerview:releaseJavadocJar :adpf:releaseJavadocJar
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
+    python3 scripts/check_maven_archives.py --built adpf
     ;;
   instrumented)
     scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest

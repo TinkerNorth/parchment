@@ -235,6 +235,24 @@ speculative prefetch (`2 -> 1 -> 0` while preserving the configured count for
 recovery on cooling), and degrade `ParallaxStage` to reduced-motion cuts under
 `SEVERE` thermal load.
 
+To keep `:library` and `:recyclerview` strictly pure Java (zero native `.so`
+binaries) while still supporting Android 16 (API 36)+ Adaptive Performance
+Hints, `AbstractAdapterView` exposes an opt-in `WorkloadHintSink` SPI
+(`setWorkloadHintSink()` / `getWorkloadHintSink()`, `null` by default). While
+`WorkloadHintSink` and `AdpfWorkloadHintSink` expose both `cpu` and `gpu`
+flags, `AbstractAdapterView` dispatches CPU-only hints (`cpu = true, gpu =
+false`) rate-limited to a `250 ms` cooldown on post-idle `TOUCH_DOWN` (`>= 100
+ms` idle dwell), fast `FLING_START` (`>= 600 dp/s`), and `PROGRAMMATIC_JUMP`,
+gated on attached/visible/shown/enabled/non-empty/non-passive hosts with
+`getWindowVisibility() == View.VISIBLE` and suppressed whenever
+`ThermalGovernor` is in `SEVERE`. Applications opting into native ADPF hints
+can attach `AdpfWorkloadHintSink` from the optional `:adpf` companion artifact
+(`mobi.parchment:parchment-adpf`), which uses a tiny pure-C11 JNI bridge
+resolving `APerformanceHint_notifyWorkloadIncrease` dynamically via `dlsym` on
+API 36+ (shipping 16 KB-aligned ELF64 shared libraries with zero
+`libc++_shared.so`, and degrading to a safe no-op when unsupported or below
+API 36).
+
 The step itself:
 
 1. `ChildTouchGestureListener.computeScrollOffset()` advances the active

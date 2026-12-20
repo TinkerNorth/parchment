@@ -90,6 +90,10 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertNotIn("--refresh-dependencies", calls[1])
         self.assertIn(":library:releaseJavadocJar", calls[2])
         self.assertIn(":recyclerview:releaseJavadocJar", calls[2])
+        self.assertIn(":adpf:lintDebug", calls[2])
+        self.assertIn(":adpf:testDebugUnitTest", calls[2])
+        self.assertIn(":adpf:assembleRelease", calls[2])
+        self.assertIn(":adpf:releaseJavadocJar", calls[2])
         self.assertIn("spotlessCheck", calls[2])
         self.assertEqual(calls[2], calls[3])
         self.assertNotIn("--refresh-dependencies", calls[3])
@@ -98,6 +102,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_version_consistency",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
+                "check_maven_archives --built adpf",
             ],
             python_calls,
         )

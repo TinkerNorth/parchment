@@ -131,6 +131,7 @@ jobs:
             library/build/reports/lint-results-*.html
             sample/build/reports/lint-results-*.html
             recyclerview/build/reports/lint-results-*.html
+            adpf/build/reports/lint-results-*.html
           retention-days: 7
 
       - name: Upload test results
@@ -142,6 +143,7 @@ jobs:
             library/build/reports/tests/
             sample/build/reports/tests/
             recyclerview/build/reports/tests/
+            adpf/build/reports/tests/
           retention-days: 7
 
   devices:

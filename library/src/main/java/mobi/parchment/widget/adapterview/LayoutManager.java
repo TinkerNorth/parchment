@@ -6182,7 +6182,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return 0;
     }
 
-    private boolean hasPendingJump() {
+    final boolean hasPendingJump() {
         return mPendingJumpPosition != INVALID_POSITION;
     }
 

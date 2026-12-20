@@ -44,13 +44,18 @@ class CodeQLBuildTest(unittest.TestCase):
             self.assertTrue((work / "calls").exists(), proc.stderr)
             calls = (work / "calls").read_text().splitlines()
             if stage_release:
-                required = ["--max-workers=2", ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal"]
+                required = [
+                    "--max-workers=2",
+                    ":library:publishToMavenLocal",
+                    ":recyclerview:publishToMavenLocal",
+                    ":adpf:publishToMavenLocal",
+                ]
                 repositories = {arg for call in calls for arg in call.split() if arg.startswith("-Dmaven.repo.local=")}
                 self.assertEqual(len(repositories), 1)
             else:
                 required = ["clean", ":recyclerview:resolveRuntimeDependencies", "--no-build-cache",
                             "--no-configuration-cache", ":library:assembleDebug", ":recyclerview:assembleDebug",
-                            ":sample:assembleDebug"]
+                            ":adpf:assembleDebug", ":sample:assembleDebug"]
             for call in calls:
                 for arg in required:
                     self.assertIn(arg, call.split())
@@ -326,6 +331,74 @@ class CodeQLBuildTest(unittest.TestCase):
         self.assertEqual((proc.returncode, count, delays), (7, 2, ["30"]))
         self.assertIn(dokka, proc.stdout)
         self.assertIn(COMPILE_ERROR, proc.stdout)
+
+    def test_release_staging_verifies_and_stages_all_three_artifacts_and_inventories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            scripts = work / "scripts"
+            scripts.mkdir()
+            shutil.copy2(SCRIPT.with_name("stage-release.sh"), scripts)
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            (work / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
+            for module in ("library", "recyclerview", "adpf"):
+                (work / module).mkdir()
+                (work / module / "gradle.lockfile").write_text("empty=\n", encoding="utf-8")
+            gradle = work / "gradlew"
+            gradle.write_text(
+                "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
+                "repo = next(a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('-Dmaven.repo.local='))\n"
+                "for artifact in ('parchment', 'parchment-recyclerview', 'parchment-adpf'):\n"
+                "    d = Path(repo) / 'mobi' / 'parchment' / artifact / '3.0.0'\n"
+                "    d.mkdir(parents=True, exist_ok=True)\n"
+                "    for suffix in ('.aar', '.pom', '-sources.jar', '-javadoc.jar'):\n"
+                "        (d / f'{artifact}-3.0.0{suffix}').write_text(f'{artifact}{suffix}', encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            gradle.chmod(0o755)
+            (scripts / "check_maven_archives.py").write_text(
+                "import sys\nwith open('archive_checks', 'a') as f: print(sys.argv[1], file=f)\n",
+                encoding="utf-8",
+            )
+            (scripts / "verify_consumer_archives.py").write_text(
+                "import sys\nwith open('consumer_check', 'w') as f: print(sys.argv[2], file=f)\n",
+                encoding="utf-8",
+            )
+            (scripts / "maven_inventory.py").write_text(
+                "import json, sys\nprint(json.dumps({'pom': sys.argv[1], 'lock': sys.argv[3]}))\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                ["bash", str(scripts / "stage-release.sh")],
+                cwd=work,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual(
+                ["library", "recyclerview", "adpf"],
+                (work / "archive_checks").read_text(encoding="utf-8").splitlines(),
+            )
+            self.assertEqual("3.0.0", (work / "consumer_check").read_text(encoding="utf-8").strip())
+            staged = sorted(p.name for p in (work / "build/release-inputs").iterdir())
+            expected = sorted(
+                [
+                    f"{artifact}-3.0.0{suffix}"
+                    for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf")
+                    for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+                ]
+                + [
+                    "parchment-adpf-components.cdx.json",
+                    "parchment-components.cdx.json",
+                    "parchment-recyclerview-components.cdx.json",
+                ]
+            )
+            self.assertEqual(expected, staged)
+            adpf_inv = json.loads(
+                (work / "build/release-inputs/parchment-adpf-components.cdx.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual("adpf/gradle.lockfile", adpf_inv["lock"])
 
     def test_success_needs_no_retry(self):
         proc, count, delays = self.run_build([(0, "BUILD SUCCESSFUL")])

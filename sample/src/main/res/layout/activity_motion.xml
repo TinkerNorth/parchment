@@ -88,6 +88,26 @@
                 android:text="@string/motion_prediction_off"
                 android:textColor="@color/suite_accent" />
 
+            <CheckBox
+                android:id="@+id/motion_adpf_hints"
+                style="@style/SetupChoice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:checked="false"
+                android:text="@string/motion_adpf_hints" />
+
+            <TextView
+                android:id="@+id/motion_adpf_status"
+                style="@style/SuiteCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_lg"
+                android:layout_marginEnd="@dimen/suite_space_lg"
+                android:text="@string/motion_adpf_off"
+                android:textColor="@color/suite_accent" />
+
             <TextView
                 android:id="@+id/motion_hint"
                 style="@style/SuiteCaption"

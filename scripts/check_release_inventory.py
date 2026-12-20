@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from zipfile import BadZipFile, ZipFile
 
-ARTIFACTS = ("parchment", "parchment-recyclerview")
+ARTIFACTS = ("parchment", "parchment-recyclerview", "parchment-adpf")
 MAVEN_SUFFIXES = (".aar", ".pom", "-sources.jar", "-javadoc.jar")
 CHECKSUM_LINE = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
 

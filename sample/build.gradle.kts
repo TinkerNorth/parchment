@@ -92,6 +92,7 @@ android {
 
 dependencies {
     implementation(project(":recyclerview"))
+    implementation(project(":adpf"))
     compileOnly(libs.androidx.annotation)
     implementation(platform(libs.kotlin.bom))
     implementation(libs.glide)

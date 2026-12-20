@@ -13,11 +13,12 @@ class ReleaseInventoryTest(unittest.TestCase):
     seed = {"components": [{"purl": purl}]}
     spdx = {"packages": [{"externalRefs": [{"referenceType": "purl", "referenceLocator": purl}]}]}
 
-    def _build_bundle(self, version="2.4.0", bridge_version=None, signed=True):
+    def _build_bundle(self, version="2.4.0", bridge_version=None, adpf_version=None, signed=True):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         bundle = Path(temporary.name)
         bridge_version = version if bridge_version is None else bridge_version
+        adpf_version = version if adpf_version is None else adpf_version
         all_purls = []
         checksum_lines = []
 
@@ -28,7 +29,11 @@ class ReleaseInventoryTest(unittest.TestCase):
                     jar.writestr(entry, content)
             return path
 
-        for artifact, ver in (("parchment", version), ("parchment-recyclerview", bridge_version)):
+        for artifact, ver in (
+            ("parchment", version),
+            ("parchment-recyclerview", bridge_version),
+            ("parchment-adpf", adpf_version),
+        ):
             aar = write_zip(f"{artifact}-{ver}.aar", {"classes.jar": b"PK\x05\x06" + b"\x00" * 18})
             pom = bundle / f"{artifact}-{ver}.pom"
             pom.write_text("<project/>", encoding="utf-8")
@@ -88,7 +93,12 @@ class ReleaseInventoryTest(unittest.TestCase):
         check_bundle(bundle)
 
     def test_rejects_missing_sources_or_javadoc_jar(self):
-        for missing in ("parchment-2.4.0-sources.jar", "parchment-recyclerview-2.4.0-javadoc.jar"):
+        for missing in (
+            "parchment-2.4.0-sources.jar",
+            "parchment-recyclerview-2.4.0-javadoc.jar",
+            "parchment-adpf-2.4.0-sources.jar",
+            "parchment-adpf-2.4.0-javadoc.jar",
+        ):
             bundle = self._build_bundle()
             (bundle / missing).unlink()
             with self.assertRaisesRegex(ValueError, missing):
@@ -154,3 +164,6 @@ class ReleaseInventoryTest(unittest.TestCase):
         bundle = self._build_bundle(version="2.4.0", bridge_version="2.5.0")
         with self.assertRaisesRegex(ValueError, "version"):
             check_bundle(bundle)
+        bundle_adpf = self._build_bundle(version="2.4.0", adpf_version="2.5.0")
+        with self.assertRaisesRegex(ValueError, "version"):
+            check_bundle(bundle_adpf)

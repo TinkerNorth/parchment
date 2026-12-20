@@ -11,6 +11,7 @@ spotless {
             "sample/src/**/*.java",
             "benchmark/src/**/*.java",
             "recyclerview/src/**/*.java",
+            "adpf/src/**/*.java",
             "website/recipes/*.java",
             "checks/upgrade/**/src/**/*.java",
         )

@@ -31,7 +31,7 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
 
     def _stage_and_resolve(self, tamper_resolved=False):
         manifest = {}
-        for artifact in ("parchment", "parchment-recyclerview"):
+        for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf"):
             manifest[artifact] = {}
             self._stage_file(artifact, ".aar", b"aar-bytes")
             for kind in ("sources", "javadoc"):
@@ -50,6 +50,7 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             self.assertNotIn("https://", script)
             self.assertNotIn("groovy.", script)
             self.assertIn("parchment-recyclerview", script)
+            self.assertIn("parchment-adpf", script)
         self.assertIn("DocsType.SOURCES", meta_script)
         self.assertIn("DocsType.JAVADOC", meta_script)
         self.assertIn("releaseJavadocElements", meta_script)
@@ -76,7 +77,7 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             self.root,
             archive_checker=fake_checker,
         )
-        self.assertEqual(counts, {"library": 10, "recyclerview": 10})
+        self.assertEqual(counts, {"library": 10, "recyclerview": 10, "adpf": 10})
         self.assertEqual(
             checked,
             [
@@ -87,6 +88,13 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
                     "parchment-recyclerview-2.4.0.aar",
                     "resolved-parchment-recyclerview-sources.jar",
                     "resolved-parchment-recyclerview-javadoc.jar",
+                ),
+                (
+                    "adpf",
+                    "2.4.0",
+                    "parchment-adpf-2.4.0.aar",
+                    "resolved-parchment-adpf-sources.jar",
+                    "resolved-parchment-adpf-javadoc.jar",
                 ),
             ],
         )

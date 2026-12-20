@@ -11,6 +11,7 @@ from check_maven_archives import check_resolved_archives
 MODULES = (
     ("library", "parchment"),
     ("recyclerview", "parchment-recyclerview"),
+    ("adpf", "parchment-adpf"),
 )
 
 
@@ -51,7 +52,7 @@ repositories {{
     }}
 }}
 
-val artifacts = listOf("parchment", "parchment-recyclerview")
+val artifacts = listOf("parchment", "parchment-recyclerview", "parchment-adpf")
 val versionName = {version_str}
 
 {_kotlin_json_helper()}
@@ -133,7 +134,7 @@ repositories {{
     }}
 }}
 
-val artifacts = listOf("parchment", "parchment-recyclerview")
+val artifacts = listOf("parchment", "parchment-recyclerview", "parchment-adpf")
 val versionName = {version_str}
 
 {_kotlin_json_helper()}
@@ -257,11 +258,10 @@ def verify_consumer_resolution(repo_dir, version, gradlew, repo_root):
                 consumer_dir,
             )
             counts = verify_manifest(mode, manifest, repo_path, version, root_path)
-            print(
-                f"Verified offline {mode} consumer resolution for {version}: "
-                f"parchment ({counts['library']} pages), "
-                f"parchment-recyclerview ({counts['recyclerview']} pages)"
+            summary = ", ".join(
+                f"{artifact} ({counts[module]} pages)" for module, artifact in MODULES
             )
+            print(f"Verified offline {mode} consumer resolution for {version}: {summary}")
 
 
 if __name__ == "__main__":

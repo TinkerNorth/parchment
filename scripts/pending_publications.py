@@ -14,6 +14,11 @@ from urllib.request import Request, urlopen
 
 
 USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
+PUBLICATIONS = (
+    ("library", "parchment"),
+    ("recyclerview", "parchment-recyclerview"),
+    ("adpf", "parchment-adpf"),
+)
 RETRYABLE_TRANSPORT_ERRORS = (
     URLError,
     TimeoutError,
@@ -179,7 +184,7 @@ def pending_tasks(bundle, version, fetch):
     pending = []
     with tempfile.TemporaryDirectory() as temporary:
         destination = Path(temporary) / "download"
-        for project, artifact in (("library", "parchment"), ("recyclerview", "parchment-recyclerview")):
+        for project, artifact in PUBLICATIONS:
             base = f"https://repo.maven.apache.org/maven2/mobi/parchment/{artifact}/{version}"
             for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
                 name = f"{artifact}-{version}{suffix}"
