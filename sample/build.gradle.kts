@@ -1,4 +1,7 @@
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.HostTestBuilder
 import java.time.Duration
+import mobi.parchment.layoutcompiler.GenerateLayoutFactoriesTask
 
 plugins {
     alias(libs.plugins.android.application)
@@ -94,6 +97,42 @@ android {
 parchmentLayoutCompiler {
     packageName.set("mobi.parchment.generated")
     layout("recycling_card", "RecyclingCardFactory")
+    layout("archive_print_row", "ArchivePrintRowFactory")
+    layout("print_selection_tile", "PrintSelectionTileFactory")
+}
+
+extensions.configure<ApplicationAndroidComponentsExtension> {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val unitTest = variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE] ?: return@onVariants
+        val fixtureLayoutDir = layout.projectDirectory.dir("src/debug/res/layout")
+        val fixtureTask =
+            tasks.register<GenerateLayoutFactoriesTask>(
+                "generateDebugUnitTestParchmentGrammarFactories",
+            ) {
+                outputPackage.set("mobi.parchment.generated.test")
+                rPackage.set("mobi.parchment.sample")
+                layouts.set(
+                    mapOf(
+                        "compiler_grammar_widgets" to "CompilerGrammarWidgetsFactory",
+                        "compiler_grammar_theme_attrs" to "CompilerGrammarThemeAttrsFactory",
+                        "compiler_grammar_include_host" to "CompilerGrammarIncludeHostFactory",
+                    ),
+                )
+                fallbackToLayoutInflater.set(false)
+                layoutFiles.from(
+                    fixtureLayoutDir.file("compiler_grammar_widgets.xml"),
+                    fixtureLayoutDir.file("compiler_grammar_theme_attrs.xml"),
+                    fixtureLayoutDir.file("compiler_grammar_include_host.xml"),
+                )
+                includedLayoutFiles.from(
+                    fileTree(fixtureLayoutDir) { include("*.xml") },
+                )
+            }
+        unitTest.sources.java?.addGeneratedSourceDirectory(
+            fixtureTask,
+            GenerateLayoutFactoriesTask::getOutputDirectory,
+        )
+    }
 }
 
 dependencies {

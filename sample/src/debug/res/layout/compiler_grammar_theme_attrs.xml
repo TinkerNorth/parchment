@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/grammar_theme_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:foreground="?attr/compilerTestFg"
+    android:padding="?attr/compilerTestDimen">
+
+    <LinearLayout
+        android:id="@+id/grammar_theme_col"
+        style="?attr/compilerTestStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/grammar_theme_text_custom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="?attr/compilerTestDimen"
+            android:background="?attr/compilerTestBg"
+            android:drawableStart="?attr/compilerTestDrawableStart"
+            android:elevation="?attr/compilerTestDimen"
+            android:lineSpacingExtra="?attr/compilerTestDimen"
+            android:text="@string/compiler_grammar_label"
+            android:textColor="?attr/compilerTestTextColor"
+            android:textSize="?attr/compilerTestTextSize" />
+
+        <TextView
+            android:id="@+id/grammar_theme_text_android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="@string/compiler_grammar_label"
+            android:textAppearance="?attr/compilerTestTextAppearance"
+            android:textColor="?android:attr/textColorPrimary" />
+
+        <CheckBox
+            android:id="@+id/grammar_theme_check"
+            android:layout_width="wrap_content"
+            android:layout_height="?attr/compilerTestDimen"
+            android:button="?attr/compilerTestButton"
+            android:text="@string/compiler_grammar_check" />
+
+        <ImageButton
+            android:id="@+id/grammar_theme_img"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/compiler_grammar_img_desc"
+            android:src="?attr/compilerTestSrc"
+            android:tint="?attr/compilerTestTint" />
+    </LinearLayout>
+</FrameLayout>

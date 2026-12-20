@@ -9,16 +9,25 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Dialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Build;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 import java.time.Duration;
+import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -192,6 +201,291 @@ public final class PrintSelectionTest {
         assertThat(restored.isShowing()).isTrue();
         restored.dismiss();
         checkCount(1);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledPrintSelectionTileMatchesInflatedTileStructureForegroundStatesAndPixels() {
+        final PrintSelectionActivity screen = mScreen.get();
+        final GridView<?> grid = grid();
+
+        final Bitmap defaultBitmap =
+                assertCompiledMatchesInflatedTile(screen, grid, false, false, true);
+        final Bitmap activatedBitmap =
+                assertCompiledMatchesInflatedTile(screen, grid, true, false, true);
+        final Bitmap pressedBitmap =
+                assertCompiledMatchesInflatedTile(screen, grid, false, true, true);
+        assertThat(activatedBitmap.sameAs(defaultBitmap)).isFalse();
+        assertThat(pressedBitmap.sameAs(defaultBitmap)).isFalse();
+
+        final View detachedFromSingleton =
+                PrintSelectionTileFactory.INSTANCE.createView(screen, null, 0);
+        assertThat(detachedFromSingleton).isInstanceOf(FrameLayout.class);
+        assertThat(((ViewGroup) detachedFromSingleton).getChildCount()).isEqualTo(4);
+        assertThat(detachedFromSingleton.getLayoutParams()).isNotNull();
+        assertThat(detachedFromSingleton.getLayoutParams().width)
+                .isEqualTo(ViewGroup.LayoutParams.MATCH_PARENT);
+
+        final View detachedFromConstructor =
+                new PrintSelectionTileFactory().createView(screen, null, 0);
+        assertThat(detachedFromConstructor).isInstanceOf(FrameLayout.class);
+        assertThat(((ViewGroup) detachedFromConstructor).getChildCount()).isEqualTo(4);
+
+        final LayoutInflater inflater = LayoutInflater.from(screen);
+        final ViewGroup[] extraParents =
+                new ViewGroup[] {
+                    new LinearLayout(screen), new FrameLayout(screen), new RelativeLayout(screen),
+                };
+        for (final ViewGroup parent : extraParents) {
+            final View inflated = inflater.inflate(R.layout.print_selection_tile, parent, false);
+            final View compiled = PrintSelectionTileFactory.INSTANCE.createView(screen, parent, 0);
+            assertSameLayoutParams(compiled, inflated, true);
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledPrintSelectionTileMatchesInflatedTileAtTwiceNormalFontScale() {
+        RuntimeEnvironment.setFontScale(2f);
+        mScreen.recreate();
+        final PrintSelectionActivity screen = mScreen.get();
+        assertThat(screen.getResources().getConfiguration().fontScale).isEqualTo(2f);
+        assertCompiledMatchesInflatedTile(screen, grid(), false, false, true);
+        assertCompiledMatchesInflatedTile(screen, grid(), true, false, true);
+    }
+
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w360dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledPrintSelectionTileMatchesInflatedTileInRtl() {
+        final PrintSelectionActivity screen = mScreen.get();
+        assertThat(screen.getResources().getConfiguration().getLayoutDirection())
+                .isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        assertCompiledMatchesInflatedTile(screen, grid(), false, false, true);
+        assertCompiledMatchesInflatedTile(screen, grid(), true, false, true);
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.N, qualifiers = "w360dp-h720dp-mdpi")
+    public void compiledPrintSelectionTileMatchesInflatedTileOnApi24() {
+        final PrintSelectionActivity screen = mScreen.get();
+        final GridView<?> grid = grid();
+        assertCompiledMatchesInflatedTile(screen, grid, false, false, false);
+        assertCompiledMatchesInflatedTile(screen, grid, true, false, false);
+        assertCompiledMatchesInflatedTile(screen, grid, false, true, false);
+    }
+
+    @Test
+    @Config(sdk = 37, qualifiers = "w360dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compiledPrintSelectionTileMatchesInflatedTileOnApi37() {
+        final PrintSelectionActivity screen = mScreen.get();
+        final GridView<?> grid = grid();
+        assertCompiledMatchesInflatedTile(screen, grid, false, false, true);
+        assertCompiledMatchesInflatedTile(screen, grid, true, false, true);
+        assertCompiledMatchesInflatedTile(screen, grid, false, true, true);
+    }
+
+    private static Bitmap assertCompiledMatchesInflatedTile(
+            final PrintSelectionActivity screen,
+            final GridView<?> grid,
+            final boolean activated,
+            final boolean pressed,
+            final boolean verifyPixels) {
+        final TypedViewFactory factory = PrintSelectionTileFactory.INSTANCE;
+        final LayoutInflater inflater = LayoutInflater.from(screen);
+        final FrameLayout inflated =
+                (FrameLayout) inflater.inflate(R.layout.print_selection_tile, grid, false);
+        final View compiledView = factory.createView(screen, grid, 0);
+        assertThat(compiledView).isInstanceOf(FrameLayout.class);
+        final FrameLayout compiled = (FrameLayout) compiledView;
+
+        bindTile(screen, inflated, activated, pressed);
+        bindTile(screen, compiled, activated, pressed);
+
+        assertThat(compiled.getClass()).isEqualTo(inflated.getClass());
+        assertSameLayoutParams(compiled, inflated, false);
+        assertThat(compiled.isFocusable()).isTrue();
+        assertThat(compiled.isFocusable()).isEqualTo(inflated.isFocusable());
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(inflated.getImportantForAccessibility());
+        assertThat(compiled.getBackground()).isNotNull();
+        assertThat(inflated.getBackground()).isNotNull();
+        assertThat(compiled.getForeground()).isNotNull();
+        assertThat(inflated.getForeground()).isNotNull();
+        assertThat(compiled.getForeground().getState())
+                .containsExactly(inflated.getForeground().getState());
+        assertSamePaddings(compiled, inflated);
+        assertThat(compiled.getChildCount()).isEqualTo(4);
+        assertThat(inflated.getChildCount()).isEqualTo(4);
+
+        final View compiledArt = compiled.getChildAt(0);
+        final View inflatedArt = inflated.getChildAt(0);
+        assertThat(compiledArt.getClass()).isEqualTo(CoastImage.class);
+        assertThat(compiledArt.getId()).isEqualTo(R.id.demo_artwork);
+        assertSameLayoutParams(compiledArt, inflatedArt, true);
+        assertThat(compiledArt.getImportantForAccessibility())
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        final TextView compiledCaption = (TextView) compiled.getChildAt(1);
+        final TextView inflatedCaption = (TextView) inflated.getChildAt(1);
+        assertThat(compiledCaption.getId()).isEqualTo(R.id.demo_caption);
+        assertSameLayoutParams(compiledCaption, inflatedCaption, true);
+        assertThat(((FrameLayout.LayoutParams) compiledCaption.getLayoutParams()).gravity)
+                .isEqualTo(Gravity.BOTTOM);
+        assertSamePaddings(compiledCaption, inflatedCaption);
+        assertSameTextViewStyle(compiledCaption, inflatedCaption);
+        assertThat(compiledCaption.getMaxLines()).isEqualTo(inflatedCaption.getMaxLines());
+        assertThat(compiledCaption.getEllipsize()).isEqualTo(inflatedCaption.getEllipsize());
+
+        final TextView compiledIndex = (TextView) compiled.getChildAt(2);
+        final TextView inflatedIndex = (TextView) inflated.getChildAt(2);
+        assertThat(compiledIndex.getId()).isEqualTo(R.id.demo_index);
+        assertSameLayoutParams(compiledIndex, inflatedIndex, true);
+        assertThat(((FrameLayout.LayoutParams) compiledIndex.getLayoutParams()).gravity)
+                .isEqualTo(Gravity.TOP | Gravity.START);
+        assertSamePaddings(compiledIndex, inflatedIndex);
+        assertSameTextViewStyle(compiledIndex, inflatedIndex);
+        assertThat(compiledIndex.getBackground()).isNotNull();
+
+        final View compiledMark = compiled.getChildAt(3);
+        final View inflatedMark = inflated.getChildAt(3);
+        assertThat(compiledMark.getId()).isEqualTo(R.id.print_selection_mark);
+        assertSameLayoutParams(compiledMark, inflatedMark, true);
+        assertThat(((FrameLayout.LayoutParams) compiledMark.getLayoutParams()).gravity)
+                .isEqualTo(Gravity.TOP | Gravity.END);
+        assertThat(compiledMark.isDuplicateParentStateEnabled()).isTrue();
+        assertThat(compiledMark.isDuplicateParentStateEnabled())
+                .isEqualTo(inflatedMark.isDuplicateParentStateEnabled());
+        assertThat(compiledMark.getDrawableState())
+                .containsExactly(inflatedMark.getDrawableState());
+        assertThat(compiledMark.getImportantForAccessibility())
+                .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        final int layoutDirection = screen.getResources().getConfiguration().getLayoutDirection();
+        inflated.setLayoutDirection(layoutDirection);
+        compiled.setLayoutDirection(layoutDirection);
+
+        final int tileWidth = 160;
+        final int tileHeight = inflated.getLayoutParams().height;
+        final int widthSpec = View.MeasureSpec.makeMeasureSpec(tileWidth, View.MeasureSpec.EXACTLY);
+        final int heightSpec =
+                View.MeasureSpec.makeMeasureSpec(tileHeight, View.MeasureSpec.EXACTLY);
+        inflated.measure(widthSpec, heightSpec);
+        compiled.measure(widthSpec, heightSpec);
+        assertThat(compiled.getMeasuredWidth()).isEqualTo(inflated.getMeasuredWidth());
+        assertThat(compiled.getMeasuredHeight()).isEqualTo(inflated.getMeasuredHeight());
+
+        inflated.layout(0, 0, inflated.getMeasuredWidth(), inflated.getMeasuredHeight());
+        compiled.layout(0, 0, compiled.getMeasuredWidth(), compiled.getMeasuredHeight());
+        for (int index = 0; index < inflated.getChildCount(); index++) {
+            final View compiledChild = compiled.getChildAt(index);
+            final View inflatedChild = inflated.getChildAt(index);
+            assertThat(compiledChild.getLayoutDirection())
+                    .isEqualTo(inflatedChild.getLayoutDirection());
+            assertThat(compiledChild.getLeft()).isEqualTo(inflatedChild.getLeft());
+            assertThat(compiledChild.getTop()).isEqualTo(inflatedChild.getTop());
+            assertThat(compiledChild.getRight()).isEqualTo(inflatedChild.getRight());
+            assertThat(compiledChild.getBottom()).isEqualTo(inflatedChild.getBottom());
+        }
+
+        if (verifyPixels) {
+            final Bitmap inflatedBitmap = drawToBitmap(inflated);
+            final Bitmap compiledBitmap = drawToBitmap(compiled);
+            assertThat(hasNonBlankPixels(inflatedBitmap)).isTrue();
+            assertThat(compiledBitmap.sameAs(inflatedBitmap)).isTrue();
+            return compiledBitmap;
+        }
+        return null;
+    }
+
+    private static void bindTile(
+            final PrintSelectionActivity screen,
+            final FrameLayout tile,
+            final boolean activated,
+            final boolean pressed) {
+        tile.setClipToOutline(true);
+        tile.<CoastImage>findViewById(R.id.demo_artwork).show(AtlasAdapter.PRINTS[0], 0);
+        tile.<TextView>findViewById(R.id.demo_caption).setText("Fog Arch");
+        tile.<TextView>findViewById(R.id.demo_index)
+                .setText(screen.getString(R.string.demo_index, 1));
+        tile.setContentDescription(
+                screen.getString(R.string.demo_plate_description, 1, "Fog Arch"));
+        tile.setActivated(activated);
+        tile.setPressed(pressed);
+        tile.refreshDrawableState();
+    }
+
+    private static void assertSameLayoutParams(
+            final View compiled, final View inflated, final boolean exactClass) {
+        final ViewGroup.LayoutParams compiledLp = compiled.getLayoutParams();
+        final ViewGroup.LayoutParams inflatedLp = inflated.getLayoutParams();
+        assertThat(compiledLp).isNotNull();
+        assertThat(inflatedLp).isNotNull();
+        if (exactClass) {
+            assertThat(compiledLp.getClass()).isEqualTo(inflatedLp.getClass());
+        }
+        assertThat(compiledLp.width).isEqualTo(inflatedLp.width);
+        assertThat(compiledLp.height).isEqualTo(inflatedLp.height);
+        if (inflatedLp instanceof FrameLayout.LayoutParams) {
+            assertThat(((FrameLayout.LayoutParams) compiledLp).gravity)
+                    .isEqualTo(((FrameLayout.LayoutParams) inflatedLp).gravity);
+        }
+        if (inflatedLp instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams compiledMargins =
+                    (ViewGroup.MarginLayoutParams) compiledLp;
+            final ViewGroup.MarginLayoutParams inflatedMargins =
+                    (ViewGroup.MarginLayoutParams) inflatedLp;
+            assertThat(compiledMargins.leftMargin).isEqualTo(inflatedMargins.leftMargin);
+            assertThat(compiledMargins.topMargin).isEqualTo(inflatedMargins.topMargin);
+            assertThat(compiledMargins.rightMargin).isEqualTo(inflatedMargins.rightMargin);
+            assertThat(compiledMargins.bottomMargin).isEqualTo(inflatedMargins.bottomMargin);
+        }
+    }
+
+    private static void assertSamePaddings(final View compiled, final View inflated) {
+        assertThat(compiled.getPaddingLeft()).isEqualTo(inflated.getPaddingLeft());
+        assertThat(compiled.getPaddingTop()).isEqualTo(inflated.getPaddingTop());
+        assertThat(compiled.getPaddingRight()).isEqualTo(inflated.getPaddingRight());
+        assertThat(compiled.getPaddingBottom()).isEqualTo(inflated.getPaddingBottom());
+    }
+
+    private static void assertSameTextViewStyle(final TextView compiled, final TextView inflated) {
+        assertThat(compiled.getImportantForAccessibility())
+                .isEqualTo(inflated.getImportantForAccessibility());
+        assertThat(compiled.getTextSize()).isEqualTo(inflated.getTextSize());
+        assertThat(compiled.getCurrentTextColor()).isEqualTo(inflated.getCurrentTextColor());
+        assertThat(compiled.getTypeface()).isEqualTo(inflated.getTypeface());
+        assertThat(compiled.getText().toString()).isEqualTo(inflated.getText().toString());
+    }
+
+    private static Bitmap drawToBitmap(final View view) {
+        final Bitmap bitmap =
+                Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+        final Canvas canvas = new Canvas(bitmap);
+        view.draw(canvas);
+        return bitmap;
+    }
+
+    private static boolean hasNonBlankPixels(final Bitmap bitmap) {
+        int first = 0;
+        boolean sawNonZero = false;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+            for (int x = 0; x < bitmap.getWidth(); x++) {
+                final int pixel = bitmap.getPixel(x, y);
+                if (pixel != 0) {
+                    if (!sawNonZero) {
+                        first = pixel;
+                        sawNonZero = true;
+                    } else if (pixel != first) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private GridView<?> grid() {

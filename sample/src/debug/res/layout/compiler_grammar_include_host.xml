@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/grammar_include_host"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <include layout="@layout/compiler_grammar_include_item" />
+
+    <include
+        android:id="@+id/grammar_inc_id_override"
+        layout="@layout/compiler_grammar_include_item"
+        android:visibility="invisible" />
+
+    <include
+        android:id="@+id/grammar_inc_lp_override"
+        layout="@layout/compiler_grammar_include_item"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="4dp" />
+
+    <include layout="@layout/compiler_grammar_include_merge" />
+</LinearLayout>

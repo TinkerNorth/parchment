@@ -11,6 +11,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.TextView;
+import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -26,7 +27,11 @@ public final class PrintSelectionActivity extends Activity
         setContentView(R.layout.activity_print_selection);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         final GridView<CoastAdapter> prints = findViewById(R.id.parchment_view);
-        prints.setAdapter(new CoastAdapter(getResources(), R.layout.print_selection_tile));
+        prints.setAdapter(
+                new CoastAdapter(
+                        getResources(),
+                        R.layout.print_selection_tile,
+                        PrintSelectionTileFactory.INSTANCE));
         prints.setMultiSelectEnabled(true);
         prints.setOnCheckedItemsChangedListener(this);
         prints.setOnItemLongClickListener(new AddRange(prints));

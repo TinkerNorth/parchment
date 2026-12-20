@@ -12,19 +12,30 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
+import androidx.annotation.Nullable;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.request.target.Target;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.ItemAspectRatios;
 import mobi.parchment.widget.adapterview.MediaTarget;
+import mobi.parchment.widget.adapterview.TypedViewFactory;
 
 class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     private static final int SCENES = AtlasAdapter.PRINTS.length + 1;
     private final int mLayout;
+    @Nullable private final TypedViewFactory mViewFactory;
     private final Plate[] mPlates = new Plate[itemCount()];
 
     CoastAdapter(final Resources resources, final int layout) {
+        this(resources, layout, null);
+    }
+
+    CoastAdapter(
+            final Resources resources,
+            final int layout,
+            @Nullable final TypedViewFactory viewFactory) {
         mLayout = layout;
+        mViewFactory = viewFactory;
         final String[] places = resources.getStringArray(R.array.atlas_places);
         final String[] details = resources.getStringArray(R.array.atlas_details);
         final String[] notes = resources.getStringArray(R.array.atlas_notes);
@@ -125,8 +136,13 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     }
 
     private View newCard(final ViewGroup parent) {
-        final LayoutInflater inflater = LayoutInflater.from(parent.getContext());
-        final View card = inflater.inflate(mLayout, parent, false);
+        final View card;
+        if (mViewFactory != null) {
+            card = mViewFactory.createView(parent.getContext(), parent, 0);
+        } else {
+            final LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+            card = inflater.inflate(mLayout, parent, false);
+        }
         card.setClipToOutline(true);
         return card;
     }

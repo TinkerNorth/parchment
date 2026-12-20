@@ -37,31 +37,96 @@ import org.gradle.api.tasks.TaskAction;
  */
 @CacheableTask
 public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
+    /** Creates the Gradle task instance (managed by Gradle). */
+    public GenerateLayoutFactoriesTask() {}
+
+    /**
+     * Returns the Java package name into which factory classes are generated.
+     *
+     * @return the output package property
+     */
     @Input
     public abstract Property<String> getOutputPackage();
 
+    /**
+     * Returns the Android namespace package containing the module's {@code R} class.
+     *
+     * @return the {@code R} package property
+     */
     @Input
     public abstract Property<String> getRPackage();
 
+    /**
+     * Returns the mapping from Android layout resource name (without {@code .xml}) to generated
+     * factory class name.
+     *
+     * @return the layouts map property
+     */
     @Input
     public abstract MapProperty<String, String> getLayouts();
 
+    /**
+     * Returns whether unsupported layouts fall back to {@code LayoutInflater} rather than failing
+     * the build.
+     *
+     * @return the fallback mode property
+     */
     @Input
     public abstract Property<Boolean> getFallbackToLayoutInflater();
 
+    /**
+     * Returns the resolved base {@code res/layout/<name>.xml} input files for configured layouts.
+     *
+     * @return the configured layout files collection
+     */
     @InputFiles
     @PathSensitive(PathSensitivity.RELATIVE)
     @IgnoreEmptyDirectories
     public abstract ConfigurableFileCollection getLayoutFiles();
 
+    /**
+     * Returns configuration-qualified {@code res/layout-<qualifiers>/<name>.xml} input files
+     * matching configured layouts.
+     *
+     * @return the qualified layout override files collection
+     */
     @InputFiles
     @PathSensitive(PathSensitivity.RELATIVE)
     @IgnoreEmptyDirectories
     public abstract ConfigurableFileCollection getQualifiedLayoutFiles();
 
+    /**
+     * Returns the highest-priority base {@code res/layout/<name>.xml} files across all static
+     * resource layers for static {@code <include>} resolution.
+     *
+     * @return the included layout files collection
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @IgnoreEmptyDirectories
+    public abstract ConfigurableFileCollection getIncludedLayoutFiles();
+
+    /**
+     * Returns all configuration-qualified {@code res/layout-<qualifiers>/<name>.xml} files across
+     * static resource layers so qualified overrides on transitively included layouts invalidate
+     * build caches and are detected accurately.
+     *
+     * @return the included qualified layout files collection
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @IgnoreEmptyDirectories
+    public abstract ConfigurableFileCollection getIncludedQualifiedLayoutFiles();
+
+    /**
+     * Returns the output directory receiving generated Java source files.
+     *
+     * @return the generated source directory property
+     */
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
+    /** Compiles all configured layouts into deterministic Java factory source files. */
     @TaskAction
     public void generate() {
         final String outputPackage =
@@ -139,6 +204,9 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
                             LayoutJavaGenerator.generateInflaterFallback(
                                     layoutName, outputPackage, className, rPackage);
                 } else {
+                    final LayoutJavaGenerator.IncludeResolver includeResolver =
+                            createIncludeResolver(
+                                    layoutName, availableLayouts, qualifiedOverrides, fallback);
                     source =
                             LayoutCompiler.compile(
                                     xmlPath,
@@ -146,7 +214,8 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
                                     outputPackage,
                                     className,
                                     rPackage,
-                                    fallback);
+                                    fallback,
+                                    includeResolver);
                 }
                 final Path targetFile =
                         packageDir.resolve(className + ".java").toAbsolutePath().normalize();
@@ -162,9 +231,59 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
         }
     }
 
+    private static LayoutJavaGenerator.IncludeResolver createIncludeResolver(
+            final String topLevelLayoutName,
+            final Map<String, Path> availableLayouts,
+            final Map<String, QualifiedOverrides> qualifiedOverrides,
+            final boolean fallback) {
+        return (includedName, referrerSource, referrerLine) -> {
+            if (!Identifiers.isValidLayoutName(includedName)) {
+                return null;
+            }
+            final Path includedPath = availableLayouts.get(includedName);
+            if (includedPath == null || !Files.isRegularFile(includedPath)) {
+                return null;
+            }
+            final QualifiedOverrides overrides = qualifiedOverrides.get(includedName);
+            if (overrides != null && !overrides.descriptors.isEmpty()) {
+                if (fallback) {
+                    // Validate base and qualified XML even when falling back so malformed XML and
+                    // XXE payloads always fail.
+                    LayoutXmlParser.parse(includedPath);
+                    for (final Path overridePath : overrides.paths) {
+                        LayoutXmlParser.parse(overridePath);
+                    }
+                }
+                throw LayoutCompilationException.unsupported(
+                        referrerSource,
+                        referrerLine,
+                        "Layout '"
+                                + topLevelLayoutName
+                                + "' includes layout '"
+                                + includedName
+                                + "' which has configuration-qualified override(s) ("
+                                + String.join(", ", overrides.descriptors)
+                                + ") that cannot be compiled statically; remove the qualified"
+                                + " override(s) or enable fallbackToLayoutInflater.");
+            }
+            final Path includedFileName = includedPath.getFileName();
+            final String includedSource =
+                    includedFileName != null ? includedFileName.toString() : includedName + ".xml";
+            return new LayoutJavaGenerator.ResolvedInclude(
+                    includedName, includedSource, LayoutXmlParser.parse(includedPath));
+        };
+    }
+
     private Map<String, Path> indexLayoutFiles() {
         final Map<String, Path> byName = new LinkedHashMap<>();
-        for (final File file : getLayoutFiles().getFiles()) {
+        addLayoutFilesToIndex(byName, getLayoutFiles());
+        addLayoutFilesToIndex(byName, getIncludedLayoutFiles());
+        return byName;
+    }
+
+    private static void addLayoutFilesToIndex(
+            final Map<String, Path> byName, final ConfigurableFileCollection collection) {
+        for (final File file : collection.getFiles()) {
             if (!file.isFile()) {
                 continue;
             }
@@ -173,14 +292,24 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
                 continue;
             }
             final String layoutName = fileName.substring(0, fileName.length() - 4);
+            if (!Identifiers.isValidLayoutName(layoutName)) {
+                continue;
+            }
             byName.putIfAbsent(layoutName, file.toPath().toAbsolutePath().normalize());
         }
-        return byName;
     }
 
     private Map<String, QualifiedOverrides> indexQualifiedLayoutFiles() {
         final Map<String, QualifiedOverrides> byName = new LinkedHashMap<>();
-        for (final File file : getQualifiedLayoutFiles().getFiles()) {
+        addQualifiedFilesToIndex(byName, getQualifiedLayoutFiles());
+        addQualifiedFilesToIndex(byName, getIncludedQualifiedLayoutFiles());
+        return byName;
+    }
+
+    private static void addQualifiedFilesToIndex(
+            final Map<String, QualifiedOverrides> byName,
+            final ConfigurableFileCollection collection) {
+        for (final File file : collection.getFiles()) {
             if (!file.isFile()) {
                 continue;
             }
@@ -193,21 +322,20 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
                 continue;
             }
             final String layoutName = fileName.substring(0, fileName.length() - 4);
+            if (!Identifiers.isValidLayoutName(layoutName)) {
+                continue;
+            }
             final String descriptor = parentDir.getName() + "/" + fileName;
             final QualifiedOverrides overrides =
                     byName.computeIfAbsent(layoutName, ignored -> new QualifiedOverrides());
             overrides.descriptors.add(descriptor);
             overrides.paths.add(file.toPath().toAbsolutePath().normalize());
         }
-        for (final QualifiedOverrides overrides : byName.values()) {
-            overrides.paths.sort(Comparator.naturalOrder());
-        }
-        return byName;
     }
 
     private static final class QualifiedOverrides {
         final TreeSet<String> descriptors = new TreeSet<>();
-        final List<Path> paths = new ArrayList<>();
+        final TreeSet<Path> paths = new TreeSet<>();
     }
 
     private static Path resolvePackageDirectory(final Path outRoot, final String outputPackage) {

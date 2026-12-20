@@ -142,6 +142,199 @@ public final class ParchmentLayoutCompilerPluginTest {
     }
 
     @Test
+    public void resolveAllBaseLayoutFilesAndQualifiedTreesSelectHighestPriorityOverlay()
+            throws IOException {
+        final Project project =
+                ProjectBuilder.builder().withProjectDir(tempFolder.getRoot()).build();
+        final Path highRes = tempFolder.newFolder("inc-high").toPath();
+        final Path lowRes = tempFolder.newFolder("inc-low").toPath();
+
+        final Path highShared = highRes.resolve("layout/shared_part.xml");
+        final Path lowShared = lowRes.resolve("layout/shared_part.xml");
+        final Path lowBadge = lowRes.resolve("layout/badge_part.xml");
+        final Path highQualBadge = highRes.resolve("layout-sw600dp/badge_part.xml");
+        final Path lowQualOther = lowRes.resolve("layout-land/other_part.xml");
+        Files.createDirectories(highShared.getParent());
+        Files.createDirectories(lowShared.getParent());
+        Files.createDirectories(highQualBadge.getParent());
+        Files.createDirectories(lowQualOther.getParent());
+        Files.writeString(highShared, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowShared, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowBadge, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(highQualBadge, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowQualOther, "<View/>", StandardCharsets.UTF_8);
+
+        final Directory highDir = project.getLayout().getProjectDirectory().dir("inc-high");
+        final Directory lowDir = project.getLayout().getProjectDirectory().dir("inc-low");
+        final List<Collection<Directory>> layers = List.of(List.of(highDir), List.of(lowDir));
+
+        final List<File> baseFiles =
+                ParchmentLayoutCompilerPlugin.resolveAllBaseLayoutFiles(layers);
+        assertThat(baseFiles)
+                .extracting(File::toPath)
+                .containsExactly(lowBadge.toRealPath(), highShared.toRealPath());
+
+        final List<FileTree> qualTrees =
+                ParchmentLayoutCompilerPlugin.resolveAllQualifiedLayoutTrees(layers);
+        final List<Path> matchedQual = new ArrayList<>();
+        for (final FileTree tree : qualTrees) {
+            for (final File f : tree.getFiles()) {
+                matchedQual.add(f.toPath().toRealPath());
+            }
+        }
+        assertThat(matchedQual)
+                .containsExactlyInAnyOrder(highQualBadge.toRealPath(), lowQualOther.toRealPath());
+    }
+
+    @Test
+    public void
+            testKitInlinesIncludesInvalidatesOnIncludedEditsAndDetectsTransitiveQualifiedOverrides()
+                    throws IOException {
+        final Path projectDir = tempFolder.newFolder("testkit-includes").toPath();
+        final Path cacheDir = tempFolder.newFolder("local-includes-cache").toPath();
+        writeSettingsWithLocalBuildCache(projectDir, cacheDir);
+
+        final Path layoutDir = projectDir.resolve("src/main/res/layout");
+        Files.createDirectories(layoutDir);
+        Files.writeString(
+                layoutDir.resolve("tile.xml"),
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"180dp\">\n"
+                        + "    <include layout=\"@layout/content\" />\n"
+                        + "</FrameLayout>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                layoutDir.resolve("content.xml"),
+                "<merge xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <include layout=\"@layout/badge\" />\n"
+                        + "</merge>\n",
+                StandardCharsets.UTF_8);
+        final Path badgeFile = layoutDir.resolve("badge.xml");
+        Files.writeString(
+                badgeFile,
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:text=\"V1\" />\n",
+                StandardCharsets.UTF_8);
+
+        writeTaskBuildFile(
+                projectDir,
+                "parchmentLayoutCompiler {\n"
+                        + "    packageName.set(\"com.example.generated\")\n"
+                        + "    layout(\"tile\")\n"
+                        + "}\n");
+
+        // 1. Initial run inlines 2-level include -> merge -> badge cleanly.
+        final BuildResult first =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .build();
+        assertThat(first.task(":generateFactories").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        final Path tileFactory =
+                projectDir.resolve(
+                        "build/generated/parchment/com/example/generated/TileFactory.java");
+        assertThat(Files.readString(tileFactory, StandardCharsets.UTF_8))
+                .contains("v1.setText(\"V1\");");
+
+        // 2. Modifying transitively included badge.xml invalidates cache and regenerates.
+        Files.writeString(
+                badgeFile,
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:text=\"V2\" />\n",
+                StandardCharsets.UTF_8);
+        final BuildResult updated =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .build();
+        assertThat(updated.task(":generateFactories").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(Files.readString(tileFactory, StandardCharsets.UTF_8))
+                .contains("v1.setText(\"V2\");");
+
+        // 3. Adding qualified override res/layout-land/badge.xml fails strict mode naming both
+        // top-level 'tile', included 'badge', and 'layout-land/badge.xml'.
+        final Path landBadge = projectDir.resolve("src/main/res/layout-land/badge.xml");
+        Files.createDirectories(landBadge.getParent());
+        Files.writeString(
+                landBadge,
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:text=\"LAND\" />\n",
+                StandardCharsets.UTF_8);
+        final BuildResult strictQualFail =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .buildAndFail();
+        assertThat(strictQualFail.getOutput())
+                .contains("Layout 'tile' includes layout 'badge'")
+                .contains("layout-land/badge.xml");
+
+        // 4. Enabling fallbackToLayoutInflater emits LayoutInflater fallback for 'tile'.
+        writeTaskBuildFile(
+                projectDir,
+                "parchmentLayoutCompiler {\n"
+                        + "    packageName.set(\"com.example.generated\")\n"
+                        + "    fallbackToLayoutInflater.set(true)\n"
+                        + "    layout(\"tile\")\n"
+                        + "}\n");
+        final BuildResult fallbackRun =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .build();
+        assertThat(fallbackRun.task(":generateFactories").getOutcome())
+                .isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(Files.readString(tileFactory, StandardCharsets.UTF_8))
+                .contains(
+                        "return LayoutInflater.from(context).inflate(R.layout.tile, parent,"
+                                + " false);");
+
+        // 5. XXE inside transitive qualified override layout-land/badge.xml fails even in fallback.
+        Files.writeString(
+                landBadge,
+                "<?xml version=\"1.0\"?>\n"
+                        + "<!DOCTYPE a [ <!ENTITY b SYSTEM \"file:///etc/passwd\"> ]>\n"
+                        + "<View xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                        + " android:layout_width=\"1dp\" android:layout_height=\"1dp\" />\n",
+                StandardCharsets.UTF_8);
+        final BuildResult xxeFail =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories", "--build-cache", "--configuration-cache")
+                        .buildAndFail();
+        assertThat(xxeFail.getOutput()).contains("badge.xml:");
+    }
+
+    @Test
     public void testKitSupportsBuildCacheConfigurationCacheAndStaleCleanup() throws IOException {
         final Path projectDir = tempFolder.newFolder("testkit-cache").toPath();
         final Path cacheDir = tempFolder.newFolder("local-build-cache").toPath();
@@ -480,9 +673,14 @@ public final class ParchmentLayoutCompilerPluginTest {
                         + "    rPackage.set(\"com.example\")\n"
                         + "    layouts.set(ext.layouts)\n"
                         + "    fallbackToLayoutInflater.set(ext.fallbackToLayoutInflater)\n"
-                        + "    layoutFiles.from(layout.projectDirectory.dir(\"src/main/res/layout\").asFileTree.matching"
-                        + " { include(\"*.xml\") })\n"
+                        + "    layoutFiles.from(ext.layouts.map { map -> map.keys.map {"
+                        + " layout.projectDirectory.file(\"src/main/res/layout/$it.xml\").asFile"
+                        + " }.filter { it.isFile } })\n"
                         + "    qualifiedLayoutFiles.from(layout.projectDirectory.dir(\"src/main/res\").asFileTree.matching"
+                        + " { include(\"layout-*/*.xml\") })\n"
+                        + "    includedLayoutFiles.from(layout.projectDirectory.dir(\"src/main/res/layout\").asFileTree.matching"
+                        + " { include(\"*.xml\") })\n"
+                        + "    includedQualifiedLayoutFiles.from(layout.projectDirectory.dir(\"src/main/res\").asFileTree.matching"
                         + " { include(\"layout-*/*.xml\") })\n"
                         + "    outputDirectory.set(layout.buildDirectory.dir(\"generated/parchment\"))\n"
                         + "}\n",

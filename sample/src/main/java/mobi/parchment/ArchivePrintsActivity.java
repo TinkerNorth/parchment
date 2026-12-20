@@ -15,16 +15,20 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.TextView;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
+import mobi.parchment.generated.ArchivePrintRowFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.IncrementalAdapter;
 import mobi.parchment.widget.adapterview.OnItemGestureListener;
+import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
 public final class ArchivePrintsActivity extends Activity implements View.OnClickListener {
     private static final int NONE = -1;
     private final ArrayList<Integer> mOrder = new ArrayList<>();
-    private final Prints mPrints = new Prints();
+    private final Prints mPrints =
+            new Prints(R.layout.archive_print_row, ArchivePrintRowFactory.INSTANCE);
     private String[] mTitles;
     private Drawable mInsertionLine;
     private int mOpen = NONE;
@@ -144,6 +148,14 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     }
 
     private final class Prints extends IncrementalAdapter implements OnItemGestureListener {
+        private final int mLayout;
+        @Nullable private final TypedViewFactory mViewFactory;
+
+        Prints(final int layout, @Nullable final TypedViewFactory viewFactory) {
+            mLayout = layout;
+            mViewFactory = viewFactory;
+        }
+
         @Override
         public int getCount() {
             return mOrder.size();
@@ -166,11 +178,14 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
 
         @Override
         public View getView(final int position, final View convert, final ViewGroup parent) {
-            final View row =
-                    convert == null
-                            ? LayoutInflater.from(parent.getContext())
-                                    .inflate(R.layout.archive_print_row, parent, false)
-                            : convert;
+            final View row;
+            if (convert != null) {
+                row = convert;
+            } else if (mViewFactory != null) {
+                row = mViewFactory.createView(parent.getContext(), parent, 0);
+            } else {
+                row = LayoutInflater.from(parent.getContext()).inflate(mLayout, parent, false);
+            }
             final int print = getItem(position);
             final boolean open = mOpen == print;
             row.findViewById(R.id.archive_grip)
