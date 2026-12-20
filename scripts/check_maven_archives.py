@@ -10,6 +10,7 @@ import posixpath
 import re
 import struct
 from urllib.parse import unquote, urlsplit
+import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 ACC_PUBLIC = 0x0001
@@ -19,7 +20,14 @@ PRODUCT_NAMES = {
     "library": "Parchment",
     "recyclerview": "Parchment RecyclerView",
     "adpf": "Parchment ADPF",
+    "layout-compiler": "Parchment Layout Compiler",
 }
+LAYOUT_COMPILER_ARTIFACT_ID = "parchment-layout-compiler"
+LAYOUT_COMPILER_PLUGIN_ID = "mobi.parchment.layout-compiler"
+LAYOUT_COMPILER_DESCRIPTOR = f"META-INF/gradle-plugins/{LAYOUT_COMPILER_PLUGIN_ID}.properties"
+LAYOUT_COMPILER_IMPL_CLASS = "mobi.parchment.layoutcompiler.ParchmentLayoutCompilerPlugin"
+LAYOUT_COMPILER_MARKER_GROUP = LAYOUT_COMPILER_PLUGIN_ID
+LAYOUT_COMPILER_MARKER_ARTIFACT = f"{LAYOUT_COMPILER_PLUGIN_ID}.gradle.plugin"
 ADPF_EXPECTED_SOS = (
     "jni/arm64-v8a/libparchment_adpf.so",
     "jni/x86_64/libparchment_adpf.so",
@@ -139,21 +147,20 @@ def _parse_classfile(data):
     return cp[cp[this_class][1]][1], access_flags, inner_classes
 
 
-def public_pages_from_aar(aar_path):
-    """Return expected Javadoc HTML paths for all publicly accessible top-level and nested types."""
-    with ZipFile(aar_path) as aar:
-        classes_bytes = aar.read("classes.jar")
+def _public_pages_from_classes_zip(classes_jar):
     class_flags = {}
     inner_info = {}
-    with ZipFile(io.BytesIO(classes_bytes)) as classes_jar:
-        for name in classes_jar.namelist():
-            if not name.endswith(".class"):
-                continue
-            internal_name, flags, inners = _parse_classfile(classes_jar.read(name))
-            class_flags[internal_name] = flags
-            for inner_cls, outer_cls, inner_name, inner_flags in inners:
-                if inner_cls == internal_name:
-                    inner_info[internal_name] = (outer_cls, inner_name, inner_flags)
+    for name in classes_jar.namelist():
+        if not name.endswith(".class"):
+            continue
+        base_name = posixpath.basename(name)
+        if base_name in ("package-info.class", "module-info.class"):
+            continue
+        internal_name, flags, inners = _parse_classfile(classes_jar.read(name))
+        class_flags[internal_name] = flags
+        for inner_cls, outer_cls, inner_name, inner_flags in inners:
+            if inner_cls == internal_name:
+                inner_info[internal_name] = (outer_cls, inner_name, inner_flags)
 
     def is_public_api_type(cls):
         if cls.endswith("/R") or "/R$" in cls or cls.endswith("/BuildConfig"):
@@ -171,6 +178,20 @@ def public_pages_from_aar(aar_path):
         return bool(flags & ACC_PUBLIC)
 
     return {cls.replace("$", ".") + ".html" for cls in class_flags if is_public_api_type(cls)}
+
+
+def public_pages_from_aar(aar_path):
+    """Return expected Javadoc HTML paths for all publicly accessible top-level and nested types."""
+    with ZipFile(aar_path) as aar:
+        classes_bytes = aar.read("classes.jar")
+    with ZipFile(io.BytesIO(classes_bytes)) as classes_jar:
+        return _public_pages_from_classes_zip(classes_jar)
+
+
+def public_pages_from_jar(jar_path):
+    """Return expected Javadoc HTML paths for all publicly accessible top-level and nested types in a JAR."""
+    with _open_verified_zip(jar_path) as jar:
+        return _public_pages_from_classes_zip(jar)
 
 
 def published_dokka_bookmarks(module):
@@ -240,7 +261,7 @@ def check_sources(jar, root):
         contents = file.read_bytes()
         if jar.read(name) != contents:
             raise ValueError(f"Stale source {name}")
-        if re.search(rb"^public\s", contents, flags=re.MULTILINE):
+        if posixpath.basename(name) != "package-info.java" and re.search(rb"^public\s", contents, flags=re.MULTILINE):
             public_pages.add(name.removesuffix(".java") + ".html")
     return public_pages
 
@@ -370,7 +391,129 @@ def check_aar_native_libs(module, aar_path):
                 check_elf32_binary(aar.read(so_name), f"{aar_path.name}:{so_name}")
 
 
-def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False):
+def check_plugin_jar(jar_path):
+    """Enforce Gradle plugin descriptor, pure-Java, zero-.so, and zero-Kotlin-stdlib invariants."""
+    with _open_verified_zip(jar_path) as jar:
+        names = jar.namelist()
+        name_set = set(names)
+        stray_sos = sorted(name for name in names if name.endswith(".so"))
+        if stray_sos:
+            raise ValueError(f"{jar_path.name} must not contain native .so libraries: {stray_sos}")
+        kotlin_entries = sorted(
+            name
+            for name in names
+            if (name.startswith("kotlin/") and name.endswith(".class"))
+            or name.startswith("META-INF/kotlin-stdlib")
+        )
+        if kotlin_entries:
+            raise ValueError(
+                f"{jar_path.name} must not bundle Kotlin stdlib classes: {kotlin_entries[:5]}"
+            )
+        if LAYOUT_COMPILER_DESCRIPTOR not in name_set:
+            raise ValueError(
+                f"{jar_path.name} is missing plugin descriptor {LAYOUT_COMPILER_DESCRIPTOR}"
+            )
+        descriptor_text = jar.read(LAYOUT_COMPILER_DESCRIPTOR).decode("utf-8")
+        props = {}
+        for raw_line in descriptor_text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith(("#", "!")):
+                continue
+            key, sep, value = line.partition("=")
+            if not sep:
+                raise ValueError(
+                    f"Malformed property line in {LAYOUT_COMPILER_DESCRIPTOR}: {raw_line}"
+                )
+            props[key.strip()] = value.strip()
+        impl = props.get("implementation-class")
+        if impl != LAYOUT_COMPILER_IMPL_CLASS:
+            raise ValueError(
+                f"{jar_path.name} {LAYOUT_COMPILER_DESCRIPTOR} expected "
+                f"implementation-class={LAYOUT_COMPILER_IMPL_CLASS}, got {impl!r}"
+            )
+        impl_entry = LAYOUT_COMPILER_IMPL_CLASS.replace(".", "/") + ".class"
+        if impl_entry not in name_set:
+            raise ValueError(f"{jar_path.name} is missing implementation class {impl_entry}")
+
+
+def _pom_text(element, field, label):
+    node = element.find(f"{{*}}{field}")
+    value = node.text.strip() if node is not None and node.text else ""
+    if not value:
+        raise ValueError(f"{label} is missing <{field}>")
+    return value
+
+
+def _check_central_portal_metadata(root, label):
+    for field in ("name", "description", "url"):
+        _pom_text(root, field, label)
+    licenses = root.findall("{*}licenses/{*}license")
+    if not licenses:
+        raise ValueError(f"{label} is missing <licenses>")
+    for lic in licenses:
+        _pom_text(lic, "name", label)
+        _pom_text(lic, "url", label)
+    developers = root.findall("{*}developers/{*}developer")
+    if not developers:
+        raise ValueError(f"{label} is missing <developers>")
+    for dev in developers:
+        _pom_text(dev, "id", label)
+        _pom_text(dev, "name", label)
+    scm = root.find("{*}scm")
+    if scm is None:
+        raise ValueError(f"{label} is missing <scm>")
+    for field in ("url", "connection", "developerConnection"):
+        _pom_text(scm, field, label)
+
+
+def check_plugin_pom(pom_path, expected_version):
+    label = pom_path.name
+    root = ET.parse(pom_path).getroot()
+    packaging_node = root.find("{*}packaging")
+    packaging = packaging_node.text.strip() if packaging_node is not None and packaging_node.text else None
+    if packaging not in (None, "jar"):
+        raise ValueError(f"{label} expected jar packaging, got {packaging!r}")
+    actual_coords = tuple(_pom_text(root, field, label) for field in ("groupId", "artifactId", "version"))
+    expected_coords = ("mobi.parchment", LAYOUT_COMPILER_ARTIFACT_ID, expected_version)
+    if actual_coords != expected_coords:
+        raise ValueError(f"{label} coordinates {actual_coords} do not match expected {expected_coords}")
+    deps = root.findall("{*}dependencies/{*}dependency")
+    if deps:
+        raise ValueError(f"{label} must declare zero dependencies, found {len(deps)}")
+    _check_central_portal_metadata(root, label)
+
+
+def check_marker_pom(marker_pom_path, expected_version):
+    label = marker_pom_path.name
+    root = ET.parse(marker_pom_path).getroot()
+    packaging = _pom_text(root, "packaging", label)
+    if packaging != "pom":
+        raise ValueError(f"{label} must use <packaging>pom</packaging>, got {packaging!r}")
+    actual_coords = tuple(_pom_text(root, field, label) for field in ("groupId", "artifactId", "version"))
+    expected_coords = (LAYOUT_COMPILER_MARKER_GROUP, LAYOUT_COMPILER_MARKER_ARTIFACT, expected_version)
+    if actual_coords != expected_coords:
+        raise ValueError(f"{label} coordinates {actual_coords} do not match expected {expected_coords}")
+    deps = root.findall("{*}dependencies/{*}dependency")
+    if len(deps) != 1:
+        raise ValueError(f"{label} must declare exactly 1 dependency, found {len(deps)}")
+    actual_dep = tuple(_pom_text(deps[0], field, label) for field in ("groupId", "artifactId", "version"))
+    expected_dep = ("mobi.parchment", LAYOUT_COMPILER_ARTIFACT_ID, expected_version)
+    if actual_dep != expected_dep:
+        raise ValueError(f"{label} dependency {actual_dep} does not match expected {expected_dep}")
+    _check_central_portal_metadata(root, label)
+
+
+def _resolved_local_targets(source, links):
+    source_dir = posixpath.dirname(source)
+    targets = set()
+    for href in links:
+        parsed = urlsplit(href)
+        if not parsed.scheme and not parsed.netloc and parsed.path:
+            targets.add(posixpath.normpath(posixpath.join(source_dir, unquote(parsed.path))))
+    return targets
+
+
+def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False, standalone=False):
     files = set(jar.namelist())
     pages = {}
     for path in sorted(files):
@@ -379,7 +522,12 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False)
                 pages[path] = Page(jar.read(path).decode("utf-8"))
             except ValueError as error:
                 raise ValueError(f"{path} {error}") from error
-    required = public_pages | {"index.html", "allclasses.html", "deprecated.html"}
+    if standalone:
+        required = public_pages | {"index.html", "allclasses.html", "overview-tree.html", "index-files/index-1.html"}
+        if "deprecated-list.html" in files:
+            required.add("deprecated.html")
+    else:
+        required = public_pages | {"index.html", "allclasses.html", "deprecated.html"}
     if required - pages.keys():
         raise ValueError(f"Missing Javadoc pages {sorted(required - pages.keys())}")
     if title not in pages["index.html"].title:
@@ -391,8 +539,31 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False)
         if path.endswith(".css"):
             for href in css_targets(jar.read(path).decode("utf-8")):
                 check_link(files, pages, path, href)
+    search_origin = "index.html" if standalone else "search.html"
     for href in search_targets(jar):
-        check_link(files, pages, "search.html", href)
+        check_link(files, pages, search_origin, href)
+
+    if standalone:
+        index_targets = _resolved_local_targets("index.html", pages["index.html"].links)
+        package_summaries = sorted(
+            target for target in index_targets if posixpath.basename(target) == "package-summary.html"
+        )
+        if package_summaries:
+            summary_page = package_summaries[0]
+            summary_targets = _resolved_local_targets(summary_page, pages[summary_page].links)
+            expected_tree = posixpath.join(posixpath.dirname(summary_page), "package-tree.html")
+            expected_nav = {expected_tree, "index-files/index-1.html"}
+            if expected_nav - summary_targets:
+                raise ValueError(
+                    f"Missing navigation on {summary_page} to {sorted(expected_nav - summary_targets)}"
+                )
+        else:
+            expected_nav = {"overview-tree.html", "index-files/index-1.html"}
+            if expected_nav - index_targets:
+                raise ValueError(
+                    f"Missing navigation on index.html to {sorted(expected_nav - index_targets)}"
+                )
+        return len(pages)
 
     base = "mobi/parchment/widget/adapterview/"
     grid = base + "justifiedgridview/JustifiedGridView.html"
@@ -410,14 +581,7 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False)
         if adpf_page not in pages:
             raise ValueError(f"Missing Javadoc pages ['{adpf_page}']")
         target = base + "WorkloadHintSink.html"
-        adpf_dir = posixpath.dirname(adpf_page)
-        resolved_targets = set()
-        for href in pages[adpf_page].links:
-            parsed = urlsplit(href)
-            if not parsed.scheme and not parsed.netloc and parsed.path:
-                resolved_targets.add(
-                    posixpath.normpath(posixpath.join(adpf_dir, unquote(parsed.path)))
-                )
+        resolved_targets = _resolved_local_targets(adpf_page, pages[adpf_page].links)
         if target not in resolved_targets:
             raise ValueError(
                 f"Missing navigation on {adpf_page} to ['../widget/adapterview/WorkloadHintSink.html']"
@@ -463,11 +627,16 @@ def archive(prefix, variants, kind):
 
 
 def check_resolved_archives(module, version, aar_path, sources_jar, javadoc_jar, repo_root=Path(".")):
-    bridge = module == "recyclerview"
-    adpf = module == "adpf"
     product = PRODUCT_NAMES[module]
     with _open_verified_zip(sources_jar) as jar:
         public_pages = check_sources(jar, repo_root / module / "src/main/java")
+    if module == "layout-compiler":
+        check_plugin_jar(aar_path)
+        public_pages |= public_pages_from_jar(aar_path)
+        with _open_verified_zip(javadoc_jar) as jar:
+            return check_docs(jar, f"{product} {version} API", public_pages, False, standalone=True)
+    bridge = module == "recyclerview"
+    adpf = module == "adpf"
     check_aar_native_libs(module, aar_path)
     public_pages |= public_pages_from_aar(aar_path)
     if module != "library":
@@ -486,17 +655,35 @@ def check_resolved_archives(module, version, aar_path, sources_jar, javadoc_jar,
         )
 
 
-def check_publication(module, prefix):
+def check_publication(module, prefix, marker_pom=None, repo_root=Path(".")):
     metadata = json.loads(Path(f"{prefix}.module").read_text(encoding="utf-8"))
     variants = {variant["attributes"]["org.gradle.docstype"]: variant["files"]
                 for variant in metadata["variants"] if "org.gradle.docstype" in variant["attributes"]}
-    bridge = module == "recyclerview"
-    adpf = module == "adpf"
     product = PRODUCT_NAMES[module]
     version = prefix.parent.name
+    if module == "layout-compiler":
+        if marker_pom is None:
+            raise ValueError("layout-compiler publication verification requires --marker-pom")
+        jar_path = Path(f"{prefix}.jar")
+        pom_path = Path(f"{prefix}.pom")
+        with archive(prefix, variants, "sources") as jar:
+            public_pages = check_sources(jar, repo_root / module / "src/main/java")
+        check_plugin_jar(jar_path)
+        check_plugin_pom(pom_path, version)
+        check_marker_pom(marker_pom, version)
+        public_pages |= public_pages_from_jar(jar_path)
+        with archive(prefix, variants, "javadoc") as jar:
+            page_count = check_docs(jar, f"{product} {version} API", public_pages, False, standalone=True)
+        print(f"Verified {prefix.name} sources and {page_count} Javadoc pages")
+        return
+
+    if marker_pom is not None:
+        raise ValueError(f"--marker-pom is only supported for layout-compiler, not {module}")
+    bridge = module == "recyclerview"
+    adpf = module == "adpf"
     aar_path = Path(f"{prefix}.aar")
     with archive(prefix, variants, "sources") as jar:
-        public_pages = check_sources(jar, Path(module) / "src/main/java")
+        public_pages = check_sources(jar, repo_root / module / "src/main/java")
     check_aar_native_libs(module, aar_path)
     public_pages |= public_pages_from_aar(aar_path)
     if module != "library":
@@ -522,9 +709,22 @@ def check_built(module, repo_root=Path(".")):
         for line in (repo_root / "gradle.properties").read_text(encoding="utf-8").splitlines()
         if line.startswith("VERSION_NAME=")
     )
+    product = PRODUCT_NAMES[module]
+    if module == "layout-compiler":
+        jar_path = repo_root / module / f"build/libs/{LAYOUT_COMPILER_ARTIFACT_ID}-{version}.jar"
+        sources_path = repo_root / module / f"build/libs/{LAYOUT_COMPILER_ARTIFACT_ID}-{version}-sources.jar"
+        javadoc_path = repo_root / module / f"build/libs/{LAYOUT_COMPILER_ARTIFACT_ID}-{version}-javadoc.jar"
+        check_plugin_jar(jar_path)
+        with _open_verified_zip(sources_path) as jar:
+            public_pages = check_sources(jar, repo_root / module / "src/main/java")
+        public_pages |= public_pages_from_jar(jar_path)
+        with _open_verified_zip(javadoc_path) as jar:
+            page_count = check_docs(jar, f"{product} {version} API", public_pages, False, standalone=True)
+        print(f"Verified built {module} {version} ({len(public_pages)} public types, {page_count} Javadoc pages)")
+        return
+
     bridge = module == "recyclerview"
     adpf = module == "adpf"
-    product = PRODUCT_NAMES[module]
     aar_path = repo_root / module / f"build/outputs/aar/{module}-release.aar"
     javadoc_path = repo_root / module / f"build/libs/{module}-javadoc.jar"
     check_aar_native_libs(module, aar_path)
@@ -549,15 +749,18 @@ def check_built(module, repo_root=Path(".")):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--built", action="store_true", help="Verify module build outputs directly")
-    parser.add_argument("module", choices=["library", "recyclerview", "adpf"])
+    parser.add_argument("--marker-pom", type=Path, help="Staged Gradle plugin marker POM (layout-compiler)")
+    parser.add_argument("module", choices=["library", "recyclerview", "adpf", "layout-compiler"])
     parser.add_argument("prefix", nargs="?", type=Path)
     args = parser.parse_args()
     try:
         if args.built:
+            if args.marker_pom is not None:
+                parser.error("--marker-pom cannot be used with --built")
             check_built(args.module)
         else:
             if args.prefix is None:
                 parser.error("prefix is required unless --built is specified")
-            check_publication(args.module, args.prefix)
-    except (BadZipFile, KeyError, OSError, ValueError) as error:
+            check_publication(args.module, args.prefix, marker_pom=args.marker_pom)
+    except (BadZipFile, ET.ParseError, KeyError, OSError, ValueError) as error:
         parser.exit(1, f"{args.module} archives failed verification. {error}\n")

@@ -15,9 +15,39 @@ from urllib.request import Request, urlopen
 
 USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
 PUBLICATIONS = (
-    ("library", "parchment"),
-    ("recyclerview", "parchment-recyclerview"),
-    ("adpf", "parchment-adpf"),
+    (
+        "library",
+        (("mobi/parchment/parchment", "parchment", (".aar", ".pom", "-sources.jar", "-javadoc.jar")),),
+    ),
+    (
+        "recyclerview",
+        (
+            (
+                "mobi/parchment/parchment-recyclerview",
+                "parchment-recyclerview",
+                (".aar", ".pom", "-sources.jar", "-javadoc.jar"),
+            ),
+        ),
+    ),
+    (
+        "adpf",
+        (("mobi/parchment/parchment-adpf", "parchment-adpf", (".aar", ".pom", "-sources.jar", "-javadoc.jar")),),
+    ),
+    (
+        "layout-compiler",
+        (
+            (
+                "mobi/parchment/parchment-layout-compiler",
+                "parchment-layout-compiler",
+                (".jar", ".pom", "-sources.jar", "-javadoc.jar"),
+            ),
+            (
+                "mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin",
+                "mobi.parchment.layout-compiler.gradle.plugin",
+                (".pom",),
+            ),
+        ),
+    ),
 )
 RETRYABLE_TRANSPORT_ERRORS = (
     URLError,
@@ -184,18 +214,32 @@ def pending_tasks(bundle, version, fetch):
     pending = []
     with tempfile.TemporaryDirectory() as temporary:
         destination = Path(temporary) / "download"
-        for project, artifact in PUBLICATIONS:
-            base = f"https://repo.maven.apache.org/maven2/mobi/parchment/{artifact}/{version}"
-            for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar"):
-                name = f"{artifact}-{version}{suffix}"
-                status = fetch(f"{base}/{name}", destination)
-                if suffix == ".aar" and status == 404:
-                    pending.append(f":{project}:publishAndReleaseToMavenCentral")
-                    break
-                if status != 200:
-                    raise ValueError(f"Maven Central returned HTTP {status} for {name}")
-                if not filecmp.cmp(bundle / name, destination, shallow=False):
-                    raise ValueError(f"Maven Central {name} differs from the verified bundle")
+        for project, coordinates in PUBLICATIONS:
+            present = []
+            missing = []
+            for path_prefix, artifact, suffixes in coordinates:
+                base = f"https://repo.maven.apache.org/maven2/{path_prefix}/{version}"
+                for suffix in suffixes:
+                    name = f"{artifact}-{version}{suffix}"
+                    status = fetch(f"{base}/{name}", destination)
+                    if status == 404:
+                        missing.append(name)
+                        continue
+                    if status != 200:
+                        raise ValueError(f"Maven Central returned HTTP {status} for {name}")
+                    local = bundle / name
+                    if not local.is_file():
+                        raise ValueError(f"Verified bundle is missing {name}")
+                    if not filecmp.cmp(local, destination, shallow=False):
+                        raise ValueError(f"Maven Central {name} differs from the verified bundle")
+                    present.append(name)
+            if not present:
+                pending.append(f":{project}:publishAndReleaseToMavenCentral")
+            elif missing:
+                raise ValueError(
+                    f"Maven Central has partial publication for :{project}: "
+                    f"missing {', '.join(missing)} (HTTP 404)"
+                )
     return pending
 
 

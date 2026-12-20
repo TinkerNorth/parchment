@@ -19,6 +19,14 @@ SAMPLE_VERSION_ASSIGNMENT = re.compile(r"^\s*versionName[ \t]*=[ \t]*(.*)$", re.
 SAMPLE_VERSION_PROPERTY = re.compile(
     r'providers\s*\.\s*gradleProperty\s*\(\s*"VERSION_NAME"\s*\)\s*\.\s*get\s*\(\s*\)\s*;?\s*'
 )
+LAYOUT_COMPILER_GROUP_ASSIGNMENT = re.compile(r'^\s*group\s*=\s*(?!")\S', re.MULTILINE)
+LAYOUT_COMPILER_VERSION_ASSIGNMENT = re.compile(r'^\s*version\s*=\s*(?!")\S', re.MULTILINE)
+LAYOUT_COMPILER_HARDCODED_VERSION = re.compile(r'\bversion\s*=\s*"')
+LAYOUT_COMPILER_HARDCODED_GROUP = re.compile(r'\bgroup(?:Id)?\s*=\s*"')
+LAYOUT_COMPILER_ARCHIVES_NAME = re.compile(
+    r'\barchivesName\s*(?:\.\s*set\s*\(|=\s*)\s*"parchment-layout-compiler"'
+)
+LAYOUT_COMPILER_PLUGIN_ID = re.compile(r'\bid\s*=\s*"([^"]+)"')
 
 
 def semver(version):
@@ -123,6 +131,51 @@ def check_sample_version(build_script):
     versions = SAMPLE_VERSION_ASSIGNMENT.findall(build_script)
     if len(versions) != 1 or not SAMPLE_VERSION_PROPERTY.fullmatch(versions[0].partition("//")[0]):
         raise ValueError("sample/build.gradle.kts must set versionName once from the VERSION_NAME Gradle property")
+
+
+def check_layout_compiler_build(layout_compiler_build):
+    uncommented = strip_kotlin_comments(layout_compiler_build)
+    if '"../gradle.properties"' not in uncommented:
+        raise ValueError(
+            "layout-compiler/build.gradle.kts must read GROUP and VERSION_NAME from ../gradle.properties"
+        )
+    for prop in ("GROUP", "VERSION_NAME"):
+        if f'"{prop}"' not in uncommented:
+            raise ValueError(f"layout-compiler/build.gradle.kts must read {prop} from ../gradle.properties")
+    if LAYOUT_COMPILER_HARDCODED_VERSION.search(uncommented):
+        raise ValueError("layout-compiler/build.gradle.kts must not hardcode a version literal")
+    if LAYOUT_COMPILER_HARDCODED_GROUP.search(uncommented):
+        raise ValueError("layout-compiler/build.gradle.kts must not hardcode a group literal")
+    if not LAYOUT_COMPILER_GROUP_ASSIGNMENT.search(uncommented):
+        raise ValueError("layout-compiler/build.gradle.kts must assign group from GROUP in ../gradle.properties")
+    if not LAYOUT_COMPILER_VERSION_ASSIGNMENT.search(uncommented):
+        raise ValueError(
+            "layout-compiler/build.gradle.kts must assign version from VERSION_NAME in ../gradle.properties"
+        )
+    artifact_ids = []
+    for call_args in extract_coordinates_calls(uncommented):
+        named = ARTIFACT_ID_ARG.findall(call_args)
+        if named:
+            artifact_ids.extend(named)
+        else:
+            parts = [part.strip() for part in call_args.split(",")]
+            if len(parts) >= 2:
+                match = re.fullmatch(r'"([^"]+)"', parts[1])
+                if match:
+                    artifact_ids.append(match.group(1))
+    if artifact_ids != ["parchment-layout-compiler"]:
+        raise ValueError(
+            'layout-compiler/build.gradle.kts needs one coordinates(artifactId = "parchment-layout-compiler") declaration'
+        )
+    if not LAYOUT_COMPILER_ARCHIVES_NAME.search(uncommented):
+        raise ValueError(
+            'layout-compiler/build.gradle.kts must set base.archivesName to "parchment-layout-compiler"'
+        )
+    plugin_ids = LAYOUT_COMPILER_PLUGIN_ID.findall(uncommented)
+    if plugin_ids.count("mobi.parchment.layout-compiler") != 1:
+        raise ValueError(
+            'layout-compiler/build.gradle.kts must declare Gradle plugin id "mobi.parchment.layout-compiler"'
+        )
 
 
 def check_readme_coordinates(readme, recyclerview_readme, published, artifacts):
@@ -274,6 +327,7 @@ if __name__ == "__main__":
             parser.parse_args().tag,
         )
         check_sample_version((root / "sample/build.gradle.kts").read_text(encoding="utf-8"))
+        check_layout_compiler_build((root / "layout-compiler/build.gradle.kts").read_text(encoding="utf-8"))
         check_website(root, (published, release_date), artifacts)
     except (ValueError, TypeError, KeyError, OSError) as error:
         parser.exit(1, f"{error}\n")

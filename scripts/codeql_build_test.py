@@ -49,6 +49,7 @@ class CodeQLBuildTest(unittest.TestCase):
                     ":library:publishToMavenLocal",
                     ":recyclerview:publishToMavenLocal",
                     ":adpf:publishToMavenLocal",
+                    ":layout-compiler:publishToMavenLocal",
                 ]
                 repositories = {arg for call in calls for arg in call.split() if arg.startswith("-Dmaven.repo.local=")}
                 self.assertEqual(len(repositories), 1)
@@ -375,7 +376,7 @@ class CodeQLBuildTest(unittest.TestCase):
         self.assertIn(dokka, proc.stdout)
         self.assertIn(COMPILE_ERROR, proc.stdout)
 
-    def test_release_staging_verifies_and_stages_all_three_artifacts_and_inventories(self):
+    def test_release_staging_verifies_and_stages_all_four_artifacts_and_inventories(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             scripts = work / "scripts"
@@ -383,9 +384,15 @@ class CodeQLBuildTest(unittest.TestCase):
             shutil.copy2(SCRIPT.with_name("stage-release.sh"), scripts)
             shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
             (work / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
-            for module in ("library", "recyclerview", "adpf"):
+            for module in ("library", "recyclerview", "adpf", "layout-compiler"):
                 (work / module).mkdir()
                 (work / module / "gradle.lockfile").write_text("empty=\n", encoding="utf-8")
+            stale_dir = work / "build/release-inputs"
+            stale_dir.mkdir(parents=True)
+            (stale_dir / "parchment-2.0.0.aar").write_text("stale", encoding="utf-8")
+            (stale_dir / "mobi.parchment.layout-compiler.gradle.plugin-2.0.0.pom").write_text(
+                "stale", encoding="utf-8"
+            )
             gradle = work / "gradlew"
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
@@ -394,12 +401,26 @@ class CodeQLBuildTest(unittest.TestCase):
                 "    d = Path(repo) / 'mobi' / 'parchment' / artifact / '3.0.0'\n"
                 "    d.mkdir(parents=True, exist_ok=True)\n"
                 "    for suffix in ('.aar', '.pom', '-sources.jar', '-javadoc.jar'):\n"
-                "        (d / f'{artifact}-3.0.0{suffix}').write_text(f'{artifact}{suffix}', encoding='utf-8')\n",
+                "        (d / f'{artifact}-3.0.0{suffix}').write_text(f'{artifact}{suffix}', encoding='utf-8')\n"
+                "plugin_dir = Path(repo) / 'mobi' / 'parchment' / 'parchment-layout-compiler' / '3.0.0'\n"
+                "plugin_dir.mkdir(parents=True, exist_ok=True)\n"
+                "for suffix in ('.jar', '.pom', '-sources.jar', '-javadoc.jar'):\n"
+                "    (plugin_dir / f'parchment-layout-compiler-3.0.0{suffix}').write_text(\n"
+                "        f'plugin{suffix}', encoding='utf-8'\n"
+                "    )\n"
+                "marker_dir = (\n"
+                "    Path(repo) / 'mobi' / 'parchment' / 'layout-compiler'\n"
+                "    / 'mobi.parchment.layout-compiler.gradle.plugin' / '3.0.0'\n"
+                ")\n"
+                "marker_dir.mkdir(parents=True, exist_ok=True)\n"
+                "(marker_dir / 'mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom').write_text(\n"
+                "    'marker', encoding='utf-8'\n"
+                ")\n",
                 encoding="utf-8",
             )
             gradle.chmod(0o755)
             (scripts / "check_maven_archives.py").write_text(
-                "import sys\nwith open('archive_checks', 'a') as f: print(sys.argv[1], file=f)\n",
+                "import json, sys\nwith open('archive_checks', 'a') as f: print(json.dumps(sys.argv[1:]), file=f)\n",
                 encoding="utf-8",
             )
             (scripts / "verify_consumer_archives.py").write_text(
@@ -407,7 +428,9 @@ class CodeQLBuildTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (scripts / "maven_inventory.py").write_text(
-                "import json, sys\nprint(json.dumps({'pom': sys.argv[1], 'lock': sys.argv[3]}))\n",
+                "import json, sys\n"
+                "marker = sys.argv[sys.argv.index('--marker-pom') + 1] if '--marker-pom' in sys.argv else None\n"
+                "print(json.dumps({'pom': sys.argv[1], 'artifact': sys.argv[2], 'lock': sys.argv[3], 'marker': marker}))\n",
                 encoding="utf-8",
             )
             proc = subprocess.run(
@@ -417,9 +440,20 @@ class CodeQLBuildTest(unittest.TestCase):
                 capture_output=True,
             )
             self.assertEqual(0, proc.returncode, proc.stderr)
+            archive_calls = [
+                json.loads(line)
+                for line in (work / "archive_checks").read_text(encoding="utf-8").splitlines()
+            ]
             self.assertEqual(
-                ["library", "recyclerview", "adpf"],
-                (work / "archive_checks").read_text(encoding="utf-8").splitlines(),
+                ["library", "recyclerview", "adpf", "layout-compiler"],
+                [call[0] for call in archive_calls],
+            )
+            self.assertEqual("--marker-pom", archive_calls[3][2])
+            self.assertTrue(
+                archive_calls[3][3].endswith(
+                    "/mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin/3.0.0/"
+                    "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom"
+                )
             )
             self.assertEqual("3.0.0", (work / "consumer_check").read_text(encoding="utf-8").strip())
             staged = sorted(p.name for p in (work / "build/release-inputs").iterdir())
@@ -430,8 +464,14 @@ class CodeQLBuildTest(unittest.TestCase):
                     for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
                 ]
                 + [
+                    f"parchment-layout-compiler-3.0.0{suffix}"
+                    for suffix in (".jar", ".pom", "-sources.jar", "-javadoc.jar")
+                ]
+                + [
+                    "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom",
                     "parchment-adpf-components.cdx.json",
                     "parchment-components.cdx.json",
+                    "parchment-layout-compiler-components.cdx.json",
                     "parchment-recyclerview-components.cdx.json",
                 ]
             )
@@ -442,6 +482,18 @@ class CodeQLBuildTest(unittest.TestCase):
                 )
             )
             self.assertEqual("adpf/gradle.lockfile", adpf_inv["lock"])
+            plugin_inv = json.loads(
+                (work / "build/release-inputs/parchment-layout-compiler-components.cdx.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual("layout-compiler/gradle.lockfile", plugin_inv["lock"])
+            self.assertTrue(plugin_inv["artifact"].endswith("parchment-layout-compiler-3.0.0.jar"))
+            self.assertTrue(
+                plugin_inv["marker"].endswith(
+                    "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom"
+                )
+            )
 
     def test_success_needs_no_retry(self):
         proc, count, delays = self.run_build([(0, "PLUGIN OK"), (0, "BUILD SUCCESSFUL")])

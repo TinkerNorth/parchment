@@ -6,8 +6,15 @@ from pathlib import Path
 import re
 from zipfile import BadZipFile, ZipFile
 
-ARTIFACTS = ("parchment", "parchment-recyclerview", "parchment-adpf")
-MAVEN_SUFFIXES = (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+PLUGIN_DESCRIPTOR = "META-INF/gradle-plugins/mobi.parchment.layout-compiler.properties"
+MARKER_GROUP = "mobi.parchment.layout-compiler"
+MARKER_ARTIFACT = "mobi.parchment.layout-compiler.gradle.plugin"
+ARTIFACTS = (
+    ("parchment", ".aar", None),
+    ("parchment-recyclerview", ".aar", None),
+    ("parchment-adpf", ".aar", None),
+    ("parchment-layout-compiler", ".jar", (MARKER_GROUP, MARKER_ARTIFACT)),
+)
 CHECKSUM_LINE = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
 
 
@@ -53,6 +60,11 @@ def _check_zip_artifact(path, suffix):
                 raise ValueError(f"Corrupt or duplicate entries in {path.name}")
             if suffix == ".aar" and "classes.jar" not in names:
                 raise ValueError(f"{path.name} is missing classes.jar")
+            if suffix == ".jar":
+                if PLUGIN_DESCRIPTOR not in names:
+                    raise ValueError(f"{path.name} is missing {PLUGIN_DESCRIPTOR}")
+                if not any(name.endswith(".class") for name in names):
+                    raise ValueError(f"{path.name} contains no compiled classes")
             if suffix == "-sources.jar" and not any(name.endswith(".java") for name in names):
                 raise ValueError(f"{path.name} contains no Java sources")
             if suffix == "-javadoc.jar" and "index.html" not in names:
@@ -61,41 +73,86 @@ def _check_zip_artifact(path, suffix):
         raise ValueError(f"{path.name} is not a valid zip archive") from error
 
 
-def _primary_component(artifact, seed):
+def _find_component(group, artifact, seed):
     for component in seed.get("components", []):
-        if component.get("group") == "mobi.parchment" and component.get("name") == artifact:
+        if component.get("group") == group and component.get("name") == artifact:
             return component
-    raise ValueError(f"Staging inventory is missing primary component for {artifact}")
+    raise ValueError(f"Staging inventory is missing component {group}:{artifact}")
 
 
-def check_maven_files(bundle, artifact, seed, checksums):
-    primary = _primary_component(artifact, seed)
+def _component_sha256(component, label):
+    hashes = {
+        entry["alg"]: entry["content"]
+        for entry in component.get("hashes", [])
+        if "alg" in entry and "content" in entry
+    }
+    digest = hashes.get("SHA-256")
+    if not digest:
+        raise ValueError(f"Staging inventory omits SHA-256 hash for {label}")
+    return digest
+
+
+def _check_bundle_file(bundle, filename, checksums, *, expected_inventory_hash=None, zip_suffix=None):
+    path = bundle / filename
+    if not path.is_file() or path.stat().st_size == 0:
+        raise ValueError(f"Release bundle is missing {filename}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    expected_digest = checksums.get(filename)
+    if expected_digest is None:
+        raise ValueError(f"SHA256SUMS omits {filename}")
+    if expected_digest != digest:
+        raise ValueError(f"SHA256SUMS checksum mismatch for {filename}")
+    if expected_inventory_hash is not None and expected_inventory_hash != digest:
+        raise ValueError(f"Inventory hash mismatch for {filename}")
+    if zip_suffix is not None:
+        _check_zip_artifact(path, zip_suffix)
+    sig = bundle / f"{filename}.sigstore.json"
+    if not sig.is_file() or sig.stat().st_size == 0:
+        raise ValueError(f"Release bundle is missing {sig.name}")
+
+
+def check_maven_files(bundle, artifact, primary_suffix, marker_coords, seed, checksums):
+    primary = _find_component("mobi.parchment", artifact, seed)
     version = primary.get("version")
     if not version:
         raise ValueError(f"Staging inventory omits version for {artifact}")
-    aar_hashes = {
-        entry["alg"]: entry["content"]
-        for entry in primary.get("hashes", [])
-        if "alg" in entry and "content" in entry
-    }
-    for suffix in MAVEN_SUFFIXES:
+    expected_purl = f"pkg:maven/mobi.parchment/{artifact}@{version}" + (
+        "?type=aar" if primary_suffix == ".aar" else ""
+    )
+    if primary.get("purl") != expected_purl:
+        raise ValueError(
+            f"Staging inventory PURL {primary.get('purl')!r} for {artifact} does not match {expected_purl!r}"
+        )
+    primary_hash = _component_sha256(primary, artifact)
+    for suffix in (primary_suffix, ".pom", "-sources.jar", "-javadoc.jar"):
         filename = f"{artifact}-{version}{suffix}"
-        path = bundle / filename
-        if not path.is_file() or path.stat().st_size == 0:
-            raise ValueError(f"Release bundle is missing {filename}")
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        expected_digest = checksums.get(filename)
-        if expected_digest is None:
-            raise ValueError(f"SHA256SUMS omits {filename}")
-        if expected_digest != digest:
-            raise ValueError(f"SHA256SUMS checksum mismatch for {filename}")
-        if suffix == ".aar" and "SHA-256" in aar_hashes and aar_hashes["SHA-256"] != digest:
-            raise ValueError(f"Inventory hash mismatch for {filename}")
-        if suffix in (".aar", "-sources.jar", "-javadoc.jar"):
-            _check_zip_artifact(path, suffix)
-        sig = bundle / f"{filename}.sigstore.json"
-        if not sig.is_file() or sig.stat().st_size == 0:
-            raise ValueError(f"Release bundle is missing {sig.name}")
+        _check_bundle_file(
+            bundle,
+            filename,
+            checksums,
+            expected_inventory_hash=primary_hash if suffix == primary_suffix else None,
+            zip_suffix=suffix if suffix in (primary_suffix, "-sources.jar", "-javadoc.jar") else None,
+        )
+    if marker_coords is not None:
+        marker_group, marker_artifact = marker_coords
+        marker = _find_component(marker_group, marker_artifact, seed)
+        if marker.get("version") != version:
+            raise ValueError(
+                f"Mismatched marker POM version {marker.get('version')!r} for {artifact} {version!r}"
+            )
+        expected_marker_purl = f"pkg:maven/{marker_group}/{marker_artifact}@{version}?type=pom"
+        if marker.get("purl") != expected_marker_purl:
+            raise ValueError(
+                f"Staging inventory PURL {marker.get('purl')!r} for {marker_artifact} "
+                f"does not match {expected_marker_purl!r}"
+            )
+        marker_hash = _component_sha256(marker, marker_artifact)
+        _check_bundle_file(
+            bundle,
+            f"{marker_artifact}-{version}.pom",
+            checksums,
+            expected_inventory_hash=marker_hash,
+        )
     return version
 
 
@@ -113,10 +170,10 @@ def check_bundle(bundle):
     if not sums_sig.is_file() or sums_sig.stat().st_size == 0:
         raise ValueError(f"Release bundle is missing {sums_sig.name}")
     versions = set()
-    for artifact in ARTIFACTS:
+    for artifact, primary_suffix, marker_coords in ARTIFACTS:
         seed = read_json(f"{artifact}-components.cdx.json")
         check_components(seed, spdx, cdx)
-        versions.add(check_maven_files(bundle, artifact, seed, checksums))
+        versions.add(check_maven_files(bundle, artifact, primary_suffix, marker_coords, seed, checksums))
     if len(versions) != 1:
         raise ValueError(f"Mismatched artifact versions in release bundle: {sorted(versions)}")
 

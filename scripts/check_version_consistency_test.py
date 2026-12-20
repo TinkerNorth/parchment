@@ -13,6 +13,7 @@ if _SCRIPT_DIR not in sys.path:
 
 from check_version_consistency import (
     check_documentation,
+    check_layout_compiler_build,
     check_versions,
     check_website,
     parse_artifacts,
@@ -23,6 +24,29 @@ from check_version_consistency import (
 class VersionConsistencyTest(unittest.TestCase):
     properties = "GROUP=mobi.parchment\nVERSION_NAME=2.3.0\nPOM_ARTIFACT_ID=parchment\n"
     recyclerview_build = 'mavenPublishing {\n    coordinates(artifactId = "parchment-recyclerview")\n}\n'
+    layout_compiler_build = (
+        'val rootProps = Properties().apply {\n'
+        '    providers.fileContents(layout.projectDirectory.file("../gradle.properties")).asText.get().reader().use(::load)\n'
+        '}\n'
+        'fun releaseProperty(key: String): String =\n'
+        '    providers.gradleProperty(key).orNull ?: requireNotNull(rootProps.getProperty(key))\n'
+        'val groupId = releaseProperty("GROUP")\n'
+        'val versionName = releaseProperty("VERSION_NAME")\n'
+        'group = groupId\n'
+        'version = versionName\n'
+        'base.archivesName.set("parchment-layout-compiler")\n'
+        'gradlePlugin {\n'
+        '    plugins {\n'
+        '        register("parchmentLayoutCompiler") {\n'
+        '            id = "mobi.parchment.layout-compiler"\n'
+        '            implementationClass = "mobi.parchment.layoutcompiler.ParchmentLayoutCompilerPlugin"\n'
+        '        }\n'
+        '    }\n'
+        '}\n'
+        'mavenPublishing {\n'
+        '    coordinates(groupId = groupId, artifactId = "parchment-layout-compiler", version = versionName)\n'
+        '}\n'
+    )
     candidate = "## [2.3.0] - In preparation\n## [2.2.0] - 2026-09-17\n"
     released = "## [2.3.0] - 2026-12-01\n## [2.2.0] - 2026-09-17\n"
 
@@ -266,6 +290,117 @@ class VersionConsistencyTest(unittest.TestCase):
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("sample", result.stderr)
+
+    def test_layout_compiler_build_requires_shared_root_properties_and_exact_coordinates(self):
+        check_layout_compiler_build(self.layout_compiler_build)
+        # Direct inline releaseProperty(...) and comments with decoy literals also pass.
+        check_layout_compiler_build(
+            '// version = "9.9.9"\n'
+            'val p = layout.projectDirectory.file("../gradle.properties")\n'
+            'group = releaseProperty("GROUP")\n'
+            'version = releaseProperty("VERSION_NAME")\n'
+            'base { archivesName = "parchment-layout-compiler" }\n'
+            'gradlePlugin { plugins { register("p") { id = "mobi.parchment.layout-compiler" } } }\n'
+            'mavenPublishing { coordinates(group.toString(), "parchment-layout-compiler", version.toString()) }\n'
+        )
+        cases = (
+            (
+                "missing-root-props",
+                self.layout_compiler_build.replace('"../gradle.properties"', '"gradle.properties"'),
+                "../gradle.properties",
+            ),
+            (
+                "missing-version-prop",
+                self.layout_compiler_build.replace('"VERSION_NAME"', '"OTHER"'),
+                "VERSION_NAME",
+            ),
+            (
+                "missing-group-prop",
+                self.layout_compiler_build.replace('"GROUP"', '"OTHER"'),
+                "GROUP",
+            ),
+            (
+                "hardcoded-version",
+                self.layout_compiler_build.replace("version = versionName", 'version = "3.0.0"'),
+                "hardcode a version",
+            ),
+            (
+                "hardcoded-coord-version",
+                self.layout_compiler_build.replace(
+                    "version = versionName)", 'version = "3.0.0")'
+                ),
+                "hardcode a version",
+            ),
+            (
+                "hardcoded-group",
+                self.layout_compiler_build.replace("group = groupId", 'group = "mobi.parchment"'),
+                "hardcode a group",
+            ),
+            (
+                "missing-version-assignment",
+                self.layout_compiler_build.replace("version = versionName\n", ""),
+                "assign version",
+            ),
+            (
+                "missing-group-assignment",
+                self.layout_compiler_build.replace("group = groupId\n", ""),
+                "assign group",
+            ),
+            (
+                "wrong-coordinates-artifact",
+                self.layout_compiler_build.replace(
+                    'artifactId = "parchment-layout-compiler"', 'artifactId = "wrong-artifact"'
+                ),
+                "coordinates",
+            ),
+            (
+                "missing-archives-name",
+                self.layout_compiler_build.replace('base.archivesName.set("parchment-layout-compiler")\n', ""),
+                "archivesName",
+            ),
+            (
+                "wrong-plugin-id",
+                self.layout_compiler_build.replace(
+                    'id = "mobi.parchment.layout-compiler"', 'id = "mobi.parchment.other"'
+                ),
+                "mobi.parchment.layout-compiler",
+            ),
+        )
+        for label, build_script, pattern in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    check_layout_compiler_build(build_script)
+
+    def test_cli_refuses_a_layout_compiler_with_hardcoded_or_missing_version_binding(self):
+        source = Path(__file__).with_name("check_version_consistency.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for subdir in ("scripts", "sample", "recyclerview", "layout-compiler"):
+                (root / subdir).mkdir()
+            script = root / "scripts/check_version_consistency.py"
+            shutil.copyfile(source, script)
+            (root / "gradle.properties").write_text(self.properties, encoding="utf-8")
+            (root / "CHANGELOG.md").write_text(self.candidate, encoding="utf-8")
+            (root / "README.md").write_text(self.snippets("2.2.0", "2.2.0"), encoding="utf-8")
+            (root / "recyclerview/build.gradle.kts").write_text(self.recyclerview_build, encoding="utf-8")
+            (root / "recyclerview/README.md").write_text(self.bridge_readme("2.2.0"), encoding="utf-8")
+            (root / "sample/build.gradle.kts").write_text(
+                'versionName = providers.gradleProperty("VERSION_NAME").get()\n', encoding="utf-8"
+            )
+            for bad_build in (
+                'plugins { `java-gradle-plugin` }\n',
+                self.layout_compiler_build.replace("version = versionName", 'version = "2.3.0"'),
+            ):
+                with self.subTest(bad_build=bad_build[:40]):
+                    (root / "layout-compiler/build.gradle.kts").write_text(bad_build, encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, str(script), "2.3.0"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("layout-compiler/build.gradle.kts", result.stderr)
 
     def test_repository_declares_its_build_and_install_versions_consistently(self):
         root = Path(__file__).resolve().parents[1]
