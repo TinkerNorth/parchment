@@ -1,0 +1,3494 @@
+{
+  "metadata": {
+    "deviceModels": [
+      "Pixel 8"
+    ],
+    "fingerprints": [
+      "google/shiba/shiba:17/CP4A.261205.008.B2/16937301:user/release-keys"
+    ],
+    "refreshRateMedianHz": 120.00000762939453,
+    "sdkInts": [
+      37
+    ],
+    "thermalAfterCounts": {
+      "NONE": 140
+    },
+    "thermalBeforeCounts": {
+      "NONE": 140
+    },
+    "totalTrials": 140
+  },
+  "scenarios": {
+    "adpf-workload-hints": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`setWorkloadHintSink(null)`",
+        "note": "Exercises `TOUCH_DOWN`, `FLING_START`, and `PROGRAMMATIC_JUMP` bursts after true 1,500 ms idle dwells (zero UI/Choreographer work). On Pixel 8, Android HWUI already runs a platform ADPF session and input boost wakes CPUs on touch, so cold-burst deltas may be modest positive or neutral within IQR while verifying live Power HAL delivery and zero JNI/IPC regression.",
+        "pr": "#252",
+        "primaryMetric": "burstFirst6FramesP95Ms",
+        "secondaryMetric": "burstFirst6FramesMaxMs",
+        "title": "API 36+ ADPF Power HAL Workload Hints",
+        "treatmentLabel": "`AdpfWorkloadHintSink.create()` across 5 x 1,500 ms idle-dwell -> cold-burst cycles"
+      },
+      "metrics": {
+        "burstFirst6FramesMaxMs": {
+          "control": {
+            "count": 10,
+            "iqr": 2.0791874999999997,
+            "max": 16.706577,
+            "median": 15.632356000000001,
+            "min": 12.453393,
+            "q1": 14.3855705,
+            "q3": 16.464758
+          },
+          "label": "Cold-Burst First-6 Max",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.32601400000000247,
+            "max": 1.8913794999999993,
+            "median": -0.2813135000000013,
+            "min": -2.6958800000000025,
+            "q1": -0.3026774999999997,
+            "q3": 0.023336500000002758
+          },
+          "pairedPercentChange": -1.7995591963233266,
+          "percentChange": -7.381600060796983,
+          "treatment": {
+            "count": 10,
+            "iqr": 2.1132930000000005,
+            "max": 16.886494,
+            "median": 14.478438,
+            "min": 13.332667,
+            "q1": 13.96261975,
+            "q3": 16.07591275
+          },
+          "unit": "ms"
+        },
+        "burstFirst6FramesP50Ms": {
+          "control": {
+            "count": 10,
+            "iqr": 0.3548487500000004,
+            "max": 5.514228,
+            "median": 4.95332,
+            "min": 4.733144,
+            "q1": 4.78848425,
+            "q3": 5.143333
+          },
+          "label": "Cold-Burst First-6 P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.21436849999999996,
+            "max": 0.28899200000000036,
+            "median": 0.16542600000000007,
+            "min": -0.291344500000001,
+            "q1": 0.04444749999999953,
+            "q3": 0.2588159999999995
+          },
+          "pairedPercentChange": 3.3396994339150323,
+          "percentChange": 3.1052607140261492,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.2707644999999994,
+            "max": 5.629122,
+            "median": 5.1071335,
+            "min": 4.43331,
+            "q1": 4.9912090000000005,
+            "q3": 5.2619735
+          },
+          "unit": "ms"
+        },
+        "burstFirst6FramesP95Ms": {
+          "control": {
+            "count": 10,
+            "iqr": 2.2209712500000016,
+            "max": 15.848269,
+            "median": 13.2316775,
+            "min": 11.317884,
+            "q1": 12.149827499999999,
+            "q3": 14.37079875
+          },
+          "label": "Cold-Burst First-6 P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.8223924999999994,
+            "max": 2.5974470000000025,
+            "median": -0.11316650000000017,
+            "min": -2.6773299999999995,
+            "q1": -0.31738149999999976,
+            "q3": 0.5050109999999997
+          },
+          "pairedPercentChange": -0.8552694849160295,
+          "percentChange": -0.023738486673359403,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.6441179999999989,
+            "max": 16.688327,
+            "median": 13.2285365,
+            "min": 10.94911,
+            "q1": 12.920225,
+            "q3": 13.564343
+          },
+          "unit": "ms"
+        },
+        "burstFirst6Overruns": {
+          "control": {
+            "count": 10,
+            "iqr": 0.75,
+            "max": 1.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.75
+          },
+          "label": "Cold-Burst First-6 Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5,
+            "max": 1.5,
+            "median": 0.0,
+            "min": -1.0,
+            "q1": -0.5,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 2.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "droppedFrames": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Dropped Frames",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "layoutMeasureMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0071309999999999985,
+            "max": 0.121175,
+            "median": 0.1134645,
+            "min": 0.094442,
+            "q1": 0.108409,
+            "q3": 0.11554
+          },
+          "label": "Layout/Measure P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.004597500000000004,
+            "max": 0.0189815,
+            "median": 0.005044999999999994,
+            "min": -0.004455500000000001,
+            "q1": 0.0009154999999999996,
+            "q3": 0.005513000000000004
+          },
+          "pairedPercentChange": 4.446324621357336,
+          "percentChange": 2.5637974873198304,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.005268749999999989,
+            "max": 0.122518,
+            "median": 0.1163735,
+            "min": 0.110921,
+            "q1": 0.112712,
+            "q3": 0.11798075
+          },
+          "unit": "ms"
+        },
+        "layoutMeasureMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.04019099999999998,
+            "max": 0.258667,
+            "median": 0.2392165,
+            "min": 0.178264,
+            "q1": 0.21378625,
+            "q3": 0.25397725
+          },
+          "label": "Layout/Measure P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.014649000000000023,
+            "max": 0.0651845,
+            "median": 0.013000000000000012,
+            "min": -0.012348500000000012,
+            "q1": 0.0029095000000000093,
+            "q3": 0.017558500000000032
+          },
+          "pairedPercentChange": 5.434407743613008,
+          "percentChange": 4.431132467869063,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.03444474999999997,
+            "max": 0.268148,
+            "median": 0.2498165,
+            "min": 0.21814,
+            "q1": 0.228281,
+            "q3": 0.26272575
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.75,
+            "max": 2.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.75
+          },
+          "label": "Overall 120 Hz Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 1.0,
+            "max": 2.0,
+            "median": 0.0,
+            "min": -2.0,
+            "q1": -0.5,
+            "q3": 0.5
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.75,
+            "max": 3.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.75
+          },
+          "unit": "count"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.25025974999999967,
+            "max": 5.442162,
+            "median": 5.0726565,
+            "min": 4.526447,
+            "q1": 4.90101425,
+            "q3": 5.151274
+          },
+          "label": "Overall Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.28044000000000047,
+            "max": 0.5970210000000007,
+            "median": 0.07464349999999964,
+            "min": -0.2014750000000003,
+            "q1": -0.09915750000000045,
+            "q3": 0.1812825
+          },
+          "pairedPercentChange": 1.471487375500384,
+          "percentChange": 1.471487375500384,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.21783200000000047,
+            "max": 5.25724,
+            "median": 5.1472999999999995,
+            "min": 4.882268,
+            "q1": 5.017995,
+            "q3": 5.2358270000000005
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.8412812499999998,
+            "max": 9.188159,
+            "median": 8.4510945,
+            "min": 7.037372,
+            "q1": 8.09876,
+            "q3": 8.94004125
+          },
+          "label": "Overall Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.2518249999999984,
+            "max": 2.1095464999999987,
+            "median": 0.25714900000000007,
+            "min": -0.06388450000000034,
+            "q1": 0.2036680000000004,
+            "q3": 0.4554929999999988
+          },
+          "pairedPercentChange": 3.042789309716038,
+          "percentChange": 5.12842448986933,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.3944202499999996,
+            "max": 9.829864,
+            "median": 8.8845025,
+            "min": 8.426846,
+            "q1": 8.72091925,
+            "q3": 9.1153395
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 1.4464627500000002,
+            "max": 13.268259,
+            "median": 11.951855,
+            "min": 10.892775,
+            "q1": 11.239542,
+            "q3": 12.68600475
+          },
+          "label": "Overall Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 2.0796170000000025,
+            "max": 1.1664535000000011,
+            "median": 0.42506999999999984,
+            "min": -1.7511470000000013,
+            "q1": -0.9831435000000006,
+            "q3": 1.0964735000000019
+          },
+          "pairedPercentChange": 3.5565190508084292,
+          "percentChange": -0.6614914588572287,
+          "treatment": {
+            "count": 10,
+            "iqr": 1.0231932499999985,
+            "max": 13.455328,
+            "median": 11.8727945,
+            "min": 10.465644,
+            "q1": 11.471774750000002,
+            "q3": 12.494968
+          },
+          "unit": "ms"
+        }
+      },
+      "structuralProof": {
+        "acceptedHintsTotal": 80,
+        "adpfAvailableCount": 10,
+        "adpfSessionActiveCount": 10,
+        "dispatchedHintsMedian": 8.0,
+        "dispatchedHintsTotal": 80,
+        "lastResultCodeCounts": {
+          "RESULT_OK": 10
+        },
+        "rateLimitedHintsTotal": 0
+      },
+      "treatmentCount": 10
+    },
+    "agsl-carousel-mask": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`setHardwareShaderMaskingEnabled(false)` (outline clip fallback)",
+        "note": "Quality-vs-GPU-cost structural measurement: AGSL SDF delivers sub-pixel anti-aliased rounded morphing across `48dp..156dp` multi-browse preview cards (2 large lanes on Pixel 8) via a per-window `RuntimeShader` pass while verifying 120 Hz frame-budget headroom.",
+        "pr": "#250",
+        "primaryMetric": "totalMsP50",
+        "secondaryMetric": "gpuMsP50",
+        "title": "AGSL SDF Rounded Carousel Masking",
+        "treatmentLabel": "`setHardwareShaderMaskingEnabled(true)` (API 33+ AGSL SDF shader)"
+      },
+      "metrics": {
+        "allocatedBytes": {
+          "control": {
+            "count": 10,
+            "iqr": 32768.0,
+            "max": 98304.0,
+            "median": 81920.0,
+            "min": 65536.0,
+            "q1": 65536.0,
+            "q3": 98304.0
+          },
+          "label": "Allocated Bytes",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 32768.0,
+            "max": 98304.0,
+            "median": 98304.0,
+            "min": 49152.0,
+            "q1": 65536.0,
+            "q3": 98304.0
+          },
+          "pairedPercentChange": 120.0,
+          "percentChange": 100.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 196608.0,
+            "median": 163840.0,
+            "min": 131072.0,
+            "q1": 163840.0,
+            "q3": 163840.0
+          },
+          "unit": "bytes"
+        },
+        "commandIssueMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.051116750000000044,
+            "max": 1.239258,
+            "median": 1.1421515,
+            "min": 0.941976,
+            "q1": 1.10752375,
+            "q3": 1.1586405
+          },
+          "label": "Command Issue P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.06015949999999992,
+            "max": 0.5551754999999998,
+            "median": 0.4602044999999999,
+            "min": 0.3983969999999999,
+            "q1": 0.44681799999999994,
+            "q3": 0.5069774999999999
+          },
+          "pairedPercentChange": 40.292772018423115,
+          "percentChange": 40.35865644794056,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.21295050000000026,
+            "max": 1.831014,
+            "median": 1.6031084999999998,
+            "min": 1.285604,
+            "q1": 1.4999295,
+            "q3": 1.7128800000000002
+          },
+          "unit": "ms"
+        },
+        "drawMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.004129499999999994,
+            "max": 0.122518,
+            "median": 0.11869299999999999,
+            "min": 0.105103,
+            "q1": 0.1161805,
+            "q3": 0.12031
+          },
+          "label": "Draw P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.008037000000000002,
+            "max": -0.012023999999999993,
+            "median": -0.019612500000000005,
+            "min": -0.022034000000000012,
+            "q1": -0.021607,
+            "q3": -0.013569999999999999
+          },
+          "pairedPercentChange": -16.52372085969687,
+          "percentChange": -14.775092044181207,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.008595500000000006,
+            "max": 0.116414,
+            "median": 0.101156,
+            "min": 0.076985,
+            "q1": 0.09503149999999999,
+            "q3": 0.103627
+          },
+          "unit": "ms"
+        },
+        "drawMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.17492700000000005,
+            "max": 0.761922,
+            "median": 0.5728150000000001,
+            "min": 0.417725,
+            "q1": 0.44733625,
+            "q3": 0.62226325
+          },
+          "label": "Draw P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.006083499999999964,
+            "max": -0.00553300000000001,
+            "median": -0.072102,
+            "min": -0.1605435,
+            "q1": -0.07790100000000005,
+            "q3": -0.07181750000000009
+          },
+          "pairedPercentChange": -12.587310039017833,
+          "percentChange": -19.01975332349887,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.09607899999999991,
+            "max": 0.633952,
+            "median": 0.46386700000000003,
+            "min": 0.353272,
+            "q1": 0.41774575,
+            "q3": 0.5138247499999999
+          },
+          "unit": "ms"
+        },
+        "droppedFrames": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Dropped Frames",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "gpuMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.02085474999999981,
+            "max": 1.395914,
+            "median": 1.3822025,
+            "min": 1.342245,
+            "q1": 1.368672,
+            "q3": 1.38952675
+          },
+          "label": "GPU P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.05769900000000039,
+            "max": -0.18727600000000022,
+            "median": -0.31555199999999983,
+            "min": -0.3588255,
+            "q1": -0.35607900000000026,
+            "q3": -0.29837999999999987
+          },
+          "pairedPercentChange": -22.829650503453717,
+          "percentChange": -22.766345741669554,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.07719949999999987,
+            "max": 1.268066,
+            "median": 1.0675255,
+            "min": 0.95577,
+            "q1": 1.0279037500000001,
+            "q3": 1.10510325
+          },
+          "unit": "ms"
+        },
+        "gpuMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.2659612499999997,
+            "max": 3.270141,
+            "median": 2.573629,
+            "min": 2.157918,
+            "q1": 2.53742475,
+            "q3": 2.8033859999999997
+          },
+          "label": "GPU P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.11348450000000065,
+            "max": -0.08302750000000003,
+            "median": -0.17220099999999983,
+            "min": -0.33656799999999976,
+            "q1": -0.23663350000000039,
+            "q3": -0.12314899999999973
+          },
+          "pairedPercentChange": -6.690979935336438,
+          "percentChange": 1.0126362424421083,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.33641524999999994,
+            "max": 2.751424,
+            "median": 2.5996905000000003,
+            "min": 1.914714,
+            "q1": 2.32368975,
+            "q3": 2.660105
+          },
+          "unit": "ms"
+        },
+        "gpuMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.25462850000000037,
+            "max": 3.537516,
+            "median": 3.2356365,
+            "min": 2.736654,
+            "q1": 3.06381225,
+            "q3": 3.31844075
+          },
+          "label": "GPU P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.18467199999999995,
+            "max": 0.08284550000000035,
+            "median": -0.1547244999999995,
+            "min": -0.35817450000000006,
+            "q1": -0.18463150000000006,
+            "q3": 4.049999999988785e-05
+          },
+          "pairedPercentChange": -4.7818875822423035,
+          "percentChange": -4.217871815947183,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.28988725000000004,
+            "max": 3.367513,
+            "median": 3.0991615,
+            "min": 2.523885,
+            "q1": 2.9845475,
+            "q3": 3.27443475
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "120 Hz Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "pssKb": {
+          "control": {
+            "count": 10,
+            "iqr": 304.5,
+            "max": 92990.0,
+            "median": 92759.5,
+            "min": 91137.0,
+            "q1": 92475.0,
+            "q3": 92779.5
+          },
+          "label": "PSS Memory",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 89.5,
+            "max": 22905.5,
+            "median": 22758.0,
+            "min": 22692.5,
+            "q1": 22709.0,
+            "q3": 22798.5
+          },
+          "pairedPercentChange": 24.534414264846188,
+          "percentChange": 24.336051832965897,
+          "treatment": {
+            "count": 10,
+            "iqr": 590.0,
+            "max": 116088.0,
+            "median": 115333.5,
+            "min": 114297.0,
+            "q1": 115181.0,
+            "q3": 115771.0
+          },
+          "unit": "KB"
+        },
+        "syncMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.006825250000000005,
+            "max": 0.123129,
+            "median": 0.11511199999999999,
+            "min": 0.0955,
+            "q1": 0.11088075,
+            "q3": 0.117706
+          },
+          "label": "Sync P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0024005000000000415,
+            "max": 0.021992499999999998,
+            "median": 0.017416000000000015,
+            "min": 0.014037999999999995,
+            "q1": 0.01603149999999999,
+            "q3": 0.01843200000000003
+          },
+          "pairedPercentChange": 15.12961289874211,
+          "percentChange": 15.377197859476007,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.006571749999999987,
+            "max": 0.142781,
+            "median": 0.13281300000000001,
+            "min": 0.111653,
+            "q1": 0.12825475,
+            "q3": 0.1348265
+          },
+          "unit": "ms"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.12913400000000053,
+            "max": 4.9094,
+            "median": 4.7009225,
+            "min": 4.039915,
+            "q1": 4.6095035,
+            "q3": 4.7386375
+          },
+          "label": "Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.14221350000000044,
+            "max": 0.3395115000000004,
+            "median": 0.13650950000000073,
+            "min": 0.10313149999999993,
+            "q1": 0.12783999999999907,
+            "q3": 0.2700534999999995
+          },
+          "pairedPercentChange": 2.9038874816592006,
+          "percentChange": 2.881232353862464,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.11835374999999981,
+            "max": 5.128447,
+            "median": 4.836367,
+            "min": 4.499891,
+            "q1": 4.75229925,
+            "q3": 4.870653
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.33835000000000015,
+            "max": 6.553007,
+            "median": 6.383233,
+            "min": 5.778328,
+            "q1": 6.144724999999999,
+            "q3": 6.4830749999999995
+          },
+          "label": "Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.22798049999999925,
+            "max": 0.9560649999999997,
+            "median": 0.6546730000000007,
+            "min": 0.3855095000000004,
+            "q1": 0.5202480000000005,
+            "q3": 0.7482284999999997
+          },
+          "pairedPercentChange": 10.256135096431555,
+          "percentChange": 9.458271380662437,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.3914964999999988,
+            "max": 7.348761,
+            "median": 6.9869765,
+            "min": 6.29192,
+            "q1": 6.8187067500000005,
+            "q3": 7.210203249999999
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.4985065000000004,
+            "max": 8.192638,
+            "median": 6.9681675,
+            "min": 6.512889,
+            "q1": 6.82454325,
+            "q3": 7.32304975
+          },
+          "label": "Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.24991200000000013,
+            "max": 1.3886325,
+            "median": 0.9746755,
+            "min": 0.7025164999999998,
+            "q1": 0.9286835,
+            "q3": 1.1785955000000001
+          },
+          "pairedPercentChange": 13.987544070948351,
+          "percentChange": 15.085264526146949,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.8290977500000007,
+            "max": 8.800765,
+            "median": 8.019334,
+            "min": 7.433841,
+            "q1": 7.7807525,
+            "q3": 8.609850250000001
+          },
+          "unit": "ms"
+        }
+      },
+      "structuralProof": {
+        "controlAgslActiveCount": 0,
+        "controlTotal": 10,
+        "treatmentAgslActiveCount": 10,
+        "treatmentTotal": 10
+      },
+      "treatmentCount": 10
+    },
+    "compiled-layout-factory": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`LayoutInflater.inflate(R.layout.phase14_bench_card, parent, false)`",
+        "note": "Combines 200-card isolated creation (CPU, wall time, allocation bytes, plus automated 9-view tree/ID/dimension parity check) with 60-card live 120 Hz cold-scroll `StagedAdapter` integration (`cacheSize=0`, `prefetchCount=0`).",
+        "pr": "#253",
+        "primaryMetric": "inflateCpuUsPerCard",
+        "secondaryMetric": "createViewTotalCpuMs",
+        "title": "Build-Time XML `layout-compiler` (`TypedViewFactory`) vs `LayoutInflater`",
+        "treatmentLabel": "`Phase14BenchCardFactory.INSTANCE.createView(context, parent, 0)`"
+      },
+      "metrics": {
+        "allocatedBytes": {
+          "control": {
+            "count": 10,
+            "iqr": 24576.0,
+            "max": 1376256.0,
+            "median": 1343488.0,
+            "min": 1310720.0,
+            "q1": 1343488.0,
+            "q3": 1368064.0
+          },
+          "label": "Cold-Scroll Allocated Bytes",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 32768.0,
+            "max": 0.0,
+            "median": -32768.0,
+            "min": -65536.0,
+            "q1": -49152.0,
+            "q3": -16384.0
+          },
+          "pairedPercentChange": -2.4390243902439024,
+          "percentChange": -2.4390243902439024,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 1343488.0,
+            "median": 1310720.0,
+            "min": 1310720.0,
+            "q1": 1310720.0,
+            "q3": 1310720.0
+          },
+          "unit": "bytes"
+        },
+        "createViewAvgCpuUs": {
+          "control": {
+            "count": 10,
+            "iqr": 46.7805708333334,
+            "max": 948.5025499999999,
+            "median": 790.6575416666667,
+            "min": 712.2157666666667,
+            "q1": 767.3531375,
+            "q3": 814.1337083333334
+          },
+          "label": "Cold-Scroll `createView` Avg CPU",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 33.30140833333337,
+            "max": 75.51503333333324,
+            "median": -18.848250000000007,
+            "min": -150.80221666666648,
+            "q1": -21.82439999999997,
+            "q3": 11.477008333333401
+          },
+          "pairedPercentChange": -2.3838702607286635,
+          "percentChange": -2.8907816758635634,
+          "treatment": {
+            "count": 10,
+            "iqr": 95.43929166666658,
+            "max": 897.5354833333333,
+            "median": 767.8013583333334,
+            "min": 700.58935,
+            "q1": 720.2386125,
+            "q3": 815.6779041666666
+          },
+          "unit": "us"
+        },
+        "createViewTotalCpuMs": {
+          "control": {
+            "count": 10,
+            "iqr": 2.8068342500000014,
+            "max": 56.910153,
+            "median": 47.4394525,
+            "min": 42.732946,
+            "q1": 46.04118825,
+            "q3": 48.8480225
+          },
+          "label": "Cold-Scroll `createView` Total CPU",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 1.9980845000000045,
+            "max": 4.5309019999999975,
+            "median": -1.1308949999999953,
+            "min": -9.048132999999993,
+            "q1": -1.3094640000000055,
+            "q3": 0.688620499999999
+          },
+          "pairedPercentChange": -2.383870260728653,
+          "percentChange": -2.8907816758635576,
+          "treatment": {
+            "count": 10,
+            "iqr": 5.726357499999999,
+            "max": 53.852129,
+            "median": 46.068081500000005,
+            "min": 42.035361,
+            "q1": 43.21431675,
+            "q3": 48.94067425
+          },
+          "unit": "ms"
+        },
+        "inflateAllocatedBytesPerCard": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 15073.28,
+            "median": 15073.28,
+            "min": 15073.28,
+            "q1": 15073.28,
+            "q3": 15073.28
+          },
+          "label": "Bulk Create Alloc / Card",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": 0.0,
+          "percentChange": 0.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 15073.28,
+            "median": 15073.28,
+            "min": 15073.28,
+            "q1": 15073.28,
+            "q3": 15073.28
+          },
+          "unit": "bytes"
+        },
+        "inflateCpuUsPerCard": {
+          "control": {
+            "count": 10,
+            "iqr": 1.895863750000018,
+            "max": 177.42168,
+            "median": 175.1125075,
+            "min": 172.45340499999998,
+            "q1": 174.05842875,
+            "q3": 175.9542925
+          },
+          "label": "Bulk Create CPU / Card (200x)",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 5.184125000000051,
+            "max": -17.678427499999998,
+            "median": -21.441047499999968,
+            "min": -24.65423000000004,
+            "q1": -24.512437500000033,
+            "q3": -19.32831249999998
+          },
+          "pairedPercentChange": -12.2441553753663,
+          "percentChange": -12.990796788173462,
+          "treatment": {
+            "count": 10,
+            "iqr": 1.8276937500000088,
+            "max": 159.19616,
+            "median": 152.36399749999998,
+            "min": 151.17431,
+            "q1": 151.68574125,
+            "q3": 153.51343500000002
+          },
+          "unit": "us"
+        },
+        "inflateWallUsPerCard": {
+          "control": {
+            "count": 10,
+            "iqr": 2.185617499999978,
+            "max": 178.80880000000002,
+            "median": 176.5529375,
+            "min": 173.16447,
+            "q1": 175.4320275,
+            "q3": 177.61764499999998
+          },
+          "label": "Bulk Create Wall / Card (200x)",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 3.4947725000000105,
+            "max": -17.559304999999995,
+            "median": -21.550292500000012,
+            "min": -24.750569999999982,
+            "q1": -23.94307500000002,
+            "q3": -20.44830250000001
+          },
+          "pairedPercentChange": -12.20613647394001,
+          "percentChange": -13.037382909587677,
+          "treatment": {
+            "count": 10,
+            "iqr": 2.4306737499999826,
+            "max": 160.43335,
+            "median": 153.535055,
+            "min": 152.47619500000002,
+            "q1": 152.671105,
+            "q3": 155.10177875
+          },
+          "unit": "us"
+        },
+        "layoutMeasureMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.007650000000000018,
+            "max": 0.097087,
+            "median": 0.082255,
+            "min": 0.074219,
+            "q1": 0.07563249999999999,
+            "q3": 0.08328250000000001
+          },
+          "label": "Cold-Scroll Layout/Measure P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0019124999999999975,
+            "max": 0.019551500000000013,
+            "median": 0.013183499999999987,
+            "min": 0.0034994999999999887,
+            "q1": 0.011718500000000007,
+            "q3": 0.013631000000000004
+          },
+          "pairedPercentChange": 16.027597106558858,
+          "percentChange": 13.356634855024025,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.003916249999999996,
+            "max": 0.100464,
+            "median": 0.0932415,
+            "min": 0.089599,
+            "q1": 0.09120700000000001,
+            "q3": 0.09512325
+          },
+          "unit": "ms"
+        },
+        "layoutMeasureMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.019124749999999996,
+            "max": 0.171997,
+            "median": 0.1391605,
+            "min": 0.117717,
+            "q1": 0.12973025000000002,
+            "q3": 0.14885500000000002
+          },
+          "label": "Cold-Scroll Layout/Measure P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0023394999999999944,
+            "max": 0.022684499999999996,
+            "median": 0.015584000000000015,
+            "min": -0.0032340000000000146,
+            "q1": 0.014770499999999992,
+            "q3": 0.017109999999999986
+          },
+          "pairedPercentChange": 11.198580056840852,
+          "percentChange": 11.05234603209962,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.011179999999999995,
+            "max": 0.170532,
+            "median": 0.15454099999999998,
+            "min": 0.139526,
+            "q1": 0.14783725,
+            "q3": 0.15901725
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Cold-Scroll Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.12960625000000103,
+            "max": 5.625997,
+            "median": 5.359136,
+            "min": 5.126431,
+            "q1": 5.30082325,
+            "q3": 5.430429500000001
+          },
+          "label": "Cold-Scroll Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.30297899999999967,
+            "max": 0.36169399999999996,
+            "median": 0.11647849999999949,
+            "min": -0.14335750000000047,
+            "q1": -0.01784849999999949,
+            "q3": 0.2851305000000002
+          },
+          "pairedPercentChange": 2.1734566915263853,
+          "percentChange": 1.8937287652337855,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.18420524999999977,
+            "max": 5.836457,
+            "median": 5.4606235,
+            "min": 5.278812,
+            "q1": 5.371906,
+            "q3": 5.55611125
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.5990385000000007,
+            "max": 8.597712,
+            "median": 7.6634235,
+            "min": 6.981576,
+            "q1": 7.323392999999999,
+            "q3": 7.9224315
+          },
+          "label": "Cold-Scroll Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.3889940000000003,
+            "max": 1.6674014999999995,
+            "median": 0.9207765000000006,
+            "min": 0.44726,
+            "q1": 0.7716379999999994,
+            "q3": 1.1606319999999997
+          },
+          "pairedPercentChange": 12.015210956304328,
+          "percentChange": 13.962278086288707,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.9293900000000015,
+            "max": 10.248089,
+            "median": 8.733412,
+            "min": 7.402456,
+            "q1": 8.155352749999999,
+            "q3": 9.08474275
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 1.1827509999999997,
+            "max": 14.643997,
+            "median": 8.7506115,
+            "min": 7.705613,
+            "q1": 8.4104265,
+            "q3": 9.5931775
+          },
+          "label": "Cold-Scroll Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 2.1425120000000017,
+            "max": 4.370337000000001,
+            "median": 2.055106500000001,
+            "min": -1.5750604999999993,
+            "q1": 0.02406249999999943,
+            "q3": 2.166574500000001
+          },
+          "pairedPercentChange": 23.485290142294637,
+          "percentChange": 19.760779003844473,
+          "treatment": {
+            "count": 10,
+            "iqr": 2.059473249999998,
+            "max": 15.561496,
+            "median": 10.4798005,
+            "min": 8.960879,
+            "q1": 9.7944635,
+            "q3": 11.853936749999999
+          },
+          "unit": "ms"
+        }
+      },
+      "structuralProof": {
+        "cardViewCount": 9,
+        "structuralParityPassedCount": 20,
+        "totalTrials": 20
+      },
+      "treatmentCount": 10
+    },
+    "downsampled-blur": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`BlurEffects.apply(list, 24dp)` (full-resolution `RenderEffect`)",
+        "note": "Strict apples-to-apples single-draw-per-frame comparison over a live 180-frame scrolling list at `24dp` blur radius (`discard()` deferred to `onDetachedFromWindow()`).",
+        "pr": "#250",
+        "primaryMetric": "gpuMsP50",
+        "secondaryMetric": "totalMsP95",
+        "title": "Quarter-Res `BlurEffects.DownsampledBlur` vs Full-Res `BlurEffects.apply`",
+        "treatmentLabel": "`BlurEffects.DownsampledBlur(0.25f)` (quarter-res `RenderNode`, 16x fewer fragments)"
+      },
+      "metrics": {
+        "allocatedBytes": {
+          "control": {
+            "count": 10,
+            "iqr": 32768.0,
+            "max": 65536.0,
+            "median": 32768.0,
+            "min": 32768.0,
+            "q1": 32768.0,
+            "q3": 65536.0
+          },
+          "label": "Allocated Bytes",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 16384.0,
+            "max": 16384.0,
+            "median": 16384.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 16384.0
+          },
+          "pairedPercentChange": 50.0,
+          "percentChange": 100.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 32768.0,
+            "max": 98304.0,
+            "median": 65536.0,
+            "min": 32768.0,
+            "q1": 32768.0,
+            "q3": 65536.0
+          },
+          "unit": "bytes"
+        },
+        "commandIssueMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.4132897499999999,
+            "max": 2.076579,
+            "median": 1.627787,
+            "min": 1.356933,
+            "q1": 1.5280455000000002,
+            "q3": 1.94133525
+          },
+          "label": "Command Issue P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.3225715,
+            "max": 0.2464195,
+            "median": -0.010945500000000052,
+            "min": -0.3441565,
+            "q1": -0.235962,
+            "q3": 0.0866095
+          },
+          "pairedPercentChange": -0.6724159856295726,
+          "percentChange": 3.249657356890049,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.24039725,
+            "max": 2.049845,
+            "median": 1.6806845,
+            "min": 1.428182,
+            "q1": 1.507487,
+            "q3": 1.74788425
+          },
+          "unit": "ms"
+        },
+        "commandIssueMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.28413875000000033,
+            "max": 4.31486,
+            "median": 3.9989619999999997,
+            "min": 3.410075,
+            "q1": 3.8281965,
+            "q3": 4.11233525
+          },
+          "label": "Command Issue P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.6983849999999991,
+            "max": 0.22546399999999966,
+            "median": -0.25054900000000035,
+            "min": -0.5860390000000004,
+            "q1": -0.5832314999999992,
+            "q3": 0.11515349999999991
+          },
+          "pairedPercentChange": -6.265350858547802,
+          "percentChange": -7.05696878339929,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.28097474999999994,
+            "max": 4.868449,
+            "median": 3.7167565,
+            "min": 3.060303,
+            "q1": 3.576467,
+            "q3": 3.85744175
+          },
+          "unit": "ms"
+        },
+        "drawMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.004618250000000004,
+            "max": 0.060099,
+            "median": 0.0503945,
+            "min": 0.044474,
+            "q1": 0.04807525,
+            "q3": 0.052693500000000004
+          },
+          "label": "Draw P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0033160000000000134,
+            "max": 0.02927649999999999,
+            "median": 0.027526999999999982,
+            "min": 0.01940950000000001,
+            "q1": 0.02545199999999999,
+            "q3": 0.028768000000000002
+          },
+          "pairedPercentChange": 54.62302433797335,
+          "percentChange": 55.2689281568425,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.006113750000000015,
+            "max": 0.082682,
+            "median": 0.078247,
+            "min": 0.069214,
+            "q1": 0.07547,
+            "q3": 0.08158375000000001
+          },
+          "unit": "ms"
+        },
+        "drawMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.05092375000000002,
+            "max": 0.200887,
+            "median": 0.13446049999999998,
+            "min": 0.108968,
+            "q1": 0.115733,
+            "q3": 0.16665675000000002
+          },
+          "label": "Draw P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.05466750000000001,
+            "max": 0.1233725,
+            "median": 0.0836595,
+            "min": 0.03576650000000001,
+            "q1": 0.058715500000000004,
+            "q3": 0.11338300000000001
+          },
+          "pairedPercentChange": 62.21864413712578,
+          "percentChange": 63.640251226196554,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.07660975000000003,
+            "max": 0.283855,
+            "median": 0.2200315,
+            "min": 0.161133,
+            "q1": 0.1918535,
+            "q3": 0.26846325000000004
+          },
+          "unit": "ms"
+        },
+        "droppedFrames": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Dropped Frames",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "gpuMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.19514874999999998,
+            "max": 5.938965,
+            "median": 1.2673139999999998,
+            "min": 1.098348,
+            "q1": 1.18034925,
+            "q3": 1.3754979999999999
+          },
+          "label": "GPU P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.03356949999999981,
+            "max": 2.0317585,
+            "median": -0.28399649999999976,
+            "min": -2.6469115,
+            "q1": -0.3147789999999999,
+            "q3": -0.2812095000000001
+          },
+          "pairedPercentChange": -22.409323971801765,
+          "percentChange": -24.014727210462436,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.08046425000000001,
+            "max": 5.436198,
+            "median": 0.9629719999999999,
+            "min": 0.896566,
+            "q1": 0.95443775,
+            "q3": 1.034902
+          },
+          "unit": "ms"
+        },
+        "gpuMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.36528475000000027,
+            "max": 7.648356,
+            "median": 2.7772625,
+            "min": 2.29773,
+            "q1": 2.5863544999999997,
+            "q3": 2.95163925
+          },
+          "label": "GPU P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.853577,
+            "max": 1.9330854999999998,
+            "median": 0.14040100000000022,
+            "min": -2.7499179999999996,
+            "q1": -0.5693160000000002,
+            "q3": 0.2842609999999999
+          },
+          "pairedPercentChange": 5.055373771834684,
+          "percentChange": -8.12114447229961,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.5664470000000001,
+            "max": 7.467204,
+            "median": 2.551717,
+            "min": 2.143758,
+            "q1": 2.26775125,
+            "q3": 2.83419825
+          },
+          "unit": "ms"
+        },
+        "gpuMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.45571925000000046,
+            "max": 8.077962,
+            "median": 3.5639244999999997,
+            "min": 3.165243,
+            "q1": 3.2034504999999998,
+            "q3": 3.65916975
+          },
+          "label": "GPU P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.865459,
+            "max": 2.087788500000001,
+            "median": -0.21757050000000033,
+            "min": -2.785013999999999,
+            "q1": -0.6531585,
+            "q3": 0.2123005
+          },
+          "pairedPercentChange": -6.104801041660685,
+          "percentChange": -10.119658819932909,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.49648075000000036,
+            "max": 8.155029,
+            "median": 3.2032675,
+            "min": 2.710571,
+            "q1": 2.94473225,
+            "q3": 3.4412130000000003
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "120 Hz Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "pssKb": {
+          "control": {
+            "count": 10,
+            "iqr": 332.25,
+            "max": 114073.0,
+            "median": 113500.5,
+            "min": 112806.0,
+            "q1": 113390.25,
+            "q3": 113722.5
+          },
+          "label": "PSS Memory",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 304.0,
+            "max": -18423.0,
+            "median": -18920.0,
+            "min": -19203.0,
+            "q1": -19199.0,
+            "q3": -18895.0
+          },
+          "pairedPercentChange": -16.66953009017581,
+          "percentChange": -16.7131422328536,
+          "treatment": {
+            "count": 10,
+            "iqr": 156.25,
+            "max": 94946.0,
+            "median": 94531.0,
+            "min": 94457.0,
+            "q1": 94490.5,
+            "q3": 94646.75
+          },
+          "unit": "KB"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.4396115000000007,
+            "max": 10.093016,
+            "median": 4.8154544999999995,
+            "min": 4.498893,
+            "q1": 4.6210587499999995,
+            "q3": 5.06067025
+          },
+          "label": "Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.4047975000000008,
+            "max": 2.2022435,
+            "median": 0.07506099999999982,
+            "min": -2.9433055,
+            "q1": -0.3261920000000007,
+            "q3": 0.0786055000000001
+          },
+          "pairedPercentChange": 1.558752138557219,
+          "percentChange": -3.351272449983697,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.2982554999999998,
+            "max": 9.789787,
+            "median": 4.654075499999999,
+            "min": 4.407887,
+            "q1": 4.4958480000000005,
+            "q3": 4.7941035
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.6174795,
+            "max": 10.477751,
+            "median": 7.323078000000001,
+            "min": 6.48232,
+            "q1": 7.0478369999999995,
+            "q3": 7.665316499999999
+          },
+          "label": "Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.8303800000000008,
+            "max": 1.074110000000001,
+            "median": -0.3281914999999991,
+            "min": -2.3734339999999996,
+            "q1": -0.5305264999999997,
+            "q3": 0.2998535000000011
+          },
+          "pairedPercentChange": -4.481605958587346,
+          "percentChange": -3.5635698540968734,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.6035352499999993,
+            "max": 10.3313,
+            "median": 7.062115,
+            "min": 6.051644,
+            "q1": 6.6209825,
+            "q3": 7.2245177499999995
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.8249289999999991,
+            "max": 10.859672,
+            "median": 9.0813205,
+            "min": 8.111575,
+            "q1": 8.842471250000001,
+            "q3": 9.66740025
+          },
+          "label": "Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 1.0473940000000006,
+            "max": 3.8310809999999975,
+            "median": -0.11359799999999964,
+            "min": -1.4708249999999996,
+            "q1": -0.9347534999999993,
+            "q3": 0.11264050000000125
+          },
+          "pairedPercentChange": -1.250897377754696,
+          "percentChange": -7.677407707392335,
+          "treatment": {
+            "count": 10,
+            "iqr": 1.2528889999999997,
+            "max": 18.128825,
+            "median": 8.3841105,
+            "min": 7.758376,
+            "q1": 8.254481250000001,
+            "q3": 9.507370250000001
+          },
+          "unit": "ms"
+        }
+      },
+      "structuralProof": {
+        "controlFullResAppliedCount": 10,
+        "treatmentDownsampledDrawsMedian": 180.0
+      },
+      "treatmentCount": 10
+    },
+    "fling-layer-cache": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`setFlingLayerCachingEnabled(false)`",
+        "note": "Measured on eligible static `SparklineCardView` items (4 `TextView`s + 24-segment vector sparkline) under a `6500 px/s` fling. Primary GPU/command-issue/frame timings capture compositor replay savings while `childOnDrawCount` serves as a diagnostic UI-recording counter; `postSettleCachedLayers` verifies immediate discard (`0`) with zero persistent VRAM leak. Trade-off: promoting all visible cards synchronously on the first fling frame creates a 1-frame rasterization spike (`totalMsP99`) that can occasionally shift the Mali GPU into a queued fence state (bimodal `gpuMsP50`), which is why fling layer caching remains opt-in.",
+        "pr": "#250",
+        "primaryMetric": "gpuMsP50",
+        "secondaryMetric": "totalMsP50",
+        "title": "Fast-Fling Ephemeral `RenderNode` Layer Caching",
+        "treatmentLabel": "`setFlingLayerCachingEnabled(true)` (API 29+ ephemeral `RenderNode`)"
+      },
+      "metrics": {
+        "childOnDrawCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 6.0,
+            "median": 6.0,
+            "min": 6.0,
+            "q1": 6.0,
+            "q3": 6.0
+          },
+          "label": "Sparkline `onDraw` Calls (diag)",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": 0.0,
+          "percentChange": 0.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 6.0,
+            "median": 6.0,
+            "min": 6.0,
+            "q1": 6.0,
+            "q3": 6.0
+          },
+          "unit": "count"
+        },
+        "commandIssueMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.23153650000000003,
+            "max": 2.048584,
+            "median": 1.8435255000000002,
+            "min": 1.690918,
+            "q1": 1.73905475,
+            "q3": 1.97059125
+          },
+          "label": "Command Issue P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.042397999999999936,
+            "max": -1.0776569999999999,
+            "median": -1.1599935000000001,
+            "min": -1.3681845000000001,
+            "q1": -1.1841025,
+            "q3": -1.1417045000000001
+          },
+          "pairedPercentChange": -62.92256331686218,
+          "percentChange": -66.48272562543886,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.17617799999999995,
+            "max": 0.907633,
+            "median": 0.6178995,
+            "min": 0.546956,
+            "q1": 0.56845075,
+            "q3": 0.74462875
+          },
+          "unit": "ms"
+        },
+        "drawMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.017903000000000002,
+            "max": 0.0955,
+            "median": 0.0694785,
+            "min": 0.059733,
+            "q1": 0.064077,
+            "q3": 0.08198
+          },
+          "label": "Draw P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0031330000000000108,
+            "max": 0.009012000000000006,
+            "median": 0.001525499999999999,
+            "min": 2.0500000000006624e-05,
+            "q1": 0.0006909999999999972,
+            "q3": 0.003824000000000008
+          },
+          "pairedPercentChange": 2.195643256546988,
+          "percentChange": 9.194211158847708,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.008891250000000003,
+            "max": 0.084065,
+            "median": 0.0758665,
+            "min": 0.066121,
+            "q1": 0.0723975,
+            "q3": 0.08128875
+          },
+          "unit": "ms"
+        },
+        "drawMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.09035249999999995,
+            "max": 0.415772,
+            "median": 0.30741399999999997,
+            "min": 0.209961,
+            "q1": 0.2507935,
+            "q3": 0.34114599999999995
+          },
+          "label": "Draw P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.041971000000000036,
+            "max": 0.13700300000000004,
+            "median": 0.06974249999999999,
+            "min": 0.022216499999999972,
+            "q1": 0.05631599999999998,
+            "q3": 0.09828700000000001
+          },
+          "pairedPercentChange": 22.686832740213518,
+          "percentChange": 15.631851509690534,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.07793149999999999,
+            "max": 0.479289,
+            "median": 0.3554685,
+            "min": 0.339477,
+            "q1": 0.34558125,
+            "q3": 0.42351275
+          },
+          "unit": "ms"
+        },
+        "drawMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.5461524999999998,
+            "max": 1.752441,
+            "median": 0.804341,
+            "min": 0.606974,
+            "q1": 0.6809795000000001,
+            "q3": 1.227132
+          },
+          "label": "Draw P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.4771115,
+            "max": 0.12801149999999994,
+            "median": -0.08636500000000003,
+            "min": -0.41890499999999997,
+            "q1": -0.41107150000000003,
+            "q3": 0.06603999999999999
+          },
+          "pairedPercentChange": -10.737361392742633,
+          "percentChange": 0.9561864930421305,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.1466972499999999,
+            "max": 0.95878,
+            "median": 0.812032,
+            "min": 0.661499,
+            "q1": 0.7563785000000001,
+            "q3": 0.90307575
+          },
+          "unit": "ms"
+        },
+        "droppedFrames": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Dropped Frames",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "gpuMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.05134050000000001,
+            "max": 2.004476,
+            "median": 1.8773395000000002,
+            "min": 1.769572,
+            "q1": 1.856242,
+            "q3": 1.9075825
+          },
+          "label": "GPU P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.07922299999999982,
+            "max": 2.410787,
+            "median": 2.3294474999999992,
+            "min": -0.13197849999999978,
+            "q1": 2.2948205,
+            "q3": 2.3740435
+          },
+          "pairedPercentChange": 124.08237828054006,
+          "percentChange": -0.11596197704251657,
+          "treatment": {
+            "count": 10,
+            "iqr": 4.9875592499999994,
+            "max": 6.871989,
+            "median": 1.8751625,
+            "min": 1.582845,
+            "q1": 1.72562675,
+            "q3": 6.713185999999999
+          },
+          "unit": "ms"
+        },
+        "gpuMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.35043274999999996,
+            "max": 3.314656,
+            "median": 2.9419554999999997,
+            "min": 2.506754,
+            "q1": 2.7906292500000003,
+            "q3": 3.1410620000000002
+          },
+          "label": "GPU P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.38144949999999955,
+            "max": 3.062153,
+            "median": 2.7678625000000006,
+            "min": 0.19435650000000004,
+            "q1": 2.6685185000000002,
+            "q3": 3.049968
+          },
+          "pairedPercentChange": 94.08240539328351,
+          "percentChange": 16.062598499535437,
+          "treatment": {
+            "count": 10,
+            "iqr": 4.7295835,
+            "max": 8.303345,
+            "median": 3.41451,
+            "min": 3.313191,
+            "q1": 3.3413795,
+            "q3": 8.070963
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "120 Hz Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 1.0,
+            "median": 1.0,
+            "min": 1.0,
+            "q1": 1.0,
+            "q3": 1.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 1.0,
+            "median": 1.0,
+            "min": 1.0,
+            "q1": 1.0,
+            "q3": 1.0
+          },
+          "unit": "count"
+        },
+        "pssKb": {
+          "control": {
+            "count": 10,
+            "iqr": 374.0,
+            "max": 121208.0,
+            "median": 120843.0,
+            "min": 120449.0,
+            "q1": 120556.5,
+            "q3": 120930.5
+          },
+          "label": "Post-Settle PSS",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 433.5,
+            "max": 16939.0,
+            "median": 16397.5,
+            "min": 15647.0,
+            "q1": 16040.0,
+            "q3": 16473.5
+          },
+          "pairedPercentChange": 13.56925928684326,
+          "percentChange": 13.181566164362025,
+          "treatment": {
+            "count": 10,
+            "iqr": 843.25,
+            "max": 138292.0,
+            "median": 136772.0,
+            "min": 136467.0,
+            "q1": 136626.0,
+            "q3": 137469.25
+          },
+          "unit": "KB"
+        },
+        "scrollDistancePx": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 2462.0,
+            "median": 2462.0,
+            "min": 2462.0,
+            "q1": 2462.0,
+            "q3": 2462.0
+          },
+          "label": "Scroll Distance",
+          "lowerIsBetter": false,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": 0.0,
+          "percentChange": 0.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 2462.0,
+            "median": 2462.0,
+            "min": 2462.0,
+            "q1": 2462.0,
+            "q3": 2462.0
+          },
+          "unit": "px"
+        },
+        "syncMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0072630000000000056,
+            "max": 0.116699,
+            "median": 0.1103315,
+            "min": 0.098592,
+            "q1": 0.10599825,
+            "q3": 0.11326125000000001
+          },
+          "label": "Sync P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.002218500000000012,
+            "max": -0.003723000000000004,
+            "median": -0.0069775000000000115,
+            "min": -0.008300500000000002,
+            "q1": -0.00828100000000001,
+            "q3": -0.0060624999999999984
+          },
+          "pairedPercentChange": -6.32412321050653,
+          "percentChange": -6.140585417582471,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0073135000000000006,
+            "max": 0.10962,
+            "median": 0.1035565,
+            "min": 0.096394,
+            "q1": 0.0993655,
+            "q3": 0.106679
+          },
+          "unit": "ms"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.2045249999999994,
+            "max": 5.88291,
+            "median": 5.6238595,
+            "min": 5.210562,
+            "q1": 5.51294825,
+            "q3": 5.717473249999999
+          },
+          "label": "Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.43859849999999856,
+            "max": 1.725495500000001,
+            "median": 1.4586350000000001,
+            "min": -1.0735169999999998,
+            "q1": 1.2321020000000011,
+            "q3": 1.6707004999999997
+          },
+          "pairedPercentChange": 25.936547668020516,
+          "percentChange": -16.54303419208819,
+          "treatment": {
+            "count": 10,
+            "iqr": 5.605956000000001,
+            "max": 9.931328,
+            "median": 4.6935025,
+            "min": 4.122763,
+            "q1": 4.2922744999999995,
+            "q3": 9.8982305
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 1.2254087499999997,
+            "max": 9.115382,
+            "median": 8.223546500000001,
+            "min": 6.939918,
+            "q1": 7.54346675,
+            "q3": 8.7688755
+          },
+          "label": "Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.37045999999999957,
+            "max": 0.6563619999999979,
+            "median": 0.24043349999999997,
+            "min": -0.9915479999999999,
+            "q1": 0.07304400000000122,
+            "q3": 0.4435040000000008
+          },
+          "pairedPercentChange": 2.9237203194509807,
+          "percentChange": -10.371498476964913,
+          "treatment": {
+            "count": 10,
+            "iqr": 4.0953455,
+            "max": 10.710785,
+            "median": 7.3706415,
+            "min": 6.122475,
+            "q1": 6.4116235,
+            "q3": 10.506969
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 2.617407,
+            "max": 13.251757,
+            "median": 10.548360500000001,
+            "min": 8.250092,
+            "q1": 9.64236575,
+            "q3": 12.25977275
+          },
+          "label": "Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.2687925,
+            "max": 12.477917999999999,
+            "median": 5.893482999999998,
+            "min": 5.3738025,
+            "q1": 5.849816500000001,
+            "q3": 6.118609000000001
+          },
+          "pairedPercentChange": 55.87108062907025,
+          "percentChange": 69.04217484793016,
+          "treatment": {
+            "count": 10,
+            "iqr": 3.8359570000000005,
+            "max": 22.112589,
+            "median": 17.831178,
+            "min": 14.11242,
+            "q1": 15.932825999999999,
+            "q3": 19.768783
+          },
+          "unit": "ms"
+        }
+      },
+      "structuralProof": {
+        "maxPostSettleCachedLayers": 0,
+        "treatmentPeakCachedLayersMedian": 8.0
+      },
+      "treatmentCount": 10
+    },
+    "hwc-parallax-plane": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`setHardwareBackgroundPlaneEnabled(false)` (Canvas background draw)",
+        "note": "Measurement freezes at frame 180 before emitting `PHASE14_ACTIVE`, after which live `dumpsys SurfaceFlinger --hwclayers` verifies `ParchmentParallaxPlane` `DEVICE` composition during an unmeasured scrolling tail so dump overhead never contaminates `FrameMetrics`. Trade-offs: slight `pssKb` graphics-buffer overhead for double-buffered `HardwareBuffer` slots and a 1-frame tile-handoff tail spike (`totalMsP99` / `overrunCount`).",
+        "pr": "#251",
+        "primaryMetric": "gpuMsP50",
+        "secondaryMetric": "drawMsP50",
+        "title": "API 34+ HWC Hardware Background Parallax Plane",
+        "treatmentLabel": "`setHardwareBackgroundPlaneEnabled(true)` (`ParchmentParallaxPlane` HWC overlay)"
+      },
+      "metrics": {
+        "backgroundDispatchDrawCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 6.0,
+            "median": 6.0,
+            "min": 6.0,
+            "q1": 6.0,
+            "q3": 6.0
+          },
+          "label": "Background `dispatchDraw` Calls (total)",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 3.0,
+            "median": 3.0,
+            "min": 3.0,
+            "q1": 3.0,
+            "q3": 3.0
+          },
+          "pairedPercentChange": 50.0,
+          "percentChange": 50.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 9.0,
+            "median": 9.0,
+            "min": 9.0,
+            "q1": 9.0,
+            "q3": 9.0
+          },
+          "unit": "count"
+        },
+        "backgroundOnDrawCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 3.0,
+            "median": 3.0,
+            "min": 3.0,
+            "q1": 3.0,
+            "q3": 3.0
+          },
+          "label": "Background Child `onDraw` Calls (diag)",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 12.0,
+            "median": 12.0,
+            "min": 12.0,
+            "q1": 12.0,
+            "q3": 12.0
+          },
+          "pairedPercentChange": 400.0,
+          "percentChange": 400.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 15.0,
+            "median": 15.0,
+            "min": 15.0,
+            "q1": 15.0,
+            "q3": 15.0
+          },
+          "unit": "count"
+        },
+        "commandIssueMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.19504699999999975,
+            "max": 2.033122,
+            "median": 1.834737,
+            "min": 1.19755,
+            "q1": 1.7753912500000002,
+            "q3": 1.97043825
+          },
+          "label": "Command Issue P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.20410099999999987,
+            "max": -0.8987624999999999,
+            "median": -1.230814,
+            "min": -1.366089,
+            "q1": -1.3554074999999999,
+            "q3": -1.1513065
+          },
+          "pairedPercentChange": -67.08394718153066,
+          "percentChange": -69.18307637552414,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.06200149999999993,
+            "max": 0.795736,
+            "median": 0.5654095,
+            "min": 0.533773,
+            "q1": 0.551239,
+            "q3": 0.6132405
+          },
+          "unit": "ms"
+        },
+        "drawMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.003062249999999999,
+            "max": 0.02771,
+            "median": 0.024068,
+            "min": 0.016154,
+            "q1": 0.02280675,
+            "q3": 0.025869
+          },
+          "label": "Draw P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.005777999999999998,
+            "max": -0.0014444999999999944,
+            "median": -0.0026250000000000023,
+            "min": -0.008503999999999998,
+            "q1": -0.0076495,
+            "q3": -0.0018715000000000016
+          },
+          "pairedPercentChange": -10.906597972411511,
+          "percentChange": -31.695612431444243,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.003520249999999999,
+            "max": 0.034098,
+            "median": 0.0164395,
+            "min": 0.014811,
+            "q1": 0.01528875,
+            "q3": 0.018809
+          },
+          "unit": "ms"
+        },
+        "drawMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.05269399999999999,
+            "max": 0.171224,
+            "median": 0.1464435,
+            "min": 0.06722,
+            "q1": 0.10216275,
+            "q3": 0.15485675
+          },
+          "label": "Draw P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.03792250000000001,
+            "max": 0.03157499999999999,
+            "median": 0.0059000000000000025,
+            "min": -0.016500000000000015,
+            "q1": -0.0147095,
+            "q3": 0.02321300000000001
+          },
+          "pairedPercentChange": 4.028857545742899,
+          "percentChange": -20.35290060671863,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.05345624999999998,
+            "max": 0.255818,
+            "median": 0.116638,
+            "min": 0.097208,
+            "q1": 0.10346475,
+            "q3": 0.15692099999999998
+          },
+          "unit": "ms"
+        },
+        "gpuMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.03875775000000026,
+            "max": 1.84436,
+            "median": 1.7667235,
+            "min": 1.723999,
+            "q1": 1.7548012499999999,
+            "q3": 1.7935590000000001
+          },
+          "label": "GPU P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.02162649999999977,
+            "max": -0.3284100000000001,
+            "median": -0.39015699999999987,
+            "min": -0.415629,
+            "q1": -0.39788749999999995,
+            "q3": -0.3762610000000002
+          },
+          "pairedPercentChange": -22.083648063774547,
+          "percentChange": -20.928628616758647,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.05387374999999994,
+            "max": 1.43453,
+            "median": 1.3969725,
+            "min": 1.341838,
+            "q1": 1.36978175,
+            "q3": 1.4236555
+          },
+          "unit": "ms"
+        },
+        "gpuMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.2000727499999999,
+            "max": 3.133463,
+            "median": 2.815043,
+            "min": 2.539388,
+            "q1": 2.7614752499999997,
+            "q3": 2.9615479999999996
+          },
+          "label": "GPU P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5875655000000002,
+            "max": 0.21457900000000008,
+            "median": -0.2101449999999998,
+            "min": -0.5961094999999998,
+            "q1": -0.595215,
+            "q3": -0.007649499999999865
+          },
+          "pairedPercentChange": -7.465072469585715,
+          "percentChange": -6.412761723355552,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.3209025000000003,
+            "max": 2.986938,
+            "median": 2.6345210000000003,
+            "min": 1.991781,
+            "q1": 2.499227,
+            "q3": 2.8201295
+          },
+          "unit": "ms"
+        },
+        "gpuMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.23390749999999993,
+            "max": 3.556152,
+            "median": 3.378784,
+            "min": 3.213013,
+            "q1": 3.24715125,
+            "q3": 3.48105875
+          },
+          "label": "GPU P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5158894999999997,
+            "max": 0.17102050000000002,
+            "median": -0.17594399999999988,
+            "min": -0.4372760000000002,
+            "q1": -0.4139809999999997,
+            "q3": 0.10190849999999996
+          },
+          "pairedPercentChange": -5.207317188669056,
+          "percentChange": -4.483550886946305,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.1297297500000001,
+            "max": 3.77653,
+            "median": 3.2272945,
+            "min": 2.672648,
+            "q1": 3.183604,
+            "q3": 3.31333375
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "120 Hz Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 1.0,
+            "median": 1.0,
+            "min": 0.5,
+            "q1": 1.0,
+            "q3": 1.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 1.0,
+            "median": 1.0,
+            "min": 0.0,
+            "q1": 1.0,
+            "q3": 1.0
+          },
+          "unit": "count"
+        },
+        "pssKb": {
+          "control": {
+            "count": 10,
+            "iqr": 280.5,
+            "max": 143381.0,
+            "median": 142374.5,
+            "min": 141477.0,
+            "q1": 142292.0,
+            "q3": 142572.5
+          },
+          "label": "PSS Memory",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 426.5,
+            "max": 11888.0,
+            "median": 11198.5,
+            "min": 10663.5,
+            "q1": 11187.5,
+            "q3": 11614.0
+          },
+          "pairedPercentChange": 7.865523671724922,
+          "percentChange": 7.965963006015825,
+          "treatment": {
+            "count": 10,
+            "iqr": 508.25,
+            "max": 154456.0,
+            "median": 153716.0,
+            "min": 153128.0,
+            "q1": 153355.25,
+            "q3": 153863.5
+          },
+          "unit": "KB"
+        },
+        "syncMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0030725000000000058,
+            "max": 0.10852,
+            "median": 0.103963,
+            "min": 0.080526,
+            "q1": 0.1012265,
+            "q3": 0.104299
+          },
+          "label": "Sync P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.013102500000000003,
+            "max": 0.033468,
+            "median": 0.0027670000000000056,
+            "min": -0.0021970000000000045,
+            "q1": 0.0023804999999999937,
+            "q3": 0.015482999999999997
+          },
+          "pairedPercentChange": 2.6615238113559685,
+          "percentChange": 1.5072670084549302,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.012765749999999992,
+            "max": 0.167521,
+            "median": 0.10553,
+            "min": 0.095906,
+            "q1": 0.100963,
+            "q3": 0.11372874999999999
+          },
+          "unit": "ms"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.19153024999999957,
+            "max": 5.631998,
+            "median": 5.49975,
+            "min": 4.827325,
+            "q1": 5.40541775,
+            "q3": 5.596947999999999
+          },
+          "label": "Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.22045549999999947,
+            "max": -1.473947,
+            "median": -1.5942530000000001,
+            "min": -1.9905044999999997,
+            "q1": -1.7136514999999992,
+            "q3": -1.4931959999999997
+          },
+          "pairedPercentChange": -28.98773580617301,
+          "percentChange": -34.10382290104096,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.09557199999999977,
+            "max": 4.54244,
+            "median": 3.624125,
+            "min": 3.490967,
+            "q1": 3.6044270000000003,
+            "q3": 3.699999
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.44694575000000114,
+            "max": 9.110764,
+            "median": 8.225964999999999,
+            "min": 6.743568,
+            "q1": 8.0122945,
+            "q3": 8.45924025
+          },
+          "label": "Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.48016350000000063,
+            "max": -1.9499195,
+            "median": -2.5205409999999997,
+            "min": -2.7221814999999996,
+            "q1": -2.6752375000000006,
+            "q3": -2.195074
+          },
+          "pairedPercentChange": -30.641280384732976,
+          "percentChange": -31.371127885907608,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.5386142500000002,
+            "max": 6.314237,
+            "median": 5.6453869999999995,
+            "min": 5.386009,
+            "q1": 5.5027475,
+            "q3": 6.04136175
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 0.6387732500000016,
+            "max": 11.258495,
+            "median": 10.701050500000001,
+            "min": 9.177453,
+            "q1": 10.21689475,
+            "q3": 10.855668000000001
+          },
+          "label": "Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5978939999999984,
+            "max": 6.303187999999999,
+            "median": 2.601242000000001,
+            "min": 0.5801990000000004,
+            "q1": 2.458012,
+            "q3": 3.0559059999999985
+          },
+          "pairedPercentChange": 24.308286368707453,
+          "percentChange": 21.972539051189408,
+          "treatment": {
+            "count": 10,
+            "iqr": 3.8267982499999995,
+            "max": 16.827693,
+            "median": 13.052343,
+            "min": 10.342096,
+            "q1": 11.682406,
+            "q3": 15.50920425
+          },
+          "unit": "ms"
+        }
+      },
+      "structuralProof": {
+        "controlSfCompositionCounts": {
+          "NONE": 10
+        },
+        "sampleSfMatchedRow": "ParchmentParallaxPlane#220735 | 15 |            0 |     DEVICE |          0 |    0  650 1080 1750 |  838.0    0.0 1918.0 1100.0 |                                              [*]",
+        "treatmentActiveCount": 10,
+        "treatmentSfCompositionCounts": {
+          "DEVICE": 10
+        }
+      },
+      "treatmentCount": 10
+    },
+    "touch-prediction": {
+      "blocks": 5,
+      "controlCount": 10,
+      "meta": {
+        "controlLabel": "`setTouchPredictionEnabled(false)` (VSYNC-batched, no prediction)",
+        "note": "Disclosure: `Phase14AbInjector` uses `UiAutomation.injectInputEvent` at 240 Hz (`4 ms` spacing) to exercise `InputDispatcher -> ViewRootImpl`, not physical touch-IC digitizer scanout. `holdResidualPredictionPx` asserts `0.0` during stationary hold and post-`ACTION_UP`.",
+        "pr": "#249",
+        "primaryMetric": "batchedHistorySamples",
+        "secondaryMetric": "effectiveVisualLeadP50Px",
+        "title": "240 Hz Unbuffered Touch Ingestion + Visual Drag Prediction",
+        "treatmentLabel": "`setTouchPredictionEnabled(true)` (unbuffered + visual prediction)"
+      },
+      "metrics": {
+        "allocatedBytes": {
+          "control": {
+            "count": 10,
+            "iqr": 32768.0,
+            "max": 65536.0,
+            "median": 32768.0,
+            "min": 32768.0,
+            "q1": 32768.0,
+            "q3": 65536.0
+          },
+          "label": "Allocated Bytes",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 32768.0,
+            "max": 16384.0,
+            "median": 0.0,
+            "min": -32768.0,
+            "q1": -16384.0,
+            "q3": 16384.0
+          },
+          "pairedPercentChange": 0.0,
+          "percentChange": 0.0,
+          "treatment": {
+            "count": 10,
+            "iqr": 24576.0,
+            "max": 65536.0,
+            "median": 32768.0,
+            "min": 32768.0,
+            "q1": 32768.0,
+            "q3": 57344.0
+          },
+          "unit": "bytes"
+        },
+        "batchedHistorySamples": {
+          "control": {
+            "count": 10,
+            "iqr": 1.0,
+            "max": 118.0,
+            "median": 117.5,
+            "min": 117.0,
+            "q1": 117.0,
+            "q3": 118.0
+          },
+          "label": "Batched History Samples",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5,
+            "max": -111.0,
+            "median": -112.5,
+            "min": -115.5,
+            "q1": -113.0,
+            "q3": -112.5
+          },
+          "pairedPercentChange": -95.74468085106383,
+          "percentChange": -95.74468085106383,
+          "treatment": {
+            "count": 10,
+            "iqr": 1.5,
+            "max": 7.0,
+            "median": 5.0,
+            "min": 2.0,
+            "q1": 3.5,
+            "q3": 5.0
+          },
+          "unit": "count"
+        },
+        "dragEventToDrawLatencyP50Ms": {
+          "control": {
+            "count": 10,
+            "iqr": 0.19386475000000036,
+            "max": 6.65145,
+            "median": 6.453182,
+            "min": 6.287413,
+            "q1": 6.3798967499999995,
+            "q3": 6.5737615
+          },
+          "label": "Event-to-Draw Latency P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.13190649999999948,
+            "max": -2.155935499999999,
+            "median": -2.2754464999999993,
+            "min": -2.434412499999999,
+            "q1": -2.3575359999999996,
+            "q3": -2.2256295
+          },
+          "pairedPercentChange": -35.26084495989729,
+          "percentChange": -35.00326660552886,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.22161849999999994,
+            "max": 4.506279,
+            "median": 4.194357500000001,
+            "min": 3.827058,
+            "q1": 4.052361250000001,
+            "q3": 4.2739797500000005
+          },
+          "unit": "ms"
+        },
+        "dragEventToDrawLatencyP95Ms": {
+          "control": {
+            "count": 10,
+            "iqr": 0.2314052499999999,
+            "max": 7.998514,
+            "median": 7.570422000000001,
+            "min": 7.274477,
+            "q1": 7.4109697500000005,
+            "q3": 7.642375
+          },
+          "label": "Event-to-Draw Latency P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.26689450000000026,
+            "max": -1.045357000000001,
+            "median": -1.3141360000000004,
+            "min": -1.5796435000000004,
+            "q1": -1.4114585000000002,
+            "q3": -1.144564
+          },
+          "pairedPercentChange": -17.358820948158506,
+          "percentChange": -18.587266337332327,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.2949870000000008,
+            "max": 6.99006,
+            "median": 6.1632875,
+            "min": 5.666454,
+            "q1": 6.095217249999999,
+            "q3": 6.39020425
+          },
+          "unit": "ms"
+        },
+        "drawMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0012217500000000006,
+            "max": 0.020549,
+            "median": 0.014567,
+            "min": 0.012451,
+            "q1": 0.01419025,
+            "q3": 0.015412
+          },
+          "label": "Draw P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0044755,
+            "max": 0.0629275,
+            "median": 0.0523885,
+            "min": 0.0439855,
+            "q1": 0.0489915,
+            "q3": 0.053467
+          },
+          "pairedPercentChange": 359.63822338161594,
+          "percentChange": 352.65668977826596,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.01186075000000001,
+            "max": 0.080973,
+            "median": 0.0659385,
+            "min": 0.055298,
+            "q1": 0.060669499999999994,
+            "q3": 0.07253025
+          },
+          "unit": "ms"
+        },
+        "effectiveLagReductionMs": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Effective Lag Reduction",
+          "lowerIsBetter": false,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.03245847022279591,
+            "max": 10.468084519213818,
+            "median": 10.442598317531829,
+            "min": 10.4282865524292,
+            "q1": 10.428357679793177,
+            "q3": 10.460816150015972
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.03689859712377341,
+            "max": 10.480225096357628,
+            "median": 10.439491748809814,
+            "min": 10.418231010437012,
+            "q1": 10.42739837347193,
+            "q3": 10.464296970595704
+          },
+          "unit": "ms"
+        },
+        "effectiveVisualLeadP50Px": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Visual Lead P50",
+          "lowerIsBetter": false,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.026757240295410156,
+            "max": 20.86618137359619,
+            "median": 20.85298442840576,
+            "min": 20.77387237548828,
+            "q1": 20.82981586456299,
+            "q3": 20.8565731048584
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.02872753143310547,
+            "max": 20.882814407348633,
+            "median": 20.843425750732422,
+            "min": 20.750179290771484,
+            "q1": 20.82649278640747,
+            "q3": 20.855220317840576
+          },
+          "unit": "px"
+        },
+        "effectiveVisualLeadP95Px": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Visual Lead P95",
+          "lowerIsBetter": false,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.11997795104980469,
+            "max": 21.854090690612793,
+            "median": 21.580472946166992,
+            "min": 21.5291805267334,
+            "q1": 21.569854736328125,
+            "q3": 21.68983268737793
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.33060359954833984,
+            "max": 22.010791778564453,
+            "median": 21.662025451660156,
+            "min": 21.17038345336914,
+            "q1": 21.536897659301758,
+            "q3": 21.867501258850098
+          },
+          "unit": "px"
+        },
+        "holdResidualPredictionPx": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "Hold Residual Prediction",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "px"
+        },
+        "inputMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.06714874999999987,
+            "max": 0.871989,
+            "median": 0.7757160000000001,
+            "min": 0.645996,
+            "q1": 0.7532855,
+            "q3": 0.8204342499999999
+          },
+          "label": "Input P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.014322500000000016,
+            "max": -0.70874,
+            "median": -0.7659105,
+            "min": -0.8458045,
+            "q1": -0.776184,
+            "q3": -0.7618615
+          },
+          "pairedPercentChange": -98.73594202001763,
+          "percentChange": -99.61712791794935,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0003662499999999998,
+            "max": 0.003215,
+            "median": 0.00297,
+            "min": 0.002483,
+            "q1": 0.00276675,
+            "q3": 0.003133
+          },
+          "unit": "ms"
+        },
+        "layoutMeasureMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.005645499999999998,
+            "max": 0.09143,
+            "median": 0.06837950000000001,
+            "min": 0.062296,
+            "q1": 0.06679325,
+            "q3": 0.07243875
+          },
+          "label": "Layout/Measure P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.01275649999999999,
+            "max": 0.03892050000000001,
+            "median": 0.023253999999999997,
+            "min": 0.014425000000000007,
+            "q1": 0.01731400000000001,
+            "q3": 0.0300705
+          },
+          "pairedPercentChange": 34.00726826022418,
+          "percentChange": 39.66100951308504,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.011454000000000006,
+            "max": 0.113322,
+            "median": 0.0954995,
+            "min": 0.074056,
+            "q1": 0.08822624999999999,
+            "q3": 0.09968025
+          },
+          "unit": "ms"
+        },
+        "overrunCount": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "label": "120 Hz Overruns",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "pairedPercentChange": null,
+          "percentChange": null,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "q1": 0.0,
+            "q3": 0.0
+          },
+          "unit": "count"
+        },
+        "rawMoveEventsDelivered": {
+          "control": {
+            "count": 10,
+            "iqr": 0.75,
+            "max": 57.0,
+            "median": 56.0,
+            "min": 55.0,
+            "q1": 56.0,
+            "q3": 56.75
+          },
+          "label": "Raw MOVE Events Delivered",
+          "lowerIsBetter": false,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5,
+            "max": 60.5,
+            "median": 59.0,
+            "min": 58.0,
+            "q1": 59.0,
+            "q3": 59.5
+          },
+          "pairedPercentChange": 105.35714285714286,
+          "percentChange": 105.35714285714286,
+          "treatment": {
+            "count": 10,
+            "iqr": 1.0,
+            "max": 117.0,
+            "median": 115.0,
+            "min": 114.0,
+            "q1": 115.0,
+            "q3": 116.0
+          },
+          "unit": "count"
+        },
+        "totalMsP50": {
+          "control": {
+            "count": 10,
+            "iqr": 0.23459550000000018,
+            "max": 4.432926,
+            "median": 4.292654000000001,
+            "min": 3.887724,
+            "q1": 4.16851525,
+            "q3": 4.40311075
+          },
+          "label": "Frame Total P50",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.17028250000000034,
+            "max": -0.013886000000000287,
+            "median": -0.32053750000000036,
+            "min": -0.5018434999999997,
+            "q1": -0.37163000000000057,
+            "q3": -0.20134750000000023
+          },
+          "pairedPercentChange": -7.467117079550327,
+          "percentChange": -8.284082527965236,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.13399000000000028,
+            "max": 4.188788,
+            "median": 3.9370469999999997,
+            "min": 3.804168,
+            "q1": 3.8890295,
+            "q3": 4.0230195
+          },
+          "unit": "ms"
+        },
+        "totalMsP95": {
+          "control": {
+            "count": 10,
+            "iqr": 0.1630514999999999,
+            "max": 6.775407,
+            "median": 6.112121500000001,
+            "min": 5.432012,
+            "q1": 5.97804925,
+            "q3": 6.14110075
+          },
+          "label": "Frame Total P95",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.5593485000000005,
+            "max": -0.03859450000000031,
+            "median": -0.3808554999999991,
+            "min": -1.0209419999999998,
+            "q1": -0.6490115000000003,
+            "q3": -0.08966299999999983
+          },
+          "pairedPercentChange": -6.231150673297301,
+          "percentChange": -7.659042772628134,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.2533450000000004,
+            "max": 6.461521,
+            "median": 5.6439915,
+            "min": 5.361032,
+            "q1": 5.4557235,
+            "q3": 5.709068500000001
+          },
+          "unit": "ms"
+        },
+        "totalMsP99": {
+          "control": {
+            "count": 10,
+            "iqr": 1.3484265000000004,
+            "max": 9.16918,
+            "median": 7.4464825,
+            "min": 5.785647,
+            "q1": 6.583629999999999,
+            "q3": 7.9320565
+          },
+          "label": "Frame Total P99",
+          "lowerIsBetter": true,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 1.3623140000000005,
+            "max": -0.05024150000000027,
+            "median": -0.5865569999999991,
+            "min": -2.4035855,
+            "q1": -1.6757815000000003,
+            "q3": -0.3134674999999998
+          },
+          "pairedPercentChange": -7.876967413809126,
+          "percentChange": -18.428425770153893,
+          "treatment": {
+            "count": 10,
+            "iqr": 1.180739749999999,
+            "max": 7.526212,
+            "median": 6.074213,
+            "min": 5.742608,
+            "q1": 5.883740250000001,
+            "q3": 7.06448
+          },
+          "unit": "ms"
+        },
+        "touchCallbacksPerFrame": {
+          "control": {
+            "count": 10,
+            "iqr": 0.0,
+            "max": 1.0,
+            "median": 1.0,
+            "min": 1.0,
+            "q1": 1.0,
+            "q3": 1.0
+          },
+          "label": "Touch Callbacks / Frame",
+          "lowerIsBetter": false,
+          "pairedBlockDelta": {
+            "count": 5,
+            "iqr": 0.00048309178743943804,
+            "max": 1.0439613526570048,
+            "median": 1.0439613526570048,
+            "min": 1.0434782608695654,
+            "q1": 1.0434782608695654,
+            "q3": 1.0439613526570048
+          },
+          "pairedPercentChange": 104.39613526570048,
+          "percentChange": 104.34782608695654,
+          "treatment": {
+            "count": 10,
+            "iqr": 0.0007246376811593791,
+            "max": 2.0444444444444443,
+            "median": 2.0434782608695654,
+            "min": 2.0434782608695654,
+            "q1": 2.0434782608695654,
+            "q3": 2.044202898550725
+          },
+          "unit": "cb/f"
+        }
+      },
+      "structuralProof": {
+        "controlDisabledCount": 10,
+        "maxHoldResidualPredictionPx": 0.0,
+        "treatmentEnabledCount": 10
+      },
+      "treatmentCount": 10
+    }
+  },
+  "schemaVersion": 1,
+  "validation": {
+    "errors": [],
+    "recordCount": 140,
+    "scenarioCounts": {
+      "adpf-workload-hints": 20,
+      "agsl-carousel-mask": 20,
+      "compiled-layout-factory": 20,
+      "downsampled-blur": 20,
+      "fling-layer-cache": 20,
+      "hwc-parallax-plane": 20,
+      "touch-prediction": 20
+    },
+    "valid": true,
+    "warnings": []
+  }
+}

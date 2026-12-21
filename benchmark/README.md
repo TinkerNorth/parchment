@@ -162,26 +162,67 @@ Every JSONL record includes `environment` (`host-jvm`, `emulator`, or `physical-
 
 On `host-jvm` (Robolectric), Android-only hardware metrics (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `refreshRateHz`, `animationScale`, `thermalStatus`, `pssKb`) are explicitly `null` and never fabricated; `benchmark/scripts/suite.py validate` rejects any host-JVM record containing non-null hardware frame, animation scale, or PSS values, and rejects Android records missing `FrameMetrics` or violating `motionMode` / `animationScale` policy. Smoothness conclusions require real 60 Hz and 120 Hz Android hardware captures.
 
-The current comparative results — **1,480 validated trials** with **0 errors, 0 capability waivers, and 100% G/F/A/S parity** across **host-JVM** (`540` trials) alongside **physical Pixel 8 (Android 17 / API 37, `thermal=NONE`, 0 dropped FrameMetrics reports) 60 Hz** (`400` trials) and **120 Hz** (`540` trials, including all 7 variable-text, RTL, and 1.5x/2.0x font release axes) real-motion captures comparing post-`14.5` `candidate`, released `baseline-3.0.0`, and matched `RecyclerView` 1.4.0 controls (with emulator slots explicitly marked pending) — are stored in [results/release-suite/README.md](results/release-suite/README.md).
+The current comparative results — **1,480 validated trials** with **0 errors, 0 capability waivers, and 100% G/F/A/S parity** across **host-JVM** (`540` trials) alongside **physical Pixel 8 (Android 17 / API 37, `thermal=NONE`, 0 dropped FrameMetrics reports) 60 Hz** (`400` trials) and **120 Hz** (`540` trials, including all 7 variable-text, RTL, and 1.5x/2.0x font release axes) real-motion captures comparing post-`15.2` `candidate`, released `baseline-3.0.0`, and matched `RecyclerView` 1.4.0 controls (with emulator slots explicitly marked pending) — are stored in [results/release-suite/README.md](results/release-suite/README.md).
 
 ### Physical Pixel 8 highlights (`candidate` vs `baseline-3.0.0` vs `RecyclerView 1.4.0`)
 
 All medians from `N=5` counterbalanced trials per scenario (`thermal=NONE`, `0` dropped reports, `0` median overruns for `candidate` across every 120 Hz cold/warm workload and every 60 Hz warm workload):
 
-| Pixel 8 slice | Metric | `baseline-3.0.0` | `candidate` (post-`14.5`) | Delta vs `3.0.0` | `RecyclerView 1.4.0` |
+| Pixel 8 slice | Metric | `baseline-3.0.0` | `candidate` (post-`15.2`) | Delta vs `3.0.0` | `RecyclerView 1.4.0` |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 21.60 / 21.60 (1) | **5.24 / 5.24 (0)** | **-75.7%** | 45.89 / 45.89 (6) |
-| 120 Hz `variable-height-jump` (cold, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 27.69 / 27.69 (1) | **5.35 / 5.35 (0)** | **-80.7%** | 44.38 / 44.38 (4) |
-| 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | Binds / Measures / Layouts | 1,023 / 1,017 / 44 | **42 / 40 / 37** | **-95.9% / -96.1% / -15.9%** | 5,868 / 5,877 / 5,877 |
-| 120 Hz `variable-height-jump` (warm, var-text/2.0x) | P95 / P99 ms (PSS KiB) | 35.83 / 35.83 (164,155) | **6.13 / 6.13 (162,060)** | **-82.9% (-1.3% PSS)** | 65.78 / 65.78 (161,812) |
-| 60 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 ms (overruns) | 27.98 (1) | **10.11 (0)** | **-63.9%** | 41.76 (5) |
-| 120 Hz `sticky-headers-mutation` (cold) | P95 / P99 ms (inval) | 7.61 / 16.33 (45) | **5.94 / 6.95 (30)** | **-21.9% / -57.4% (-33.3%)** | 9.09 / 14.40 (37) |
-| 120 Hz `sticky-headers-mutation` (warm, var-text/1.5x) | Measures / Layouts / Inval | 26 / 43 / 37 | **13 / 36 / 28** | **-50.0% / -16.3% / -24.3%** | 27 / 36 / 37 |
-| 120 Hz `nested-carousels` (warm) | Binds / Layouts / Inval | 104 / 89 / 34 | **83 / 72 / 24** | **-20.2% / -19.1% / -29.4%** | 53 / 47 / 19 |
-| 120 Hz `resize-lane-boundary` (warm) | P50 / P95 ms | 4.31 / 5.12 | **4.20 / 5.46** | **-2.6% / +6.6%** | 3.99 / 5.98 |
-| 120 Hz `scene-handoff` (cold / warm) | P99 ms (inval) | 12.48 (74) / 6.31 (72) | **9.39 (25) / 6.20 (22)** | **-24.8% (-66.2%) / -1.7% (-69.4%)** | 14.99 (73) / 8.44 (72) |
-| 120 Hz `drag-reversal` (warm, all 5 axes) | Invalidations | 34 | **6** | **-82.4%** | 51 |
-| 120 Hz `paged-release` (warm, fixed & RTL) | Invalidations | 39 | **10** | **-74.4%** | 123 |
+| 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 21.64 / 21.64 (1) | **4.83 / 4.83 (0)** | **-77.7%** | 42.56 / 42.56 (6) |
+| 120 Hz `variable-height-jump` (cold, fixed/LTR/1.0x) | P95 / P99 ms (overruns) | 26.70 / 26.70 (1) | **5.79 / 5.79 (0)** | **-78.3%** | 48.56 / 48.56 (4) |
+| 120 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | Binds / Measures / Layouts | 1,023 / 1,017 / 44 | **39 / 39 / 39** | **-96.2% / -96.2% / -11.4%** | 5,868 / 5,877 / 5,877 |
+| 120 Hz `variable-height-jump` (warm, var-text/2.0x) | P95 / P99 ms (PSS KiB) | 36.45 / 36.45 (160,873) | **5.46 / 5.46 (124,852)** | **-85.0% (-22.4% PSS)** | 63.50 / 63.50 (152,399) |
+| 60 Hz `variable-height-jump` (warm, fixed/LTR/1.0x) | P95 ms (overruns) | 22.45 (1) | **9.03 (0)** | **-59.8%** | 44.24 (5) |
+| 120 Hz `sticky-headers-mutation` (cold) | P95 / P99 ms (inval) | 5.61 / 13.49 (45) | **5.52 / 6.14 (30)** | **-1.5% / -54.5% (-33.3%)** | 10.02 / 14.61 (38) |
+| 120 Hz `sticky-headers-mutation` (warm, var-text/1.5x) | Binds / Measures / Layouts / Inval | 31 / 26 / 43 / 37 | **27 / 21 / 36 / 28** | **-12.9% / -19.2% / -16.3% / -24.3%** | 24 / 27 / 36 / 38 |
+| 120 Hz `nested-carousels` (warm) | Binds / Measures / Layouts / Inval | 104 / 57 / 89 / 34 | **64 / 48 / 54 / 21** | **-38.5% / -15.8% / -39.3% / -38.2%** | 53 / 47 / 47 / 19 |
+| 120 Hz `resize-lane-boundary` (warm) | P50 / P95 ms (Binds / Measures) | 4.71 / 5.68 (6 / 36) | **4.24 / 4.57 (4 / 34)** | **-9.8% / -19.5% (-33.3% B)** | 3.87 / 4.45 (4 / 40) |
+| 120 Hz `resize-lane-boundary` (cold) | P95 ms (Binds) | 20.35 (26) | **14.96 (20)** | **-26.5% (-23.1% B)** | 13.10 (20) |
+| 120 Hz `parallax-continuous` (warm) | Binds / Measures / Inval | 8 / 4 / 96 | **7 / 2 / 22** | **-12.5% / -50.0% / -77.1%** | 9 / 12 / 96 |
+| 120 Hz `scene-handoff` (cold) | P99 ms (inval) | 13.42 (74) | **8.62 (24)** | **-35.7% (-67.6%)** | 16.14 (73) |
+| 120 Hz `drag-reversal` (warm, fixed/LTR/1.0x) | Invalidations | 34 | **6** | **-82.4%** | 51 |
+| 120 Hz `paged-release` (warm, fixed/LTR/1.0x) | Invalidations | 39 | **9** | **-76.9%** | 124 |
+
+## Phase 14 opt-in capabilities A/B suite
+
+Because the Phase 14 capabilities are opt-in and off by default (`setTouchPredictionEnabled`, `setHardwareShaderMaskingEnabled`, `BlurEffects.DownsampledBlur`, `setFlingLayerCachingEnabled`, `setHardwareBackgroundPlaneEnabled`, `AdpfWorkloadHintSink`, and `parchment-layout-compiler`), a dedicated **140-trial counterbalanced ABBA A/B suite** (`5` blocks × `4` trials = `10` Control + `10` Treatment per scenario after `1` warmup pair, `am force-stop` between trials, non-debuggable ART `speed`-compiled release APK on physical Pixel 8 at 120 Hz, `thermal=NONE` on all `140/140` trials) isolates each capability's exact real-hardware gain and resource trade-off. Full tables, IQRs, paired block deltas, and structural proofs are stored in [results/phase-14-ab/README.md](results/phase-14-ab/README.md).
+
+| Capability scenario | Control vs Treatment highlight (Pixel 8, 120 Hz, `N=10/10`) | Structural proof & measured trade-offs |
+| --- | --- | --- |
+| `touch-prediction` | Batched history `117.50 -> 5` (**-95.7%**), callbacks/frame `1.00 -> 2.04` (**+104.4%**), event-to-draw P50 `6.453 -> 4.194 ms` (**-35.3%**), input P50 `0.776 -> 0.003 ms` (**-98.7%**), Frame Total P50 `4.293 -> 3.937 ms` (**-7.5%**), visual lead `+20.84 px` (`+10.44 ms` lag reduction) | `holdResidualPredictionPx = 0.0` (`10/10`), `0` overruns, `0` extra bytes. |
+| `agsl-carousel-mask` | GPU P50 `1.382 -> 1.068 ms` (**-22.8%**), Draw P50 `0.119 -> 0.101 ms` (**-16.5%**), Frame Total P50 `4.701 -> 4.836 ms` (**+2.9%**, paired delta `+0.137 ms`) | `10/10` AGSL active, `0` overruns; `+22.2 MiB` (`+24.5%`) PSS and `+0.460 ms` command issue for sub-pixel SDF anti-aliasing. |
+| `downsampled-blur` | GPU P50 `1.267 -> 0.963 ms` (**-22.4%**), Frame Total P95 `7.323 -> 7.062 ms` (**-4.5%**), PSS `110.8 -> 92.3 MiB` (**-16.7% / -18.5 MiB**) | `180/180` downsampled draws, `0` overruns, `0` dropped frames. |
+| `fling-layer-cache` | Command Issue P50 `1.844 -> 0.618 ms` (**-62.9%** across `10/10` trials), raw median Frame Total P50 `5.624 -> 4.694 ms` (**-16.5%**), P95 `8.224 -> 7.371 ms` (**-10.4%**) | `peakCachedLayers = 8`, `postSettleCachedLayers = 0` (`10/10`); synchronous frame-1 promotion of all 8 cards incurs a 1-frame rasterization spike (`P99 = 17.831 ms`, `1` overrun, `+16.0 MiB` PSS) that shifted Mali into a queued GPU fence state in `4/10` trials (bimodal `GPU P50` `1.58–1.98 ms` in `6/10` trials vs `6.65–6.87 ms` in `4/10` trials). |
+| `hwc-parallax-plane` | GPU P50 `1.767 -> 1.397 ms` (**-22.1%**), Command Issue P50 `1.835 -> 0.565 ms` (**-67.1%**), Frame Total P50 `5.500 -> 3.624 ms` (**-29.0%**), P95 `8.226 -> 5.645 ms` (**-30.6%**) | `10/10` live SurfaceFlinger `DEVICE` hardware overlay (`ParchmentParallaxPlane`); `+10.9 MiB` (`+7.9%`) PSS for double-buffered `HardwareBuffer` slots and a 1-frame tile-handoff tail spike (`1` median overrun across `9/10` trials, `P99 10.701 -> 13.052 ms`, `+24.3%`). |
+| `adpf-workload-hints` | Cold-Burst P95 `13.232 -> 13.229 ms` (**-0.9%**, IQR spans zero), Cold-Burst Max `15.632 -> 14.478 ms` (**-1.8%**), Overall P50 `5.073 -> 5.147 ms` (`+1.5%`) | `80/80` live Android 17 Power HAL hints accepted (`RESULT_OK` `10/10`, `0` rate-limited); neutral within IQR on Pixel 8 where platform HWUI ADPF & touch boost already run. |
+| `compiled-layout-factory` | Bulk Create CPU `175.11 -> 152.36 us/card` (**-12.2%**), Cold-Scroll `createView` Total CPU `47.44 -> 46.07 ms` (**-2.4%**), Cold-Scroll Allocated Bytes `-32 KiB` (**-2.4%**) | `20/20` automated 9-view structural & exact-pixel-dimension parity at Pixel 8 `420dpi` (`2.625x`). |
+
+### Reproducing the Phase 14 opt-in A/B suite
+
+```sh
+./gradlew --no-daemon :benchmark:assembleRelease
+cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/benchmark-candidate-release.apk
+
+python3 benchmark/scripts/phase14_ab.py run \
+  --serial "$SERIAL_120HZ" \
+  --apk /tmp/benchmark-candidate-release.apk \
+  --refresh-rate 120 \
+  --blocks 5 \
+  --warmup-pairs 1 \
+  --output benchmark/results/phase-14-ab/pixel8-120hz-phase14-ab.jsonl
+
+python3 benchmark/scripts/phase14_ab.py validate \
+  --refresh-rate 120 \
+  benchmark/results/phase-14-ab/pixel8-120hz-phase14-ab.jsonl
+
+python3 benchmark/scripts/phase14_ab.py analyze \
+  benchmark/results/phase-14-ab/pixel8-120hz-phase14-ab.jsonl \
+  --markdown-out benchmark/results/phase-14-ab/README.md \
+  --json-out benchmark/results/phase-14-ab/summary.json \
+  --strict
+```
 
 ### Reproducing the host-JVM comparative suite (Robolectric)
 

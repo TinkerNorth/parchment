@@ -95,7 +95,10 @@ SCENARIO_META = {
             "vector sparkline) under a `6500 px/s` fling. Primary GPU/command-issue/frame timings "
             "capture compositor replay savings while `childOnDrawCount` serves as a diagnostic "
             "UI-recording counter; `postSettleCachedLayers` verifies immediate discard (`0`) with "
-            "zero persistent VRAM leak."
+            "zero persistent VRAM leak. Trade-off: promoting all visible cards synchronously on "
+            "the first fling frame creates a 1-frame rasterization spike (`totalMsP99`) that can "
+            "occasionally shift the Mali GPU into a queued fence state (bimodal `gpuMsP50`), which "
+            "is why fling layer caching remains opt-in."
         ),
     },
     "hwc-parallax-plane": {
@@ -109,8 +112,9 @@ SCENARIO_META = {
             "Measurement freezes at frame 180 before emitting `PHASE14_ACTIVE`, after which live "
             "`dumpsys SurfaceFlinger --hwclayers` verifies `ParchmentParallaxPlane` `DEVICE` "
             "composition during an unmeasured scrolling tail so dump overhead never contaminates "
-            "`FrameMetrics`. Trade-off: slight `pssKb` graphics-buffer overhead for double-buffered "
-            "`HardwareBuffer` slots."
+            "`FrameMetrics`. Trade-offs: slight `pssKb` graphics-buffer overhead for "
+            "double-buffered `HardwareBuffer` slots and a 1-frame tile-handoff tail spike "
+            "(`totalMsP99` / `overrunCount`)."
         ),
     },
     "adpf-workload-hints": {
@@ -284,12 +288,16 @@ def build_abba_plan(*, scenarios=None, blocks=5, warmup_pairs=1):
         raise ValueError(f"blocks must be >= 1, got {blocks!r}")
     if warmup_pairs < 0:
         raise ValueError(f"warmup_pairs must be >= 0, got {warmup_pairs!r}")
-    selected = list(scenarios) if scenarios else list(SCENARIOS)
+    selected = list(SCENARIOS) if scenarios is None else list(scenarios)
     if not selected:
         raise ValueError("At least one scenario is required")
+    seen_scenarios = set()
     for scenario in selected:
         if scenario not in SCENARIOS:
             raise ValueError(f"Unsupported Phase 14 scenario: {scenario!r}")
+        if scenario in seen_scenarios:
+            raise ValueError(f"Duplicate Phase 14 scenario: {scenario!r}")
+        seen_scenarios.add(scenario)
 
     plan = []
     for scenario in selected:
@@ -462,6 +470,10 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
         if not is_android:
             errors.append(f"{prefix}: Phase 14 A/B requires Android hardware/emulator, got {env!r}")
 
+        sdk = record.get("sdkInt")
+        if not _is_int(sdk) or sdk < 31:
+            errors.append(f"{prefix}: sdkInt must be an integer >= 31, got {sdk!r}")
+
         refresh = record.get("refreshRateHz")
         refresh_valid = _is_number(refresh) and float(refresh) > 0.0
         if not refresh_valid:
@@ -515,8 +527,10 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
                 )
             if not _is_int(record.get("rawMoveEventsDelivered")) or record["rawMoveEventsDelivered"] <= 0:
                 errors.append(f"{prefix}: rawMoveEventsDelivered must be > 0")
-            if not _is_int(record.get("steadyDragFrames")) or record["steadyDragFrames"] <= 0:
-                errors.append(f"{prefix}: steadyDragFrames must be > 0")
+            if not _is_int(record.get("steadyDragFrames")) or record["steadyDragFrames"] < 20:
+                errors.append(
+                    f"{prefix}: steadyDragFrames must be >= 20, got {record.get('steadyDragFrames')!r}"
+                )
             if is_treatment:
                 lead = record.get("effectiveVisualLeadP50Px")
                 if not _is_number(lead) or float(lead) <= 0.0:

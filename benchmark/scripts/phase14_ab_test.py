@@ -104,7 +104,7 @@ def make_trial(scenario, arm, block, order_index, **overrides):
         "schemaVersion": 1,
         "scenario": scenario,
         "arm": arm,
-        "token": f"{scenario}-{arm}-{block}-{order_index}",
+        "trialId": f"{scenario}-{arm}-{block}-{order_index}",
         "block": block,
         "orderIndex": order_index,
         "warmup": False,
@@ -603,6 +603,39 @@ class Phase14AbTest(unittest.TestCase):
                 "backgroundDispatchDrawCount",
                 summary_json["scenarios"]["hwc-parallax-plane"]["metrics"],
             )
+            self.assertIn(
+                "commandIssueMsP50",
+                summary_json["scenarios"]["hwc-parallax-plane"]["metrics"],
+            )
+
+    def test_plan_rejects_empty_and_duplicate_scenarios(self):
+        with self.assertRaisesRegex(ValueError, "At least one scenario"):
+            phase14_ab.build_abba_plan(scenarios=[], blocks=1, warmup_pairs=0)
+        with self.assertRaisesRegex(ValueError, "Duplicate Phase 14 scenario"):
+            phase14_ab.build_abba_plan(
+                scenarios=["downsampled-blur", "downsampled-blur"],
+                blocks=1,
+                warmup_pairs=0,
+            )
+
+    def test_validate_rejects_missing_sdk_int_and_low_steady_drag_frames(self):
+        bad_sdk = [
+            make_trial("adpf-workload-hints", arm, 0, idx)
+            for idx, arm in enumerate(phase14_ab.ABBA_ORDER)
+        ]
+        bad_sdk[0].pop("sdkInt")
+        res_sdk = phase14_ab.validate_records(bad_sdk, expected_refresh_rate_hz=120)
+        self.assertFalse(res_sdk["valid"])
+        self.assertTrue(any("sdkInt" in err for err in res_sdk["errors"]))
+
+        bad_frames = [
+            make_trial("touch-prediction", arm, 0, idx)
+            for idx, arm in enumerate(phase14_ab.ABBA_ORDER)
+        ]
+        bad_frames[0]["steadyDragFrames"] = 5
+        res_frames = phase14_ab.validate_records(bad_frames, expected_refresh_rate_hz=120)
+        self.assertFalse(res_frames["valid"])
+        self.assertTrue(any("steadyDragFrames" in err for err in res_frames["errors"]))
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowMetrics;
 import android.widget.BaseAdapter;
@@ -39,6 +40,7 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
     private static final int RAMP_STEPS = 15;
     private static final int STEADY_STEPS = 105;
     private static final int STEADY_SETTLE_SKIP_STEPS = 10;
+    private static final int MIN_STEADY_DRAG_FRAMES = 20;
     private static final long STEP_INTERVAL_MS = 4L;
     private static final double TARGET_VELOCITY_PX_PER_SEC = 2000.0;
     private static final long HOLD_GRACE_MS = 32L;
@@ -57,6 +59,7 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
     private final Phase14AbBridge.ScrollDistanceTracker mScrollTracker =
             new Phase14AbBridge.ScrollDistanceTracker();
     private TouchPredictionListView mListView;
+    private ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     private int mWarmupFrames;
     private boolean mPositioned;
     private boolean mReadySignaled;
@@ -98,6 +101,25 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
                 mListView,
                 new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mPreDrawListener =
+                () -> {
+                    if (mListView != null) {
+                        mListView.onFramePreDraw();
+                    }
+                    return true;
+                };
+        mListView.getViewTreeObserver().addOnPreDrawListener(mPreDrawListener);
+    }
+
+    @Override
+    public void destroy() {
+        if (mListView != null && mPreDrawListener != null) {
+            final ViewTreeObserver observer = mListView.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnPreDrawListener(mPreDrawListener);
+            }
+        }
+        mPreDrawListener = null;
     }
 
     @Override
@@ -307,8 +329,8 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
         if (rawMoveEvents <= 0) {
             detail.append("rawMoveEventsDelivered=0 ");
         }
-        if (steadyFrames <= 0) {
-            detail.append("steadyDragFrames=0 ");
+        if (steadyFrames < MIN_STEADY_DRAG_FRAMES) {
+            detail.append("steadyDragFrames=").append(steadyFrames).append(" ");
         }
         if (scrollDistancePx <= 0L) {
             detail.append("scrollDistancePx=0 ");
@@ -443,25 +465,24 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
             return super.dispatchTouchEvent(event);
         }
 
-        @Override
-        protected void dispatchDraw(final Canvas canvas) {
-            if (mScenario != null) {
-                final int phase = mScenario.currentPhase();
-                if (phase == PHASE_STEADY_DRAG) {
-                    mSteadyDragFrames++;
-                    mSteadyTouchCallbacks += mTouchCallbacksSinceLastDraw;
-                    mTouchCallbacksSinceLastDraw = 0;
-                    if (mLatestMoveEventTimeNanos > 0L) {
-                        final long latency =
-                                Math.max(0L, System.nanoTime() - mLatestMoveEventTimeNanos);
-                        recordLatency(latency);
-                    }
-                    recordLead(Math.abs(getVisualDragPredictionOffsetPx()));
-                } else if (phase == PHASE_HOLD_ASSERT || phase == PHASE_POST_UP) {
-                    mScenario.sampleHoldResidual();
-                }
+        void onFramePreDraw() {
+            if (mScenario == null) {
+                return;
             }
-            super.dispatchDraw(canvas);
+            final int phase = mScenario.currentPhase();
+            if (phase == PHASE_STEADY_DRAG) {
+                mSteadyDragFrames++;
+                mSteadyTouchCallbacks += mTouchCallbacksSinceLastDraw;
+                mTouchCallbacksSinceLastDraw = 0;
+                if (mLatestMoveEventTimeNanos > 0L) {
+                    final long latency =
+                            Math.max(0L, System.nanoTime() - mLatestMoveEventTimeNanos);
+                    recordLatency(latency);
+                }
+                recordLead(Math.abs(getVisualDragPredictionOffsetPx()));
+            } else if (phase == PHASE_HOLD_ASSERT || phase == PHASE_POST_UP) {
+                mScenario.sampleHoldResidual();
+            }
         }
 
         private void recordLatency(final long nanos) {

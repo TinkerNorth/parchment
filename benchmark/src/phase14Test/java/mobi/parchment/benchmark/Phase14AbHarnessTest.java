@@ -83,7 +83,7 @@ public final class Phase14AbHarnessTest {
             assertThat(result.getString("scenario"))
                     .isEqualTo(Phase14AbBridge.SCENARIO_COMPILED_LAYOUT_FACTORY);
             assertThat(result.getString("arm")).isEqualTo(arm);
-            assertThat(result.getString("token")).isEqualTo(token);
+            assertThat(result.getString("trialId")).isEqualTo(token);
             assertThat(result.getInt("block")).isEqualTo(2);
             assertThat(result.getInt("orderIndex")).isEqualTo(1);
             assertThat(result.getBoolean("warmup")).isFalse();

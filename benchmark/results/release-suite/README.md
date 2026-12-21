@@ -28,124 +28,124 @@
 
 | Workload | Track | N | Binds | Measures | Layouts | Inval | Creates | Host Step P95 ms | Host Settle ms | FrameMetrics / PSS | Parity (G/F/A/S) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| `drag-reversal` | `candidate` | 5 | 10 | 10 | 11 | 8 | 10 | 0.95 [IQR 0.28] | 20.20 [IQR 2.65] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 9 | 10 | 10 | 52 | 9 | 0.69 [IQR 0.27] | 16.07 [IQR 3.96] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | `baseline-3.0.0` | 5 | 11 | 11 | 11 | 36 | 10 | 0.87 [IQR 0.18] | 20.60 [IQR 2.36] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 9 | 10 | 10 | 52 | 9 | 0.76 [IQR 0.28] | 17.33 [IQR 6.85] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `candidate` | 5 | 22 | 11 | 22 | 52 | 11 | 20.99 [IQR 5.31] | 21.02 [IQR 5.31] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `recycler-control (candidate pair)` | 5 | 22 | 22 | 22 | 110 | 16 | 20.65 [IQR 4.72] | 20.70 [IQR 4.73] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `baseline-3.0.0` | 5 | 23 | 12 | 22 | 69 | 11 | 13.31 [IQR 3.29] | 13.37 [IQR 3.28] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 22 | 22 | 22 | 110 | 16 | 22.25 [IQR 3.69] | 22.31 [IQR 3.68] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `candidate` | 5 | 8 | 8 | 8 | 19 | 8 | 0.38 [IQR 0.12] | 2.67 [IQR 0.30] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 8 | 8 | 8 | 30 | 8 | 0.33 [IQR 0.03] | 2.42 [IQR 0.27] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `baseline-3.0.0` | 5 | 9 | 9 | 8 | 19 | 8 | 0.46 [IQR 0.11] | 2.78 [IQR 0.43] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 8 | 8 | 8 | 30 | 8 | 0.40 [IQR 0.04] | 2.52 [IQR 0.29] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `candidate` | 5 | 3 | 3 | 3 | 25 | 3 | 0.40 [IQR 0.04] | 8.58 [IQR 1.11] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `recycler-control (candidate pair)` | 5 | 2 | 3 | 3 | 97 | 2 | 0.39 [IQR 0.17] | 7.20 [IQR 1.56] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `baseline-3.0.0` | 5 | 4 | 4 | 3 | 48 | 3 | 0.36 [IQR 0.02] | 7.11 [IQR 0.21] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 2 | 3 | 3 | 97 | 2 | 0.34 [IQR 0.07] | 7.78 [IQR 0.85] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `candidate` | 5 | 34 | 21 | 23 | 25 | 18 | 0.75 [IQR 0.15] | 15.68 [IQR 0.62] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 24 | 27 | 31 | 98 | 19 | 0.85 [IQR 0.28] | 9.31 [IQR 2.24] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `baseline-3.0.0` | 5 | 24 | 20 | 23 | 99 | 19 | 0.79 [IQR 0.16] | 11.44 [IQR 3.30] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 24 | 27 | 31 | 98 | 19 | 0.60 [IQR 0.26] | 8.36 [IQR 1.84] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `candidate` | 5 | 27 | 13 | 18 | 25 | 13 | 0.52 [IQR 0.09] | 11.29 [IQR 1.32] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 22 | 26 | 26 | 74 | 15 | 0.42 [IQR 0.05] | 6.52 [IQR 0.51] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `baseline-3.0.0` | 5 | 23 | 15 | 18 | 75 | 14 | 0.66 [IQR 0.10] | 9.44 [IQR 2.49] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 22 | 26 | 26 | 74 | 15 | 0.48 [IQR 0.06] | 6.89 [IQR 1.30] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `candidate` | 5 | 24 | 44 | 52 | 7 | 12 | 2.10 [IQR 0.21] | 4.81 [IQR 1.04] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 20 | 56 | 56 | 4 | 16 | 1.42 [IQR 0.06] | 3.85 [IQR 0.24] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 26 | 46 | 52 | 8 | 12 | 2.31 [IQR 0.41] | 5.63 [IQR 0.84] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 20 | 56 | 56 | 4 | 16 | 1.50 [IQR 0.19] | 3.64 [IQR 0.66] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `candidate` | 5 | 35 | 12 | 43 | 31 | 12 | 1.50 [IQR 0.07] | 11.69 [IQR 2.00] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 32 | 37 | 45 | 21 | 11 | 0.77 [IQR 0.05] | 6.76 [IQR 0.37] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 35 | 12 | 50 | 46 | 12 | 1.10 [IQR 0.21] | 10.16 [IQR 0.66] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 32 | 37 | 45 | 21 | 11 | 1.02 [IQR 0.19] | 8.27 [IQR 0.80] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `candidate` | 5 | 105 | 78 | 90 | 29 | 84 | 1.37 [IQR 0.30] | 16.39 [IQR 1.94] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 83 | 72 | 72 | 20 | 70 | 1.34 [IQR 0.52] | 12.38 [IQR 2.35] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `baseline-3.0.0` | 5 | 122 | 83 | 101 | 37 | 81 | 1.29 [IQR 0.13] | 13.54 [IQR 0.99] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 83 | 72 | 72 | 20 | 70 | 1.23 [IQR 0.20] | 12.61 [IQR 1.64] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `candidate` | 5 | 48 | 45 | 42 | 8 | 16 | 0.78 [IQR 0.16] | 2.15 [IQR 0.25] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 5876 | 5883 | 5883 | 7 | 9 | 6.54 [IQR 13.30] | 28.20 [IQR 59.36] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `baseline-3.0.0` | 5 | 1030 | 1022 | 50 | 8 | 16 | 1.61 [IQR 0.26] | 3.39 [IQR 0.58] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5876 | 5883 | 5883 | 7 | 9 | 6.53 [IQR 11.52] | 31.59 [IQR 41.39] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `candidate` | 5 | 10 | 10 | 11 | 8 | 10 | 2.09 [IQR 0.64] | 39.07 [IQR 14.90] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 9 | 10 | 10 | 52 | 9 | 2.02 [IQR 0.95] | 30.50 [IQR 26.51] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `baseline-3.0.0` | 5 | 11 | 11 | 11 | 36 | 10 | 1.82 [IQR 0.76] | 30.05 [IQR 4.41] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 9 | 10 | 10 | 52 | 9 | 1.35 [IQR 0.83] | 24.83 [IQR 8.84] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `candidate` | 5 | 22 | 11 | 22 | 52 | 11 | 36.40 [IQR 5.47] | 36.45 [IQR 5.47] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `recycler-control (candidate pair)` | 5 | 22 | 22 | 22 | 110 | 16 | 39.68 [IQR 18.62] | 39.74 [IQR 18.62] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `baseline-3.0.0` | 5 | 23 | 12 | 22 | 69 | 11 | 22.25 [IQR 3.92] | 22.32 [IQR 3.93] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 22 | 22 | 22 | 110 | 16 | 37.83 [IQR 24.03] | 37.91 [IQR 24.04] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `candidate` | 5 | 8 | 8 | 8 | 19 | 8 | 0.82 [IQR 0.38] | 4.74 [IQR 1.97] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 8 | 8 | 8 | 30 | 8 | 0.60 [IQR 0.50] | 3.46 [IQR 3.23] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `baseline-3.0.0` | 5 | 9 | 9 | 8 | 19 | 8 | 0.75 [IQR 0.08] | 3.93 [IQR 0.96] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 8 | 8 | 8 | 30 | 8 | 0.76 [IQR 0.34] | 3.39 [IQR 1.61] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `candidate` | 5 | 3 | 3 | 3 | 25 | 3 | 0.62 [IQR 0.31] | 12.03 [IQR 7.10] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `recycler-control (candidate pair)` | 5 | 2 | 3 | 3 | 97 | 2 | 0.60 [IQR 0.04] | 12.89 [IQR 3.38] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `baseline-3.0.0` | 5 | 4 | 4 | 3 | 48 | 3 | 0.47 [IQR 0.07] | 8.62 [IQR 0.81] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 2 | 3 | 3 | 97 | 2 | 0.52 [IQR 0.26] | 10.02 [IQR 0.49] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `candidate` | 5 | 23 | 18 | 23 | 25 | 18 | 1.51 [IQR 0.30] | 22.61 [IQR 2.53] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 24 | 27 | 31 | 98 | 19 | 1.36 [IQR 0.44] | 15.46 [IQR 4.24] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `baseline-3.0.0` | 5 | 24 | 20 | 23 | 99 | 19 | 1.14 [IQR 0.39] | 15.04 [IQR 4.74] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 24 | 27 | 31 | 98 | 19 | 1.00 [IQR 0.13] | 13.16 [IQR 1.35] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `candidate` | 5 | 22 | 13 | 18 | 25 | 13 | 0.80 [IQR 0.47] | 18.35 [IQR 6.17] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 22 | 26 | 26 | 74 | 15 | 0.75 [IQR 0.14] | 11.14 [IQR 3.89] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `baseline-3.0.0` | 5 | 23 | 15 | 18 | 75 | 14 | 0.75 [IQR 0.09] | 12.80 [IQR 0.95] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 22 | 26 | 26 | 74 | 15 | 0.70 [IQR 0.11] | 13.29 [IQR 1.34] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `candidate` | 5 | 20 | 46 | 52 | 7 | 12 | 4.10 [IQR 3.23] | 8.47 [IQR 2.28] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 20 | 56 | 56 | 4 | 16 | 3.95 [IQR 2.01] | 6.84 [IQR 3.37] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 26 | 46 | 52 | 8 | 12 | 3.84 [IQR 1.32] | 9.47 [IQR 0.41] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 20 | 56 | 56 | 4 | 16 | 1.95 [IQR 0.37] | 5.33 [IQR 0.86] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `candidate` | 5 | 35 | 12 | 43 | 31 | 12 | 1.67 [IQR 0.65] | 17.49 [IQR 1.68] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 32 | 37 | 45 | 21 | 11 | 1.60 [IQR 0.31] | 13.52 [IQR 0.86] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 35 | 12 | 50 | 46 | 12 | 1.70 [IQR 0.51] | 15.48 [IQR 4.76] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 32 | 37 | 45 | 21 | 11 | 1.11 [IQR 0.28] | 8.85 [IQR 1.63] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `candidate` | 5 | 99 | 77 | 84 | 28 | 83 | 3.12 [IQR 0.37] | 25.70 [IQR 0.12] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 83 | 72 | 72 | 20 | 70 | 3.10 [IQR 0.40] | 25.98 [IQR 2.27] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `baseline-3.0.0` | 5 | 122 | 83 | 101 | 37 | 81 | 2.18 [IQR 0.47] | 21.19 [IQR 2.28] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 83 | 72 | 72 | 20 | 70 | 2.24 [IQR 0.24] | 17.10 [IQR 3.24] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `candidate` | 5 | 48 | 45 | 42 | 8 | 16 | 1.66 [IQR 0.31] | 4.89 [IQR 1.64] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 5876 | 5883 | 5883 | 7 | 9 | 33.07 [IQR 17.31] | 165.34 [IQR 115.88] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `baseline-3.0.0` | 5 | 1030 | 1022 | 50 | 8 | 16 | 2.94 [IQR 0.48] | 6.38 [IQR 0.79] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5876 | 5883 | 5883 | 7 | 9 | 29.68 [IQR 4.60] | 143.41 [IQR 64.85] | N/A (host-jvm) | G/F/A/S |
 
 ### Warm Runs — Core Workload Matrix (fixed / LTR / 1.0x font)
 
 | Workload | Track | N | Binds | Measures | Layouts | Inval | Creates | Host Step P95 ms | Host Settle ms | FrameMetrics / PSS | Parity (G/F/A/S) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| `drag-reversal` | `candidate` | 5 | 1 | 1 | 3 | 7 | 1 | 0.47 [IQR 0.12] | 12.83 [IQR 3.04] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 1 | 0.53 [IQR 0.16] | 11.67 [IQR 2.77] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 1 | 0.47 [IQR 0.14] | 12.80 [IQR 4.33] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 1 | 0.70 [IQR 0.50] | 14.42 [IQR 4.48] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `candidate` | 5 | 13 | 2 | 14 | 51 | 2 | 12.86 [IQR 1.13] | 12.89 [IQR 0.98] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `recycler-control (candidate pair)` | 5 | 14 | 14 | 14 | 110 | 8 | 16.80 [IQR 0.82] | 16.83 [IQR 0.79] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `baseline-3.0.0` | 5 | 13 | 2 | 14 | 68 | 2 | 10.09 [IQR 0.80] | 10.38 [IQR 0.85] | N/A (host-jvm) | G/F/A/S |
-| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 14 | 14 | 14 | 110 | 8 | 18.42 [IQR 0.61] | 18.46 [IQR 0.62] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `candidate` | 5 | 0 | 0 | 0 | 16 | 0 | 0.31 [IQR 0.04] | 2.19 [IQR 0.20] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 0 | 0 | 0 | 30 | 0 | 0.21 [IQR 0.02] | 1.77 [IQR 0.12] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `baseline-3.0.0` | 5 | 0 | 0 | 0 | 16 | 0 | 0.34 [IQR 0.02] | 2.07 [IQR 0.12] | N/A (host-jvm) | G/F/A/S |
-| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 0 | 0 | 0 | 30 | 0 | 0.27 [IQR 0.01] | 1.71 [IQR 0.11] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `candidate` | 5 | 1 | 1 | 1 | 24 | 1 | 0.29 [IQR 0.07] | 7.35 [IQR 0.68] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `recycler-control (candidate pair)` | 5 | 0 | 2 | 2 | 97 | 0 | 0.25 [IQR 0.08] | 5.90 [IQR 0.45] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `baseline-3.0.0` | 5 | 1 | 1 | 1 | 47 | 1 | 0.24 [IQR 0.02] | 5.66 [IQR 0.34] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 0 | 2 | 2 | 97 | 0 | 0.25 [IQR 0.01] | 5.37 [IQR 0.27] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `candidate` | 5 | 19 | 5 | 9 | 23 | 1 | 0.46 [IQR 0.07] | 11.07 [IQR 1.98] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 9 | 12 | 12 | 97 | 4 | 0.51 [IQR 0.14] | 6.06 [IQR 1.12] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `baseline-3.0.0` | 5 | 8 | 4 | 9 | 97 | 4 | 0.62 [IQR 0.10] | 7.88 [IQR 1.38] | N/A (host-jvm) | G/F/A/S |
-| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 9 | 12 | 12 | 97 | 4 | 0.57 [IQR 0.12] | 6.22 [IQR 0.51] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `candidate` | 5 | 17 | 1 | 7 | 23 | 1 | 0.25 [IQR 0.01] | 6.69 [IQR 0.50] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 11 | 16 | 16 | 73 | 4 | 0.29 [IQR 0.06] | 4.54 [IQR 0.54] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `baseline-3.0.0` | 5 | 11 | 3 | 8 | 73 | 3 | 0.19 [IQR 0.02] | 4.68 [IQR 1.01] | N/A (host-jvm) | G/F/A/S |
-| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 11 | 16 | 16 | 73 | 4 | 0.34 [IQR 0.07] | 5.01 [IQR 1.18] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `candidate` | 5 | 6 | 36 | 36 | 5 | 2 | 1.20 [IQR 0.06] | 3.04 [IQR 0.22] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4 | 40 | 40 | 3 | 0 | 1.07 [IQR 0.37] | 2.73 [IQR 0.40] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 6 | 36 | 36 | 6 | 2 | 1.63 [IQR 0.26] | 4.58 [IQR 0.31] | N/A (host-jvm) | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4 | 40 | 40 | 3 | 0 | 1.07 [IQR 0.52] | 2.53 [IQR 0.41] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `candidate` | 5 | 27 | 3 | 36 | 29 | 2 | 0.72 [IQR 0.18] | 7.76 [IQR 0.64] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 24 | 27 | 36 | 21 | 2 | 0.44 [IQR 0.13] | 5.01 [IQR 0.19] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 27 | 3 | 43 | 38 | 3 | 0.90 [IQR 0.38] | 6.95 [IQR 2.20] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 24 | 27 | 36 | 21 | 2 | 0.51 [IQR 0.10] | 5.56 [IQR 1.00] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `candidate` | 5 | 83 | 55 | 72 | 25 | 55 | 1.11 [IQR 0.32] | 11.85 [IQR 2.64] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 53 | 47 | 47 | 20 | 40 | 0.75 [IQR 0.20] | 7.33 [IQR 2.03] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `baseline-3.0.0` | 5 | 105 | 52 | 95 | 37 | 50 | 0.85 [IQR 0.03] | 8.87 [IQR 1.53] | N/A (host-jvm) | G/F/A/S |
-| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 53 | 47 | 47 | 20 | 40 | 0.74 [IQR 0.04] | 7.35 [IQR 0.89] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `candidate` | 5 | 42 | 39 | 36 | 7 | 9 | 0.31 [IQR 0.07] | 1.33 [IQR 0.12] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 5868 | 5877 | 5877 | 7 | 0 | 2.36 [IQR 0.13] | 13.43 [IQR 0.36] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `baseline-3.0.0` | 5 | 1023 | 1015 | 44 | 7 | 9 | 1.35 [IQR 0.66] | 2.17 [IQR 0.54] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5868 | 5877 | 5877 | 7 | 0 | 2.41 [IQR 0.02] | 13.86 [IQR 0.06] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `candidate` | 5 | 1 | 1 | 3 | 7 | 1 | 0.85 [IQR 0.71] | 18.16 [IQR 13.41] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 1 | 0.72 [IQR 0.62] | 15.02 [IQR 11.20] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 1 | 0.74 [IQR 0.17] | 19.12 [IQR 3.35] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 1 | 0.73 [IQR 0.19] | 16.01 [IQR 5.76] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `candidate` | 5 | 13 | 2 | 14 | 51 | 2 | 24.52 [IQR 1.81] | 24.56 [IQR 1.81] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `recycler-control (candidate pair)` | 5 | 14 | 14 | 14 | 110 | 8 | 27.23 [IQR 7.64] | 27.28 [IQR 8.12] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `baseline-3.0.0` | 5 | 13 | 2 | 14 | 68 | 2 | 12.30 [IQR 2.54] | 12.36 [IQR 2.55] | N/A (host-jvm) | G/F/A/S |
+| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 14 | 14 | 14 | 110 | 8 | 19.54 [IQR 4.30] | 19.58 [IQR 4.31] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `candidate` | 5 | 0 | 0 | 0 | 16 | 0 | 0.57 [IQR 0.20] | 3.46 [IQR 1.21] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 0 | 0 | 0 | 30 | 0 | 0.33 [IQR 0.10] | 1.87 [IQR 0.24] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `baseline-3.0.0` | 5 | 0 | 0 | 0 | 16 | 0 | 0.35 [IQR 0.04] | 2.19 [IQR 0.19] | N/A (host-jvm) | G/F/A/S |
+| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 0 | 0 | 0 | 30 | 0 | 0.33 [IQR 0.12] | 1.95 [IQR 0.11] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `candidate` | 5 | 1 | 1 | 1 | 24 | 1 | 0.47 [IQR 0.08] | 11.60 [IQR 0.72] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `recycler-control (candidate pair)` | 5 | 0 | 2 | 2 | 97 | 0 | 0.35 [IQR 0.18] | 7.25 [IQR 2.29] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `baseline-3.0.0` | 5 | 1 | 1 | 1 | 47 | 1 | 0.31 [IQR 0.19] | 7.72 [IQR 2.13] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 0 | 2 | 2 | 97 | 0 | 0.36 [IQR 0.10] | 7.07 [IQR 1.26] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `candidate` | 5 | 7 | 2 | 9 | 23 | 1 | 1.18 [IQR 0.20] | 16.76 [IQR 0.95] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 9 | 12 | 12 | 97 | 4 | 0.93 [IQR 0.29] | 10.36 [IQR 0.17] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `baseline-3.0.0` | 5 | 8 | 4 | 9 | 97 | 4 | 0.83 [IQR 0.15] | 12.35 [IQR 1.30] | N/A (host-jvm) | G/F/A/S |
+| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 9 | 12 | 12 | 97 | 4 | 1.03 [IQR 0.08] | 12.95 [IQR 2.83] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `candidate` | 5 | 11 | 2 | 8 | 23 | 2 | 0.50 [IQR 0.24] | 11.23 [IQR 1.59] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 11 | 16 | 16 | 73 | 4 | 0.55 [IQR 0.02] | 8.49 [IQR 2.03] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `baseline-3.0.0` | 5 | 11 | 3 | 8 | 73 | 3 | 0.53 [IQR 0.15] | 7.97 [IQR 1.20] | N/A (host-jvm) | G/F/A/S |
+| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 11 | 16 | 16 | 73 | 4 | 0.50 [IQR 0.14] | 8.39 [IQR 1.21] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `candidate` | 5 | 4 | 34 | 34 | 5 | 0 | 1.81 [IQR 0.97] | 4.84 [IQR 2.79] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4 | 40 | 40 | 3 | 0 | 1.57 [IQR 0.97] | 4.44 [IQR 2.30] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 6 | 36 | 36 | 6 | 2 | 1.99 [IQR 0.67] | 6.16 [IQR 1.22] | N/A (host-jvm) | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4 | 40 | 40 | 3 | 0 | 1.44 [IQR 0.23] | 3.37 [IQR 0.27] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `candidate` | 5 | 27 | 2 | 36 | 29 | 1 | 1.47 [IQR 0.48] | 14.05 [IQR 9.25] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 24 | 27 | 36 | 21 | 2 | 0.87 [IQR 0.22] | 8.76 [IQR 0.98] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 27 | 3 | 43 | 38 | 3 | 1.12 [IQR 0.28] | 9.10 [IQR 0.89] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 24 | 27 | 36 | 21 | 2 | 0.73 [IQR 0.18] | 7.81 [IQR 1.72] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `candidate` | 5 | 64 | 47 | 54 | 22 | 47 | 2.25 [IQR 0.27] | 20.01 [IQR 1.55] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 53 | 47 | 47 | 20 | 40 | 1.74 [IQR 0.58] | 14.92 [IQR 2.68] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `baseline-3.0.0` | 5 | 105 | 52 | 95 | 37 | 50 | 1.73 [IQR 0.13] | 16.63 [IQR 0.78] | N/A (host-jvm) | G/F/A/S |
+| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 53 | 47 | 47 | 20 | 40 | 1.41 [IQR 0.31] | 12.51 [IQR 2.86] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `candidate` | 5 | 42 | 39 | 36 | 7 | 9 | 0.61 [IQR 0.58] | 2.65 [IQR 1.14] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 5868 | 5877 | 5877 | 7 | 0 | 13.50 [IQR 5.03] | 56.63 [IQR 21.94] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `baseline-3.0.0` | 5 | 1023 | 1015 | 44 | 7 | 9 | 1.86 [IQR 0.24] | 3.70 [IQR 0.67] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5868 | 5877 | 5877 | 7 | 0 | 6.29 [IQR 2.88] | 29.75 [IQR 16.57] | N/A (host-jvm) | G/F/A/S |
 
 ### Warm Runs — Content, Locale & Accessibility Axes (variable-text / RTL / large font)
 
 | Workload | Axis | Track | N | Binds | Measures | Layouts | Inval | Host Settle ms | FrameMetrics / PSS | Parity (G/F/A/S) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| `drag-reversal` | variable-text / ltr / 1.0x | `candidate` | 5 | 1 | 1 | 3 | 7 | 3.36 [IQR 0.54] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 2.44 [IQR 0.16] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.0x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 2.87 [IQR 0.66] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 3.04 [IQR 0.47] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `candidate` | 5 | 1 | 1 | 3 | 7 | 2.83 [IQR 0.21] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 2.41 [IQR 1.01] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 2.86 [IQR 0.03] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 2.52 [IQR 0.28] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `candidate` | 5 | 1 | 1 | 3 | 7 | 2.58 [IQR 0.26] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 2.12 [IQR 0.03] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 2.58 [IQR 0.42] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 2.33 [IQR 0.17] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `candidate` | 5 | 1 | 1 | 3 | 7 | 3.00 [IQR 0.39] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 2.83 [IQR 0.16] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 2.87 [IQR 0.47] | N/A (host-jvm) | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 2.78 [IQR 0.16] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `candidate` | 5 | 1 | 1 | 1 | 24 | 3.27 [IQR 0.06] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 0 | 2 | 2 | 97 | 2.09 [IQR 0.07] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 1 | 1 | 1 | 47 | 2.80 [IQR 0.30] | N/A (host-jvm) | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 0 | 2 | 2 | 97 | 2.30 [IQR 0.10] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `candidate` | 5 | 27 | 3 | 36 | 29 | 7.39 [IQR 0.64] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 24 | 27 | 36 | 21 | 5.14 [IQR 0.71] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 27 | 3 | 43 | 38 | 6.61 [IQR 0.30] | N/A (host-jvm) | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 24 | 27 | 36 | 21 | 4.57 [IQR 0.60] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `candidate` | 5 | 21 | 18 | 15 | 7 | 0.91 [IQR 0.17] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 2478 | 2484 | 2484 | 7 | 38.70 [IQR 44.14] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 433 | 433 | 19 | 7 | 4.46 [IQR 2.58] | N/A (host-jvm) | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 2478 | 2484 | 2484 | 7 | 37.70 [IQR 36.66] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `candidate` | 5 | 1 | 1 | 3 | 7 | 6.09 [IQR 3.87] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 5.09 [IQR 3.00] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 3.47 [IQR 0.89] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 2.90 [IQR 0.43] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `candidate` | 5 | 1 | 1 | 3 | 7 | 3.70 [IQR 1.51] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 4.63 [IQR 1.59] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 4.25 [IQR 0.31] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 3.70 [IQR 1.02] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `candidate` | 5 | 1 | 1 | 3 | 7 | 4.90 [IQR 1.18] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 2.90 [IQR 1.88] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 3.47 [IQR 1.08] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 3.65 [IQR 1.67] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `candidate` | 5 | 1 | 1 | 3 | 7 | 5.67 [IQR 1.86] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 1 | 2 | 2 | 52 | 5.67 [IQR 3.10] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 1 | 1 | 3 | 35 | 4.29 [IQR 0.30] | N/A (host-jvm) | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 1 | 2 | 2 | 52 | 3.34 [IQR 0.47] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `candidate` | 5 | 1 | 1 | 1 | 24 | 5.36 [IQR 4.02] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 0 | 2 | 2 | 97 | 3.95 [IQR 0.79] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 1 | 1 | 1 | 47 | 3.68 [IQR 0.67] | N/A (host-jvm) | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 0 | 2 | 2 | 97 | 3.67 [IQR 0.51] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `candidate` | 5 | 27 | 2 | 36 | 29 | 11.97 [IQR 1.85] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 24 | 27 | 36 | 21 | 8.28 [IQR 2.06] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 27 | 3 | 43 | 38 | 9.94 [IQR 0.74] | N/A (host-jvm) | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 24 | 27 | 36 | 21 | 6.73 [IQR 1.36] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `candidate` | 5 | 21 | 18 | 15 | 7 | 1.08 [IQR 1.69] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 2478 | 2484 | 2484 | 7 | 50.82 [IQR 52.57] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 433 | 433 | 19 | 7 | 17.28 [IQR 3.86] | N/A (host-jvm) | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 2478 | 2484 | 2484 | 7 | 113.28 [IQR 38.82] | N/A (host-jvm) | G/F/A/S |
 
 ## Environment: physical-hardware (60 Hz)
 
@@ -160,91 +160,91 @@
 
 | Workload | Track | N | P50 ms | P95 ms | P99 ms | Overruns | Dropped | Binds | Measures | Layouts | PSS KiB | Parity (G/F/A/S) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `drag-reversal` | `candidate` | 5 | 6.56 [IQR 3.25] | 13.32 [IQR 0.49] | 15.99 [IQR 4.51] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 11 | 103182.0 [IQR 1336.0, 98988..103823] | G/F/A/S |
-| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 4.89 [IQR 0.55] | 11.34 [IQR 2.01] | 17.45 [IQR 11.08] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 10 | 102945.0 [IQR 747.0, 101757..103157] | G/F/A/S |
-| `drag-reversal` | `baseline-3.0.0` | 5 | 5.27 [IQR 0.95] | 13.42 [IQR 4.14] | 14.04 [IQR 10.87] | 0.0 [IQR 0.0, 0..1] | 0 | 11 | 11 | 11 | 96541.0 [IQR 116.0, 96455..96672] | G/F/A/S |
-| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.95 [IQR 0.45] | 11.21 [IQR 0.43] | 14.80 [IQR 1.43] | 0.0 [IQR 0.0, 0..2] | 0 | 10 | 10 | 10 | 96454.0 [IQR 238.0, 96254..96532] | G/F/A/S |
-| `fling-snap` | `candidate` | 5 | 7.17 [IQR 2.19] | 15.13 [IQR 2.25] | 17.06 [IQR 1.89] | 0.0 [IQR 1.0, 0..1] | 0 | 22.0 [IQR 0.0, 18..22] | 18.0 [IQR 1.0, 16..19] | 23 | 101722.0 [IQR 676.0, 101418..102629] | G/F/A/S |
-| `fling-snap` | `recycler-control (candidate pair)` | 5 | 7.87 [IQR 1.99] | 12.05 [IQR 2.32] | 13.93 [IQR 1.28] | 0.0 [IQR 0.0, 0..1] | 0 | 16.0 [IQR 0.0, 15..16] | 15 | 15 | 100206.0 [IQR 191.0, 99942..100483] | G/F/A/S |
-| `fling-snap` | `baseline-3.0.0` | 5 | 6.59 [IQR 3.19] | 12.82 [IQR 1.24] | 13.46 [IQR 1.30] | 0.0 [IQR 0.0, 0..1] | 0 | 16 | 14.0 [IQR 0.0, 14..15] | 15 | 96375.0 [IQR 1837.0, 94557..96560] | G/F/A/S |
-| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 8.30 [IQR 3.03] | 12.93 [IQR 1.83] | 13.01 [IQR 1.54] | 0 | 0 | 16 | 15 | 15 | 94440.0 [IQR 280.0, 94161..94684] | G/F/A/S |
-| `edge-stretch` | `candidate` | 5 | 4.86 [IQR 0.20] | 9.32 [IQR 1.29] | 9.32 [IQR 1.29] | 0.0 [IQR 0.0, 0..1] | 0 | 8 | 8 | 8 | 104691.0 [IQR 130.0, 104652..104853] | G/F/A/S |
-| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 4.71 [IQR 0.65] | 15.11 [IQR 4.17] | 16.55 [IQR 4.55] | 0.0 [IQR 1.0, 0..1] | 0 | 8 | 8 | 8 | 103857.0 [IQR 250.0, 103653..104055] | G/F/A/S |
-| `edge-stretch` | `baseline-3.0.0` | 5 | 4.53 [IQR 0.17] | 8.19 [IQR 0.81] | 15.82 [IQR 7.87] | 0.0 [IQR 0.0, 0..1] | 0 | 9 | 9 | 8 | 97748.0 [IQR 19.0, 97649..97751] | G/F/A/S |
-| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.08 [IQR 1.27] | 11.40 [IQR 4.08] | 29.10 [IQR 18.19] | 1.0 [IQR 1.0, 0..1] | 0 | 8 | 8 | 8 | 97480.0 [IQR 218.0, 97441..97786] | G/F/A/S |
-| `paged-release` | `candidate` | 5 | 4.52 [IQR 0.09] | 12.69 [IQR 1.02] | 15.74 [IQR 1.36] | 0.0 [IQR 0.0, 0..1] | 0 | 3 | 3 | 3 | 101294.0 [IQR 88.0, 99995..101598] | G/F/A/S |
-| `paged-release` | `recycler-control (candidate pair)` | 5 | 4.53 [IQR 0.44] | 7.97 [IQR 0.19] | 15.02 [IQR 4.97] | 0.0 [IQR 1.0, 0..1] | 0 | 3 | 3 | 3 | 102348.0 [IQR 260.0, 102063..102566] | G/F/A/S |
-| `paged-release` | `baseline-3.0.0` | 5 | 4.82 [IQR 0.01] | 11.37 [IQR 2.27] | 12.52 [IQR 0.58] | 0.0 [IQR 0.0, 0..1] | 0 | 4 | 5 | 3 | 94086.0 [IQR 76.0, 93856..94123] | G/F/A/S |
-| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.92 [IQR 0.14] | 9.10 [IQR 1.38] | 17.33 [IQR 1.93] | 1.0 [IQR 1.0, 0..1] | 0 | 3 | 3 | 3 | 96115.0 [IQR 160.0, 95987..96262] | G/F/A/S |
-| `parallax-continuous` | `candidate` | 5 | 4.91 [IQR 0.02] | 8.37 [IQR 0.72] | 12.28 [IQR 2.17] | 0.0 [IQR 0.0, 0..1] | 0 | 34 | 21 | 31 | 98158.0 [IQR 2665.0, 95813..98713] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 6.38 [IQR 1.25] | 13.43 [IQR 1.01] | 18.11 [IQR 16.57] | 1.0 [IQR 1.0, 0..1] | 0 | 24 | 27 | 31 | 97497.0 [IQR 2444.0, 95010..97530] | G/F/A/S |
-| `parallax-continuous` | `baseline-3.0.0` | 5 | 7.87 [IQR 1.37] | 12.34 [IQR 1.04] | 15.70 [IQR 2.34] | 0.0 [IQR 0.0, 0..1] | 0 | 24 | 20 | 23 | 97035.0 [IQR 9.0, 96983..97065] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 7.42 [IQR 2.20] | 13.29 [IQR 0.14] | 17.86 [IQR 17.72] | 0.0 [IQR 1.0, 0..1] | 0 | 24 | 27 | 31 | 96956.0 [IQR 92.0, 96524..97131] | G/F/A/S |
-| `scene-handoff` | `candidate` | 5 | 5.07 [IQR 0.11] | 7.81 [IQR 0.85] | 12.26 [IQR 5.34] | 0.0 [IQR 1.0, 0..1] | 0 | 27 | 15 | 26 | 95630.0 [IQR 17.0, 94023..95739] | G/F/A/S |
-| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 5.10 [IQR 0.22] | 8.62 [IQR 1.98] | 18.29 [IQR 7.32] | 0.0 [IQR 0.0, 0..1] | 0 | 22 | 26 | 26 | 94499.0 [IQR 181.0, 94126..94707] | G/F/A/S |
-| `scene-handoff` | `baseline-3.0.0` | 5 | 4.97 [IQR 3.27] | 8.90 [IQR 2.57] | 12.86 [IQR 2.27] | 0 | 0 | 23 | 17 | 18 | 97073.0 [IQR 245.0, 96501..97254] | G/F/A/S |
-| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 6.84 [IQR 0.23] | 12.27 [IQR 1.23] | 16.12 [IQR 7.00] | 0.0 [IQR 1.0, 0..2] | 0 | 22 | 26 | 26 | 96789.0 [IQR 19.0, 96538..96825] | G/F/A/S |
-| `resize-lane-boundary` | `candidate` | 5 | 4.20 [IQR 1.39] | 8.78 [IQR 1.93] | 8.78 [IQR 1.93] | 0 | 0 | 24 | 44 | 52 | 93445.0 [IQR 145.0, 93388..93552] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4.73 [IQR 0.90] | 12.25 [IQR 22.52] | 12.25 [IQR 22.52] | 0.0 [IQR 1.0, 0..1] | 0 | 20 | 56 | 56 | 93318.0 [IQR 201.0, 93089..93402] | G/F/A/S |
-| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 4.43 [IQR 1.08] | 6.72 [IQR 0.92] | 6.72 [IQR 0.92] | 0.0 [IQR 0.0, 0..1] | 0 | 26 | 46 | 52 | 94613.0 [IQR 108.0, 94192..94677] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.49 [IQR 0.09] | 7.06 [IQR 2.50] | 7.06 [IQR 2.50] | 0.0 [IQR 0.0, 0..1] | 0 | 20 | 56 | 56 | 95233.0 [IQR 60.0, 95122..95337] | G/F/A/S |
-| `sticky-headers-mutation` | `candidate` | 5 | 4.76 [IQR 0.56] | 7.72 [IQR 1.11] | 11.38 [IQR 2.30] | 0.0 [IQR 0.0, 0..1] | 0 | 35 | 12 | 50 | 93677.0 [IQR 64.0, 92607..93940] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 6.43 [IQR 1.41] | 12.77 [IQR 3.15] | 13.55 [IQR 18.52] | 0.0 [IQR 1.0, 0..1] | 0 | 32 | 37 | 45 | 94823.0 [IQR 38.0, 94626..94866] | G/F/A/S |
-| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 5.26 [IQR 1.14] | 10.73 [IQR 1.06] | 11.79 [IQR 0.68] | 0 | 0 | 38 | 14 | 50 | 94906.0 [IQR 28.0, 94563..94931] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.17 [IQR 3.07] | 11.52 [IQR 0.75] | 12.25 [IQR 5.64] | 0 | 0 | 32 | 37 | 45 | 96643.0 [IQR 100.0, 96570..96803] | G/F/A/S |
-| `nested-carousels` | `candidate` | 5 | 6.85 [IQR 0.78] | 14.45 [IQR 1.49] | 17.81 [IQR 0.13] | 1.0 [IQR 0.0, 0..1] | 0 | 105 | 79 | 90 | 98997.0 [IQR 108.0, 97956..99163] | G/F/A/S |
-| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 6.70 [IQR 0.38] | 16.65 [IQR 6.31] | 16.87 [IQR 0.56] | 0.0 [IQR 1.0, 0..1] | 0 | 83 | 72 | 72 | 98423.0 [IQR 208.0, 98295..98528] | G/F/A/S |
-| `nested-carousels` | `baseline-3.0.0` | 5 | 5.89 [IQR 0.49] | 11.27 [IQR 0.81] | 16.73 [IQR 2.09] | 1.0 [IQR 1.0, 0..1] | 0 | 121 | 88 | 95 | 99429.0 [IQR 164.0, 99217..99476] | G/F/A/S |
-| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 6.75 [IQR 0.59] | 13.44 [IQR 2.32] | 15.98 [IQR 1.60] | 0 | 0 | 83 | 72 | 72 | 99656.0 [IQR 127.0, 99415..99787] | G/F/A/S |
-| `variable-height-jump` | `candidate` | 5 | 5.34 [IQR 0.88] | 29.14 [IQR 10.08] | 29.14 [IQR 10.08] | 1.0 [IQR 0.0, 0..1] | 0 | 47 | 46 | 44 | 94393.0 [IQR 84.0, 94309..94497] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 26.46 [IQR 0.42] | 36.00 [IQR 25.33] | 36.00 [IQR 25.33] | 4.0 [IQR 2.0, 3..6] | 0 | 5876 | 5883 | 5883 | 100387.0 [IQR 27.0, 100338..100539] | G/F/A/S |
-| `variable-height-jump` | `baseline-3.0.0` | 5 | 4.23 [IQR 0.88] | 27.65 [IQR 1.94] | 27.65 [IQR 1.94] | 0.0 [IQR 0.0, 0..1] | 0 | 1031 | 1023 | 50 | 96345.0 [IQR 213.0, 96053..96589] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 26.88 [IQR 0.79] | 51.21 [IQR 9.02] | 51.21 [IQR 9.02] | 4.0 [IQR 1.0, 4..5] | 0 | 5876 | 5883 | 5883 | 101713.0 [IQR 203.0, 101570..101818] | G/F/A/S |
+| `drag-reversal` | `candidate` | 5 | 5.07 [IQR 1.92] | 10.35 [IQR 2.96] | 12.90 [IQR 2.90] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 11 | 90850.0 [IQR 148.0, 90757..91090] | G/F/A/S |
+| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 4.90 [IQR 0.16] | 9.29 [IQR 2.31] | 14.11 [IQR 0.55] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 10 | 90083.0 [IQR 63.0, 89115..90204] | G/F/A/S |
+| `drag-reversal` | `baseline-3.0.0` | 5 | 5.68 [IQR 2.79] | 12.73 [IQR 1.13] | 13.78 [IQR 4.13] | 0 | 0 | 11 | 11 | 11 | 90476.0 [IQR 261.0, 90386..90841] | G/F/A/S |
+| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.83 [IQR 0.67] | 10.08 [IQR 1.96] | 13.99 [IQR 2.54] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 10 | 90705.0 [IQR 448.0, 90212..90809] | G/F/A/S |
+| `fling-snap` | `candidate` | 5 | 9.06 [IQR 3.69] | 13.27 [IQR 3.46] | 17.68 [IQR 15.46] | 0.0 [IQR 1.0, 0..1] | 0 | 15 | 13 | 15 | 87625.0 [IQR 217.0, 86553..87849] | G/F/A/S |
+| `fling-snap` | `recycler-control (candidate pair)` | 5 | 6.00 [IQR 4.49] | 12.49 [IQR 4.74] | 13.80 [IQR 4.98] | 0.0 [IQR 0.0, 0..1] | 0 | 16.0 [IQR 0.0, 15..16] | 15 | 15 | 86223.0 [IQR 25.0, 85627..86421] | G/F/A/S |
+| `fling-snap` | `baseline-3.0.0` | 5 | 5.62 [IQR 2.22] | 11.24 [IQR 2.09] | 13.78 [IQR 2.54] | 0.0 [IQR 0.0, 0..1] | 0 | 16 | 14 | 15 | 89261.0 [IQR 524.0, 87365..89458] | G/F/A/S |
+| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 7.40 [IQR 0.57] | 13.94 [IQR 3.07] | 16.14 [IQR 13.09] | 0.0 [IQR 1.0, 0..1] | 0 | 16.0 [IQR 0.0, 15..16] | 15 | 15 | 87150.0 [IQR 149.0, 86962..87231] | G/F/A/S |
+| `edge-stretch` | `candidate` | 5 | 5.96 [IQR 0.09] | 9.95 [IQR 1.43] | 11.03 [IQR 1.96] | 0.0 [IQR 0.0, 0..1] | 0 | 8 | 8 | 8 | 90419.0 [IQR 98.0, 90146..90463] | G/F/A/S |
+| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 5.61 [IQR 2.34] | 15.71 [IQR 16.83] | 26.64 [IQR 8.70] | 1.0 [IQR 1.0, 0..1] | 0 | 8 | 8 | 8 | 89633.0 [IQR 76.0, 89623..89747] | G/F/A/S |
+| `edge-stretch` | `baseline-3.0.0` | 5 | 4.50 [IQR 0.06] | 7.62 [IQR 0.68] | 24.59 [IQR 15.40] | 1.0 [IQR 1.0, 0..1] | 0 | 9 | 9 | 8 | 90515.0 [IQR 144.0, 89333..90537] | G/F/A/S |
+| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.92 [IQR 0.87] | 13.95 [IQR 13.50] | 17.26 [IQR 13.02] | 0.0 [IQR 1.0, 0..1] | 0 | 8 | 8 | 8 | 90382.0 [IQR 181.0, 90183..90867] | G/F/A/S |
+| `paged-release` | `candidate` | 5 | 4.29 [IQR 0.48] | 12.83 [IQR 0.77] | 14.67 [IQR 1.05] | 0.0 [IQR 0.0, 0..1] | 0 | 3 | 3 | 3 | 87023.0 [IQR 181.0, 85813..87274] | G/F/A/S |
+| `paged-release` | `recycler-control (candidate pair)` | 5 | 4.70 [IQR 0.30] | 8.27 [IQR 0.46] | 19.33 [IQR 11.03] | 1.0 [IQR 1.0, 0..1] | 0 | 3 | 3 | 3 | 88193.0 [IQR 80.0, 87564..88404] | G/F/A/S |
+| `paged-release` | `baseline-3.0.0` | 5 | 4.45 [IQR 0.26] | 11.27 [IQR 1.67] | 12.44 [IQR 2.06] | 0 | 0 | 4 | 5.0 [IQR 1.0, 4..5] | 3 | 84988.0 [IQR 872.0, 83821..85675] | G/F/A/S |
+| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.94 [IQR 0.50] | 8.77 [IQR 1.89] | 23.52 [IQR 6.31] | 2.0 [IQR 0.0, 1..2] | 0 | 3 | 3 | 3 | 87310.0 [IQR 117.0, 87195..87509] | G/F/A/S |
+| `parallax-continuous` | `candidate` | 5 | 4.95 [IQR 0.31] | 7.36 [IQR 1.38] | 12.08 [IQR 3.12] | 0 | 0 | 23 | 18 | 23 | 89980.0 [IQR 744.0, 89052..90069] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 5.25 [IQR 0.20] | 8.65 [IQR 4.00] | 15.56 [IQR 15.21] | 0.0 [IQR 1.0, 0..1] | 0 | 24 | 27 | 31 | 88993.0 [IQR 45.0, 88950..89120] | G/F/A/S |
+| `parallax-continuous` | `baseline-3.0.0` | 5 | 7.18 [IQR 3.06] | 11.48 [IQR 3.21] | 14.38 [IQR 2.53] | 0 | 0 | 24 | 20 | 23 | 88140.0 [IQR 345.0, 87616..88601] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.56 [IQR 2.85] | 11.41 [IQR 2.96] | 15.56 [IQR 3.16] | 0.0 [IQR 1.0, 0..2] | 0 | 24 | 27 | 31 | 87940.0 [IQR 172.0, 87701..88142] | G/F/A/S |
+| `scene-handoff` | `candidate` | 5 | 4.89 [IQR 0.24] | 7.97 [IQR 0.40] | 12.20 [IQR 2.76] | 0.0 [IQR 0.0, 0..1] | 0 | 22 | 15 | 18 | 89958.0 [IQR 106.0, 89023..90049] | G/F/A/S |
+| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 4.78 [IQR 1.05] | 8.88 [IQR 2.94] | 15.43 [IQR 3.58] | 0.0 [IQR 0.0, 0..1] | 0 | 22 | 26 | 26 | 89021.0 [IQR 38.0, 88291..89080] | G/F/A/S |
+| `scene-handoff` | `baseline-3.0.0` | 5 | 7.26 [IQR 2.56] | 10.57 [IQR 1.68] | 13.50 [IQR 0.59] | 0.0 [IQR 0.0, 0..1] | 0 | 23 | 17 | 18 | 87978.0 [IQR 132.0, 87431..88074] | G/F/A/S |
+| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.30 [IQR 3.17] | 10.35 [IQR 1.83] | 12.41 [IQR 4.66] | 0.0 [IQR 1.0, 0..1] | 0 | 22 | 26 | 26 | 87944.0 [IQR 330.0, 87426..87948] | G/F/A/S |
+| `resize-lane-boundary` | `candidate` | 5 | 3.74 [IQR 0.72] | 8.77 [IQR 3.63] | 8.77 [IQR 3.63] | 0.0 [IQR 0.0, 0..1] | 0 | 20 | 46 | 52 | 87741.0 [IQR 92.0, 86891..87793] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4.90 [IQR 0.67] | 24.27 [IQR 1.00] | 24.27 [IQR 1.00] | 1.0 [IQR 0.0, 0..1] | 0 | 20 | 56 | 56 | 87401.0 [IQR 47.0, 87381..87742] | G/F/A/S |
+| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 4.47 [IQR 1.20] | 28.74 [IQR 18.90] | 28.74 [IQR 18.90] | 1.0 [IQR 1.0, 0..1] | 0 | 26 | 46 | 52 | 85656.0 [IQR 40.0, 85380..85712] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.22 [IQR 0.98] | 14.40 [IQR 21.89] | 14.40 [IQR 21.89] | 0.0 [IQR 1.0, 0..1] | 0 | 20 | 56 | 56 | 86388.0 [IQR 64.0, 86355..86468] | G/F/A/S |
+| `sticky-headers-mutation` | `candidate` | 5 | 6.07 [IQR 0.79] | 8.60 [IQR 1.13] | 10.35 [IQR 1.83] | 0 | 0 | 35 | 12 | 44 | 87946.0 [IQR 221.0, 86994..88059] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 5.66 [IQR 1.51] | 12.31 [IQR 7.66] | 14.46 [IQR 15.99] | 0.0 [IQR 1.0, 0..1] | 0 | 32 | 37 | 45 | 88845.0 [IQR 96.0, 88776..88962] | G/F/A/S |
+| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 5.01 [IQR 0.54] | 9.76 [IQR 3.26] | 14.11 [IQR 1.55] | 0.0 [IQR 0.0, 0..1] | 0 | 36.0 [IQR 2.0, 36..38] | 14 | 50 | 85967.0 [IQR 32.0, 85647..86227] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.09 [IQR 2.87] | 11.70 [IQR 3.47] | 14.12 [IQR 0.76] | 0.0 [IQR 0.0, 0..1] | 0 | 32 | 37 | 45 | 87813.0 [IQR 148.0, 87558..87961] | G/F/A/S |
+| `nested-carousels` | `candidate` | 5 | 6.40 [IQR 0.79] | 11.84 [IQR 0.90] | 14.36 [IQR 1.73] | 0.0 [IQR 0.0, 0..1] | 0 | 99 | 78 | 84 | 92338.0 [IQR 76.0, 91645..92426] | G/F/A/S |
+| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 6.24 [IQR 0.48] | 12.83 [IQR 0.97] | 16.04 [IQR 1.68] | 0.0 [IQR 0.0, 0..1] | 0 | 83 | 72 | 72 | 91796.0 [IQR 175.0, 91736..92037] | G/F/A/S |
+| `nested-carousels` | `baseline-3.0.0` | 5 | 6.14 [IQR 0.21] | 12.36 [IQR 1.35] | 15.71 [IQR 5.83] | 0.0 [IQR 1.0, 0..1] | 0 | 121 | 88 | 95 | 91234.0 [IQR 303.0, 90387..91339] | G/F/A/S |
+| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 6.82 [IQR 0.09] | 13.67 [IQR 1.95] | 14.69 [IQR 2.34] | 0 | 0 | 83 | 72 | 72 | 91237.0 [IQR 85.0, 91086..91530] | G/F/A/S |
+| `variable-height-jump` | `candidate` | 5 | 5.66 [IQR 0.79] | 8.74 [IQR 7.66] | 8.74 [IQR 7.66] | 0.0 [IQR 0.0, 0..1] | 0 | 46 | 45 | 44 | 87914.0 [IQR 94.0, 87139..87993] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 25.87 [IQR 0.72] | 37.18 [IQR 26.98] | 37.18 [IQR 26.98] | 4.0 [IQR 1.0, 3..5] | 0 | 5876 | 5883 | 5883 | 93877.0 [IQR 60.0, 93732..93957] | G/F/A/S |
+| `variable-height-jump` | `baseline-3.0.0` | 5 | 4.92 [IQR 2.05] | 28.24 [IQR 1.71] | 28.24 [IQR 1.71] | 0.0 [IQR 1.0, 0..1] | 0 | 1031.0 [IQR 0.0, 1030..1031] | 1023.0 [IQR 0.0, 1023..1024] | 50 | 88171.0 [IQR 129.0, 87914..88215] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 26.29 [IQR 0.26] | 38.00 [IQR 29.51] | 38.00 [IQR 29.51] | 4.0 [IQR 2.0, 3..5] | 0 | 5876 | 5883 | 5883 | 93322.0 [IQR 72.0, 93247..93514] | G/F/A/S |
 
 ### Warm Runs — Core Workload Matrix (fixed / LTR / 1.0x font)
 
 | Workload | Track | N | P50 ms | P95 ms | P99 ms | Overruns | Dropped | Binds | Measures | Layouts | PSS KiB | Parity (G/F/A/S) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `drag-reversal` | `candidate` | 5 | 4.48 [IQR 0.21] | 8.44 [IQR 1.79] | 12.40 [IQR 0.13] | 0 | 0 | 1 | 1 | 3 | 106145.0 [IQR 674.0, 104926..107006] | G/F/A/S |
-| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 4.65 [IQR 0.46] | 6.81 [IQR 0.57] | 8.32 [IQR 1.18] | 0 | 0 | 2 | 2 | 2 | 105672.0 [IQR 2412.0, 103109..107846] | G/F/A/S |
-| `drag-reversal` | `baseline-3.0.0` | 5 | 4.68 [IQR 0.20] | 9.20 [IQR 0.31] | 13.64 [IQR 1.26] | 0 | 0 | 1 | 1 | 3 | 102769.0 [IQR 1281.0, 99384..104291] | G/F/A/S |
-| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.88 [IQR 0.03] | 7.08 [IQR 1.04] | 8.82 [IQR 0.36] | 0 | 0 | 2 | 2 | 2 | 102771.0 [IQR 2239.0, 100447..104975] | G/F/A/S |
-| `fling-snap` | `candidate` | 5 | 4.66 [IQR 0.36] | 8.06 [IQR 1.88] | 10.22 [IQR 1.87] | 0 | 0 | 13 | 10 | 7 | 110207.0 [IQR 4205.0, 105746..113651] | G/F/A/S |
-| `fling-snap` | `recycler-control (candidate pair)` | 5 | 4.20 [IQR 0.31] | 6.54 [IQR 1.03] | 7.70 [IQR 0.73] | 0 | 0 | 8 | 7 | 7 | 111077.0 [IQR 4385.0, 106802..112047] | G/F/A/S |
-| `fling-snap` | `baseline-3.0.0` | 5 | 4.86 [IQR 0.43] | 7.81 [IQR 0.93] | 12.96 [IQR 2.66] | 0 | 0 | 6 | 4 | 7 | 103510.0 [IQR 3493.0, 99738..106831] | G/F/A/S |
-| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.18 [IQR 0.19] | 6.27 [IQR 1.22] | 7.30 [IQR 3.56] | 0 | 0 | 8 | 7 | 7 | 104276.0 [IQR 4604.0, 98269..105396] | G/F/A/S |
-| `edge-stretch` | `candidate` | 5 | 4.57 [IQR 0.14] | 9.60 [IQR 1.71] | 9.60 [IQR 1.71] | 0 | 0 | 0 | 0 | 0 | 113010.0 [IQR 3338.0, 107100..116023] | G/F/A/S |
-| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 4.45 [IQR 0.20] | 6.79 [IQR 1.90] | 7.99 [IQR 0.92] | 0 | 0 | 0 | 0 | 0 | 113814.0 [IQR 5818.0, 108000..116832] | G/F/A/S |
-| `edge-stretch` | `baseline-3.0.0` | 5 | 4.27 [IQR 0.30] | 7.59 [IQR 1.64] | 7.59 [IQR 1.64] | 0 | 0 | 0 | 0 | 0 | 103513.0 [IQR 3153.0, 100147..106500] | G/F/A/S |
-| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.57 [IQR 0.36] | 6.86 [IQR 1.78] | 7.95 [IQR 0.91] | 0 | 0 | 0 | 0 | 0 | 104285.0 [IQR 3108.0, 101111..107232] | G/F/A/S |
-| `paged-release` | `candidate` | 5 | 4.72 [IQR 0.32] | 10.60 [IQR 0.47] | 11.88 [IQR 0.32] | 0 | 0 | 1 | 1 | 1 | 109718.0 [IQR 2763.0, 106066..112414] | G/F/A/S |
-| `paged-release` | `recycler-control (candidate pair)` | 5 | 4.80 [IQR 0.35] | 7.04 [IQR 0.59] | 10.38 [IQR 3.18] | 0 | 0 | 1 | 2 | 2 | 111358.0 [IQR 1963.0, 107039..113134] | G/F/A/S |
-| `paged-release` | `baseline-3.0.0` | 5 | 4.36 [IQR 0.36] | 9.34 [IQR 2.27] | 12.07 [IQR 0.59] | 0 | 0 | 1 | 2 | 1 | 104209.0 [IQR 3237.0, 99191..105222] | G/F/A/S |
-| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.59 [IQR 0.28] | 7.41 [IQR 0.49] | 10.88 [IQR 1.44] | 0 | 0 | 1 | 2 | 2 | 104010.0 [IQR 2084.0, 102265..105896] | G/F/A/S |
-| `parallax-continuous` | `candidate` | 5 | 5.10 [IQR 0.66] | 6.82 [IQR 0.79] | 9.18 [IQR 0.95] | 0 | 0 | 19 | 5 | 9 | 104220.0 [IQR 2192.0, 99358..106148] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 4.97 [IQR 0.44] | 8.31 [IQR 0.71] | 9.52 [IQR 1.22] | 0 | 0 | 9 | 12 | 12 | 105424.0 [IQR 4884.0, 100638..107188] | G/F/A/S |
-| `parallax-continuous` | `baseline-3.0.0` | 5 | 4.85 [IQR 0.49] | 7.71 [IQR 0.85] | 8.98 [IQR 1.12] | 0 | 0 | 8 | 4 | 9 | 105017.0 [IQR 2037.0, 100190..106970] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.69 [IQR 0.19] | 7.84 [IQR 0.93] | 9.61 [IQR 1.51] | 0 | 0 | 9 | 12 | 12 | 106145.0 [IQR 4699.0, 101489..110514] | G/F/A/S |
-| `scene-handoff` | `candidate` | 5 | 4.52 [IQR 0.28] | 7.44 [IQR 0.63] | 9.05 [IQR 0.94] | 0 | 0 | 17.0 [IQR 0.0, 17..18] | 3 | 7 | 103252.0 [IQR 1440.0, 98883..104636] | G/F/A/S |
-| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 4.90 [IQR 0.52] | 8.87 [IQR 1.45] | 10.23 [IQR 1.33] | 0 | 0 | 11 | 16 | 16 | 103224.0 [IQR 3203.0, 100071..105584] | G/F/A/S |
-| `scene-handoff` | `baseline-3.0.0` | 5 | 4.89 [IQR 0.16] | 7.38 [IQR 0.64] | 9.41 [IQR 0.67] | 0 | 0 | 11 | 5 | 8 | 107270.0 [IQR 2839.0, 99959..109595] | G/F/A/S |
-| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.77 [IQR 0.49] | 8.21 [IQR 0.83] | 9.05 [IQR 2.89] | 0 | 0 | 11 | 16 | 16 | 106803.0 [IQR 5462.0, 101015..110703] | G/F/A/S |
-| `resize-lane-boundary` | `candidate` | 5 | 5.08 [IQR 0.54] | 6.88 [IQR 1.15] | 6.88 [IQR 1.15] | 0 | 0 | 6 | 36 | 36 | 102274.0 [IQR 6135.0, 96633..108417] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 5.45 [IQR 0.88] | 8.15 [IQR 1.81] | 8.15 [IQR 1.81] | 0 | 0 | 4 | 40 | 40 | 103558.0 [IQR 3890.0, 99624..109605] | G/F/A/S |
-| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 6.27 [IQR 0.66] | 7.76 [IQR 2.63] | 7.76 [IQR 2.63] | 0 | 0 | 6 | 36 | 36 | 106215.0 [IQR 5857.0, 97664..109480] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.06 [IQR 0.55] | 7.97 [IQR 1.93] | 7.97 [IQR 1.93] | 0 | 0 | 4 | 40 | 40 | 107159.0 [IQR 6201.0, 100648..110376] | G/F/A/S |
-| `sticky-headers-mutation` | `candidate` | 5 | 4.80 [IQR 0.17] | 8.09 [IQR 0.61] | 9.35 [IQR 2.52] | 0 | 0 | 27 | 3 | 36 | 102216.0 [IQR 3717.0, 98664..105965] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 4.68 [IQR 0.12] | 7.16 [IQR 0.68] | 8.55 [IQR 2.32] | 0 | 0 | 24 | 27 | 36 | 103242.0 [IQR 3730.0, 99596..106707] | G/F/A/S |
-| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 4.90 [IQR 0.27] | 7.13 [IQR 0.62] | 9.66 [IQR 0.89] | 0 | 0 | 31 | 3 | 43 | 105818.0 [IQR 3733.0, 99606..109555] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.68 [IQR 0.42] | 7.28 [IQR 0.53] | 8.60 [IQR 0.82] | 0 | 0 | 24 | 27 | 36 | 106827.0 [IQR 3601.0, 102962..110395] | G/F/A/S |
-| `nested-carousels` | `candidate` | 5 | 6.63 [IQR 0.50] | 11.44 [IQR 0.57] | 12.89 [IQR 0.43] | 0 | 0 | 83 | 56.0 [IQR 0.0, 51..56] | 72 | 116425.0 [IQR 12178.0, 103964..128641] | G/F/A/S |
-| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 5.43 [IQR 0.21] | 9.11 [IQR 1.33] | 11.16 [IQR 4.10] | 0.0 [IQR 0.0, 0..1] | 0 | 53 | 47 | 47 | 117993.0 [IQR 9525.0, 106920..121869] | G/F/A/S |
-| `nested-carousels` | `baseline-3.0.0` | 5 | 5.91 [IQR 0.63] | 9.96 [IQR 0.22] | 11.11 [IQR 0.96] | 0 | 0 | 104 | 57 | 89 | 116774.0 [IQR 12537.0, 104270..129235] | G/F/A/S |
-| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.31 [IQR 0.21] | 8.53 [IQR 0.28] | 10.28 [IQR 4.47] | 0 | 0 | 53 | 47 | 47 | 119479.0 [IQR 12425.0, 106950..131895] | G/F/A/S |
-| `variable-height-jump` | `candidate` | 5 | 5.84 [IQR 1.78] | 10.11 [IQR 2.06] | 10.11 [IQR 2.06] | 0 | 0 | 42 | 40 | 37 | 109192.0 [IQR 18297.0, 104408..127575] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 27.94 [IQR 0.69] | 41.76 [IQR 6.46] | 41.76 [IQR 6.46] | 5.0 [IQR 1.0, 4..5] | 0 | 5868 | 5877 | 5877 | 125489.0 [IQR 8926.0, 114210..135887] | G/F/A/S |
-| `variable-height-jump` | `baseline-3.0.0` | 5 | 4.18 [IQR 1.12] | 27.98 [IQR 8.72] | 27.98 [IQR 8.72] | 1 | 0 | 1023 | 1017 | 44 | 110854.0 [IQR 23217.0, 105815..134315] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 28.50 [IQR 2.72] | 40.69 [IQR 3.74] | 40.69 [IQR 3.74] | 5.0 [IQR 1.0, 4..5] | 0 | 5868 | 5877 | 5877 | 127692.0 [IQR 8656.0, 117649..143627] | G/F/A/S |
+| `drag-reversal` | `candidate` | 5 | 4.74 [IQR 0.52] | 8.28 [IQR 1.00] | 10.67 [IQR 2.07] | 0 | 0 | 1 | 1 | 3 | 95471.0 [IQR 660.0, 93703..96182] | G/F/A/S |
+| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 4.30 [IQR 0.10] | 7.21 [IQR 0.17] | 8.43 [IQR 2.00] | 0 | 0 | 2 | 2 | 2 | 94680.0 [IQR 835.0, 94076..96479] | G/F/A/S |
+| `drag-reversal` | `baseline-3.0.0` | 5 | 4.64 [IQR 0.15] | 7.91 [IQR 1.48] | 14.01 [IQR 1.28] | 0 | 0 | 1 | 1 | 3 | 96636.0 [IQR 1321.0, 93203..97944] | G/F/A/S |
+| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.81 [IQR 0.22] | 6.76 [IQR 0.49] | 8.19 [IQR 2.40] | 0 | 0 | 2 | 2 | 2 | 96564.0 [IQR 2385.0, 94175..98437] | G/F/A/S |
+| `fling-snap` | `candidate` | 5 | 4.70 [IQR 2.07] | 7.27 [IQR 2.65] | 10.85 [IQR 2.90] | 0.0 [IQR 0.0, 0..1] | 0 | 6 | 4 | 7 | 94871.0 [IQR 3543.0, 91286..99119] | G/F/A/S |
+| `fling-snap` | `recycler-control (candidate pair)` | 5 | 4.80 [IQR 0.44] | 7.41 [IQR 0.78] | 7.47 [IQR 1.28] | 0 | 0 | 8 | 7 | 7 | 95831.0 [IQR 3300.0, 92341..100042] | G/F/A/S |
+| `fling-snap` | `baseline-3.0.0` | 5 | 4.53 [IQR 0.25] | 7.30 [IQR 0.67] | 10.77 [IQR 0.30] | 0 | 0 | 6 | 4 | 7 | 96317.0 [IQR 2196.0, 92724..98928] | G/F/A/S |
+| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.50 [IQR 0.42] | 5.97 [IQR 0.98] | 9.23 [IQR 3.03] | 0 | 0 | 8 | 7 | 7 | 97053.0 [IQR 4405.0, 89620..98285] | G/F/A/S |
+| `edge-stretch` | `candidate` | 5 | 4.93 [IQR 0.21] | 8.92 [IQR 1.38] | 8.92 [IQR 1.38] | 0 | 0 | 0 | 0 | 0 | 95908.0 [IQR 3086.0, 92705..98931] | G/F/A/S |
+| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 4.30 [IQR 0.18] | 6.79 [IQR 0.62] | 7.45 [IQR 1.70] | 0 | 0 | 0 | 0 | 0 | 96779.0 [IQR 3069.0, 93661..99712] | G/F/A/S |
+| `edge-stretch` | `baseline-3.0.0` | 5 | 4.38 [IQR 0.21] | 8.27 [IQR 1.47] | 8.27 [IQR 1.47] | 0 | 0 | 0 | 0 | 0 | 95757.0 [IQR 3085.0, 92600..98908] | G/F/A/S |
+| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.34 [IQR 0.13] | 5.65 [IQR 0.16] | 7.08 [IQR 3.48] | 0 | 0 | 0 | 0 | 0 | 96741.0 [IQR 3087.0, 93460..99646] | G/F/A/S |
+| `paged-release` | `candidate` | 5 | 4.27 [IQR 0.43] | 12.34 [IQR 1.36] | 12.46 [IQR 1.31] | 0 | 0 | 1 | 1 | 1 | 94098.0 [IQR 3609.0, 91469..97743] | G/F/A/S |
+| `paged-release` | `recycler-control (candidate pair)` | 5 | 4.69 [IQR 0.37] | 6.86 [IQR 0.16] | 8.59 [IQR 0.89] | 0 | 0 | 1 | 2 | 2 | 94658.0 [IQR 3728.0, 92250..98388] | G/F/A/S |
+| `paged-release` | `baseline-3.0.0` | 5 | 4.28 [IQR 0.14] | 7.45 [IQR 0.41] | 12.02 [IQR 0.58] | 0 | 0 | 1 | 2 | 1 | 95305.0 [IQR 1136.0, 89639..96365] | G/F/A/S |
+| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.56 [IQR 0.27] | 6.81 [IQR 0.47] | 9.80 [IQR 1.43] | 0 | 0 | 1 | 2 | 2 | 95016.0 [IQR 1325.0, 90592..96964] | G/F/A/S |
+| `parallax-continuous` | `candidate` | 5 | 5.30 [IQR 0.41] | 7.79 [IQR 0.22] | 10.32 [IQR 1.17] | 0 | 0 | 7 | 2 | 9 | 97874.0 [IQR 2131.0, 93086..99926] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 4.69 [IQR 0.08] | 8.48 [IQR 1.12] | 9.62 [IQR 0.24] | 0 | 0 | 9 | 12 | 12 | 97958.0 [IQR 3322.0, 94417..100990] | G/F/A/S |
+| `parallax-continuous` | `baseline-3.0.0` | 5 | 4.85 [IQR 0.33] | 7.91 [IQR 0.92] | 10.06 [IQR 1.22] | 0 | 0 | 8 | 4 | 9 | 99167.0 [IQR 2288.0, 91545..101250] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.82 [IQR 0.26] | 8.21 [IQR 1.20] | 10.86 [IQR 0.62] | 0 | 0 | 9 | 12 | 12 | 100342.0 [IQR 4837.0, 92649..102250] | G/F/A/S |
+| `scene-handoff` | `candidate` | 5 | 4.94 [IQR 0.42] | 7.74 [IQR 0.94] | 9.77 [IQR 1.13] | 0 | 0 | 11 | 4 | 8 | 97399.0 [IQR 1821.0, 93135..99110] | G/F/A/S |
+| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 4.79 [IQR 0.31] | 8.32 [IQR 0.95] | 10.13 [IQR 0.25] | 0 | 0 | 11 | 16 | 16 | 97322.0 [IQR 2909.0, 94291..100194] | G/F/A/S |
+| `scene-handoff` | `baseline-3.0.0` | 5 | 4.89 [IQR 0.25] | 7.59 [IQR 0.51] | 8.70 [IQR 1.07] | 0 | 0 | 11 | 5 | 8 | 95561.0 [IQR 1693.0, 91092..97266] | G/F/A/S |
+| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.71 [IQR 0.07] | 7.46 [IQR 0.65] | 7.95 [IQR 0.50] | 0 | 0 | 11 | 16 | 16 | 95414.0 [IQR 3165.0, 92156..98197] | G/F/A/S |
+| `resize-lane-boundary` | `candidate` | 5 | 4.26 [IQR 0.44] | 4.95 [IQR 1.92] | 4.95 [IQR 1.92] | 0 | 0 | 4 | 34 | 34 | 95932.0 [IQR 3814.0, 90931..99713] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4.53 [IQR 0.52] | 5.13 [IQR 0.28] | 5.13 [IQR 0.28] | 0 | 0 | 4 | 40 | 40 | 97255.0 [IQR 3478.0, 93545..100684] | G/F/A/S |
+| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 4.89 [IQR 0.14] | 6.14 [IQR 0.67] | 6.14 [IQR 0.67] | 0 | 0 | 6 | 36 | 36 | 94735.0 [IQR 6360.0, 88573..101004] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.13 [IQR 0.67] | 7.00 [IQR 1.38] | 7.00 [IQR 1.38] | 0 | 0 | 4 | 40 | 40 | 95639.0 [IQR 3837.0, 92133..101688] | G/F/A/S |
+| `sticky-headers-mutation` | `candidate` | 5 | 5.11 [IQR 0.49] | 8.18 [IQR 0.32] | 8.99 [IQR 2.65] | 0 | 0 | 27 | 2 | 36 | 96331.0 [IQR 3629.0, 92843..99888] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 5.10 [IQR 0.45] | 8.09 [IQR 0.24] | 10.15 [IQR 3.56] | 0 | 0 | 24 | 27 | 36 | 97341.0 [IQR 3651.0, 93822..101015] | G/F/A/S |
+| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 4.90 [IQR 0.25] | 8.13 [IQR 0.46] | 8.41 [IQR 2.47] | 0 | 0 | 31 | 3 | 43 | 93997.0 [IQR 3675.0, 90433..97665] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.57 [IQR 0.24] | 7.34 [IQR 0.43] | 7.62 [IQR 0.57] | 0 | 0 | 24 | 27 | 36 | 95058.0 [IQR 3617.0, 91349..98552] | G/F/A/S |
+| `nested-carousels` | `candidate` | 5 | 5.14 [IQR 0.49] | 10.22 [IQR 2.47] | 12.21 [IQR 0.56] | 0 | 0 | 64 | 48 | 54 | 108668.0 [IQR 11599.0, 97096..120386] | G/F/A/S |
+| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 5.40 [IQR 0.15] | 8.51 [IQR 1.90] | 11.05 [IQR 4.44] | 0.0 [IQR 0.0, 0..1] | 0 | 53 | 47 | 47 | 111462.0 [IQR 11694.0, 99812..123181] | G/F/A/S |
+| `nested-carousels` | `baseline-3.0.0` | 5 | 6.11 [IQR 1.41] | 9.63 [IQR 1.60] | 12.82 [IQR 1.31] | 0 | 0 | 104 | 57 | 89 | 111575.0 [IQR 12537.0, 95989..124056] | G/F/A/S |
+| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 5.36 [IQR 0.68] | 10.30 [IQR 0.21] | 11.63 [IQR 1.28] | 0 | 0 | 53 | 47 | 47 | 113307.0 [IQR 9960.0, 101464..117112] | G/F/A/S |
+| `variable-height-jump` | `candidate` | 5 | 5.55 [IQR 0.94] | 9.03 [IQR 1.02] | 9.03 [IQR 1.02] | 0 | 0 | 39 | 39 | 39 | 102593.0 [IQR 18291.0, 97792..120900] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 29.01 [IQR 0.92] | 44.24 [IQR 10.78] | 44.24 [IQR 10.78] | 5.0 [IQR 1.0, 4..6] | 0 | 5868 | 5877 | 5877 | 118849.0 [IQR 8992.0, 107597..129101] | G/F/A/S |
+| `variable-height-jump` | `baseline-3.0.0` | 5 | 4.59 [IQR 0.14] | 22.45 [IQR 3.24] | 22.45 [IQR 3.24] | 1 | 0 | 1023 | 1017 | 44 | 102074.0 [IQR 20370.0, 97794..123060] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 27.19 [IQR 0.98] | 37.65 [IQR 5.56] | 37.65 [IQR 5.56] | 5.0 [IQR 1.0, 4..5] | 0 | 5868 | 5877 | 5877 | 118788.0 [IQR 8929.0, 109347..132793] | G/F/A/S |
 
 ## Environment: physical-hardware (120 Hz)
 
@@ -259,121 +259,121 @@
 
 | Workload | Track | N | P50 ms | P95 ms | P99 ms | Overruns | Dropped | Binds | Measures | Layouts | PSS KiB | Parity (G/F/A/S) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `drag-reversal` | `candidate` | 5 | 3.66 [IQR 0.02] | 7.80 [IQR 1.66] | 15.24 [IQR 2.42] | 0 | 0 | 10 | 10 | 11 | 97157.0 [IQR 53.0, 97091..97191] | G/F/A/S |
-| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 3.54 [IQR 0.04] | 6.25 [IQR 2.20] | 13.83 [IQR 1.43] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 10 | 96292.0 [IQR 113.0, 95159..96356] | G/F/A/S |
-| `drag-reversal` | `baseline-3.0.0` | 5 | 3.59 [IQR 0.38] | 8.77 [IQR 1.48] | 12.95 [IQR 3.72] | 0 | 0 | 11 | 11 | 11 | 95331.0 [IQR 156.0, 95012..95427] | G/F/A/S |
-| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.53 [IQR 0.05] | 5.40 [IQR 2.43] | 15.13 [IQR 2.74] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 10 | 95308.0 [IQR 188.0, 93116..95521] | G/F/A/S |
-| `fling-snap` | `candidate` | 5 | 3.75 [IQR 0.04] | 6.72 [IQR 1.07] | 15.28 [IQR 1.84] | 0 | 0 | 22 | 19 | 23 | 98076.0 [IQR 71.0, 98027..98891] | G/F/A/S |
-| `fling-snap` | `recycler-control (candidate pair)` | 5 | 3.69 [IQR 0.08] | 8.67 [IQR 4.84] | 13.91 [IQR 1.57] | 0.0 [IQR 0.0, 0..1] | 0 | 16 | 15 | 15 | 96271.0 [IQR 159.0, 96029..96391] | G/F/A/S |
-| `fling-snap` | `baseline-3.0.0` | 5 | 3.65 [IQR 0.45] | 6.30 [IQR 5.05] | 17.57 [IQR 4.29] | 0.0 [IQR 0.0, 0..1] | 0 | 16 | 14 | 15 | 94575.0 [IQR 86.0, 94293..94667] | G/F/A/S |
-| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.48 [IQR 0.44] | 7.09 [IQR 6.23] | 14.42 [IQR 3.26] | 0 | 0 | 16 | 15 | 15 | 94465.0 [IQR 66.0, 94314..94626] | G/F/A/S |
-| `edge-stretch` | `candidate` | 5 | 3.47 [IQR 0.09] | 7.38 [IQR 0.71] | 7.38 [IQR 0.71] | 0 | 0 | 8 | 8 | 8 | 97988.0 [IQR 48.0, 97947..98223] | G/F/A/S |
-| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 3.25 [IQR 0.08] | 7.85 [IQR 4.68] | 15.80 [IQR 1.04] | 0 | 0 | 8 | 8 | 8 | 97231.0 [IQR 64.0, 97175..97367] | G/F/A/S |
-| `edge-stretch` | `baseline-3.0.0` | 5 | 3.27 [IQR 0.17] | 7.40 [IQR 0.54] | 7.40 [IQR 0.54] | 0 | 0 | 9 | 9 | 8 | 95854.0 [IQR 93.0, 95293..95963] | G/F/A/S |
-| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.36 [IQR 0.32] | 6.93 [IQR 6.34] | 19.94 [IQR 2.63] | 0 | 0 | 8 | 8 | 8 | 95835.0 [IQR 131.0, 95744..96296] | G/F/A/S |
-| `paged-release` | `candidate` | 5 | 3.47 [IQR 0.34] | 9.10 [IQR 0.72] | 13.64 [IQR 3.37] | 0 | 0 | 3 | 3 | 3 | 94595.0 [IQR 121.0, 94434..94777] | G/F/A/S |
-| `paged-release` | `recycler-control (candidate pair)` | 5 | 3.57 [IQR 0.04] | 5.30 [IQR 0.28] | 14.61 [IQR 2.81] | 0.0 [IQR 0.0, 0..2] | 0 | 3 | 3 | 3 | 95981.0 [IQR 128.0, 95872..96084] | G/F/A/S |
-| `paged-release` | `baseline-3.0.0` | 5 | 3.39 [IQR 0.11] | 5.37 [IQR 0.33] | 17.43 [IQR 2.31] | 0 | 0 | 4 | 5 | 3 | 94495.0 [IQR 106.0, 94387..94564] | G/F/A/S |
-| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.71 [IQR 0.04] | 5.39 [IQR 0.12] | 13.42 [IQR 2.54] | 1.0 [IQR 1.0, 0..2] | 0 | 3 | 3 | 3 | 94616.0 [IQR 208.0, 94348..94721] | G/F/A/S |
-| `parallax-continuous` | `candidate` | 5 | 3.77 [IQR 0.07] | 6.26 [IQR 0.79] | 11.49 [IQR 14.70] | 0.0 [IQR 1.0, 0..1] | 0 | 33 | 21 | 31 | 97517.0 [IQR 133.0, 97461..97696] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 3.57 [IQR 0.08] | 7.69 [IQR 0.48] | 13.88 [IQR 2.82] | 0.0 [IQR 0.0, 0..1] | 0 | 24 | 27 | 31 | 96515.0 [IQR 42.0, 96131..96519] | G/F/A/S |
-| `parallax-continuous` | `baseline-3.0.0` | 5 | 3.75 [IQR 0.41] | 6.49 [IQR 1.24] | 11.18 [IQR 1.44] | 0 | 0 | 24 | 20.0 [IQR 0.0, 20..21] | 23 | 95279.0 [IQR 132.0, 94671..95616] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.95 [IQR 0.17] | 7.84 [IQR 0.77] | 15.28 [IQR 1.41] | 0 | 0 | 24 | 27 | 31 | 94862.0 [IQR 280.0, 94773..95134] | G/F/A/S |
-| `scene-handoff` | `candidate` | 5 | 3.78 [IQR 0.30] | 5.83 [IQR 0.84] | 9.39 [IQR 12.46] | 0.0 [IQR 1.0, 0..1] | 0 | 27.0 [IQR 1.0, 27..28] | 15 | 26 | 97514.0 [IQR 199.0, 97278..97594] | G/F/A/S |
-| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 3.74 [IQR 0.19] | 6.57 [IQR 1.01] | 14.99 [IQR 1.83] | 0 | 0 | 22 | 26 | 26 | 96420.0 [IQR 164.0, 96296..96677] | G/F/A/S |
-| `scene-handoff` | `baseline-3.0.0` | 5 | 3.56 [IQR 0.23] | 6.93 [IQR 0.94] | 12.48 [IQR 3.66] | 0 | 0 | 23 | 17.0 [IQR 0.0, 17..18] | 18 | 94863.0 [IQR 636.0, 93931..95074] | G/F/A/S |
-| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.76 [IQR 0.06] | 6.65 [IQR 0.93] | 16.05 [IQR 2.34] | 0 | 0 | 22 | 26 | 26 | 94686.0 [IQR 284.0, 94653..95029] | G/F/A/S |
-| `resize-lane-boundary` | `candidate` | 5 | 3.95 [IQR 0.23] | 17.79 [IQR 3.10] | 17.79 [IQR 3.10] | 0 | 0 | 24 | 44 | 52 | 95098.0 [IQR 140.0, 95031..95363] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4.21 [IQR 0.43] | 12.86 [IQR 0.62] | 12.86 [IQR 0.62] | 0.0 [IQR 0.0, 0..1] | 0 | 20 | 56 | 56 | 94769.0 [IQR 19.0, 94758..94970] | G/F/A/S |
-| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 4.56 [IQR 0.07] | 19.78 [IQR 0.85] | 19.78 [IQR 0.85] | 0.0 [IQR 1.0, 0..1] | 0 | 26 | 46 | 52 | 92498.0 [IQR 91.0, 91850..92634] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.52 [IQR 0.37] | 13.02 [IQR 4.27] | 13.02 [IQR 4.27] | 0.0 [IQR 0.0, 0..1] | 0 | 20 | 56 | 56 | 93161.0 [IQR 113.0, 93083..93241] | G/F/A/S |
-| `sticky-headers-mutation` | `candidate` | 5 | 3.85 [IQR 0.06] | 5.94 [IQR 1.03] | 6.95 [IQR 3.72] | 0.0 [IQR 0.0, 0..1] | 0 | 35 | 12 | 50 | 95546.0 [IQR 242.0, 95150..95739] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 3.39 [IQR 0.55] | 9.09 [IQR 5.46] | 14.40 [IQR 2.56] | 0 | 0 | 32 | 37 | 45 | 96466.0 [IQR 144.0, 96350..96622] | G/F/A/S |
-| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 3.80 [IQR 0.33] | 7.61 [IQR 1.86] | 16.33 [IQR 1.71] | 0.0 [IQR 0.0, 0..1] | 0 | 38.0 [IQR 1.0, 37..38] | 14.0 [IQR 1.0, 13..14] | 50 | 92535.0 [IQR 408.0, 92276..92745] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.63 [IQR 0.32] | 8.33 [IQR 1.05] | 18.50 [IQR 6.26] | 0.0 [IQR 0.0, 0..1] | 0 | 32 | 37 | 45 | 94455.0 [IQR 276.0, 93580..94626] | G/F/A/S |
-| `nested-carousels` | `candidate` | 5 | 5.35 [IQR 0.99] | 10.01 [IQR 0.05] | 11.40 [IQR 0.11] | 0 | 0 | 105 | 79 | 90 | 99190.0 [IQR 284.0, 98686..99743] | G/F/A/S |
-| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 4.27 [IQR 0.32] | 9.73 [IQR 3.68] | 12.28 [IQR 3.68] | 0 | 0 | 83 | 72 | 72 | 98182.0 [IQR 131.0, 97629..98304] | G/F/A/S |
-| `nested-carousels` | `baseline-3.0.0` | 5 | 4.92 [IQR 0.66] | 7.37 [IQR 0.38] | 8.69 [IQR 0.69] | 0 | 0 | 121 | 88 | 95 | 95203.0 [IQR 324.0, 94622..95435] | G/F/A/S |
-| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.03 [IQR 0.10] | 8.88 [IQR 0.56] | 8.88 [IQR 0.56] | 0 | 0 | 83 | 72 | 72 | 95373.0 [IQR 109.0, 95241..95526] | G/F/A/S |
-| `variable-height-jump` | `candidate` | 5 | 4.48 [IQR 0.19] | 5.35 [IQR 0.23] | 5.35 [IQR 0.23] | 0 | 0 | 47 | 46 | 44 | 93629.0 [IQR 85.0, 93176..93897] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 26.08 [IQR 0.41] | 44.38 [IQR 5.31] | 44.38 [IQR 5.31] | 4.0 [IQR 1.0, 4..5] | 0 | 5876 | 5883 | 5883 | 99530.0 [IQR 116.0, 99472..99768] | G/F/A/S |
-| `variable-height-jump` | `baseline-3.0.0` | 5 | 3.79 [IQR 0.42] | 27.69 [IQR 0.59] | 27.69 [IQR 0.59] | 1.0 [IQR 0.0, 1..2] | 0 | 1031.0 [IQR 0.0, 1030..1031] | 1023.0 [IQR 0.0, 1023..1024] | 50 | 91171.0 [IQR 59.0, 89530..91472] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 26.78 [IQR 0.92] | 46.50 [IQR 1.77] | 46.50 [IQR 1.77] | 5.0 [IQR 0.0, 4..5] | 0 | 5876 | 5883 | 5883 | 96557.0 [IQR 196.0, 96373..96652] | G/F/A/S |
+| `drag-reversal` | `candidate` | 5 | 4.86 [IQR 0.36] | 6.51 [IQR 1.39] | 14.59 [IQR 3.77] | 0.0 [IQR 0.0, 0..1] | 0 | 10 | 10 | 11 | 89934.0 [IQR 89.0, 89866..90049] | G/F/A/S |
+| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 4.60 [IQR 0.41] | 6.36 [IQR 0.61] | 12.09 [IQR 2.87] | 0 | 0 | 10 | 10 | 10 | 89119.0 [IQR 185.0, 88945..89393] | G/F/A/S |
+| `drag-reversal` | `baseline-3.0.0` | 5 | 3.83 [IQR 0.40] | 8.04 [IQR 1.23] | 14.12 [IQR 5.71] | 0.0 [IQR 0.0, 0..1] | 0 | 11 | 11 | 11 | 90163.0 [IQR 105.0, 89910..90401] | G/F/A/S |
+| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.49 [IQR 0.06] | 6.20 [IQR 8.01] | 18.10 [IQR 4.51] | 0.0 [IQR 1.0, 0..2] | 0 | 10 | 10 | 10 | 90243.0 [IQR 44.0, 89802..90336] | G/F/A/S |
+| `fling-snap` | `candidate` | 5 | 4.81 [IQR 0.20] | 6.38 [IQR 1.26] | 15.18 [IQR 6.84] | 0.0 [IQR 0.0, 0..1] | 0 | 15 | 13 | 15 | 91282.0 [IQR 224.0, 90747..91931] | G/F/A/S |
+| `fling-snap` | `recycler-control (candidate pair)` | 5 | 4.85 [IQR 0.16] | 6.72 [IQR 2.65] | 12.14 [IQR 5.27] | 0.0 [IQR 1.0, 0..1] | 0 | 16 | 15 | 15 | 89178.0 [IQR 146.0, 89028..89452] | G/F/A/S |
+| `fling-snap` | `baseline-3.0.0` | 5 | 3.73 [IQR 0.09] | 7.50 [IQR 1.77] | 13.44 [IQR 2.35] | 0 | 0 | 16 | 14 | 15 | 90179.0 [IQR 277.0, 89878..90282] | G/F/A/S |
+| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.86 [IQR 0.17] | 8.15 [IQR 3.75] | 14.41 [IQR 3.11] | 0.0 [IQR 0.0, 0..1] | 0 | 16 | 15 | 15 | 90141.0 [IQR 70.0, 89926..90320] | G/F/A/S |
+| `edge-stretch` | `candidate` | 5 | 4.53 [IQR 0.24] | 6.66 [IQR 1.42] | 7.12 [IQR 3.98] | 0.0 [IQR 0.0, 0..1] | 0 | 8 | 8 | 8 | 90927.0 [IQR 50.0, 90168..91004] | G/F/A/S |
+| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 4.31 [IQR 0.22] | 8.52 [IQR 0.93] | 15.28 [IQR 5.96] | 0.0 [IQR 0.0, 0..1] | 0 | 8 | 8 | 8 | 90240.0 [IQR 276.0, 90095..90711] | G/F/A/S |
+| `edge-stretch` | `baseline-3.0.0` | 5 | 3.37 [IQR 0.23] | 7.95 [IQR 1.07] | 7.95 [IQR 1.07] | 0.0 [IQR 0.0, 0..1] | 0 | 9 | 9 | 8 | 91082.0 [IQR 52.0, 91013..91133] | G/F/A/S |
+| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.40 [IQR 0.09] | 12.78 [IQR 5.74] | 18.13 [IQR 2.28] | 0.0 [IQR 1.0, 0..1] | 0 | 8 | 8 | 8 | 90963.0 [IQR 268.0, 90708..91228] | G/F/A/S |
+| `paged-release` | `candidate` | 5 | 4.41 [IQR 0.12] | 7.49 [IQR 1.26] | 13.86 [IQR 4.87] | 0 | 0 | 3 | 3 | 3 | 87467.0 [IQR 93.0, 87031..87527] | G/F/A/S |
+| `paged-release` | `recycler-control (candidate pair)` | 5 | 4.01 [IQR 0.13] | 5.80 [IQR 0.08] | 12.55 [IQR 5.79] | 0 | 0 | 3 | 3 | 3 | 88787.0 [IQR 31.0, 88681..88824] | G/F/A/S |
+| `paged-release` | `baseline-3.0.0` | 5 | 3.49 [IQR 0.19] | 6.23 [IQR 5.86] | 17.68 [IQR 5.02] | 1.0 [IQR 1.0, 0..1] | 0 | 4 | 5 | 3 | 87771.0 [IQR 1990.0, 87515..90050] | G/F/A/S |
+| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.78 [IQR 0.04] | 5.40 [IQR 0.39] | 12.92 [IQR 4.92] | 0.0 [IQR 0.0, 0..1] | 0 | 3 | 3 | 3 | 89588.0 [IQR 139.0, 89476..89696] | G/F/A/S |
+| `parallax-continuous` | `candidate` | 5 | 4.86 [IQR 0.16] | 6.14 [IQR 0.16] | 9.84 [IQR 1.40] | 0 | 0 | 23 | 18 | 23 | 90471.0 [IQR 116.0, 89991..90592] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 4.74 [IQR 0.26] | 7.81 [IQR 0.59] | 13.39 [IQR 6.57] | 0.0 [IQR 0.0, 0..1] | 0 | 24 | 27 | 31 | 89259.0 [IQR 84.0, 89137..89354] | G/F/A/S |
+| `parallax-continuous` | `baseline-3.0.0` | 5 | 4.07 [IQR 0.46] | 7.43 [IQR 1.00] | 12.79 [IQR 8.06] | 0.0 [IQR 1.0, 0..1] | 0 | 24 | 20.0 [IQR 0.0, 20..21] | 23 | 90557.0 [IQR 99.0, 90429..90668] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.75 [IQR 0.16] | 6.93 [IQR 1.12] | 13.94 [IQR 5.30] | 0.0 [IQR 0.0, 0..1] | 0 | 24 | 27 | 31 | 90471.0 [IQR 257.0, 90263..90607] | G/F/A/S |
+| `scene-handoff` | `candidate` | 5 | 4.82 [IQR 0.17] | 6.28 [IQR 0.30] | 8.62 [IQR 1.88] | 0 | 0 | 22 | 15 | 18 | 90298.0 [IQR 103.0, 89918..90326] | G/F/A/S |
+| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 4.61 [IQR 0.54] | 6.45 [IQR 0.50] | 16.14 [IQR 4.07] | 0 | 0 | 22 | 26 | 26 | 89157.0 [IQR 176.0, 89048..89398] | G/F/A/S |
+| `scene-handoff` | `baseline-3.0.0` | 5 | 3.71 [IQR 0.08] | 6.36 [IQR 0.24] | 13.42 [IQR 2.18] | 0 | 0 | 23 | 17.0 [IQR 0.0, 17..18] | 18 | 89133.0 [IQR 280.0, 88287..89381] | G/F/A/S |
+| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.66 [IQR 0.28] | 6.15 [IQR 1.20] | 14.23 [IQR 0.83] | 0 | 0 | 22 | 26 | 26 | 88741.0 [IQR 291.0, 88362..88914] | G/F/A/S |
+| `resize-lane-boundary` | `candidate` | 5 | 4.47 [IQR 0.16] | 14.96 [IQR 2.56] | 14.96 [IQR 2.56] | 0.0 [IQR 0.0, 0..1] | 0 | 20 | 46 | 52 | 88080.0 [IQR 308.0, 88051..88407] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 4.30 [IQR 0.17] | 13.10 [IQR 2.99] | 13.10 [IQR 2.99] | 0 | 0 | 20 | 56 | 56 | 87781.0 [IQR 89.0, 87649..88044] | G/F/A/S |
+| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 3.97 [IQR 0.26] | 20.35 [IQR 6.36] | 20.35 [IQR 6.36] | 0.0 [IQR 0.0, 0..1] | 0 | 26 | 46 | 52 | 86317.0 [IQR 352.0, 86241..86666] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.35 [IQR 0.35] | 13.51 [IQR 1.50] | 13.51 [IQR 1.50] | 0 | 0 | 20 | 56 | 56 | 86941.0 [IQR 20.0, 86920..87077] | G/F/A/S |
+| `sticky-headers-mutation` | `candidate` | 5 | 4.86 [IQR 0.05] | 5.52 [IQR 0.17] | 6.14 [IQR 0.88] | 0 | 0 | 35 | 12 | 44 | 88358.0 [IQR 34.0, 88015..88442] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 4.52 [IQR 0.49] | 10.02 [IQR 1.61] | 14.61 [IQR 2.44] | 0 | 0 | 32 | 37 | 45 | 89115.0 [IQR 50.0, 88977..89566] | G/F/A/S |
+| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 3.66 [IQR 0.27] | 5.61 [IQR 0.10] | 13.49 [IQR 1.56] | 0 | 0 | 38 | 14 | 50 | 86633.0 [IQR 365.0, 86306..86750] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.70 [IQR 0.16] | 9.74 [IQR 4.43] | 13.55 [IQR 0.79] | 0 | 0 | 32 | 37 | 45 | 88424.0 [IQR 183.0, 88373..88884] | G/F/A/S |
+| `nested-carousels` | `candidate` | 5 | 4.86 [IQR 0.88] | 9.48 [IQR 0.17] | 13.10 [IQR 2.60] | 0 | 0 | 99 | 78 | 84 | 92622.0 [IQR 76.0, 92481..92692] | G/F/A/S |
+| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 4.75 [IQR 0.23] | 9.00 [IQR 1.43] | 9.92 [IQR 2.17] | 0 | 0 | 83 | 72 | 72 | 91863.0 [IQR 324.0, 91843..92304] | G/F/A/S |
+| `nested-carousels` | `baseline-3.0.0` | 5 | 4.45 [IQR 0.54] | 7.22 [IQR 0.57] | 10.21 [IQR 1.07] | 0 | 0 | 121 | 88 | 95 | 90990.0 [IQR 96.0, 90818..91349] | G/F/A/S |
+| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.24 [IQR 0.61] | 10.52 [IQR 1.62] | 10.52 [IQR 1.62] | 0 | 0 | 83 | 72 | 72 | 91329.0 [IQR 107.0, 91105..91468] | G/F/A/S |
+| `variable-height-jump` | `candidate` | 5 | 4.41 [IQR 0.68] | 5.79 [IQR 0.69] | 5.79 [IQR 0.69] | 0.0 [IQR 0.0, 0..1] | 0 | 46.0 [IQR 1.0, 45..46] | 45 | 44.0 [IQR 1.0, 44..45] | 88024.0 [IQR 141.0, 87925..88081] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 25.47 [IQR 0.48] | 48.56 [IQR 0.79] | 48.56 [IQR 0.79] | 4.0 [IQR 0.0, 3..5] | 0 | 5876 | 5883 | 5883 | 93986.0 [IQR 106.0, 93948..94080] | G/F/A/S |
+| `variable-height-jump` | `baseline-3.0.0` | 5 | 3.23 [IQR 0.58] | 26.70 [IQR 0.97] | 26.70 [IQR 0.97] | 1 | 0 | 1031.0 [IQR 0.0, 1030..1031] | 1023.0 [IQR 0.0, 1023..1024] | 50 | 88112.0 [IQR 265.0, 87961..88318] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 26.22 [IQR 1.05] | 44.33 [IQR 4.00] | 44.33 [IQR 4.00] | 5.0 [IQR 1.0, 4..5] | 0 | 5876 | 5883 | 5883 | 93186.0 [IQR 149.0, 93166..93355] | G/F/A/S |
 
 ### Warm Runs — Core Workload Matrix (fixed / LTR / 1.0x font)
 
 | Workload | Track | N | P50 ms | P95 ms | P99 ms | Overruns | Dropped | Binds | Measures | Layouts | PSS KiB | Parity (G/F/A/S) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `drag-reversal` | `candidate` | 5 | 3.69 [IQR 0.52] | 5.90 [IQR 0.23] | 6.41 [IQR 1.63] | 0 | 0 | 1 | 1 | 3 | 104827.0 [IQR 3294.0, 101106..107996] | G/F/A/S |
-| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 3.57 [IQR 0.30] | 5.22 [IQR 0.65] | 8.51 [IQR 1.91] | 0 | 0 | 2 | 2 | 2 | 105827.0 [IQR 3443.0, 102358..106646] | G/F/A/S |
-| `drag-reversal` | `baseline-3.0.0` | 5 | 3.49 [IQR 0.64] | 5.56 [IQR 1.63] | 6.02 [IQR 0.47] | 0 | 0 | 1 | 1 | 3 | 100002.0 [IQR 3705.0, 96308..102908] | G/F/A/S |
-| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.54 [IQR 0.51] | 5.66 [IQR 0.13] | 6.88 [IQR 1.89] | 0 | 0 | 2 | 2 | 2 | 100622.0 [IQR 3337.0, 97253..101709] | G/F/A/S |
-| `fling-snap` | `candidate` | 5 | 3.89 [IQR 0.29] | 6.09 [IQR 0.52] | 8.48 [IQR 2.04] | 0 | 0 | 13 | 9 | 7 | 108227.0 [IQR 3891.0, 102162..111946] | G/F/A/S |
-| `fling-snap` | `recycler-control (candidate pair)` | 5 | 3.84 [IQR 0.20] | 6.17 [IQR 1.36] | 6.33 [IQR 1.18] | 0 | 0 | 8 | 7 | 7 | 109330.0 [IQR 6275.0, 103329..112864] | G/F/A/S |
-| `fling-snap` | `baseline-3.0.0` | 5 | 3.31 [IQR 0.18] | 5.41 [IQR 0.50] | 6.05 [IQR 1.31] | 0 | 0 | 6 | 4 | 7 | 101545.0 [IQR 3743.0, 97832..105235] | G/F/A/S |
-| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.27 [IQR 0.04] | 4.75 [IQR 0.31] | 5.36 [IQR 0.96] | 0 | 0 | 8 | 7 | 7 | 102419.0 [IQR 3743.0, 98596..103416] | G/F/A/S |
-| `edge-stretch` | `candidate` | 5 | 3.84 [IQR 0.28] | 7.01 [IQR 2.39] | 7.01 [IQR 2.39] | 0 | 0 | 0 | 0 | 0 | 105728.0 [IQR 3446.0, 102354..109168] | G/F/A/S |
-| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 3.59 [IQR 0.15] | 5.62 [IQR 0.63] | 5.97 [IQR 0.45] | 0 | 0 | 0 | 0 | 0 | 106551.0 [IQR 3502.0, 103496..109964] | G/F/A/S |
-| `edge-stretch` | `baseline-3.0.0` | 5 | 3.74 [IQR 0.17] | 6.30 [IQR 1.02] | 6.30 [IQR 1.02] | 0 | 0 | 0 | 0 | 0 | 103979.0 [IQR 3761.0, 98140..107858] | G/F/A/S |
-| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.69 [IQR 0.44] | 5.74 [IQR 1.85] | 7.23 [IQR 0.97] | 0 | 0 | 0 | 0 | 0 | 104805.0 [IQR 3446.0, 99022..108630] | G/F/A/S |
-| `paged-release` | `candidate` | 5 | 3.46 [IQR 0.19] | 6.21 [IQR 0.16] | 7.18 [IQR 0.46] | 0 | 0 | 1 | 1 | 1 | 102245.0 [IQR 981.0, 99374..102978] | G/F/A/S |
-| `paged-release` | `recycler-control (candidate pair)` | 5 | 3.67 [IQR 0.13] | 5.23 [IQR 0.20] | 6.32 [IQR 1.40] | 0 | 0 | 1 | 2 | 2 | 102006.0 [IQR 1760.0, 100209..105957] | G/F/A/S |
-| `paged-release` | `baseline-3.0.0` | 5 | 3.56 [IQR 0.15] | 5.72 [IQR 0.20] | 8.44 [IQR 1.27] | 0 | 0 | 1 | 2 | 1 | 102531.0 [IQR 1164.0, 97539..103796] | G/F/A/S |
-| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.74 [IQR 0.08] | 5.17 [IQR 0.06] | 6.17 [IQR 0.94] | 0 | 0 | 1 | 2 | 2 | 102520.0 [IQR 1791.0, 100361..104196] | G/F/A/S |
-| `parallax-continuous` | `candidate` | 5 | 3.96 [IQR 0.16] | 6.24 [IQR 0.16] | 7.61 [IQR 0.29] | 0 | 0 | 18.0 [IQR 1.0, 18..19] | 5.0 [IQR 1.0, 5..6] | 9 | 107832.0 [IQR 7334.0, 100475..112623] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 3.89 [IQR 0.03] | 5.98 [IQR 0.52] | 6.86 [IQR 0.13] | 0 | 0 | 9 | 12 | 12 | 109115.0 [IQR 7304.0, 101783..113763] | G/F/A/S |
-| `parallax-continuous` | `baseline-3.0.0` | 5 | 4.06 [IQR 0.14] | 6.18 [IQR 0.21] | 7.18 [IQR 2.26] | 0 | 0 | 8 | 4 | 9 | 105777.0 [IQR 5170.0, 98575..110529] | G/F/A/S |
-| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.89 [IQR 0.11] | 5.91 [IQR 0.54] | 8.42 [IQR 1.01] | 0 | 0 | 9 | 12 | 12 | 107193.0 [IQR 4820.0, 99687..111629] | G/F/A/S |
-| `scene-handoff` | `candidate` | 5 | 3.88 [IQR 0.07] | 5.54 [IQR 0.07] | 6.20 [IQR 0.72] | 0 | 0 | 17 | 4.0 [IQR 1.0, 3..4] | 8.0 [IQR 1.0, 7..8] | 104811.0 [IQR 4227.0, 100434..108921] | G/F/A/S |
-| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 3.80 [IQR 0.19] | 5.81 [IQR 0.26] | 8.44 [IQR 2.16] | 0 | 0 | 11 | 16 | 16 | 105921.0 [IQR 4415.0, 101598..109478] | G/F/A/S |
-| `scene-handoff` | `baseline-3.0.0` | 5 | 3.79 [IQR 0.29] | 5.97 [IQR 0.27] | 6.31 [IQR 1.68] | 0 | 0 | 11 | 5 | 8 | 105329.0 [IQR 2987.0, 98011..109185] | G/F/A/S |
-| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.88 [IQR 0.12] | 6.56 [IQR 0.45] | 8.08 [IQR 7.17] | 0.0 [IQR 0.0, 0..1] | 0 | 11 | 16 | 16 | 106357.0 [IQR 5001.0, 101393..108154] | G/F/A/S |
-| `resize-lane-boundary` | `candidate` | 5 | 4.20 [IQR 0.52] | 5.46 [IQR 0.47] | 5.46 [IQR 0.47] | 0 | 0 | 6 | 36 | 36 | 103654.0 [IQR 3812.0, 98076..107140] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 3.99 [IQR 0.58] | 5.98 [IQR 1.64] | 5.98 [IQR 1.64] | 0 | 0 | 4 | 40 | 40 | 104574.0 [IQR 3416.0, 101054..108416] | G/F/A/S |
-| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 4.31 [IQR 0.98] | 5.12 [IQR 0.70] | 5.12 [IQR 0.70] | 0 | 0 | 6 | 36 | 36 | 101040.0 [IQR 3295.0, 95270..104875] | G/F/A/S |
-| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.03 [IQR 0.44] | 6.20 [IQR 0.33] | 6.20 [IQR 0.33] | 0 | 0 | 4 | 40 | 40 | 101908.0 [IQR 2852.0, 98820..105949] | G/F/A/S |
-| `sticky-headers-mutation` | `candidate` | 5 | 4.12 [IQR 0.49] | 6.34 [IQR 0.84] | 7.50 [IQR 0.86] | 0 | 0 | 27 | 3 | 36 | 104301.0 [IQR 3911.0, 100577..108516] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 3.91 [IQR 0.11] | 5.34 [IQR 0.86] | 6.68 [IQR 0.61] | 0 | 0 | 24 | 27 | 36 | 105227.0 [IQR 3570.0, 101549..111497] | G/F/A/S |
-| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 3.78 [IQR 0.70] | 5.37 [IQR 1.09] | 5.97 [IQR 2.01] | 0 | 0 | 31 | 3 | 43 | 101266.0 [IQR 1165.0, 97424..102675] | G/F/A/S |
-| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.96 [IQR 0.46] | 5.39 [IQR 1.35] | 6.46 [IQR 1.84] | 0 | 0 | 24 | 27 | 36 | 100798.0 [IQR 2716.0, 98519..104739] | G/F/A/S |
-| `nested-carousels` | `candidate` | 5 | 5.34 [IQR 0.74] | 9.53 [IQR 1.46] | 12.67 [IQR 3.91] | 0 | 0 | 83 | 51 | 72 | 115801.0 [IQR 12045.0, 103717..130473] | G/F/A/S |
-| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 4.36 [IQR 0.15] | 7.60 [IQR 0.26] | 9.59 [IQR 1.80] | 0 | 0 | 53 | 47 | 47 | 118417.0 [IQR 11977.0, 106529..133245] | G/F/A/S |
-| `nested-carousels` | `baseline-3.0.0` | 5 | 4.51 [IQR 0.56] | 7.20 [IQR 1.40] | 8.43 [IQR 2.59] | 0 | 0 | 104 | 57 | 89 | 112802.0 [IQR 12430.0, 100243..125128] | G/F/A/S |
-| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.64 [IQR 1.36] | 7.54 [IQR 1.15] | 8.31 [IQR 3.53] | 0 | 0 | 53 | 47 | 47 | 115458.0 [IQR 12363.0, 103047..127888] | G/F/A/S |
-| `variable-height-jump` | `candidate` | 5 | 4.41 [IQR 0.62] | 5.24 [IQR 0.64] | 5.24 [IQR 0.64] | 0 | 0 | 42 | 40 | 37 | 108484.0 [IQR 18190.0, 103595..126805] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 25.72 [IQR 0.39] | 45.89 [IQR 10.40] | 45.89 [IQR 10.40] | 6.0 [IQR 1.0, 5..6] | 0 | 5868 | 5877 | 5877 | 124648.0 [IQR 8865.0, 113385..135113] | G/F/A/S |
-| `variable-height-jump` | `baseline-3.0.0` | 5 | 4.02 [IQR 0.97] | 21.60 [IQR 4.86] | 21.60 [IQR 4.86] | 1 | 0 | 1023 | 1017 | 44 | 105393.0 [IQR 20484.0, 100770..126703] | G/F/A/S |
-| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 25.76 [IQR 1.29] | 47.33 [IQR 6.24] | 47.33 [IQR 6.24] | 6 | 0 | 5868 | 5877 | 5877 | 122253.0 [IQR 8627.0, 112600..135927] | G/F/A/S |
+| `drag-reversal` | `candidate` | 5 | 4.41 [IQR 0.51] | 6.05 [IQR 1.21] | 6.42 [IQR 1.35] | 0 | 0 | 1 | 1 | 3 | 96223.0 [IQR 3277.0, 92734..99184] | G/F/A/S |
+| `drag-reversal` | `recycler-control (candidate pair)` | 5 | 4.56 [IQR 0.54] | 5.46 [IQR 0.33] | 6.06 [IQR 0.34] | 0 | 0 | 2 | 2 | 2 | 97031.0 [IQR 3260.0, 93597..97843] | G/F/A/S |
+| `drag-reversal` | `baseline-3.0.0` | 5 | 3.66 [IQR 0.29] | 5.33 [IQR 0.93] | 6.64 [IQR 0.30] | 0 | 0 | 1 | 1 | 3 | 96549.0 [IQR 6126.0, 93072..102618] | G/F/A/S |
+| `drag-reversal` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.67 [IQR 0.53] | 5.93 [IQR 0.65] | 7.78 [IQR 2.83] | 0 | 0 | 2 | 2 | 2 | 97405.0 [IQR 5854.0, 94089..101154] | G/F/A/S |
+| `fling-snap` | `candidate` | 5 | 4.63 [IQR 0.05] | 5.92 [IQR 0.19] | 7.10 [IQR 1.40] | 0 | 0 | 6 | 4 | 7 | 98067.0 [IQR 3672.0, 94006..101701] | G/F/A/S |
+| `fling-snap` | `recycler-control (candidate pair)` | 5 | 4.57 [IQR 0.26] | 6.39 [IQR 0.13] | 8.36 [IQR 0.66] | 0 | 0 | 8 | 7 | 7 | 99138.0 [IQR 4400.0, 94826..102692] | G/F/A/S |
+| `fling-snap` | `baseline-3.0.0` | 5 | 3.66 [IQR 0.19] | 5.61 [IQR 0.36] | 7.65 [IQR 0.40] | 0 | 0 | 6 | 4 | 7 | 99903.0 [IQR 7094.0, 93214..103411] | G/F/A/S |
+| `fling-snap` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.79 [IQR 0.04] | 5.68 [IQR 0.46] | 6.47 [IQR 0.51] | 0 | 0 | 8 | 7 | 7 | 101022.0 [IQR 6566.0, 94173..101967] | G/F/A/S |
+| `edge-stretch` | `candidate` | 5 | 4.69 [IQR 0.34] | 7.43 [IQR 2.10] | 7.43 [IQR 2.10] | 0 | 0 | 0 | 0 | 0 | 97119.0 [IQR 2956.0, 93232..100260] | G/F/A/S |
+| `edge-stretch` | `recycler-control (candidate pair)` | 5 | 4.55 [IQR 0.31] | 5.56 [IQR 0.19] | 6.10 [IQR 0.60] | 0 | 0 | 0 | 0 | 0 | 97876.0 [IQR 3075.0, 94855..100976] | G/F/A/S |
+| `edge-stretch` | `baseline-3.0.0` | 5 | 3.83 [IQR 0.30] | 6.31 [IQR 0.30] | 6.31 [IQR 0.30] | 0 | 0 | 0 | 0 | 0 | 97023.0 [IQR 5545.0, 93827..102560] | G/F/A/S |
+| `edge-stretch` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.38 [IQR 0.15] | 6.20 [IQR 1.00] | 6.58 [IQR 0.10] | 0 | 0 | 0 | 0 | 0 | 99876.0 [IQR 5602.0, 94675..103152] | G/F/A/S |
+| `paged-release` | `candidate` | 5 | 4.43 [IQR 0.08] | 6.27 [IQR 0.56] | 8.08 [IQR 1.94] | 0 | 0 | 1 | 1 | 1 | 94670.0 [IQR 953.0, 92045..95571] | G/F/A/S |
+| `paged-release` | `recycler-control (candidate pair)` | 5 | 3.91 [IQR 0.16] | 5.71 [IQR 0.19] | 6.43 [IQR 0.23] | 0 | 0 | 1 | 2 | 2 | 94611.0 [IQR 1940.0, 92789..96251] | G/F/A/S |
+| `paged-release` | `baseline-3.0.0` | 5 | 3.66 [IQR 0.08] | 5.97 [IQR 0.99] | 8.57 [IQR 0.81] | 0 | 0 | 1 | 2.0 [IQR 0.0, 1..2] | 1 | 95069.0 [IQR 4568.0, 92453..99175] | G/F/A/S |
+| `paged-release` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.64 [IQR 0.02] | 5.05 [IQR 0.04] | 6.73 [IQR 0.88] | 0 | 0 | 1 | 2 | 2 | 95658.0 [IQR 3852.0, 93156..99811] | G/F/A/S |
+| `parallax-continuous` | `candidate` | 5 | 4.69 [IQR 0.17] | 6.21 [IQR 0.29] | 7.31 [IQR 0.07] | 0 | 0 | 7.0 [IQR 0.0, 7..8] | 2.0 [IQR 0.0, 2..3] | 9 | 98247.0 [IQR 4763.0, 93452..102835] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (candidate pair)` | 5 | 4.58 [IQR 0.15] | 7.21 [IQR 0.93] | 9.90 [IQR 2.13] | 0 | 0 | 9 | 12 | 12 | 99519.0 [IQR 4688.0, 94792..103978] | G/F/A/S |
+| `parallax-continuous` | `baseline-3.0.0` | 5 | 3.70 [IQR 0.72] | 6.10 [IQR 0.38] | 6.78 [IQR 0.34] | 0 | 0 | 8 | 4 | 9 | 97559.0 [IQR 3079.0, 94075..101654] | G/F/A/S |
+| `parallax-continuous` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.55 [IQR 0.44] | 5.94 [IQR 0.69] | 7.19 [IQR 1.59] | 0 | 0 | 9 | 12 | 12 | 98337.0 [IQR 3007.0, 95243..102786] | G/F/A/S |
+| `scene-handoff` | `candidate` | 5 | 4.60 [IQR 0.34] | 6.30 [IQR 0.24] | 7.53 [IQR 0.22] | 0 | 0 | 11 | 4 | 8 | 97342.0 [IQR 4211.0, 92989..101379] | G/F/A/S |
+| `scene-handoff` | `recycler-control (candidate pair)` | 5 | 4.67 [IQR 0.19] | 5.98 [IQR 0.42] | 8.42 [IQR 0.37] | 0 | 0 | 11 | 16 | 16 | 98444.0 [IQR 4363.0, 94321..99516] | G/F/A/S |
+| `scene-handoff` | `baseline-3.0.0` | 5 | 3.88 [IQR 0.18] | 6.07 [IQR 0.48] | 6.98 [IQR 0.93] | 0 | 0 | 11 | 5 | 8 | 96321.0 [IQR 5793.0, 91481..102071] | G/F/A/S |
+| `scene-handoff` | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.95 [IQR 0.43] | 5.98 [IQR 0.02] | 8.25 [IQR 0.83] | 0 | 0 | 11 | 16 | 16 | 97212.0 [IQR 7153.0, 92689..101361] | G/F/A/S |
+| `resize-lane-boundary` | `candidate` | 5 | 4.24 [IQR 0.28] | 4.57 [IQR 0.37] | 4.57 [IQR 0.37] | 0 | 0 | 4 | 34 | 34 | 96794.0 [IQR 3303.0, 90816..100152] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (candidate pair)` | 5 | 3.87 [IQR 0.39] | 4.45 [IQR 0.80] | 4.45 [IQR 0.80] | 0 | 0 | 4 | 40 | 40 | 97530.0 [IQR 3428.0, 93790..101109] | G/F/A/S |
+| `resize-lane-boundary` | `baseline-3.0.0` | 5 | 4.71 [IQR 0.82] | 5.68 [IQR 0.81] | 5.68 [IQR 0.81] | 0 | 0 | 6 | 36 | 36 | 95472.0 [IQR 3583.0, 89826..98978] | G/F/A/S |
+| `resize-lane-boundary` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.13 [IQR 0.65] | 5.93 [IQR 0.36] | 5.93 [IQR 0.36] | 0 | 0 | 4 | 40 | 40 | 96440.0 [IQR 3536.0, 92920..100417] | G/F/A/S |
+| `sticky-headers-mutation` | `candidate` | 5 | 4.87 [IQR 0.01] | 6.06 [IQR 0.88] | 7.66 [IQR 1.54] | 0 | 0 | 27 | 2 | 36 | 97135.0 [IQR 3467.0, 93563..100585] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (candidate pair)` | 5 | 4.71 [IQR 0.25] | 5.91 [IQR 0.27] | 7.28 [IQR 0.26] | 0 | 0 | 24 | 27 | 36 | 98007.0 [IQR 3446.0, 94731..101466] | G/F/A/S |
+| `sticky-headers-mutation` | `baseline-3.0.0` | 5 | 4.02 [IQR 0.45] | 5.37 [IQR 1.52] | 7.26 [IQR 2.56] | 0 | 0 | 31 | 3 | 43 | 96518.0 [IQR 5234.0, 91310..101784] | G/F/A/S |
+| `sticky-headers-mutation` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.10 [IQR 0.23] | 6.03 [IQR 0.79] | 6.07 [IQR 0.97] | 0 | 0 | 24 | 27 | 36 | 98756.0 [IQR 4250.0, 94666..102556] | G/F/A/S |
+| `nested-carousels` | `candidate` | 5 | 4.67 [IQR 0.10] | 8.58 [IQR 0.30] | 9.82 [IQR 0.70] | 0 | 0 | 64 | 48 | 54 | 108903.0 [IQR 11597.0, 97215..120507] | G/F/A/S |
+| `nested-carousels` | `recycler-control (candidate pair)` | 5 | 4.55 [IQR 0.14] | 6.73 [IQR 1.65] | 9.09 [IQR 3.15] | 0 | 0 | 53 | 47 | 47 | 111515.0 [IQR 11710.0, 99963..123191] | G/F/A/S |
+| `nested-carousels` | `baseline-3.0.0` | 5 | 4.71 [IQR 0.68] | 7.22 [IQR 0.62] | 8.72 [IQR 1.01] | 0 | 0 | 104 | 57 | 89 | 111141.0 [IQR 14816.0, 95897..123344] | G/F/A/S |
+| `nested-carousels` | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.12 [IQR 0.29] | 7.26 [IQR 0.49] | 10.32 [IQR 2.01] | 0 | 0 | 53 | 47 | 47 | 114070.0 [IQR 14603.0, 98837..125964] | G/F/A/S |
+| `variable-height-jump` | `candidate` | 5 | 4.25 [IQR 0.03] | 4.83 [IQR 0.54] | 4.83 [IQR 0.54] | 0 | 0 | 39 | 39 | 39 | 102823.0 [IQR 18488.0, 98010..121215] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (candidate pair)` | 5 | 26.41 [IQR 0.40] | 42.56 [IQR 4.01] | 42.56 [IQR 4.01] | 6 | 0 | 5868 | 5877 | 5877 | 119007.0 [IQR 8985.0, 107884..129546] | G/F/A/S |
+| `variable-height-jump` | `baseline-3.0.0` | 5 | 4.71 [IQR 0.20] | 21.64 [IQR 1.81] | 21.64 [IQR 1.81] | 1 | 0 | 1023 | 1017 | 44 | 102235.0 [IQR 20326.0, 97770..123004] | G/F/A/S |
+| `variable-height-jump` | `recycler-control (baseline-3.0.0 pair)` | 5 | 26.25 [IQR 1.22] | 50.87 [IQR 5.73] | 50.87 [IQR 5.73] | 6.0 [IQR 0.0, 5..6] | 0 | 5868 | 5877 | 5877 | 118736.0 [IQR 9145.0, 109588..132192] | G/F/A/S |
 
 ### Warm Runs — Content, Locale & Accessibility Axes (variable-text / RTL / large font)
 
 | Workload | Axis | Track | N | P50 ms | P95 ms | P99 ms | Overruns | Binds | Measures | PSS KiB | Parity (G/F/A/S) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `drag-reversal` | variable-text / ltr / 1.0x | `candidate` | 5 | 3.99 [IQR 0.13] | 6.26 [IQR 1.13] | 8.75 [IQR 1.20] | 0 | 1 | 1 | 136840.0 [IQR 22854.0, 118981..143095] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (candidate pair)` | 5 | 3.70 [IQR 0.06] | 5.44 [IQR 0.31] | 6.81 [IQR 1.70] | 0 | 2 | 2 | 137829.0 [IQR 19112.0, 119097..144107] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.0x | `baseline-3.0.0` | 5 | 3.93 [IQR 0.16] | 6.40 [IQR 1.15] | 6.56 [IQR 1.67] | 0 | 1 | 1 | 137556.0 [IQR 26042.0, 116100..143542] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.76 [IQR 0.10] | 5.61 [IQR 0.31] | 6.40 [IQR 1.28] | 0 | 2 | 2 | 139545.0 [IQR 5453.0, 115608..145206] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `candidate` | 5 | 4.00 [IQR 0.23] | 5.93 [IQR 0.90] | 6.90 [IQR 1.30] | 0 | 1 | 1 | 118716.0 [IQR 1447.0, 117132..119436] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 3.83 [IQR 0.10] | 5.65 [IQR 0.55] | 8.74 [IQR 2.05] | 0 | 2 | 2 | 118740.0 [IQR 1735.0, 117396..120351] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 3.69 [IQR 0.23] | 5.52 [IQR 0.72] | 7.04 [IQR 2.57] | 0 | 1 | 1 | 114248.0 [IQR 1956.0, 113668..116644] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.70 [IQR 0.11] | 5.68 [IQR 0.69] | 6.91 [IQR 2.20] | 0 | 2 | 2 | 114652.0 [IQR 2008.0, 112588..115184] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `candidate` | 5 | 4.02 [IQR 0.45] | 6.80 [IQR 0.59] | 8.27 [IQR 0.31] | 0 | 1 | 1 | 119373.0 [IQR 680.0, 117464..119781] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 3.81 [IQR 0.07] | 5.66 [IQR 0.44] | 6.43 [IQR 2.73] | 0 | 2 | 2 | 118693.0 [IQR 591.0, 118200..120069] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 3.75 [IQR 0.13] | 5.40 [IQR 0.76] | 5.86 [IQR 0.05] | 0 | 1 | 1 | 114220.0 [IQR 752.0, 113109..114672] | G/F/A/S |
-| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.68 [IQR 0.22] | 5.56 [IQR 0.74] | 7.70 [IQR 0.19] | 0 | 2 | 2 | 114928.0 [IQR 1716.0, 112805..115968] | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `candidate` | 5 | 3.93 [IQR 0.18] | 6.78 [IQR 1.88] | 7.71 [IQR 0.91] | 0 | 1 | 1 | 120557.0 [IQR 5064.0, 116943..123215] | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 3.65 [IQR 0.03] | 5.77 [IQR 0.57] | 8.62 [IQR 2.53] | 0 | 2 | 2 | 118351.0 [IQR 4924.0, 115995..122015] | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 4.00 [IQR 0.11] | 6.24 [IQR 0.53] | 6.80 [IQR 1.26] | 0 | 1 | 1 | 116763.0 [IQR 5789.0, 112239..119304] | G/F/A/S |
-| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.83 [IQR 0.04] | 6.28 [IQR 0.87] | 8.58 [IQR 2.52] | 0 | 2 | 2 | 118000.0 [IQR 2628.0, 113075..120956] | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `candidate` | 5 | 3.41 [IQR 0.09] | 6.43 [IQR 0.23] | 7.45 [IQR 0.36] | 0 | 1 | 1 | 119185.0 [IQR 752.0, 118481..119869] | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 3.79 [IQR 0.10] | 5.32 [IQR 0.18] | 7.17 [IQR 1.13] | 0 | 1 | 2 | 118857.0 [IQR 252.0, 118617..119129] | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 3.61 [IQR 0.15] | 6.10 [IQR 0.13] | 8.15 [IQR 0.42] | 0 | 1 | 1 | 115080.0 [IQR 1188.0, 114004..116020] | G/F/A/S |
-| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.66 [IQR 0.10] | 5.13 [IQR 0.15] | 6.46 [IQR 0.33] | 0 | 1 | 2 | 115208.0 [IQR 1024.0, 114080..116488] | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `candidate` | 5 | 4.45 [IQR 0.53] | 7.19 [IQR 0.56] | 8.54 [IQR 0.59] | 0 | 27 | 13 | 122571.0 [IQR 2972.0, 120010..125234] | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 4.21 [IQR 0.69] | 6.62 [IQR 0.73] | 6.82 [IQR 0.41] | 0 | 24 | 27 | 122034.0 [IQR 1235.0, 120951..126546] | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 4.20 [IQR 0.05] | 7.18 [IQR 1.15] | 8.80 [IQR 0.61] | 0 | 31 | 26 | 120333.0 [IQR 2944.0, 117649..121258] | G/F/A/S |
-| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.33 [IQR 0.49] | 7.26 [IQR 1.49] | 8.02 [IQR 1.82] | 0 | 24 | 27 | 119430.0 [IQR 1036.0, 118638..122378] | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `candidate` | 5 | 5.17 [IQR 0.81] | 6.13 [IQR 0.57] | 6.13 [IQR 0.57] | 0 | 21 | 19 | 162060.0 [IQR 4126.0, 127338..165074] | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 37.54 [IQR 0.53] | 65.78 [IQR 0.55] | 65.78 [IQR 0.55] | 6 | 2478 | 2484 | 161812.0 [IQR 29512.0, 130398..199186] | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 4.13 [IQR 0.82] | 35.83 [IQR 5.45] | 35.83 [IQR 5.45] | 1 | 433 | 433 | 164155.0 [IQR 4440.0, 127506..168559] | G/F/A/S |
-| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 36.91 [IQR 0.52] | 66.55 [IQR 1.89] | 66.55 [IQR 1.89] | 6 | 2478 | 2484 | 155321.0 [IQR 31570.0, 124917..200230] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `candidate` | 5 | 4.77 [IQR 0.53] | 6.28 [IQR 1.84] | 8.01 [IQR 1.70] | 0 | 1 | 1 | 131283.0 [IQR 22921.0, 110829..134827] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (candidate pair)` | 5 | 4.79 [IQR 0.04] | 5.89 [IQR 0.17] | 6.50 [IQR 0.60] | 0 | 2 | 2 | 133115.0 [IQR 3422.0, 111513..136595] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `baseline-3.0.0` | 5 | 3.97 [IQR 0.22] | 6.88 [IQR 1.62] | 7.32 [IQR 1.95] | 0 | 1 | 1 | 134108.0 [IQR 26187.0, 113061..140508] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.65 [IQR 0.17] | 5.41 [IQR 0.30] | 6.79 [IQR 1.78] | 0 | 2 | 2 | 135826.0 [IQR 6358.0, 112813..142297] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `candidate` | 5 | 4.61 [IQR 0.41] | 6.58 [IQR 1.27] | 6.87 [IQR 1.76] | 0 | 1 | 1 | 110471.0 [IQR 2155.0, 109518..113083] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 4.76 [IQR 0.15] | 6.12 [IQR 0.69] | 7.68 [IQR 1.44] | 0 | 2 | 2 | 111226.0 [IQR 801.0, 109435..113915] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 3.81 [IQR 0.02] | 6.06 [IQR 0.21] | 6.67 [IQR 1.38] | 0 | 1 | 1 | 111514.0 [IQR 2312.0, 111078..114178] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.69 [IQR 0.05] | 5.35 [IQR 0.69] | 7.30 [IQR 1.03] | 0 | 2 | 2 | 112146.0 [IQR 920.0, 111198..114914] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `candidate` | 5 | 4.68 [IQR 0.83] | 5.70 [IQR 1.01] | 6.34 [IQR 1.23] | 0 | 1 | 1 | 113142.0 [IQR 2440.0, 111706..115642] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 4.73 [IQR 0.16] | 6.13 [IQR 0.37] | 7.72 [IQR 0.67] | 0 | 2 | 2 | 114638.0 [IQR 1160.0, 113766..116365] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 3.71 [IQR 0.20] | 6.24 [IQR 0.48] | 9.53 [IQR 2.56] | 0 | 1 | 1 | 112642.0 [IQR 1704.0, 111016..113908] | G/F/A/S |
+| `drag-reversal` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.65 [IQR 0.19] | 5.25 [IQR 0.96] | 7.67 [IQR 1.20] | 0 | 2 | 2 | 113174.0 [IQR 1094.0, 111992..114868] | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `candidate` | 5 | 4.76 [IQR 0.24] | 6.19 [IQR 0.12] | 8.42 [IQR 4.11] | 0 | 1 | 1 | 114374.0 [IQR 2689.0, 109930..117660] | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 4.72 [IQR 0.14] | 5.93 [IQR 0.50] | 6.46 [IQR 0.69] | 0 | 2 | 2 | 113834.0 [IQR 2751.0, 109614..116632] | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 4.16 [IQR 0.43] | 6.06 [IQR 1.20] | 6.62 [IQR 1.38] | 0 | 1 | 1 | 115858.0 [IQR 2077.0, 111030..119074] | G/F/A/S |
+| `drag-reversal` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.69 [IQR 0.16] | 5.50 [IQR 0.57] | 7.53 [IQR 3.85] | 0 | 2 | 2 | 115265.0 [IQR 2677.0, 110697..118045] | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `candidate` | 5 | 4.07 [IQR 0.21] | 6.17 [IQR 1.01] | 6.78 [IQR 1.10] | 0 | 1 | 1 | 114862.0 [IQR 388.0, 114186..115082] | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (candidate pair)` | 5 | 3.85 [IQR 0.21] | 5.50 [IQR 0.21] | 6.32 [IQR 0.78] | 0 | 1 | 2 | 114848.0 [IQR 1162.0, 114062..116184] | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `baseline-3.0.0` | 5 | 3.54 [IQR 0.16] | 5.60 [IQR 0.74] | 7.72 [IQR 1.31] | 0 | 1 | 1 | 112336.0 [IQR 815.0, 111857..113648] | G/F/A/S |
+| `paged-release` | variable-text / rtl / 1.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 3.60 [IQR 0.13] | 5.12 [IQR 0.13] | 7.42 [IQR 0.11] | 0 | 1 | 2 | 112557.0 [IQR 1049.0, 111593..112804] | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `candidate` | 5 | 4.69 [IQR 0.29] | 6.76 [IQR 1.30] | 9.01 [IQR 2.03] | 0 | 27 | 21.0 [IQR 0.0, 14..21] | 118874.0 [IQR 2459.0, 116109..120041] | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (candidate pair)` | 5 | 4.42 [IQR 0.39] | 7.27 [IQR 0.79] | 8.42 [IQR 1.06] | 0 | 24 | 27 | 117930.0 [IQR 927.0, 116950..121129] | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `baseline-3.0.0` | 5 | 4.20 [IQR 0.35] | 8.08 [IQR 2.10] | 8.13 [IQR 1.70] | 0 | 31.0 [IQR 0.0, 30..31] | 26.0 [IQR 0.0, 22..26] | 117033.0 [IQR 1248.0, 113112..117973] | G/F/A/S |
+| `sticky-headers-mutation` | variable-text / ltr / 1.5x | `recycler-control (baseline-3.0.0 pair)` | 5 | 4.89 [IQR 0.89] | 6.63 [IQR 0.57] | 7.16 [IQR 0.55] | 0 | 24 | 27 | 115429.0 [IQR 908.0, 114293..119149] | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `candidate` | 5 | 4.17 [IQR 0.16] | 5.46 [IQR 1.05] | 5.46 [IQR 1.05] | 0 | 18 | 18 | 124852.0 [IQR 20760.0, 121869..145056] | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (candidate pair)` | 5 | 37.46 [IQR 0.45] | 63.50 [IQR 6.27] | 63.50 [IQR 6.27] | 6 | 2478 | 2484 | 152399.0 [IQR 22531.0, 144392..209196] | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `baseline-3.0.0` | 5 | 3.80 [IQR 1.17] | 36.45 [IQR 4.53] | 36.45 [IQR 4.53] | 1 | 433 | 433 | 160873.0 [IQR 14503.0, 124221..174159] | G/F/A/S |
+| `variable-height-jump` | variable-text / ltr / 2.0x | `recycler-control (baseline-3.0.0 pair)` | 5 | 36.95 [IQR 1.44] | 65.68 [IQR 1.14] | 65.68 [IQR 1.14] | 6 | 2478 | 2484 | 151205.0 [IQR 15530.0, 138280..207811] | G/F/A/S |

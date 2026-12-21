@@ -488,7 +488,7 @@ final class Phase14AbBridge {
             json.put("schemaVersion", SCHEMA_VERSION);
             json.put("scenario", mSpec.mScenario);
             json.put("arm", mSpec.mArm);
-            json.put("token", mSpec.mToken);
+            json.put("trialId", mSpec.mToken);
             json.put("block", mSpec.mBlock);
             json.put("orderIndex", mSpec.mOrderIndex);
             json.put("warmup", mSpec.mWarmup);
