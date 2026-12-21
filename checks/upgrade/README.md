@@ -153,7 +153,8 @@ are disposable test applications signed with a debug key.
 
 ### Kotlin nullability control
 
-After exercising the valid clients, the runner adds [two invalid Kotlin calls](contracts/InvalidNulls.kt)
+After exercising the valid clients, the runner adds
+[two invalid Kotlin calls](contracts/test/parchment/upgrade/InvalidNulls.kt)
 to the temporary core client. A second compilation against the same staged AAR must reject
 returning an optional workload hint sink as required and passing null for the working range
 specification. Both diagnostics must come from the expected expressions. If a type becomes

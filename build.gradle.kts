@@ -27,6 +27,11 @@ spotless {
     }
     format("composeKotlin") {
         target(
+            "checks/compose/src/**/*.kt",
+            "checks/upgrade/*/src/**/*.kt",
+            "checks/upgrade/contracts/**/*.kt",
+            "website/recipes/**/*.kt",
+            "website/tests/consumer/*/src/test/**/*.kt",
             "compose/src/**/*.kt",
             "coroutines/src/**/*.kt",
             "examples/compose/src/**/*.kt",

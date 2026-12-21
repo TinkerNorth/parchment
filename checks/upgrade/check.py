@@ -279,7 +279,7 @@ def compile_clients(work, library, offline, api_level="2.4.0"):
 
 
 def verify_nullability(work, repo, version, offline):
-    fixture = HERE / "contracts/InvalidNulls.kt"
+    fixture = HERE / "contracts/test/parchment/upgrade/InvalidNulls.kt"
     source = work / "client/src/core/java" / fixture.name
     shutil.copy(fixture, source)
     try:

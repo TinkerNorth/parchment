@@ -45,7 +45,8 @@ class NullabilityTest(unittest.TestCase):
         for first, second in ((self.sink, self.spec), (self.spec, self.sink)):
             with self.subTest(first=first):
                 self.run_compilation(f"> Task :client:compileCoreReleaseKotlin FAILED\n{first}\n{second}")
-        self.assertEqual(self.source.read_bytes(), (check.HERE / "contracts/InvalidNulls.kt").read_bytes())
+        fixture = check.HERE / "contracts/test/parchment/upgrade/InvalidNulls.kt"
+        self.assertEqual(self.source.read_bytes(), fixture.read_bytes())
 
     def test_rejects_accidentally_accepted_nulls(self):
         with patch("check.gradle"), self.assertRaisesRegex(ValueError, "accepted"):
@@ -56,6 +57,7 @@ class NullabilityTest(unittest.TestCase):
         for output in (
             "", self.sink, self.spec, both + "\ne: Unrelated error",
             both + "\n" + self.sink, both.replace("10:5", "12:5"),
+            both.replace("13:30", "13:29"),
             both.replace("RETURN_TYPE_MISMATCH", "UNRESOLVED_REFERENCE"),
             both.replace("InvalidNulls.kt", "Other.kt"),
             both.replace("WorkloadHintSink?", "String?"),

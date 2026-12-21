@@ -30,8 +30,8 @@ The [original Eclipse tutorial](docs/history/eclipse.md) covers the 2014 layout.
 
 ## License headers
 
-Start every Java source file and each `.kt` file under `compose/src` and
-`examples/compose/src` with the project license header.
+Start every Java and Kotlin (`.kt`) source file with the project license
+header, including consumer fixtures and website examples.
 
 ```
 // SPDX-License-Identifier: Apache-2.0
@@ -97,7 +97,9 @@ the upgrade app and client Kotlin sources, the activities under
 `website/tests/consumer/app/src/test` and `website/tests/consumer/bridge/src/test`,
 and the Compose reader sources and Gradle scripts in `checks/compose`.
 The runners compile these fixtures in temporary projects. They stay off
-the example's classpath.
+the example's classpath. The checks also cover the intentionally invalid
+Kotlin probe in `checks/upgrade/contracts`. The upgrade suite separately
+requires both compiler diagnostics at their exact source positions.
 
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run
