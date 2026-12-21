@@ -3,38 +3,19 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview
 
-import mobi.parchment.compose.MosaicAnchor
-import mobi.parchment.compose.mosaicPlacements
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.unit.Constraints
 import java.util.BitSet
-
-internal const val TEST_BREADTH = 107
-
-private val verticalTemplate = template(true)
-private val horizontalTemplate = template(false)
-
-private fun template(vertical: Boolean): PatternChapterIndex.Template {
-    val definition = GridPatternGroupDefinition(vertical, mosaicPlacements(vertical))
-    return PatternChapterIndex.Template(vertical, listOf(definition))
-}
 
 internal class MosaicViewport(
     private val chapters: PatternChapterIndex,
-    breadth: Int,
+    val breadth: Int,
     spacing: Int,
     ratio: Float,
 ) {
-    constructor(
-        vertical: Boolean,
-        itemCount: Int,
-        starts: IntArray = intArrayOf(),
-    ) : this(
-        PatternChapterIndex(if (vertical) verticalTemplate else horizontalTemplate, starts, itemCount),
-        TEST_BREADTH,
-        3,
-        1.5f,
-    )
-
     val pixels = chapters.measure(breadth, spacing, ratio)
+    val length = (pixels.start(chapters.groupCount()) - spacing).coerceAtLeast(0L)
 
     fun visible(
         offset: Long,
@@ -66,8 +47,19 @@ internal class VisibleTile(
     val edge: Int,
 )
 
-/** The first visible adapter position can have a later leading edge than its siblings. */
-internal fun List<VisibleTile>.firstAnchor(idAt: (Int) -> Long): MosaicAnchor? {
-    val first = firstOrNull() ?: return null
-    return MosaicAnchor(idAt(first.position), first.position, first.edge)
+internal fun LazyLayoutMeasureScope.measureTiles(
+    visible: List<VisibleTile>,
+    constraints: Constraints,
+): MeasureResult {
+    val children =
+        visible.map { slot ->
+            val tile = slot.tile
+            compose(slot.position).single().measure(Constraints.fixed(tile.mWidth, tile.mHeight))
+        }
+    return layout(constraints.maxWidth, constraints.maxHeight) {
+        children.forEachIndexed { index, child ->
+            val slot = visible[index]
+            child.place(slot.tile.mLeft, slot.edge)
+        }
+    }
 }

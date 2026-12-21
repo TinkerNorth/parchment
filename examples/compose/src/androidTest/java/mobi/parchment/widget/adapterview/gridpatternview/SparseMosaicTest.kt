@@ -11,20 +11,14 @@ import android.widget.Adapter
 import android.widget.BaseAdapter
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
-import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
-import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.Remeasurement
-import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.ComposeViewContext
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -37,6 +31,7 @@ import mobi.parchment.compose.keyedMosaicGroups
 import mobi.parchment.compose.library.R
 import mobi.parchment.compose.rememberShelfStateStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +54,54 @@ class SparseMosaicTest {
     @Test
     fun sparseJumpRestoresTheClippedTileWithBoundedWork() {
         activity.scenario.onActivity(::compare)
+    }
+
+    @Test
+    fun itemWindowUsesTheNewBreadthAndIncludesThePartlyVisibleNextTile() {
+        activity.scenario.onActivity { screen ->
+            val trace = Trace("items", 2)
+            val items = sparseMosaic(trace)
+            val host = ComposeView(screen)
+            assertThrows(IllegalStateException::class.java) { items.jump(1, 0) }
+            host.setContent { items.Content() }
+            screen.mount(host)
+            trace.bounds.clear()
+            host.place(120, 260)
+            val expected = mapOf(BASE to Rect(0, 0, 120, 120), BASE + 1 to Rect(0, 240, 120, 360))
+            assertEquals(expected, trace.bounds)
+            screen.setContentView(View(screen))
+            assertThrows(IllegalStateException::class.java) { items.jump(1, 0) }
+        }
+    }
+
+    @Test
+    fun unboundedDimensionsAndChangedItemCountsRejectMeasurement() {
+        activity.scenario.onActivity { screen ->
+            val bounded = MeasureSpec.makeMeasureSpec(SIZE, MeasureSpec.EXACTLY)
+            val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            val trace = Trace("items", 1)
+            screen.reject(sparseMosaic(trace), unbounded, bounded)
+            screen.reject(sparseMosaic(trace), bounded, unbounded)
+            val provider = SparseItems(trace)
+            val stale = VerticalMosaic(LazyMosaic(MosaicPattern(true, positions), 0, 1f), provider)
+            provider.itemCount--
+            screen.reject(stale, bounded, bounded)
+        }
+    }
+
+    private fun ShelfConsumerActivity.reject(
+        items: VerticalMosaic,
+        widthSpec: Int,
+        heightSpec: Int,
+    ) {
+        val host = ComposeView(this)
+        host.setContent { items.Content() }
+        host.createComposition(ComposeViewContext(findViewById(android.R.id.content)))
+        try {
+            assertThrows(IllegalArgumentException::class.java) { host.measure(widthSpec, heightSpec) }
+        } finally {
+            host.disposeComposition()
+        }
     }
 
     private fun compare(screen: ShelfConsumerActivity) {
@@ -103,33 +146,23 @@ class SparseMosaicTest {
 
     private fun items(screen: ShelfConsumerActivity) {
         val trace = Trace("items", 1)
-        val items = SparseItems(trace)
+        val items = sparseMosaic(trace)
         val host = ComposeView(screen)
-        host.setContent { LazyLayout(itemProvider = { items }, modifier = items, measurePolicy = items) }
+        host.setContent { items.Content() }
         screen.mount(host)
-        trace.compare(items::jump)
+        trace.compare { items.jump(it.position, it.edgeFromPadding) }
     }
+}
+
+private fun sparseMosaic(trace: Trace): VerticalMosaic {
+    val layout = LazyMosaic(MosaicPattern(true, positions), 0, 1f)
+    return VerticalMosaic(layout, SparseItems(trace))
 }
 
 private class SparseItems(
     private val trace: Trace,
-) : LazyLayoutItemProvider,
-    LazyLayoutMeasurePolicy,
-    RemeasurementModifier {
-    override val itemCount = TOTAL
-    private val template = PatternChapterIndex.Template(true, listOf(GridPatternGroupDefinition(true, positions)))
-    private val viewport = MosaicViewport(PatternChapterIndex(template, intArrayOf(), itemCount), SIZE, 0, 1f)
-    private var offset = 0L
-    private lateinit var control: Remeasurement
-
-    override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
-        control = remeasurement
-    }
-
-    fun jump(anchor: MosaicAnchor) {
-        offset = viewport.pixels.scrollForTile(anchor.position, anchor.edgeFromPadding, HEIGHT)
-        control.forceRemeasure()
-    }
+) : LazyLayoutItemProvider {
+    override var itemCount = TOTAL
 
     override fun getKey(index: Int): Any = trace.ids[index]
 
@@ -140,9 +173,6 @@ private class SparseItems(
     ) {
         trace.Tile(trace.ids[index])
     }
-
-    override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult =
-        measureTiles(viewport.visible(offset, HEIGHT), constraints)
 }
 
 private fun ShelfConsumerActivity.mount(host: View) {
@@ -150,10 +180,13 @@ private fun ShelfConsumerActivity.mount(host: View) {
     host.place()
 }
 
-private fun View.place() {
-    val widthSpec = MeasureSpec.makeMeasureSpec(SIZE, MeasureSpec.EXACTLY)
-    measure(widthSpec, MeasureSpec.makeMeasureSpec(HEIGHT, MeasureSpec.EXACTLY))
-    layout(0, 0, SIZE, HEIGHT)
+private fun View.place(
+    width: Int = SIZE,
+    height: Int = HEIGHT,
+) {
+    val widthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+    measure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+    layout(0, 0, width, height)
 }
 
 private class Rows(
@@ -192,7 +225,7 @@ private class Trace(
     private val renderer: String,
     private val budget: Int,
 ) {
-    private val bounds = mutableMapOf<Long, Rect>()
+    val bounds = mutableMapOf<Long, Rect>()
     private var reads = 0
     val ids =
         object : AbstractList<Long>() {

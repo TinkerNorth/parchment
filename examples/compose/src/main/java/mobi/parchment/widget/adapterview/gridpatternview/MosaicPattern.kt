@@ -25,6 +25,13 @@ internal class MosaicPattern(
         group = GridPatternGroupDefinition(source, vertical)
     }
 
+    fun verticalIndex(itemCount: Int): PatternChapterIndex {
+        require(vertical && capacity > 0) { "Supply a nonempty vertical pattern" }
+        require(itemCount >= 0) { "Item count must be nonnegative" }
+        val template = PatternChapterIndex.Template(true, listOf(group))
+        return PatternChapterIndex(template, intArrayOf(), itemCount)
+    }
+
     fun geometry(
         breadth: Int,
         spacingPx: Int,
