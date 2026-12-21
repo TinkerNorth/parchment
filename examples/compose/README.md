@@ -34,6 +34,20 @@ The [local Compose library](../../compose/README.md) supplies the AndroidView wr
 
 The device tests switch between two 40-card shelves in the same Android view and recreate the Activity. They check that the leading cards remain at −24 and −41 pixels and that each shelf keeps its selected stable ID. Removing the shelf from composition releases its adapter. Showing it again restores its history in a new view. [Consumer test](src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt)
 
+## A native carousel frame
+
+The internal [NativeCarousel](src/main/java/mobi/parchment/widget/adapterview/NativeCarousel.kt)
+uses the same finite card geometry as `MaskedCarouselView`. Give it a bounded
+viewport, a logical pixel offset and one Compose child per card. The hero
+preset shows one large card and a preview. Multi-browse fits several large
+cards when space permits. The preview reveals the center of the full-size
+child. A rounded clip follows the changing window. Compose supplies the
+mask here. The shader option in `CarouselStyle` applies to the Android View.
+
+The [comparison](src/androidTest/java/mobi/parchment/widget/adapterview/NativeCarouselTest.kt)
+checks the visible edges and source positions against the View in both
+layout directions. It also samples pixels at a rounded corner and in a gap.
+
 ## Justified photo rows
 
 The internal [JustifiedViewport](src/main/java/mobi/parchment/widget/adapterview/JustifiedViewport.kt)

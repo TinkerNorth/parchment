@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview
+
+import androidx.compose.foundation.lazy.layout.LazyLayout
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.CarouselStyle
+
+private val maxPreview = 48.dp
+
+/** One bounded horizontal viewport over full-width Compose cards. */
+internal class NativeCarousel(
+    override val itemCount: Int,
+    private val style: CarouselStyle,
+    private val offset: Long,
+    private val spacing: Int,
+    private val card: @Composable (Int) -> Unit,
+) : LazyLayoutItemProvider,
+    LazyLayoutMeasurePolicy {
+    private val mask = if (style.cornerRadiusPx > 0f) RoundedCornerShape(style.cornerRadiusPx) else RectangleShape
+
+    init {
+        require(itemCount >= 0 && spacing >= 0) { "Supply a nonnegative card count and spacing" }
+    }
+
+    @Composable
+    fun Content(modifier: Modifier = Modifier) {
+        LazyLayout(itemProvider = { this }, modifier = modifier.clipToBounds(), measurePolicy = this)
+    }
+
+    override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        require(constraints.hasBoundedWidth && constraints.hasBoundedHeight) { "Bound both carousel dimensions" }
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val geometry =
+            CarouselGeometry(
+                width,
+                spacing,
+                style.preferredCardWidthPx,
+                maxPreview.roundToPx().coerceAtLeast(1),
+                style.preset == MaskedCarouselView.Preset.MULTI_BROWSE,
+                itemCount,
+            )
+        val candidates = geometry.first(offset) until geometry.endExclusive(offset)
+        val windows =
+            candidates.mapNotNull { index ->
+                val start = geometry.start(index, offset)
+                val exposed = geometry.end(index, offset) - start
+                if (height == 0 || exposed <= 0) return@mapNotNull null
+                val bounds = Constraints(exposed, geometry.fullWidth(), height, height)
+                start to compose(index).single().measure(bounds)
+            }
+        return layout(width, height) {
+            for ((start, window) in windows) window.placeRelative(start, 0)
+        }
+    }
+
+    @Composable
+    override fun Item(
+        index: Int,
+        key: Any,
+    ) {
+        // The window uses the exposed width. The artwork keeps the full width.
+        Layout(content = { card(index) }, modifier = Modifier.clip(mask)) { children, bounds ->
+            val shown = bounds.minWidth
+            val full = bounds.maxWidth
+            val artwork = children.single().measure(Constraints.fixed(full, bounds.maxHeight))
+            layout(shown, artwork.height) { artwork.place(-(full - shown) / 2, 0) }
+        }
+    }
+}
