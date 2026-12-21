@@ -5,6 +5,7 @@ plugins {
 }
 
 spotless {
+    val sourceHeader = rootProject.file("config/spotless/license-header.java")
     java {
         target(
             "library/src/**/*.java",
@@ -18,10 +19,20 @@ spotless {
         )
         targetExclude("**/build/**")
         googleJavaFormat(libs.versions.googleJavaFormat.get()).aosp().reflowLongStrings()
-        licenseHeaderFile(rootProject.file("config/spotless/license-header.java"))
+        licenseHeaderFile(sourceHeader)
         removeUnusedImports()
         trimTrailingWhitespace()
         endWithNewline()
+    }
+    format("composeKotlin") {
+        target("compose/src/**/*.kt", "examples/compose/src/**/*.kt")
+        // Check the prefix without rewriting other authors' notices.
+        val header = sourceHeader.readText().replace("\r\n", "\n")
+        forbidRegex(
+            "kotlinLicense",
+            """\A(?!${Regex.escape(header)})""",
+            "Start this file with config/spotless/license-header.java and preserve existing notices.",
+        )
     }
     format("misc") {
         target("*.md", "*.toml", "**/*.pro", ".gitignore", ".editorconfig", "gradle/libs.versions.toml")
