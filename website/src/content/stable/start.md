@@ -2,6 +2,8 @@
 
 Put three place names in a horizontal strip with 10dp gaps and snapping. This guide uses Parchment {{stable}} in an existing Android Views app. If you already have a `RecyclerView` and want to keep its adapter, follow the [RecyclerView guide](/guides/bridge/).
 
+Building a Compose screen? [Compare Views, AndroidView and native Compose examples](/guides/compose/).
+
 ## Add the dependency
 
 In `settings.gradle.kts`, check that the repositories for app dependencies include Maven Central. Keep the repositories your project already uses.

@@ -19,6 +19,7 @@ const aliases = {
     "guides/grid/": ["grid", "grids"],
     "guides/adaptive/": ["adaptive grid", "grid", "grids"],
     "guides/adapters/": ["rows"],
+    "guides/compose/": ["androidview", "compose interop", "native compose"],
     "guides/update-data/": ["rows"],
     "guides/scroll-listener/": ["observe"],
     "guides/bridge/": [

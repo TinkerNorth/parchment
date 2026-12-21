@@ -198,6 +198,19 @@ const guideFor = {
 const nextGuideFor = {
     "Linear list": "xml",
 };
+function composeChoices(next) {
+    const path = next ? "/next/guides" : "/guides";
+    const setup = next
+        ? "[Stage the core locally](/next/guides/start/#test-a-feature-from-your-own-app)"
+        : "[Install the core](/guides/start/#add-the-dependency)";
+    return `## Choose between Views and Compose
+
+- **Kotlin with Views.** Call Parchment’s Java API directly from Kotlin. ${setup} to [build a grid](${path}/grid/#kotlin). To keep an existing RecyclerView adapter, [use the optional bridge](${path}/bridge/).
+- **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
+- **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). This example is separate from the release and the pinned ${trackName(true)} checkout. A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.
+
+## Embed a shelf with AndroidView`;
+}
 function guides(next, ref) {
     const items = [];
     function put(id, title, group, body, file = "", anchor = "") {
@@ -226,6 +239,7 @@ function guides(next, ref) {
         if (next && id === "bridge") {
             body = rewriteNextBridge(body);
         }
+        if (id === "compose") body = composeChoices(next) + "\n\n" + body;
         put(id, h.replace(/^# /, ""), group, body, file);
     }
     if (next) full("start", "Getting started");

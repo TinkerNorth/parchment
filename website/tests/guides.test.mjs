@@ -143,6 +143,34 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.equal(next.compose_test.kind, "command");
 });
 
+for (const [prefix, ref, setup] of [
+    ["", stable, "add-the-dependency"],
+    ["next/", nextRef, "test-a-feature-from-your-own-app"],
+]) {
+    test(`${ref} keeps View and Compose choices on the selected track`, () => {
+        const guide = (id) => guides.find((page) => page.path === `${prefix}guides/${id}/`).html;
+        const start = guide("start");
+        const compose = guide("compose");
+        assert.ok(start.includes(`href="/${prefix}guides/compose/"`));
+        assert.ok(compose.includes(`href="/${prefix}guides/start/#${setup}"`));
+        assert.ok(start.includes(`id="${setup}"`));
+        assert.ok(compose.includes(`href="/${prefix}guides/grid/#kotlin"`));
+        assert.ok(guide("grid").includes('id="kotlin"'));
+        assert.ok(compose.includes(`href="/${prefix}guides/bridge/"`));
+        assert.ok(
+            compose.includes(
+                `href="${repo}/blob/${ref}/examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"`,
+            ),
+        );
+        const text = compose.replace(/<[^>]*>/g, "");
+        assert.ok(text.includes(`Parchment ${stable} has no published Compose artifact`));
+        assert.match(text, /Native Compose.*internal.*examples\/compose.*main/);
+        assert.ok(text.includes(`pinned ${versions.next.label} checkout`));
+        assert.ok(compose.includes(`href="${repo}"`));
+        assert.doesNotMatch(start + compose, /mobi\.parchment:parchment-compose/);
+    });
+}
+
 test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {
     assert.equal(
         guideLink("../layout-compiler/README.md", "docs/USAGE.md", stable),
