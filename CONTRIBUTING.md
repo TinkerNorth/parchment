@@ -68,6 +68,28 @@ different license: the project is Apache-2.0 end-to-end.
   Some engine classes have public visibility for historical reasons. Check published
   consumers and subclass hooks before removing or narrowing a declaration.
 
+### Kotlin in the Compose example
+
+The example has its own Gradle build. Run both checks from the repository root.
+The shared Android build runs them locally and on CI.
+
+```sh
+./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose help ktlintCheck detekt
+./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin
+```
+
+Run `./gradlew -p examples/compose ktlintFormat` to apply formatting. The formatter
+also checks the Kotlin build scripts. Detekt checks the source sets, including
+instrumentation tests. Composable names follow Compose conventions. Kotlin
+compilation enables extra warnings and return value checks. Compiler and
+Android lint warnings fail the build. Keep these checks free of baselines.
+
+Prefer immutable values, named steps and one flow per function. Give stored
+callbacks a name and use function references. Keep Compose content blocks
+small enough to see which state drives them. Apply the same rules to tests.
+Reproduce a failure before fixing it and verify observable behavior on a device
+when measurement, attachment or composition lifetime matters.
+
 ### Shape of the code
 
 These rules are older than the tooling and are enforced in review, not by
