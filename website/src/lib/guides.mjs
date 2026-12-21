@@ -166,6 +166,18 @@ export const workingTreeDocs = [
     "examples/compose/README.md",
 ];
 
+export function extractComposeShelf(readme) {
+    const sections = readme.split(/(?=^#{1,2} )/m).filter((section) => {
+        const heading = section.split("\n", 1)[0].trim();
+        return heading === "# A Parchment shelf in Compose" || heading === "## A horizontal shelf";
+    });
+    const body = sections[0]?.split("\n").slice(1).join("\n").trim();
+    if (sections.length !== 1 || !body) {
+        throw Error("Expected one non-empty Compose shelf section in examples/compose/README.md");
+    }
+    return body;
+}
+
 export function extractAdaptiveSection(usage) {
     const parts = usage.split("**Adaptive grids.**");
     if (parts.length < 2) throw Error("Missing **Adaptive grids.** section in docs/USAGE.md");
@@ -244,6 +256,7 @@ export function checkWorkingTree(repoRoot) {
         }
         const body = rest.join("\n").trim();
         if (!body) throw Error(`${file} must have a non-empty body`);
+        if (file === "examples/compose/README.md") extractComposeShelf(raw);
         if (file === "recyclerview/README.md") {
             const rewritten = rewriteNextBridge(body);
             for (const leaked of [

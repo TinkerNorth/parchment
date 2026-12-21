@@ -7,7 +7,7 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
-import { guideLink } from "../src/lib/content.mjs";
+import { guideLink, guides as buildGuides, pages } from "../src/lib/content.mjs";
 import { nextRef, repo, stable } from "../src/lib/paths.mjs";
 import versions from "../versions.json" with { type: "json" };
 import { classify, guides, meta } from "./consumer/guides.mjs";
@@ -143,6 +143,36 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.equal(next.compose_test.kind, "command");
 });
 
+test("the checkout's Compose shelf guide keeps just its wrapper and test command", () => {
+    const checkout = buildGuides(true, "HEAD");
+    const shelf = checkout.find((guide) => guide.id === "compose");
+    assert.equal(shelf.title, "A Parchment shelf in Compose");
+    assert.deepEqual(
+        shelf.snippets,
+        guides.find((page) => page.path === "guides/compose/").snippets,
+    );
+    assert.doesNotMatch(shelf.html, /Run the gallery|Repeating groups in a lazy list|adb install/);
+    assert.ok(
+        shelf.html.includes(`pinned ${versions.next.label} checkout also includes this example`),
+    );
+    assert.ok(
+        shelf.html.includes(
+            `href="${repo}/blob/HEAD/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"`,
+        ),
+    );
+    const rows = checkout.find((guide) => guide.id === "row-resources");
+    assert.ok(rows.html.includes('href="/next/guides/compose/"'));
+    assert.ok(
+        rows.html.includes(
+            `href="${repo}/tree/HEAD/examples/compose#compose-content-in-a-recycled-row"`,
+        ),
+    );
+    assert.throws(
+        () => guideLink("../examples/compose/README.md#missing", "docs/USAGE.md", "HEAD"),
+        /Compose README section/,
+    );
+});
+
 for (const [prefix, ref, setup] of [
     ["", stable, "add-the-dependency"],
     ["next/", nextRef, "test-a-feature-from-your-own-app"],
@@ -157,11 +187,9 @@ for (const [prefix, ref, setup] of [
         assert.ok(compose.includes(`href="/${prefix}guides/grid/#kotlin"`));
         assert.ok(guide("grid").includes('id="kotlin"'));
         assert.ok(compose.includes(`href="/${prefix}guides/bridge/"`));
-        assert.ok(
-            compose.includes(
-                `href="${repo}/blob/${ref}/examples/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"`,
-            ),
-        );
+        const sample = pages.find((page) => page.path === `${prefix}samples/compose-shelves/`);
+        assert.ok(sample.source.startsWith(`${repo}/blob/${ref}/`));
+        assert.ok(compose.includes(`href="${sample.source}"`));
         const text = compose.replace(/<[^>]*>/g, "");
         assert.ok(text.includes(`Parchment ${stable} has no published Compose artifact`));
         assert.match(text, /Native Compose.*internal.*examples\/compose.*main/);

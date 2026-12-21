@@ -10,6 +10,7 @@ import {
     checkWorkingTree,
     extractAdaptiveSection,
     extractChangelogSection,
+    extractComposeShelf,
     rewriteNextBridge,
 } from "../src/lib/guides.mjs";
 import {
@@ -116,6 +117,20 @@ test("working-tree drift check passes on the repository and catches guide or cha
         assert.throws(() => checkWorkingTree(copy), /still contains/);
         writeFileSync(bridgePath, bridge);
 
+        const composePath = join(copy, "examples/compose/README.md");
+        const gallery = "# Parchment examples in Compose\n\n## Run the gallery\n\nLaunch.\n";
+        const shelf = "\n## A horizontal shelf\n\nEmbedded AndroidView.\n";
+        for (const body of [
+            gallery,
+            gallery + shelf + shelf,
+            "# A Parchment shelf in Compose\n\nOld.\n" + shelf,
+            gallery + "\n## A horizontal shelf\n\n## More\n\nOther examples.\n",
+        ]) {
+            writeFileSync(composePath, body);
+            assert.throws(() => checkWorkingTree(copy), /Compose shelf section/);
+        }
+        writeFileSync(composePath, gallery + shelf);
+
         const changelogPath = join(copy, "CHANGELOG.md");
         const changelog = readFileSync(changelogPath, "utf8");
         writeFileSync(changelogPath, "# Changelog\n\n## [Unreleased]\n\n- Change.\n");
@@ -128,6 +143,17 @@ test("working-tree drift check passes on the repository and catches guide or cha
         assert.throws(() => checkWorkingTree(copy), /Unknown field unknownPlaceholder/);
     } finally {
         rmSync(copy, { recursive: true, force: true });
+    }
+});
+
+test("the Compose shelf can lead the README or follow the gallery", () => {
+    const body = "Embedded AndroidView.\n\n### Lifecycle\n\nDetach the adapter.";
+    const run = "## Run the gallery\n\n```sh\nadb install gallery.apk\n```";
+    for (const header of [
+        "# A Parchment shelf in Compose",
+        `# Parchment examples in Compose\n\n${run}\n\n## A horizontal shelf`,
+    ]) {
+        assert.equal(extractComposeShelf(`${header}\n\n${body}\n\n## Other\n\nMore.`), body);
     }
 });
 
