@@ -93,7 +93,23 @@ class PreviewMotionTest {
             assertEquals(lead.right + 12, regular.left)
         }
 
-        // Verify R.layout.masonry with PreviewFragments.Dimensions: 2 columns, portrait taller than landscape, 3rd item under shorter column.
+        verifyMasonryColumns(context, inflater)
+        verifyJustifiedRows(context, inflater)
+
+        val carousel = inflater.inflate(R.layout.carousel, null)
+        assertTrue(carousel is MaskedCarouselView<*>)
+        assertEquals(
+            MaskedCarouselView.Preset.MULTI_BROWSE,
+            (carousel as MaskedCarouselView<*>).preset,
+        )
+        val circular = inflater.inflate(R.layout.circular, null) as ViewGroup
+        assertTrue(circular.getChildAt(0) is ListView<*>)
+    }
+
+    private fun verifyMasonryColumns(
+        context: Context,
+        inflater: LayoutInflater,
+    ) {
         val masonryHost = FrameLayout(context)
         inflater.inflate(R.layout.masonry, masonryHost, true)
         val masonry: MasonryGridView<BaseAdapter> = masonryHost.findViewById(R.id.prints)
@@ -113,8 +129,12 @@ class PreviewMotionTest {
         assertTrue("Portrait tile must be taller than landscape tile", m1.height > m0.height)
         assertEquals("Third tile must land in shorter first column", m0.left, m2.left)
         assertEquals(m0.bottom + 8, m2.top)
+    }
 
-        // Verify R.layout.justified with PreviewFragments.Dimensions: rows group across full width with shared height.
+    private fun verifyJustifiedRows(
+        context: Context,
+        inflater: LayoutInflater,
+    ) {
         val justifiedHost = FrameLayout(context)
         val justifiedView = inflater.inflate(R.layout.justified, justifiedHost, false)
         justifiedView.id = R.id.parchment_view
@@ -139,15 +159,6 @@ class PreviewMotionTest {
         assertEquals(j0.bottom + 8, j2.top)
         assertEquals(j2.top, j3.top)
         assertEquals(j2.height, j3.height)
-
-        val carousel = inflater.inflate(R.layout.carousel, null)
-        assertTrue(carousel is MaskedCarouselView<*>)
-        assertEquals(
-            MaskedCarouselView.Preset.MULTI_BROWSE,
-            (carousel as MaskedCarouselView<*>).preset,
-        )
-        val circular = inflater.inflate(R.layout.circular, null) as ViewGroup
-        assertTrue(circular.getChildAt(0) is ListView<*>)
     }
 
     @Test
@@ -291,16 +302,14 @@ class PreviewMotionTest {
                 )
 
                 // Scroll until West coast arrives near the top and pushes East coast upward.
-                var sawPushOff = false
-                for (step in 0 until 20) {
-                    gallery.scrollByPixels(36)
-                    val east = findLabel(gallery, "East coast")
-                    val west = findLabel(gallery, "West coast")
-                    if (east != null && west != null && east.top < 0 && east.bottom <= west.top) {
-                        sawPushOff = true
-                        break
+                val sawPushOff =
+                    (0 until 20).any {
+                        gallery.scrollByPixels(36)
+                        val east = findLabel(gallery, "East coast")
+                        val west = findLabel(gallery, "West coast")
+                        val bothAttached = east != null && west != null
+                        bothAttached && east.top < 0 && east.bottom <= west.top
                     }
-                }
                 assertTrue(
                     "${activity.simpleName}: West coast must push East coast off top edge",
                     sawPushOff,
@@ -329,58 +338,7 @@ class PreviewMotionTest {
         Robolectric.buildActivity(PreviewFragments::class.java).use { controller ->
             val screen = controller.setup().get()
 
-            // chapters(): inserts into Autumn and restarts the mosaic cleanly at index 5.
-            val chapterView = GridPatternView<Adapter>(screen)
-            val heroGroup = listOf(
-                GridPatternItemDefinition(0, 0, 2, 2),
-                GridPatternItemDefinition(0, 2, 1, 1),
-                GridPatternItemDefinition(1, 2, 1, 1),
-            )
-            chapterView.addGridPatternGroupDefinition(heroGroup)
-            val prints = MutablePrints(
-                mutableListOf(
-                    PreviewFragments.Photo(100, 100),
-                    PreviewFragments.Photo(100, 100),
-                    PreviewFragments.Photo(100, 100),
-                    PreviewFragments.Photo(100, 100),
-                    PreviewFragments.Photo(100, 100),
-                    PreviewFragments.Photo(100, 100),
-                ),
-            )
-            screen.chapters(chapterView, prints, PreviewFragments.Photo(200, 100))
-            layoutView(chapterView, 360, 1200)
-            assertEquals(7, chapterView.count)
-            val autumnHero = chapterView.getChildAt(0)
-            val winterHero = chapterView.getChildAt(5)
-            assertEquals(autumnHero.width, winterHero.width)
-            assertEquals(autumnHero.height, winterHero.height)
-
-            // bind(): mixes mosaic highlights with 2-column contacts via SectionLayoutLookup.
-            val mixedGallery = GridPatternView<Adapter>(screen)
-            val highlights = ArrayAdapter(
-                screen,
-                android.R.layout.simple_list_item_1,
-                listOf("H0", "H1", "H2"),
-            )
-            val contacts = ArrayAdapter(
-                screen,
-                android.R.layout.simple_list_item_1,
-                listOf("C0", "C1", "C2", "C3"),
-            )
-            val mixedSections = SectionAdapter(2, false)
-            mixedSections.insertSection(0, highlights)
-            mixedSections.insertSection(1, contacts)
-            val featuredGroup = GridPatternGroupDefinition(true, heroGroup)
-            screen.bind(mixedGallery, highlights, featuredGroup, mixedSections)
-            layoutView(mixedGallery, 360, 1000)
-            val h0 = findLabel(mixedGallery, "H0")!!
-            val h1 = findLabel(mixedGallery, "H1")!!
-            val c0 = findLabel(mixedGallery, "C0")!!
-            val c1 = findLabel(mixedGallery, "C1")!!
-            assertTrue(h0.width > h1.width)
-            assertEquals(c0.width, c1.width)
-            assertEquals(c0.top, c1.top)
-            assertEquals(c0.right, c1.left)
+            verifyChapterAndContactLayouts(screen)
 
             // pin(): pins the section heading at top == 0 while scrolling chapter body tiles.
             val pinnedLayout = screen.pin(screen.resources)
@@ -424,6 +382,61 @@ class PreviewMotionTest {
                 findLabel(decoratedGallery, "Tile 3")!!.top,
             )
         }
+    }
+
+    private fun verifyChapterAndContactLayouts(screen: PreviewFragments) {
+        // chapters(): inserts into Autumn and restarts the mosaic cleanly at index 5.
+        val chapterView = GridPatternView<Adapter>(screen)
+        val heroGroup = listOf(
+            GridPatternItemDefinition(0, 0, 2, 2),
+            GridPatternItemDefinition(0, 2, 1, 1),
+            GridPatternItemDefinition(1, 2, 1, 1),
+        )
+        chapterView.addGridPatternGroupDefinition(heroGroup)
+        val prints = MutablePrints(
+            mutableListOf(
+                PreviewFragments.Photo(100, 100),
+                PreviewFragments.Photo(100, 100),
+                PreviewFragments.Photo(100, 100),
+                PreviewFragments.Photo(100, 100),
+                PreviewFragments.Photo(100, 100),
+                PreviewFragments.Photo(100, 100),
+            ),
+        )
+        screen.chapters(chapterView, prints, PreviewFragments.Photo(200, 100))
+        layoutView(chapterView, 360, 1200)
+        assertEquals(7, chapterView.count)
+        val autumnHero = chapterView.getChildAt(0)
+        val winterHero = chapterView.getChildAt(5)
+        assertEquals(autumnHero.width, winterHero.width)
+        assertEquals(autumnHero.height, winterHero.height)
+
+        // bind(): mixes mosaic highlights with 2-column contacts via SectionLayoutLookup.
+        val mixedGallery = GridPatternView<Adapter>(screen)
+        val highlights = ArrayAdapter(
+            screen,
+            android.R.layout.simple_list_item_1,
+            listOf("H0", "H1", "H2"),
+        )
+        val contacts = ArrayAdapter(
+            screen,
+            android.R.layout.simple_list_item_1,
+            listOf("C0", "C1", "C2", "C3"),
+        )
+        val mixedSections = SectionAdapter(2, false)
+        mixedSections.insertSection(0, highlights)
+        mixedSections.insertSection(1, contacts)
+        val featuredGroup = GridPatternGroupDefinition(true, heroGroup)
+        screen.bind(mixedGallery, highlights, featuredGroup, mixedSections)
+        layoutView(mixedGallery, 360, 1000)
+        val h0 = findLabel(mixedGallery, "H0")!!
+        val h1 = findLabel(mixedGallery, "H1")!!
+        val c0 = findLabel(mixedGallery, "C0")!!
+        val c1 = findLabel(mixedGallery, "C1")!!
+        assertTrue(h0.width > h1.width)
+        assertEquals(c0.width, c1.width)
+        assertEquals(c0.top, c1.top)
+        assertEquals(c0.right, c1.left)
     }
 
     @Test
@@ -477,69 +490,9 @@ class PreviewMotionTest {
                 42 in revealList.firstVisiblePosition..revealList.lastVisiblePosition,
             )
 
-            // seek(): sets SnapAlignment and smoothly scrolls to an existing stable ID (and rejects missing IDs).
-            screen.setContentView(R.layout.motion_pinned)
-            val seekGallery: GridPatternView<Adapter> = screen.findViewById(R.id.prints)
-            seekGallery.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 1, 1)))
-            seekGallery.adapter = StableRangeAdapter(100L, 30)
-            layoutView(seekGallery, 360, 360)
-            assertTrue(screen.seek(seekGallery, 115L))
-            settle()
-            layoutView(seekGallery, 360, 360)
-            assertTrue(
-                "Target stable ID 115 (position 15) must become visible after seek()",
-                15 in seekGallery.firstVisiblePosition..seekGallery.lastVisiblePosition,
-            )
-            assertFalse(screen.seek(seekGallery, 999L))
-
-            // Gesture: returns R.id.grip handle and draws top vs bottom drop indicators for upward vs downward moves.
-            val gesture = TestGesture()
-            val row = FrameLayout(screen)
-            val grip = View(screen)
-            grip.id = R.id.grip
-            row.addView(grip)
-            assertSame(grip, gesture.getDragHandle(row, 0))
-            layoutView(row, 200, 60)
-            val topBitmap = Bitmap.createBitmap(200, 60, Bitmap.Config.ARGB_8888)
-            gesture.onDrawDropTarget(Canvas(topBitmap), row, 2, 0)
-            assertNotEquals("Upward move must paint top edge", 0, topBitmap.getPixel(100, 0))
-            assertEquals("Upward move must leave bottom edge empty", 0, topBitmap.getPixel(100, 59))
-            val bottomBitmap = Bitmap.createBitmap(200, 60, Bitmap.Config.ARGB_8888)
-            gesture.onDrawDropTarget(Canvas(bottomBitmap), row, 0, 2)
-            assertEquals("Downward move must leave top edge empty", 0, bottomBitmap.getPixel(100, 0))
-            assertNotEquals("Downward move must paint bottom edge", 0, bottomBitmap.getPixel(100, 59))
-
-            // append() + stopFollowing(): follows tail on insertion, then stops following once cleared.
-            screen.setContentView(R.layout.divider)
-            val messagesRoot = screen.findViewById<ViewGroup>(android.R.id.content)
-            val dividerChild = messagesRoot.getChildAt(0)
-            dividerChild.id = R.id.parchment_view
-            val messages: ListView<Adapter> = messagesRoot.findViewById(R.id.parchment_view)
-            val tailAdapter = MutableListAdapter(MutableList(12) { "Msg $it" })
-            messages.adapter = tailAdapter
-            layoutView(messages, 360, 300)
-            val previousCount = tailAdapter.count
-            tailAdapter.addAll(listOf("Msg 12", "Msg 13", "Msg 14"))
-            screen.append(messages, tailAdapter, previousCount, 3)
-            layoutView(messages, 360, 300)
-            assertEquals(15, messages.count)
-            messages.scrollByPixels(2000)
-            assertEquals(14, messages.lastVisiblePosition)
-
-            // With follow-tail active from append(), appending at the tail keeps the newest row visible.
-            tailAdapter.addAll(listOf("Msg 15", "Msg 16", "Msg 17"))
-            tailAdapter.notifyItemRangeInserted(15, 3)
-            layoutView(messages, 360, 300)
-            assertEquals(18, messages.count)
-            assertEquals(17, messages.lastVisiblePosition)
-
-            // Once stopFollowing() clears the threshold, later appends no longer move the viewport.
-            screen.stopFollowing(messages)
-            tailAdapter.addAll(listOf("Msg 18", "Msg 19", "Msg 20"))
-            tailAdapter.notifyItemRangeInserted(18, 3)
-            layoutView(messages, 360, 300)
-            assertEquals(21, messages.count)
-            assertEquals(17, messages.lastVisiblePosition)
+            verifySeek(screen)
+            verifyDragIndicators(screen)
+            verifyTailFollowing(screen)
         }
 
         // Verify saved shelf state restores exact scrolled position in a fresh Activity instance.
@@ -552,6 +505,76 @@ class PreviewMotionTest {
             layoutView(restoredShelf, 360, 120)
             assertEquals(savedPosition, restoredShelf.firstVisiblePosition)
         }
+    }
+
+    private fun verifySeek(screen: PreviewFragments) {
+        // seek(): sets SnapAlignment and smoothly scrolls to an existing stable ID (and rejects missing IDs).
+        screen.setContentView(R.layout.motion_pinned)
+        val seekGallery: GridPatternView<Adapter> = screen.findViewById(R.id.prints)
+        seekGallery.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 1, 1)))
+        seekGallery.adapter = StableRangeAdapter(100L, 30)
+        layoutView(seekGallery, 360, 360)
+        assertTrue(screen.seek(seekGallery, 115L))
+        settle()
+        layoutView(seekGallery, 360, 360)
+        assertTrue(
+            "Target stable ID 115 (position 15) must become visible after seek()",
+            15 in seekGallery.firstVisiblePosition..seekGallery.lastVisiblePosition,
+        )
+        assertFalse(screen.seek(seekGallery, 999L))
+    }
+
+    private fun verifyDragIndicators(screen: PreviewFragments) {
+        // Gesture: returns R.id.grip handle and draws top vs bottom drop indicators for upward vs downward moves.
+        val gesture = TestGesture()
+        val row = FrameLayout(screen)
+        val grip = View(screen)
+        grip.id = R.id.grip
+        row.addView(grip)
+        assertSame(grip, gesture.getDragHandle(row, 0))
+        layoutView(row, 200, 60)
+        val topBitmap = Bitmap.createBitmap(200, 60, Bitmap.Config.ARGB_8888)
+        gesture.onDrawDropTarget(Canvas(topBitmap), row, 2, 0)
+        assertNotEquals("Upward move must paint top edge", 0, topBitmap.getPixel(100, 0))
+        assertEquals("Upward move must leave bottom edge empty", 0, topBitmap.getPixel(100, 59))
+        val bottomBitmap = Bitmap.createBitmap(200, 60, Bitmap.Config.ARGB_8888)
+        gesture.onDrawDropTarget(Canvas(bottomBitmap), row, 0, 2)
+        assertEquals("Downward move must leave top edge empty", 0, bottomBitmap.getPixel(100, 0))
+        assertNotEquals("Downward move must paint bottom edge", 0, bottomBitmap.getPixel(100, 59))
+    }
+
+    private fun verifyTailFollowing(screen: PreviewFragments) {
+        // append() + stopFollowing(): follows tail on insertion, then stops following once cleared.
+        screen.setContentView(R.layout.divider)
+        val messagesRoot = screen.findViewById<ViewGroup>(android.R.id.content)
+        val dividerChild = messagesRoot.getChildAt(0)
+        dividerChild.id = R.id.parchment_view
+        val messages: ListView<Adapter> = messagesRoot.findViewById(R.id.parchment_view)
+        val tailAdapter = MutableListAdapter(MutableList(12) { "Msg $it" })
+        messages.adapter = tailAdapter
+        layoutView(messages, 360, 300)
+        val previousCount = tailAdapter.count
+        tailAdapter.addAll(listOf("Msg 12", "Msg 13", "Msg 14"))
+        screen.append(messages, tailAdapter, previousCount, 3)
+        layoutView(messages, 360, 300)
+        assertEquals(15, messages.count)
+        messages.scrollByPixels(2000)
+        assertEquals(14, messages.lastVisiblePosition)
+
+        // With follow-tail active from append(), appending at the tail keeps the newest row visible.
+        tailAdapter.addAll(listOf("Msg 15", "Msg 16", "Msg 17"))
+        tailAdapter.notifyItemRangeInserted(15, 3)
+        layoutView(messages, 360, 300)
+        assertEquals(18, messages.count)
+        assertEquals(17, messages.lastVisiblePosition)
+
+        // Once stopFollowing() clears the threshold, later appends no longer move the viewport.
+        screen.stopFollowing(messages)
+        tailAdapter.addAll(listOf("Msg 18", "Msg 19", "Msg 20"))
+        tailAdapter.notifyItemRangeInserted(18, 3)
+        layoutView(messages, 360, 300)
+        assertEquals(21, messages.count)
+        assertEquals(17, messages.lastVisiblePosition)
     }
 
     private fun layoutView(view: View, width: Int, height: Int) {
@@ -570,16 +593,19 @@ class PreviewMotionTest {
         return null
     }
 
-    private fun findInnerTextView(view: View, label: String): TextView? {
-        if (view is TextView && view.text.toString() == label) return view
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                val match = findInnerTextView(view.getChildAt(i), label)
-                if (match != null) return match
-            }
+    private fun findInnerTextView(
+        view: View,
+        label: String,
+    ): TextView? =
+        when {
+            view is TextView && view.text.toString() == label -> view
+            view is ViewGroup ->
+                (0 until view.childCount).firstNotNullOfOrNull { index ->
+                    findInnerTextView(view.getChildAt(index), label)
+                }
+
+            else -> null
         }
-        return null
-    }
 
     private class PhotoAspectAdapter(private val dimensions: PreviewFragments.Dimensions) :
         BaseAdapter(), ItemAspectRatios {
