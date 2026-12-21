@@ -11,6 +11,26 @@ The build writes `compose/build/outputs/aar/parchment-compose-release.aar`.
 The example uses a Gradle project dependency for the library and its transitive
 dependencies. There is no published coordinate for this project.
 
+## Vertical lists and horizontal shelves
+
+Use `ParchmentList` for a vertical Android adapter list and `ParchmentShelf`
+for a horizontal one. Each shows the first item at the start of the viewport.
+Keep the store above the collection and choose a stable ID for each list or
+shelf sharing the store.
+
+```kotlin
+@Composable
+fun PrintList(listId: Long, prints: Adapter, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentList(listId, prints, state, modifier)
+}
+```
+
+Keep the adapter across recompositions. Give the rows stable IDs to restore the
+selection and reading position when a new adapter replaces it. The
+[vertical list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/VerticalListTest.kt)
+exercise modifier changes, adapter replacement, switching lists and disposal.
+
 ## Shelf state
 
 Call `rememberShelfStateStore()` once above the shelves that share a screen.
