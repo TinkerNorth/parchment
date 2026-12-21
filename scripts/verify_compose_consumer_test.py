@@ -48,6 +48,22 @@ class ComposeInputsTest(unittest.TestCase):
             with self.subTest(scope=scope), self.assertRaisesRegex(ValueError, "RecyclerView"):
                 verify_inputs(self.lines + [row], self.staged)
 
+    def test_example_and_test_dependencies_fail_in_both_scopes(self):
+        extras = (
+            ("androidx.paging", "paging-common-android", "Paging"),
+            ("androidx.compose.foundation", "foundation", "Foundation"),
+            ("androidx.compose.foundation", "foundation-android", "Foundation"),
+        )
+        for scope in ("releaseCompileClasspath", "releaseRuntimeClasspath"):
+            for group, name, label in extras:
+                row = f"{scope}\t{group}\t{name}\t1\tunused"
+                with self.subTest(scope=scope, name=name), self.assertRaisesRegex(ValueError, label):
+                    verify_inputs(self.lines + [row], self.staged)
+
+    def test_layout_primitives_do_not_imply_full_foundation(self):
+        row = "releaseRuntimeClasspath\tandroidx.compose.foundation\tfoundation-layout-android\t1\tunused"
+        verify_inputs(self.lines + [row], self.staged)
+
     def test_changed_bytes_fail_even_at_matching_coordinates(self):
         wrong = self.root / "wrong.aar"
         wrong.write_bytes(b"another release")
