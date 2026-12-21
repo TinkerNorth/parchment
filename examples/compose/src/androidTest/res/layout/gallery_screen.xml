@@ -27,6 +27,45 @@
         android:prompt="@string/gallery_prompt"
         android:spinnerMode="dialog" />
 
+    <LinearLayout
+        android:id="@+id/gallery_comparison"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <RadioGroup
+            android:id="@+id/gallery_renderer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/gallery_views"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:minHeight="48dp"
+                android:text="@string/gallery_views" />
+
+            <RadioButton
+                android:id="@+id/gallery_compose"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/gallery_compose" />
+        </RadioGroup>
+
+        <CheckBox
+            android:id="@+id/gallery_sample"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/gallery_sample" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/gallery_hint"
         android:layout_width="match_parent"

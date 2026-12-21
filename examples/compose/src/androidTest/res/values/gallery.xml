@@ -5,6 +5,10 @@
 
     <string name="gallery_title">Parchment gallery</string>
     <string name="gallery_prompt">Choose a layout</string>
+    <string name="gallery_views">Views</string>
+    <string name="gallery_compose">Compose</string>
+    <string name="gallery_sample">5 prints</string>
+    <string name="gallery_preview">Compare five prints in Views and Compose.</string>
     <string name="gallery_vertical">Scroll up and down to browse the prints.</string>
     <string name="gallery_horizontal">Swipe left or right to browse the prints.</string>
     <string name="gallery_layers">Scroll to see how the two layers move.</string>

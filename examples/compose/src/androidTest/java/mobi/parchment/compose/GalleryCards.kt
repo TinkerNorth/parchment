@@ -12,27 +12,72 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.widget.BaseAdapter
 import android.widget.TextView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import mobi.parchment.compose.test.R
+import mobi.parchment.widget.adapterview.JustifiedItems
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.Color as ComposeColor
 
 internal class GalleryCards(
     private val layout: GalleryLayout,
     private val backdrop: Boolean = false,
+    override val itemCount: Int = 48,
 ) : BaseAdapter(),
+    JustifiedItems,
     MasonryItemAspectRatios {
     private val colors = intArrayOf(0x235D62, 0xA54531, 0x453F76, 0x995620, 0x345687, 0x854563, 0x4A653C)
     private val ratios = floatArrayOf(0.8f, 1.4f, 1.1f, 0.7f, 1.6f)
 
-    override fun getCount() = 48
+    override fun getCount() = itemCount
 
     override fun hasStableIds() = true
 
     override fun getItemId(position: Int) = position.toLong()
 
+    override fun idAt(position: Int) = getItemId(position)
+
+    override fun positionForStableId(id: Long): Int = if (id in 0L until itemCount.toLong()) id.toInt() else -1
+
     override fun getItem(position: Int) = getItemId(position)
 
     override fun getItemAspectRatio(position: Int) = ratios[position % ratios.size]
+
+    private fun colorAt(position: Int): Int = Color.BLACK or colors[position % colors.size]
+
+    @Composable
+    override fun Item(
+        index: Int,
+        key: Any,
+    ) {
+        val card =
+            Modifier
+                .fillMaxSize()
+                .semantics(mergeDescendants = true) { testTag = "$itemCount/$key" }
+                .padding(4.dp)
+                .background(ComposeColor(colorAt(index)), RoundedCornerShape(12.dp))
+        Box(card, contentAlignment = Alignment.Center) {
+            BasicText(
+                stringResource(R.string.gallery_card, index + 1),
+                style = TextStyle(color = ComposeColor.White, fontSize = 17.sp, textAlign = TextAlign.Center),
+            )
+        }
+    }
 
     override fun getView(
         position: Int,
@@ -41,7 +86,7 @@ internal class GalleryCards(
     ): View {
         val card = convertView as? TextView ?: createCard(parent)
         val fill = (card.background as InsetDrawable).drawable as GradientDrawable
-        fill.setColor(Color.BLACK or colors[position % colors.size])
+        fill.setColor(colorAt(position))
         if (!backdrop) card.text = parent.context.getString(R.string.gallery_card, position + 1)
         return card
     }

@@ -12,6 +12,28 @@ adb shell am start -W -n mobi.parchment.compose.test/mobi.parchment.compose.Gall
 
 Tap **Pattern grid** to switch layouts. The same numbered cards appear in a vertical list, horizontal shelf, fixed grid, pattern grid, masonry grid, justified rows, masked carousel and two-layer parallax view. Scroll sideways in the shelf and carousel. Scroll vertically in the other layouts. The [device test](src/androidTest/java/mobi/parchment/compose/GalleryActivityTest.kt) visits all eight choices and returns to the pattern grid.
 
+### Compare the same prints
+
+**Pattern grid** and **Justified rows** offer two renderers. **Views** starts
+the Android widget inside Compose. **Compose** draws each print in the
+native lazy layout. Both use the same IDs, colors, labels and dimensions.
+Switching renderers or changing the album starts again at **Print 01**.
+The other six layouts use Views and hide the comparison controls.
+
+1. Choose **Pattern grid** with **Views** and leave **5 prints** unchecked.
+   Swipe up through the 48 prints. Switch to **Compose** and check that the
+   first large print and the two smaller prints beside it line up as before.
+2. Check **5 prints**. Visit the end, switch back to **Views** and compare
+   the last two prints. Neither renderer should show a sixth print.
+3. Repeat with **Justified rows**. Compare the row breaks and how much of
+   the final row is filled. The [comparison test](src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
+   checks visible print IDs, text and pixel bounds for both album sizes.
+4. With TalkBack active, swipe right through the picker, renderer buttons,
+   album size and print labels. Double-tap to switch renderers and swipe
+   up with two fingers to scroll. Record any missing labels, repeated
+   announcements or controls that trap focus. Spoken feedback needs this
+   manual check.
+
 ## A horizontal shelf
 
 This consumer embeds a free-scrolling horizontal Parchment list in `AndroidView`. It uses an ordinary Android `Adapter` for the cards. A screen owns one `ShelfStateStore` and passes a stable ID for each shelf. Give each card a stable adapter ID when its position can change.
