@@ -20,6 +20,12 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 | Different tile sizes in a repeating group | [Repeating mosaic](#a-repeating-mosaic) · [Kotlin, Java and XML](https://parchment.tinkernorth.com/guides/grid/) |
 | Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
 | Adaptive columns, masonry, justified rows or a masked carousel | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
+| Use an Android adapter from Compose | [Compose hosts](compose/README.md) · [Run the gallery](examples/compose/README.md#run-the-gallery) |
+| Collect viewport changes or load more rows | [Coroutine recipes](coroutines/README.md) · [Paging test](checks/paging/README.md) |
+
+**Source examples.** The Compose and coroutines modules are available in this
+checkout. Parchment 3.1.0 publishes neither module. The Paging example runs
+as an opt-in test.
 
 The documentation opens on the published 3.1.0 release — including
 [adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
