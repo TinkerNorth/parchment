@@ -49,6 +49,25 @@ Keep the same adapter and ID while changing the number of columns. The
 [device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/MasonryHostTest.kt)
 check unequal photos, a clipped leading edge, accessibility columns and disposal.
 
+## Justified photo rows
+
+`ParchmentJustifiedGrid` fills each complete row and limits the height of a
+partial last row. Pass a positive target height in pixels. The adapter can
+implement `ItemAspectRatios` to supply the width divided by the height of each
+photo. Changing the target reflows the existing View.
+
+```kotlin
+@Composable
+fun Album(id: Long, photos: Adapter, heightPx: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentJustifiedGrid(id, photos, heightPx, state, modifier)
+}
+```
+
+For right-to-left layouts enable `android:supportsRtl="true"` on the application.
+The [album tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/JustifiedHostTest.kt)
+check both directions, reflow of a partial row, a clipped leading edge and removal.
+
 ## Fixed grids
 
 Use `ParchmentGrid` for a vertical grid with a positive column count. Change the
