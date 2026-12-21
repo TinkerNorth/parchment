@@ -37,7 +37,8 @@ tasks.register("recordInputs") {
                     .getByName(name)
                     .incoming.artifacts.artifacts
             for (artifact in artifacts) {
-                val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: continue
+                val id = artifact.id.componentIdentifier
+                check(id is ModuleComponentIdentifier) { "Unexpected local input ${artifact.file.name} in $name" }
                 records.add(listOf(name, id.group, id.module, id.version, artifact.file).joinToString("\t"))
             }
         }

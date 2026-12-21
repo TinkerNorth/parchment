@@ -211,6 +211,11 @@ all eight host classes, the saver, `CarouselStyle`, `ParallaxLayers`, Kotlin
 metadata and the five XML layouts. Masonry, justified rows and the carousel
 create their views in code.
 
+Each reader rejects local file or project dependencies. The full Compose
+Foundation artifact belongs to the native layout example. RecyclerView is
+used in its device tests and Paging in a separate test project. The readers
+check that all three stay out of the library’s compile and runtime inputs.
+
 The JDK's `javap` verifies that both readers call the shelf, list, fixed
 grid, pattern grid, masonry grid, justified grid, carousel, parallax pair
 and state saver.

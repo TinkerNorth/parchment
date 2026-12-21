@@ -56,6 +56,10 @@ def verify_inputs(lines, staged):
                 raise ValueError(f"Wrong bytes for {key}")
         elif group == "androidx.recyclerview":
             raise ValueError(f"Unexpected RecyclerView dependency in {scope}")
+        elif group == "androidx.paging":
+            raise ValueError(f"Unexpected Paging dependency in {scope}")
+        elif group == "androidx.compose.foundation" and name in {"foundation", "foundation-android"}:
+            raise ValueError(f"Unexpected Foundation dependency in {scope}")
         else:
             required.discard((scope, group, name))
     if expected or required:

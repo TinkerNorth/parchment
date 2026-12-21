@@ -190,6 +190,8 @@ val checkMosaicInputs =
                             it == "mobi.parchment:parchment-recyclerview"
                     }
                 check(unexpected.isEmpty()) { "Unexpected RecyclerView in $scope: $unexpected" }
+                val paging = selected.filter { it.startsWith("androidx.paging:") }
+                check(paging.isEmpty()) { "Unexpected Paging dependency in $scope: $paging" }
             }
         }
     }
