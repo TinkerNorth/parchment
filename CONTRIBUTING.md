@@ -30,16 +30,18 @@ The [original Eclipse tutorial](docs/history/eclipse.md) covers the 2014 layout.
 
 ## License headers
 
-Every Java source file starts with:
+Start every Java source file and each `.kt` file under `compose/src` and
+`examples/compose/src` with the project license header.
 
 ```
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 ```
 
-`./gradlew spotlessApply` adds it (the template is
-`config/spotless/license-header.java`). Don't introduce code under a
-different license: the project is Apache-2.0 end-to-end.
+Use `config/spotless/license-header.java` as the template.
+`./gradlew spotlessApply` adds it to Java sources. For Kotlin, Spotless
+checks the header without rewriting copyright or license notices.
+Preserve existing notices and keep all contributed code under Apache-2.0.
 
 ## Style
 
