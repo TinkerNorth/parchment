@@ -14,6 +14,7 @@ spotless {
             "recyclerview/src/**/*.java",
             "adpf/src/**/*.java",
             "website/recipes/*.java",
+            "website/tests/consumer/*/src/test/**/*.java",
             "checks/upgrade/**/src/**/*.java",
             "layout-compiler/src/**/*.java",
         )

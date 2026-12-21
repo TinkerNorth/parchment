@@ -54,19 +54,30 @@ class GuideTest {
             val main = Shadows.shadowOf(Looper.getMainLooper())
             main.idle()
 
-            val paused = ViewportReader(list)
-            val active = ViewportReader(list)
-            paused.startObserving()
-            active.startObserving()
-            active.startObserving()
-            paused.stopObserving()
+            val kotlinReader = ViewportReader(list)
+            val javaReader = JavaViewportReader(list)
+            kotlinReader.startObserving()
+            javaReader.startObserving()
+            javaReader.startObserving()
+            kotlinReader.stopObserving()
             main.idle()
 
             val current = list.viewportState
             assertEquals(places.size, current.itemCount)
-            assertEquals(listOf(current), active.states)
-            assertEquals(0, paused.states.size)
-            active.stopObserving()
+            assertEquals(listOf(current), javaReader.states)
+            assertEquals(0, kotlinReader.states.size)
+
+            javaReader.stopObserving()
+            list.adapter = ArrayAdapter(screen, android.R.layout.simple_list_item_1, listOf("Pier"))
+            main.idle()
+            assertEquals(1, list.viewportState.itemCount)
+            assertEquals(1, javaReader.states.size)
+
+            kotlinReader.startObserving()
+            kotlinReader.startObserving()
+            main.idle()
+            assertEquals(listOf(list.viewportState), kotlinReader.states)
+            kotlinReader.stopObserving()
         } finally {
             controller.close()
         }
@@ -410,8 +421,8 @@ class GuideTest {
     private class ViewportReader(
         private val gallery: ListView<*>,
     ) {
-        private val rangeListener = OnViewportChangedListener(::showRange)
         val states = mutableListOf<ViewportState>()
+        private val rangeListener = OnViewportChangedListener(::showRange)
 
         fun startObserving() = gallery.addOnViewportChangedListener(rangeListener)
 

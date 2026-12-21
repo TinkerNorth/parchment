@@ -538,13 +538,30 @@ class PreviewBridgeActivity : Activity() {{
     )
 
 
+def verify_viewport_examples(package, blocks):
+    # Run the working-tree recipes on both artifacts before either guide pin advances.
+    usage = (ROOT / "docs/USAGE.md").read_text(encoding="utf-8")
+    section, = re.findall(r"^## Independent viewport observers\n(.*?)(?=^## )", usage, re.M | re.S)
+    for language, filename, padding in (
+        ("kotlin", "GuideTest.kt", "        "),
+        ("java", "JavaViewportReader.java", "    "),
+    ):
+        recipe, = blocks_from(section, language)
+        staged = (package / filename).read_text(encoding="utf-8")
+        if indent(recipe, padding) not in staged:
+            raise ValueError(f"Viewport recipe differs from staged {filename}")
+        key = f"viewport_{language}"
+        if key in blocks.blocks and blocks.fragment(key, language) != recipe:
+            raise ValueError(f"Versioned viewport recipe differs from staged {filename}")
+
+
 def examples(root, preview=False, stable=None, blocks=None):
-    if stable is None or (not preview and blocks is None):
-        loaded_stable, _, _ = guide_cases()
+    if stable is None or blocks is None:
+        loaded_stable, loaded_preview, _ = guide_cases()
         if stable is None:
             stable = loaded_stable
-        if not preview and blocks is None:
-            blocks = stable
+        if blocks is None:
+            blocks = loaded_preview if preview else stable
     app = root / "app/src/main"
     bridge = root / "bridge/src/main"
     package = app / "java/com/example/coast"
@@ -591,6 +608,8 @@ def examples(root, preview=False, stable=None, blocks=None):
         + "\n\n".join(tasks),
     )
     copy_test(root, "app", "GuideTest.kt")
+    copy_test(root, "app", "JavaViewportReader.java")
+    verify_viewport_examples(root / "app/src/test/java/com/example/coast", blocks)
     copy_test(root, "bridge", "BridgeTest.kt")
 
 

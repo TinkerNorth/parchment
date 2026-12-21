@@ -190,3 +190,21 @@ test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails
     assert.throws(() => guideLink("../adpf//README.md", "docs/USAGE.md", stable));
     assert.throws(() => guideLink("../missing/README.md", "docs/USAGE.md", stable));
 });
+
+test("viewport recipes are a Kotlin and Java pair when a guide revision includes them", () => {
+    const original = guides.find(
+        (page) => page.path === "next/guides/independent-viewport-observers/",
+    );
+    assert.ok(original);
+    const kotlin = { language: "kotlin", source: "fun startObserving() = Unit" };
+    const java = { language: "java", source: "public void startObserving() {}" };
+    const revise = (snippets) =>
+        classify(guides.map((page) => (page === original ? { ...page, snippets } : page)));
+    const updated = revise([kotlin, java]);
+    assert.equal(updated.next.viewport_kotlin.source, kotlin.source);
+    assert.equal(updated.next.viewport_java.source, java.source);
+    assert.deepEqual(updated.stable, classify(guides).stable);
+    assert.throws(() => revise([kotlin]), /coverage/);
+    assert.throws(() => revise([java, kotlin]), /viewport_kotlin/);
+    assert.throws(() => revise([kotlin, java, java]), /coverage/);
+});

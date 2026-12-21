@@ -27,6 +27,40 @@ class ConsumerGeneratorTest(unittest.TestCase):
         self.stable = self.manifest["stable"]["version"]
         self.local_version = self.manifest["next"]["localVersion"]
 
+    def test_viewport_examples_match_both_staged_clients(self):
+        stable, _, _ = check.guide_cases()
+        for name in ("JavaViewportReader.java", "GuideTest.kt"):
+            with self.subTest(client=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                check.examples(root)
+                package = root / "app/src/test/java/com/example/coast"
+                source = check.HERE / "app/src/test/java/com/example/coast" / name
+                path = package / name
+                self.assertEqual(source.read_bytes(), path.read_bytes())
+                broken = path.read_text(encoding="utf-8").replace(
+                    "removeOnViewportChangedListener", "addOnViewportChangedListener"
+                )
+                path.write_text(broken, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, name):
+                    check.verify_viewport_examples(package, stable)
+
+    def test_versioned_viewport_examples_must_equal_the_staged_recipes(self):
+        stable, preview, _ = check.guide_cases()
+        usage = (check.ROOT / "docs/USAGE.md").read_text(encoding="utf-8")
+        observers = usage.split("## Independent viewport observers")[1].split("## Scroll listener")[0]
+        for language in ("java", "kotlin"):
+            recipe, = check.blocks_from(observers, language)
+            preview.blocks[f"viewport_{language}"] = {
+                "kind": "fragment", "language": language, "source": recipe,
+            }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            check.examples(root, preview=True, stable=stable, blocks=preview)
+            self.assertTrue({"viewport_java", "viewport_kotlin"} <= preview.used)
+            preview.blocks["viewport_java"]["source"] = "void stopObserving() {}"
+            with self.assertRaisesRegex(ValueError, "JavaViewportReader.java"):
+                check.examples(root, preview=True, stable=stable, blocks=preview)
+
     def test_stable_project_uses_rendered_manifest_coordinates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
