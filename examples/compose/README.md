@@ -1,4 +1,18 @@
-# A Parchment shelf in Compose
+# Parchment examples in Compose
+
+## Run the gallery
+
+The [gallery](src/androidTest/java/mobi/parchment/compose/GalleryActivity.kt) runs in the example’s development test APK. Its activity and resources stay in the `androidTest` source set. From the repository root, with one Android device or emulator connected, run the following commands.
+
+```sh
+./gradlew -p examples/compose :assembleDebugAndroidTest
+adb install -r -t examples/compose/build/outputs/apk/androidTest/debug/parchment-compose-example-debug-androidTest.apk
+adb shell am start -W -n mobi.parchment.compose.test/mobi.parchment.compose.GalleryActivity
+```
+
+Tap **Pattern grid** to switch layouts. The same numbered cards appear in a vertical list, horizontal shelf, fixed grid, pattern grid, masonry grid, justified rows, masked carousel and two-layer parallax view. Scroll sideways in the shelf and carousel. Scroll vertically in the other layouts. The [device test](src/androidTest/java/mobi/parchment/compose/GalleryActivityTest.kt) visits all eight choices and returns to the pattern grid.
+
+## A horizontal shelf
 
 This consumer embeds a free-scrolling horizontal Parchment list in `AndroidView`. It uses an ordinary Android `Adapter` for the cards. A screen owns one `ShelfStateStore` and passes a stable ID for each shelf. Give each card a stable adapter ID when its position can change.
 

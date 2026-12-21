@@ -1,0 +1,22 @@
+<resources>
+    <style name="GalleryTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <string name="gallery_title">Parchment gallery</string>
+    <string name="gallery_prompt">Choose a layout</string>
+    <string name="gallery_vertical">Scroll up and down to browse the prints.</string>
+    <string name="gallery_horizontal">Swipe left or right to browse the prints.</string>
+    <string name="gallery_layers">Scroll to see how the two layers move.</string>
+    <string name="gallery_card">Print %1$02d</string>
+    <string-array name="gallery_layouts">
+        <item>Pattern grid</item>
+        <item>Vertical list</item>
+        <item>Horizontal shelf</item>
+        <item>Fixed grid</item>
+        <item>Masonry grid</item>
+        <item>Justified rows</item>
+        <item>Masked carousel</item>
+        <item>Parallax</item>
+    </string-array>
+</resources>

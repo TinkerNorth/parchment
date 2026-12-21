@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:supportsRtl="true">
         <activity
+            android:name="mobi.parchment.compose.GalleryActivity"
+            android:exported="true"
+            android:label="@string/gallery_title"
+            android:theme="@style/GalleryTheme" />
+        <activity
             android:name="mobi.parchment.compose.ShelfConsumerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
