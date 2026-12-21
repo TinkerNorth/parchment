@@ -52,6 +52,8 @@ Use `mosaicGroups` for fixed order. For edits, pass a list of unique, stable IDs
 
 Call `keyedMosaicGroups` once per chapter to restart the pattern after a partial group. For a pinned heading, emit a `stickyHeader` before each chapter. Give each group a stable lazy list key with `groupKey = { group -> "$chapterId/$group" }`. Keep heading and group keys unique across the list and use values Android can save. The [section test](src/androidTest/java/mobi/parchment/compose/MosaicSectionTest.kt) checks heading push-off and keeps an edit in the second chapter when the first grows and shrinks.
 
+Mark pinned headings with `heading()` and give each focusable card a meaningful label. The [focus test](src/androidTest/java/mobi/parchment/compose/MosaicFocusTest.kt) follows D-pad input across chapters and into a new group in both layout directions. It checks Android’s accessibility nodes and confirms that the heading can take accessibility focus while the card keeps input focus. Spoken traversal order still needs a screen reader check.
+
 Keep edits that must follow a tile above the lazy list. The [identity test](src/androidTest/java/mobi/parchment/compose/MosaicTileIdentityTest.kt) saves one draft with its ID and checks it after insertion, removal and reordering. Avoid sharing a `SaveableStateHolder` across tile slots. During a move, both groups can register the same ID before the old slot leaves composition.
 
 ## Restoring a mosaic anchor
