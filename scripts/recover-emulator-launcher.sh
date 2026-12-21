@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Only a cold-boot ANR belonging to this disposable CI emulator's home app is recoverable.
 set -euo pipefail
-launcher=com.google.android.apps.nexuslauncher
 focus() {
   adb shell dumpsys window | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | tr -d '\r'
 }
 
 window=$(focus)
 case "$window" in
-  Window\{*" Application Not Responding: $launcher}") ;;
+  Window\{*" Application Not Responding: com.android.launcher3}") launcher=com.android.launcher3 ;;
+  Window\{*" Application Not Responding: com.google.android.apps.nexuslauncher}")
+    launcher=com.google.android.apps.nexuslauncher ;;
   Window\{*" Application Not Responding: mobi.parchment.test}"|\
   Window\{*" Application Not Responding: mobi.parchment.compose.test}")
     echo "Instrumented application is not responding: $window" >&2

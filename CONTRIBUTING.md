@@ -251,8 +251,8 @@ surrounding `input_focus`, keyguard, and display events to see which window held
 focus. Compare the same timestamps in `dispatch.log` for the system’s active window,
 focus-request result, and input layers belonging to the test activity. The accompanying
 `before.txt` and `after.txt` record the focused app and display power at each end
-of the run. If the disposable emulator’s Pixel Launcher owns a system ANR dialog
-before the suite, CI restarts that launcher and records its input focus in
+of the run. If the disposable emulator’s AOSP or Pixel launcher owns a system
+ANR dialog before the suite, CI restarts that launcher and records its input focus in
 `launcher-recovery.txt`. To collect the timeline on a local emulator, run
 `scripts/record-input-windows.sh scripts/android-gates.sh instrumented` (or
 `scripts/record-input-windows.sh scripts/android-gates.sh shard 0` for a single shard).
