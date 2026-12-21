@@ -49,6 +49,7 @@ internal fun Activity.verify310Surface() {
     shelf.adapter = replacement
     shelf.adapter = null
     check(shelf.adapter == null)
+    verifyWorkingRangeOwnership(shelf, original)
 }
 
 private fun <A : Adapter> clearAdapter(

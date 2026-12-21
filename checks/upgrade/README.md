@@ -112,6 +112,9 @@ compile dependencies on the `core` flavor:
   - The core client binds a horizontal shelf with the four-argument `ShelfStateStore.bind`,
     calls `swapAdapter` with a compatible adapter, checks the new row width, then clears
     the adapter and checks that no children remain.
+  - [Two working-range observers](client/src/v31Core/kotlin/test/parchment/upgrade/WorkingRangeOwnership.kt)
+    receive the shelf’s visible range immediately. Closing one subscription twice leaves
+    the other active. Only that observer receives the empty range when the shelf detaches.
   - The bridge client toggles `RecyclerParallaxView.isHardwareBackgroundPlaneEnabled`
     and checks that the plane stays inactive while the stage is detached.
 

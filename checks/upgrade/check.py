@@ -68,7 +68,7 @@ RETRY_BASE_DELAY_SECONDS = 30
 MAX_RETRY_DELAY_SECONDS = 60
 MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
 PROBES_310 = {
-    "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs"),
+    "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs", "WorkingRangeOwnershipKt"),
     "bridge": ("HardwarePlaneKt",),
 }
 CLIENT_CLASSES = {
