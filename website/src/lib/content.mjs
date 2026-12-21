@@ -5,6 +5,7 @@ import { guideForType } from "./api.mjs";
 import {
     extractAdaptiveSection,
     extractChangelogSection,
+    extractComposeShelf,
     fallbackGuideDescriptions,
     guideDescriptions,
     guideGroups as groups,
@@ -63,7 +64,14 @@ export function guideLink(url, file, ref) {
     const prefix = ref === stable ? "" : "next/";
     if (path === "docs/USAGE.md") return to(prefix + "guides/" + (anchor ? anchor + "/" : ""));
     const topic = documentGuides.get(path);
-    if (topic) return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
+    if (topic === "compose" && anchor) {
+        const headings = [...source(ref, path).matchAll(/^#{1,6} (.+)$/gm)];
+        if (headings.filter(([, name]) => slug(textOf(name)) === anchor).length !== 1) {
+            throw Error("Expected one Compose README section for #" + anchor);
+        }
+    } else if (topic) {
+        return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
+    }
     if (path === "CHANGELOG.md") return to(prefix + "releases/");
     if (path.endsWith("/README.md")) {
         const dir = path.slice(0, -"/README.md".length);
@@ -198,7 +206,15 @@ const guideFor = {
 const nextGuideFor = {
     "Linear list": "xml",
 };
-function composeChoices(next) {
+function composeChoices(next, previewRef) {
+    const mosaic = "examples/compose/src/main/java/mobi/parchment/compose/LazyMosaic.kt";
+    const available =
+        execFileSync("git", ["ls-tree", "--full-tree", "--name-only", previewRef, mosaic], {
+            encoding: "utf8",
+        }).trim() === mosaic;
+    const availability = available
+        ? `The pinned ${trackName(true)} checkout also includes this example.`
+        : `This example is separate from the release and the pinned ${trackName(true)} checkout.`;
     const path = next ? "/next/guides" : "/guides";
     const setup = next
         ? "[Stage the core locally](/next/guides/start/#test-a-feature-from-your-own-app)"
@@ -207,11 +223,11 @@ function composeChoices(next) {
 
 - **Kotlin with Views.** Call Parchment’s Java API directly from Kotlin. ${setup} to [build a grid](${path}/grid/#kotlin). To keep an existing RecyclerView adapter, [use the optional bridge](${path}/bridge/).
 - **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
-- **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). This example is separate from the release and the pinned ${trackName(true)} checkout. A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.
+- **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). ${availability} A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.
 
 ## Embed a shelf with AndroidView`;
 }
-function guides(next, ref) {
+export function guides(next, ref) {
     const items = [];
     function put(id, title, group, body, file = "", anchor = "") {
         const text = body.trim();
@@ -239,7 +255,6 @@ function guides(next, ref) {
         if (next && id === "bridge") {
             body = rewriteNextBridge(body);
         }
-        if (id === "compose") body = composeChoices(next) + "\n\n" + body;
         put(id, h.replace(/^# /, ""), group, body, file);
     }
     if (next) full("start", "Getting started");
@@ -288,7 +303,15 @@ function guides(next, ref) {
     if (next) {
         full("bridge", "Integrations", "recyclerview/README.md");
     }
-    full("compose", "Integrations", "examples/compose/README.md");
+    const composeFile = "examples/compose/README.md";
+    const shelf = extractComposeShelf(source(ref, composeFile));
+    put(
+        "compose",
+        "A Parchment shelf in Compose",
+        "Integrations",
+        composeChoices(next, next ? ref : nextRef) + "\n\n" + shelf,
+        composeFile,
+    );
     full("testing", "Integrations", "docs/TESTING.md");
     const order = [
         "Add to your app",
