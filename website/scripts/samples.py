@@ -92,6 +92,12 @@ NEXT_ACTIVITY_TERMS = {
         "setFlingLayerCachingEnabled RenderNode fling layer cache "
         "WorkingRange RecyclingCardFactory layout compiler codegen TypedViewFactory"
     ),
+    "ArchivePrintsActivity": (
+        "ArchivePrintRowFactory layout compiler codegen TypedViewFactory"
+    ),
+    "PrintSelectionActivity": (
+        "PrintSelectionTileFactory layout compiler codegen TypedViewFactory"
+    ),
 }
 WALK_DETAIL = {
     "PASSAGE": "Swipe sideways and compare the speed of the captions and the prints.",
