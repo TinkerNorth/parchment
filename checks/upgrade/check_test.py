@@ -108,7 +108,7 @@ class CompileAndRunTest(unittest.TestCase):
 
     def test_310_and_rebuilt_clients_require_surface_specific_kotlin_probes(self):
         probes = {
-            "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs"),
+            "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs", "WorkingRangeOwnershipKt"),
             "bridge": ("HardwarePlaneKt",),
         }
         for api_level in ("3.1.0", "candidate"):
