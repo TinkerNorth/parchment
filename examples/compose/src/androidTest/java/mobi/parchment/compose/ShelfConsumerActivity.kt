@@ -80,8 +80,9 @@ class ShelfConsumerActivity : ComponentActivity() {
         }
     }
 
-    private class Cards(
+    internal class Cards(
         private val start: Long,
+        private val focusable: Boolean = false,
     ) : BaseAdapter() {
         override fun getCount() = 40
 
@@ -98,6 +99,10 @@ class ShelfConsumerActivity : ComponentActivity() {
         ): View {
             val card = convertView as? TextView ?: TextView(parent.context)
             card.layoutParams = ViewGroup.LayoutParams(160, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (focusable) {
+                card.id = android.R.id.text1
+                card.isFocusableInTouchMode = true
+            }
             card.text = String.format(Locale.getDefault(), "%d", getItemId(position))
             return card
         }
