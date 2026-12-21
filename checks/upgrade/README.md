@@ -71,6 +71,13 @@ compile dependencies on the `core` flavor:
     followed by real animation frames settling cleanly to `ScrollState.idle`) for both
     mutable `BaseAdapter` (`notifyDataSetChanged()`) and `IncrementalAdapter` granular
     range and payload updates.
+  - [Kotlin payload notifications](client/src/main/java/test/parchment/upgrade/PayloadChanges.kt)
+    drive a Java adapter through a partial bind followed by a null-payload full bind.
+    Both updates must reuse the same row without an unbind or release. Let Kotlin
+    infer the type of `changes` from the method reference. Adding `@Nullable` to the
+    payload of `notifyItemRangeChanged` changes that type to `PayloadChanges<Any?>`,
+    which cannot be returned as `PayloadChanges<Any>`. Adding `@NonNull` rejects
+    the [documented full-bind call](../../docs/ADAPTER_UPDATES.md).
   - Overscroll edge feedback (`OVER_SCROLL_ALWAYS`) pulled past start and end edges,
     drawn to a canvas while held, and released cleanly.
   - Horizontal `ListView`, horizontal `GridView`, and horizontal `PatternLayoutManager`
