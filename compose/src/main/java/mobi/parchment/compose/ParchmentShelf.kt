@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import mobi.parchment.compose.library.R
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 
@@ -20,43 +21,42 @@ public fun ParchmentShelf(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    AdapterList(shelfId, adapter, state, modifier, ::createShelf)
-}
-
-@Composable
-internal fun AdapterList(
-    id: Long,
-    adapter: Adapter,
-    state: ShelfStateStore,
-    modifier: Modifier,
-    create: (Context) -> ListView<Adapter>,
-) {
-    val binding = ShelfBinding(id, adapter, state)
-    AndroidView(
-        factory = create,
-        modifier = modifier,
-        onReset = ::releaseShelf,
-        onRelease = ::releaseShelf,
-        update = binding::bind,
-    )
+    val binding = CollectionBinding<ListView<Adapter>>(shelfId, adapter, state)
+    binding.Content(modifier, ::createShelf)
 }
 
 private fun createShelf(context: Context): ListView<Adapter> =
     View.inflate(context, R.layout.compose_shelf, null).findViewById(R.id.compose_shelf)
 
-private class ShelfBinding(
-    private val shelfId: Long,
+internal class CollectionBinding<V : AbstractAdapterView<Adapter, *>>(
+    private val id: Long,
     private val adapter: Adapter,
     private val state: ShelfStateStore,
+    private val configure: ((V) -> Unit)? = null,
 ) {
-    fun bind(view: ListView<Adapter>) {
-        state.bind(shelfId, view, adapter)
+    @Composable
+    fun Content(
+        modifier: Modifier,
+        create: (Context) -> V,
+    ) {
+        AndroidView(
+            factory = create,
+            modifier = modifier,
+            onReset = ::releaseCollection,
+            onRelease = ::releaseCollection,
+            update = ::bind,
+        )
+    }
+
+    private fun bind(view: V) {
+        configure?.invoke(view)
+        state.bind(id, view, adapter)
         if (view.isAttachedToWindow && view.isLayoutRequested) {
             view.postOnAnimation(view::requestLayout)
         }
     }
 }
 
-private fun releaseShelf(view: ListView<Adapter>) {
+private fun releaseCollection(view: AbstractAdapterView<Adapter, *>) {
     view.adapter = null
 }
