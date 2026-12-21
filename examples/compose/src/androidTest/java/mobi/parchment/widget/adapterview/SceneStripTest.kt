@@ -20,7 +20,7 @@ class SceneStripTest {
         val pair = PairedScenes(text, art)
         for (offset in (0L..101L) + (101L downTo 0L)) {
             val pose = checkNotNull(pair.at(offset))
-            val distance = art.start(pose.index) - pose.top - pose.fraction
+            val distance = art.sizes.start(pose.index) - pose.top - pose.fraction
             assertEquals(offset * 56.0 / 101.0, distance, 1e-10)
             assertEquals(if (offset < 51) 7L else 8L, art.key(pose.index))
         }
@@ -66,10 +66,10 @@ class SceneStripTest {
         val strip = SceneStrip(90, 11, cells)
         cells.clear()
         assertEquals(Long.MIN_VALUE, strip.key(0))
-        assertEquals(2_147_483_769L, strip.start(2))
+        assertEquals(2_147_483_769L, strip.sizes.start(2))
         assertEquals(2_147_483_769L, strip.maximum)
-        assertEquals(1, strip.indexAt(strip.start(2) - 1))
-        assertEquals(2, strip.indexAt(strip.start(2)))
+        assertEquals(1, strip.sizes.indexAt(strip.sizes.start(2) - 1))
+        assertEquals(2, strip.sizes.indexAt(strip.sizes.start(2)))
         assertEquals(2, checkNotNull(PairedScenes(strip, strip).at(Long.MAX_VALUE)).index)
     }
 

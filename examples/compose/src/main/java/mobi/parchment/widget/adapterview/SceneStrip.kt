@@ -19,17 +19,17 @@ internal data class ScenePosition(
     val isolated: Boolean,
 )
 
-internal class SceneStrip(
-    private val viewport: Int,
-    private val gap: Int,
+internal class SceneSizes(
+    val gap: Int,
     scenes: List<SceneCell>,
-) : ParallaxProjection.Plane {
+) {
     private val cells = scenes.toList()
     private val starts = LongArray(cells.size)
-    val maximum: Long
+    val count = cells.size
+    val height: Long
 
     init {
-        require(viewport >= 0 && gap >= 0) { "Negative viewport or spacing" }
+        require(gap >= 0) { "Negative scene spacing" }
         val keys = HashSet<Long>()
         var end = 0L
         cells.forEachIndexed { index, item ->
@@ -37,8 +37,10 @@ internal class SceneStrip(
             starts[index] = if (index == 0) 0L else end + gap
             end = starts[index] + item.height
         }
-        maximum = (end - viewport).coerceAtLeast(0)
+        height = end
     }
+
+    operator fun get(index: Int): SceneCell = cells[index]
 
     fun indexAt(offset: Long): Int {
         val result = starts.binarySearch(offset)
@@ -46,26 +48,41 @@ internal class SceneStrip(
     }
 
     fun start(index: Int): Long = starts[index]
+}
 
-    override fun count(): Int = cells.size
+internal class SceneStrip private constructor(
+    private val viewport: Int,
+    val sizes: SceneSizes,
+) : ParallaxProjection.Plane {
+    constructor(viewport: Int, gap: Int, scenes: List<SceneCell>) : this(viewport, SceneSizes(gap, scenes))
+
+    init {
+        require(viewport >= 0) { "Negative viewport height" }
+    }
+
+    val maximum = (sizes.height - viewport).coerceAtLeast(0)
+
+    fun resized(height: Int): SceneStrip = if (viewport == height) this else SceneStrip(height, sizes)
+
+    override fun count(): Int = sizes.count
 
     override fun viewport(): Int = viewport
 
-    override fun spacing(): Int = gap
+    override fun spacing(): Int = sizes.gap
 
     override fun circular(): Boolean = false
 
     override fun generation(): Long = 0L
 
-    override fun key(cell: Int): Long = cells[cell].id
+    override fun key(cell: Int): Long = sizes[cell].id
 
-    override fun extent(cell: Int): Long = cells[cell].height.toLong()
+    override fun extent(cell: Int): Long = sizes[cell].height.toLong()
 
     override fun distance(
         first: Int,
         last: Int,
         traverse: Boolean,
-    ): Long = starts[last] - starts[first]
+    ): Long = sizes.start(last) - sizes.start(first)
 }
 
 internal class PairedScenes(
@@ -75,18 +92,25 @@ internal class PairedScenes(
 ) {
     private val projection = ParallaxProjection()
 
+    fun resized(height: Int): PairedScenes =
+        if (height == foreground.viewport() && height == background.viewport()) {
+            this
+        } else {
+            PairedScenes(foreground.resized(height), background.resized(height), options)
+        }
+
     fun at(
         requested: Long,
         reducedMotion: Boolean = false,
     ): ScenePosition? {
         val offset = requested.coerceIn(0L, foreground.maximum)
-        val cell = foreground.indexAt(offset)
+        val cell = foreground.sizes.indexAt(offset)
         if (cell < 0) return null
         val resolved =
             projection.resolve(
                 foreground,
                 cell,
-                foreground.start(cell) - offset,
+                foreground.sizes.start(cell) - offset,
                 SnapPosition.center,
                 background,
                 options,
