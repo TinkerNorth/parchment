@@ -4,9 +4,10 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
-from verify_compose_consumer import ROOT, VERSION, verify_inputs, verify_library, verify_reader
+from verify_compose_consumer import VERSION, verify_inputs, verify_library, verify_reader
 
 
 class ComposeInputsTest(unittest.TestCase):
@@ -88,22 +89,71 @@ class ComposeArchiveTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "layout"):
             verify_library(self.library)
 
-    def test_each_staged_source_must_match_the_checkout(self):
+    def write_sources(self, entries):
+        with ZipFile(self.root / "test-sources.jar", "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")
+            for name, content in entries:
+                jar.writestr(name, content)
+
+    def checkout_sources(self):
+        self.enterContext(patch("verify_compose_consumer.ROOT", self.root))
         self.write_aar(self.filenames)
-        directory = "mobi/parchment/compose"
-        sources = ["ShelfState.kt", "ParchmentShelf.kt"]
-        for changed in (*sources, None):
-            with self.subTest(changed=changed):
-                with ZipFile(self.root / "test-sources.jar", "w") as jar:
-                    for name in sources:
-                        source = ROOT / "compose/src/main/java" / directory / name
-                        content = b"obsolete" if name == changed else source.read_bytes()
-                        jar.writestr(f"{directory}/{name}", content)
-                if changed:
-                    with self.assertRaisesRegex(ValueError, "source"):
-                        verify_library(self.library)
-                else:
+        checkout = self.root / "compose/src"
+        entries = {}
+        for folder, name in (
+            ("main/java", "mobi/parchment/compose/ShelfState.kt"),
+            ("main/java", "mobi/parchment/compose/ParchmentShelf.kt"),
+            ("main/kotlin", "other/NewHost.kt"),
+            ("release/kotlin", "other/ReleaseOnly.kt"),
+            ("release/java", "other/ReleaseHost.kt"),
+            ("test/java", "other/UnitTest.kt"),
+        ):
+            source = checkout / folder / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(name.encode())
+            if not folder.startswith("test/"):
+                entries[name] = source.read_bytes()
+
+        return entries
+
+    def test_release_sources_have_exact_paths_and_bytes(self):
+        entries = self.checkout_sources()
+        self.write_sources(entries.items())
+        verify_library(self.library)
+        for name in entries:
+            with self.subTest(stale=name):
+                self.write_sources((entries | {name: b"old"}).items())
+                with self.assertRaisesRegex(ValueError, "source"):
                     verify_library(self.library)
+            with self.subTest(missing=name):
+                self.write_sources((key, data) for key, data in entries.items() if key != name)
+                with self.assertRaisesRegex(ValueError, "source"):
+                    verify_library(self.library)
+
+    def test_extra_or_duplicate_source_jar_entry_fails(self):
+        entries = self.checkout_sources()
+        self.write_sources((entries | {"Unexpected.kt": b"extra"}).items())
+        with self.subTest(extra=True), self.assertRaisesRegex(ValueError, "Unexpected.kt"):
+            verify_library(self.library)
+        with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+            self.write_sources([*entries.items(), ("other/NewHost.kt", entries["other/NewHost.kt"])])
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            verify_library(self.library)
+
+    def test_checkout_collision_fails_even_when_jar_contains_one_copy(self):
+        entries = self.checkout_sources()
+        self.write_sources(entries.items())
+        source = self.root / "compose/src/main/java/other/NewHost.kt"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"another file")
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            verify_library(self.library)
+
+    def test_empty_source_tree_and_empty_jar_do_not_pass(self):
+        self.write_aar(self.filenames)
+        self.write_sources([])
+        with patch("verify_compose_consumer.ROOT", self.root), self.assertRaisesRegex(ValueError, "source"):
+            verify_library(self.library)
 
     def test_empty_android_project_does_not_count_as_a_consumer(self):
         self.write_aar([])

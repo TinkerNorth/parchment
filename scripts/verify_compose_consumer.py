@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
+from check_maven_archives import _open_verified_zip
+
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.0.0-compose-test"
@@ -82,10 +84,24 @@ def verify_library(library):
     with ZipFile(library) as archive:
         if "res/layout/compose_shelf.xml" not in archive.namelist():
             raise ValueError("Compose AAR lacks the shelf layout")
-    with ZipFile(library.with_name(library.stem + "-sources.jar")) as jar:
-        for name in ("ShelfState.kt", "ParchmentShelf.kt"):
-            source = f"{package}/{name}"
-            if jar.read(source) != (ROOT / "compose/src/main/java" / source).read_bytes():
+    verify_sources(library.with_name(library.stem + "-sources.jar"))
+
+
+def verify_sources(archive):
+    expected = {}
+    for folder in ("main/java", "main/kotlin", "release/java", "release/kotlin"):
+        root = ROOT / "compose/src" / folder
+        for source in root.rglob("*.kt"):
+            name = source.relative_to(root).as_posix()
+            if name in expected:
+                raise ValueError(f"Duplicate Kotlin source path: {name}")
+            expected[name] = source
+    with _open_verified_zip(archive) as jar:
+        archived = {name for name in jar.namelist() if name.endswith(".kt")}
+        if not expected or archived != expected.keys():
+            raise ValueError(f"Kotlin source list mismatch: {sorted(archived ^ expected.keys())}")
+        for name, source in expected.items():
+            if jar.read(name) != source.read_bytes():
                 raise ValueError(f"Staged source differs from checkout: {name}")
 
 
