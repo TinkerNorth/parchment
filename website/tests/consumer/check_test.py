@@ -215,19 +215,21 @@ class ConsumerGeneratorTest(unittest.TestCase):
         bridge = {"BridgeTest.kt", "PreviewBridgeTest.kt"}
         next_app = {"NextGridTest.kt"}
         next_bridge = {"NextBridgeTest.kt"}
-        sources = {source.name for source in check.HERE.glob("*.kt")}
-        self.assertEqual(app | bridge | next_app | next_bridge, sources)
+        bridge_package = check.HERE / "bridge/src/test/java/com/example/coast"
+        sources = {check.HERE / name for name in app | next_app}
+        sources.update(bridge_package / name for name in bridge | next_bridge)
+        self.assertEqual(sources, set(check.HERE.rglob("*.kt")))
         if preview:
             app.update(next_app)
             bridge.update(next_bridge)
-        for module, expected in (("app", app), ("bridge", bridge)):
+        for module, expected, originals in (("app", app, check.HERE), ("bridge", bridge, bridge_package)):
             tests = root / module / "src/test"
             package = tests / "java/com/example/coast"
             paths = {package / name for name in expected}
             with self.subTest(module=module, preview=preview):
                 self.assertEqual(paths, set(tests.rglob("*.kt")))
                 for path in sorted(paths):
-                    source = check.HERE / path.name
+                    source = originals / path.name
                     self.assertEqual(source.read_bytes(), path.read_bytes(), path.name)
 
     def test_motion_examples_stages_stable_and_preview_recipes_and_next_grid_guide(self):

@@ -15,7 +15,6 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
@@ -46,16 +46,18 @@ class PreviewBridgeTest {
         Robolectric.buildActivity(BridgeFragments::class.java).use { controller ->
             val screen = controller.setup().get()
             val foreground = RecyclerView(screen)
-            val verticalGroup = GridPatternGroupDefinition(
-                true,
-                listOf(GridPatternItemDefinition(0, 0, 1, 1)),
-            )
-            val layoutManager = PatternLayoutManager(
-                RecyclerView.VERTICAL,
-                0,
-                1f,
-                listOf(verticalGroup),
-            )
+            val verticalGroup =
+                GridPatternGroupDefinition(
+                    true,
+                    listOf(GridPatternItemDefinition(0, 0, 1, 1)),
+                )
+            val layoutManager =
+                PatternLayoutManager(
+                    RecyclerView.VERTICAL,
+                    0,
+                    1f,
+                    listOf(verticalGroup),
+                )
             val noteIds = longArrayOf(101L, 201L, 301L)
             val matchingPrintIds = longArrayOf(14L, 14L, 27L)
             val notes = StableTileAdapter(noteIds.toList())
@@ -63,15 +65,16 @@ class PreviewBridgeTest {
             background.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 1, 1)))
             val prints = SceneAdapter(listOf(14L to "Headland", 27L to "Estuary"))
 
-            val stage = screen.pair(
-                foreground,
-                layoutManager,
-                notes,
-                background,
-                prints,
-                noteIds,
-                matchingPrintIds,
-            )
+            val stage =
+                screen.pair(
+                    foreground,
+                    layoutManager,
+                    notes,
+                    background,
+                    prints,
+                    noteIds,
+                    matchingPrintIds,
+                )
 
             assertEquals(2, stage.childCount)
             stage.measure(
@@ -105,15 +108,17 @@ class PreviewBridgeTest {
         recyclerView.adapter = adapter
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val pager = Pager(
-            config = PagingConfig(
-                pageSize = 2,
-                prefetchDistance = 1,
-                enablePlaceholders = true,
-                initialLoadSize = 2,
-            ),
-            pagingSourceFactory = { PartialPrintsSource(listOf(firstPrint, secondPrint)) },
-        )
+        val pager =
+            Pager(
+                config =
+                    PagingConfig(
+                        pageSize = 2,
+                        prefetchDistance = 1,
+                        enablePlaceholders = true,
+                        initialLoadSize = 2,
+                    ),
+                pagingSourceFactory = { PartialPrintsSource(listOf(firstPrint, secondPrint)) },
+            )
 
         try {
             scope.launch {
@@ -155,12 +160,13 @@ class PreviewBridgeTest {
         }
     }
 
-    private class PartialPrintsSource(private val loaded: List<BridgeFragments.Print>) :
-        PagingSource<Int, BridgeFragments.Print>() {
+    private class PartialPrintsSource(
+        private val loaded: List<BridgeFragments.Print>,
+    ) : PagingSource<Int, BridgeFragments.Print>() {
         override fun getRefreshKey(state: PagingState<Int, BridgeFragments.Print>): Int? = null
 
-        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, BridgeFragments.Print> {
-            return if (params is LoadParams.Refresh) {
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, BridgeFragments.Print> =
+            if (params is LoadParams.Refresh) {
                 LoadResult.Page(
                     data = loaded,
                     prevKey = null,
@@ -171,10 +177,11 @@ class PreviewBridgeTest {
             } else {
                 LoadResult.Error(IllegalStateException("Leave trailing positions as placeholders"))
             }
-        }
     }
 
-    private class RecordingPrintHolder(itemView: View) : BridgeFragments.PrintHolder(itemView) {
+    private class RecordingPrintHolder(
+        itemView: View,
+    ) : BridgeFragments.PrintHolder(itemView) {
         var boundPrint: BridgeFragments.Print? = null
         var printCalls: Int = 0
         var placeholderCalls: Int = 0
@@ -190,8 +197,10 @@ class PreviewBridgeTest {
     }
 
     private class RecordingPrints : BridgeFragments.Prints(PrintDiff()) {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BridgeFragments.PrintHolder =
-            RecordingPrintHolder(TextView(parent.context))
+        override fun onCreateViewHolder(
+            parent: ViewGroup,
+            viewType: Int,
+        ): BridgeFragments.PrintHolder = RecordingPrintHolder(TextView(parent.context))
     }
 
     private class PrintDiff : DiffUtil.ItemCallback<BridgeFragments.Print>() {
@@ -206,8 +215,9 @@ class PreviewBridgeTest {
         ): Boolean = oldItem === newItem
     }
 
-    private class StableTileAdapter(private val ids: List<Long>) :
-        RecyclerView.Adapter<TileHolder>() {
+    private class StableTileAdapter(
+        private val ids: List<Long>,
+    ) : RecyclerView.Adapter<TileHolder>() {
         init {
             setHasStableIds(true)
         }
@@ -216,17 +226,26 @@ class PreviewBridgeTest {
 
         override fun getItemId(position: Int): Long = ids[position]
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TileHolder =
-            TileHolder(TextView(parent.context))
+        override fun onCreateViewHolder(
+            parent: ViewGroup,
+            viewType: Int,
+        ): TileHolder = TileHolder(TextView(parent.context))
 
-        override fun onBindViewHolder(holder: TileHolder, position: Int) {
+        override fun onBindViewHolder(
+            holder: TileHolder,
+            position: Int,
+        ) {
             holder.label.text = "Note ${ids[position]}"
         }
     }
 
-    private class TileHolder(val label: TextView) : RecyclerView.ViewHolder(label)
+    private class TileHolder(
+        val label: TextView,
+    ) : RecyclerView.ViewHolder(label)
 
-    private class SceneAdapter(private val scenes: List<Pair<Long, String>>) : BaseAdapter() {
+    private class SceneAdapter(
+        private val scenes: List<Pair<Long, String>>,
+    ) : BaseAdapter() {
         override fun getCount(): Int = scenes.size
 
         override fun getItem(position: Int): String = scenes[position].second
@@ -235,7 +254,11 @@ class PreviewBridgeTest {
 
         override fun getItemId(position: Int): Long = scenes[position].first
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = scenes[position].second
             return view

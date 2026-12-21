@@ -375,6 +375,12 @@ def rewrite_next_grid_layouts(source, layouts):
     return rewritten
 
 
+def copy_bridge_test(root, name):
+    relative = Path("bridge/src/test/java/com/example/coast") / name
+    (root / relative).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(HERE / relative, root / relative)
+
+
 def motion_examples(root, preview=False, blocks=None):
     if preview and blocks is None:
         _, blocks, _ = guide_cases()
@@ -402,9 +408,7 @@ def motion_examples(root, preview=False, blocks=None):
     tests.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "MotionTest.kt", tests)
     shutil.copy(HERE / "PreviewMotionTest.kt", tests)
-    bridge_tests = root / "bridge/src/test/java/com/example/coast"
-    bridge_tests.mkdir(parents=True, exist_ok=True)
-    shutil.copy(HERE / "PreviewBridgeTest.kt", bridge_tests)
+    copy_bridge_test(root, "PreviewBridgeTest.kt")
     if preview:
         for name, block_key in (
             ("next_place", "place"),
@@ -433,7 +437,7 @@ def motion_examples(root, preview=False, blocks=None):
             rewrite_next_grid_layouts(blocks.example("next_pattern_java", "java"), pattern_layouts),
         )
         shutil.copy(HERE / "NextGridTest.kt", tests)
-        shutil.copy(HERE / "NextBridgeTest.kt", bridge_tests)
+        copy_bridge_test(root, "NextBridgeTest.kt")
 
 
 def bridge_host_activities(bridge, preview):
@@ -586,10 +590,10 @@ def examples(root, preview=False, stable=None, blocks=None):
         "package com.example.coast\n\n"
         + "\n\n".join(tasks),
     )
-    for module, test in (("app", "GuideTest.kt"), ("bridge", "BridgeTest.kt")):
-        tests = root / module / "src/test/java/com/example/coast"
-        tests.mkdir(parents=True, exist_ok=True)
-        shutil.copy(HERE / test, tests)
+    tests = root / "app/src/test/java/com/example/coast"
+    tests.mkdir(parents=True, exist_ok=True)
+    shutil.copy(HERE / "GuideTest.kt", tests)
+    copy_bridge_test(root, "BridgeTest.kt")
 
 
 def verify_r8_mapping(mapping_text, kept_exact, retained_any, module_name):
