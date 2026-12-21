@@ -151,6 +151,13 @@ rectangle, tile measurements, adapter binds and ID reads at each stop.
 The grouped list measures a whole group. The item-level test measures
 the intersecting tile. Frame timing requires a separate device benchmark.
 
+Use stable IDs for keys. Return the same `getContentType` value for items
+that can reuse a layout slot. Leave the default for a single kind of tile.
+Giving every item its own type prevents reuse across IDs and can retain a
+slot for each visited item. The [reuse test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicReuseTest.kt)
+checks three recurring types through scrolling, reversals and distant
+jumps, then removes the host and checks that its tile effects are disposed.
+
 ## Compose content in a recycled row
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.
