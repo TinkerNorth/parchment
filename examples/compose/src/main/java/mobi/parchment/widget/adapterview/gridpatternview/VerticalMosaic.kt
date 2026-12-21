@@ -24,14 +24,27 @@ import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.unit.Constraints
 import mobi.parchment.compose.LazyMosaic
+import mobi.parchment.compose.MosaicAnchor
 import kotlin.math.roundToLong
 
-/** A single bounded viewport over a fixed item snapshot. */
+private object Loading : LazyLayoutItemProvider {
+    override val itemCount = 0
+
+    @Composable
+    override fun Item(
+        index: Int,
+        key: Any,
+    ) = Unit
+}
+
+/** A single bounded viewport. Each supplied snapshot must keep its own order. */
 internal class VerticalMosaic(
     private val layout: LazyMosaic,
-    private val items: LazyLayoutItemProvider,
+    items: LazyLayoutItemProvider,
 ) : LazyLayoutMeasurePolicy {
-    private val chapters = layout.pattern.verticalIndex(items.itemCount)
+    private var items by mutableStateOf(items)
+    private var chapters = layout.pattern.verticalIndex(items.itemCount)
+    private var anchor: MosaicAnchor? = null
     private var viewport: MosaicViewport? = null
     private var extent = 0
     private var offset by mutableLongStateOf(0L)
@@ -92,20 +105,49 @@ internal class VerticalMosaic(
         host.forceRemeasure()
     }
 
+    fun submit(next: KeyedMosaicItems?) {
+        require(items is KeyedMosaicItems || items === Loading) { "Start with a keyed snapshot" }
+        chapters = layout.pattern.verticalIndex(next?.itemCount ?: 0)
+        // No measure runs between submissions while the window is detached.
+        if (next?.itemCount == 0) {
+            anchor = null
+            offset = 0L
+            fraction = 0.0
+        }
+        items = next ?: Loading
+        viewport = null
+        control?.forceRemeasure()
+    }
+
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
         require(constraints.hasBoundedWidth && constraints.hasBoundedHeight) { "A mosaic needs bounded dimensions" }
         require(items.itemCount == chapters.itemCount()) { "Supply a new snapshot when the item count changes" }
         val width = constraints.maxWidth
-        val window =
-            viewport?.takeIf { it.breadth == width }
-                ?: MosaicViewport(chapters, width, layout.spacingPx, layout.ratio)
-        viewport = window
         extent = constraints.maxHeight
+        val snapshot = items as? KeyedMosaicItems
+        val window = viewport?.takeIf { it.breadth == width } ?: reflow(width, snapshot)
         maximum = (window.length - extent).coerceAtLeast(0L)
         if (offset > maximum || (offset == maximum && fraction > 0)) {
             offset = maximum
             fraction = 0.0
         }
-        return measureTiles(window.visible(offset, extent), constraints)
+        val visible = window.visible(offset, extent)
+        if (snapshot != null) anchor = visible.firstAnchor(snapshot::idAt)
+        return measureTiles(visible, constraints)
+    }
+
+    private fun reflow(
+        width: Int,
+        snapshot: KeyedMosaicItems?,
+    ): MosaicViewport {
+        val window = MosaicViewport(chapters, width, layout.spacingPx, layout.ratio)
+        val saved = anchor
+        val position = saved?.positionIn(snapshot)
+        if (position != null) {
+            offset = window.pixels.scrollForTile(position, saved.edgeFromPadding, extent)
+            fraction = 0.0
+        }
+        viewport = window
+        return window
     }
 }
