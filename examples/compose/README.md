@@ -34,6 +34,14 @@ Adding a photo can change where an earlier row ends. The
 check this reflow, gaps, one-pixel intersections and a jump into an album
 of 100,003 photos.
 
+The internal [LazyJustifiedGrid](src/main/java/mobi/parchment/widget/adapterview/LazyJustifiedGrid.kt)
+uses this index in a bounded vertical `LazyLayout`. Keep one grid per host.
+Supply a single composable child for each photo. Only intersecting photos
+are composed and measured. Each keeps its full size as it crosses the
+viewport edge. In a right-to-left layout, a short final row starts on the
+right. The [grid tests](src/androidTest/java/mobi/parchment/widget/adapterview/LazyJustifiedGridTest.kt)
+also exercise scrolling through a gap without a visible child.
+
 ## One native mosaic group
 
 The internal [MosaicGroup](src/main/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicPattern.kt) experiment places Compose children directly. It shares the core package to read the same integer pixel bounds as the pattern hosts. Supply a bounded width for vertical patterns or a bounded height for horizontal patterns. Emit one child per tile in order. An incomplete group uses the furthest occupied edge of its children. If the group is too long, it clips the tiles at the viewport edge.
