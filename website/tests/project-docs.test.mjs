@@ -46,6 +46,8 @@ const docs = [
     "THIRD_PARTY.md",
     ...walkMarkdown("docs"),
     "recyclerview/README.md",
+    "adpf/README.md",
+    "layout-compiler/README.md",
     "benchmark/README.md",
     "examples/compose/README.md",
     "website/README.md",
@@ -377,6 +379,8 @@ test("host support, architecture and policy docs avoid known stale claims", () =
         "CODE_OF_CONDUCT.md",
         "THIRD_PARTY.md",
         "benchmark/README.md",
+        "adpf/**",
+        "layout-compiler/**",
         ".github/ISSUE_TEMPLATE/**",
     ]) {
         assert.ok(

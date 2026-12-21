@@ -18,6 +18,7 @@ on:
       - "library/**"
       - "recyclerview/**"
       - "adpf/**"
+      - "layout-compiler/**"
       - "examples/**"
       - "sample/src/main/**"
       - "sample/build.gradle.kts"

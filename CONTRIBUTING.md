@@ -60,7 +60,7 @@ different license: the project is Apache-2.0 end-to-end.
   named for the behaviour; a comment is the last resort for a constraint
   that cannot be tested (a platform quirk, a build-tool limitation), states
   why in one or two lines, and never narrates what the next line does.
-- Check both Maven artifacts before changing an API. Supported contracts include
+- Check all published Maven modules before changing an API. Supported contracts include
   the native views and XML attributes, adapters, layout and section definitions,
   listeners, gesture and accessibility callbacks, saved state, parallax configuration
   and the optional [RecyclerView bridge](recyclerview/README.md). Review the
@@ -255,7 +255,7 @@ Build + style:
 - `website.yml` runs on pull requests touching `website/**`, `docs/**`,
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
-  `recyclerview/**`, `adpf/**`, `examples/**`, `sample/src/main/**`,
+  `recyclerview/**`, `adpf/**`, `layout-compiler/**`, `examples/**`, `sample/src/main/**`,
   `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
   `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
   `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`,
@@ -313,17 +313,22 @@ installation examples on the latest published Maven coordinate while the next
 version is in preparation. Run `python3 scripts/check_version_consistency.py`
 before opening the PR.
 
-Run `scripts/stage-release.sh` to rehearse both publications locally. It checks
-the source JARs against the Java files, verifies Gradle metadata, checks that
-every compiled public top-level and nested type has a Javadoc page, tests
-navigation, member links, search results, generic-erased and published 2.4.0
-legacy bookmarks in each Javadoc JAR, and verifies offline clean-consumer
-resolution through both Gradle module metadata and POM-only `ArtifactResolutionQuery`.
-Release inventory verification (`scripts/check_release_inventory.py`) checks the
-`.aar`, `.pom`, `-sources.jar`, and `-javadoc.jar` files and their checksums for
-both artifacts. Open `index.html` from an extracted `build/release-inputs/*-javadoc.jar`
-to browse offline. The RecyclerView reference includes core types so links
-between the two artifacts work without a network connection.
+Run `scripts/stage-release.sh` to rehearse all four Maven publications locally
+(`:library`, `:recyclerview`, `:adpf`, and `:layout-compiler` plus its Gradle
+plugin marker POM). It checks the source JARs against the Java files, verifies
+Gradle metadata, checks that every compiled public top-level and nested type
+has a Javadoc page, tests navigation, member links, and search results in each
+Javadoc JAR (plus generic-erased bookmarks across the Android library Javadoc
+JARs and published 2.4.0 legacy bookmarks for `:library` and `:recyclerview`),
+and verifies offline clean-consumer resolution through both Gradle module metadata
+and POM-only `ArtifactResolutionQuery`. Release inventory verification
+(`scripts/check_release_inventory.py`) checks the primary `.aar`/`.jar`, `.pom`,
+`-sources.jar`, and `-javadoc.jar` files, the Gradle plugin marker POM
+(`mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`),
+and their checksums across all four published modules. Open `index.html` from an
+extracted `build/release-inputs/*-javadoc.jar` to browse offline. The
+RecyclerView reference includes core types so links between the core and bridge
+artifacts work without a network connection.
 
 Publishing is a separate maintainer action. A bare version tag on the
 approved commit starts the [release workflow](.github/workflows/release.yml).
@@ -332,8 +337,11 @@ run `gh workflow run release.yml --ref "$tag" -f tag="$tag"` from this checkout.
 The workflow verifies both the selected ref and the input. Maven credentials
 and the signing key come from the repository’s release secrets.
 
-After Maven Central serves both `mobi.parchment:parchment` and
-`mobi.parchment:parchment-recyclerview`, verify them in a clean Gradle app,
+After Maven Central serves all four published modules (`mobi.parchment:parchment`,
+`mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, and
+`mobi.parchment:parchment-layout-compiler` with Gradle plugin marker
+`mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`),
+verify them in a clean Gradle app,
 then record the publication date in `CHANGELOG.md`, update the `README.md` and
 `recyclerview/README.md` installation examples, and update the documentation
 site’s release version, publication date, and pinned revisions in
@@ -353,9 +361,12 @@ verify the release tag commit, refresh the sample catalog
 
 - **Promotion boundary.** Keep the current published Maven Central release
   (`3.0.0`) live and default on the documentation site and in `README.md` and
-  `recyclerview/README.md` until explicit maintainer promotion approval and both
-  public coordinates (`mobi.parchment:parchment` and
-  `mobi.parchment:parchment-recyclerview`) resolve cleanly from Maven Central.
+  `recyclerview/README.md` until explicit maintainer promotion approval and all
+  four published module coordinates (`mobi.parchment:parchment`,
+  `mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, and
+  `mobi.parchment:parchment-layout-compiler` plus Gradle plugin marker
+  `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`)
+  resolve cleanly from Maven Central.
 - **Pre-publish abort and retry.** If a release run fails or is aborted before
   publication finishes, do not bypass checks or publish partial artifacts.
   [`scripts/pending_publications.py`](scripts/pending_publications.py) checks

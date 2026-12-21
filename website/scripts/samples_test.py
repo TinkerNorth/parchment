@@ -94,6 +94,18 @@ class SamplesCatalogTest(unittest.TestCase):
                 "codegen",
                 "TypedViewFactory",
             ),
+            "Archive prints": (
+                "ArchivePrintRowFactory",
+                "layout compiler",
+                "codegen",
+                "TypedViewFactory",
+            ),
+            "Print selection": (
+                "PrintSelectionTileFactory",
+                "layout compiler",
+                "codegen",
+                "TypedViewFactory",
+            ),
         }
         for title, terms in next_only_cases.items():
             with self.subTest(title=title):
@@ -104,7 +116,15 @@ class SamplesCatalogTest(unittest.TestCase):
     def test_next_only_term_maps_cover_all_five_walks_and_target_showcases(self):
         self.assertEqual(set(NEXT_WALK_TERMS), set(WALK_TERMS))
         self.assertIn("coastalCarousel", NEXT_PRESET_TERMS)
-        self.assertEqual(set(NEXT_ACTIVITY_TERMS), {"MotionActivity", "RecyclingActivity"})
+        self.assertEqual(
+            set(NEXT_ACTIVITY_TERMS),
+            {
+                "MotionActivity",
+                "RecyclingActivity",
+                "ArchivePrintsActivity",
+                "PrintSelectionActivity",
+            },
+        )
         self.assertNotEqual(STABLE, NEXT)
         self.assertEqual(samples.Gallery(STABLE).catalog(), self.data["stable"])
         self.assertEqual(samples.Gallery(NEXT).catalog(), self.data["next"])

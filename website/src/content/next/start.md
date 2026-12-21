@@ -45,3 +45,5 @@ dependencies {
 ```
 
 For AndroidX use `{{bridge}}:{{localVersion}}` instead. The bridge includes the matching core dependency. Both versions here are local labels. Remove the temporary repository and switch to a published coordinate before shipping your app.
+
+Optional source-preview modules are also available in the same checkout: stage `:adpf` alongside `:library` for the `parchment-adpf` API 36+ ADPF workload hint companion, or include `layout-compiler` via `includeBuild("layout-compiler")` (or `mavenCentral()` in `pluginManagement.repositories` once published) to apply the `mobi.parchment.layout-compiler` build-time XML codegen plugin.
