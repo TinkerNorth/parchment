@@ -21,6 +21,8 @@ python3 -B website/scripts/check_reference.py
 
 The check downloads the three published AARs (`parchment`, `parchment-recyclerview`, and `parchment-adpf`) and their source archives from Maven Central (with bounded retry/backoff on HTTP 429 and 5xx), verifies the pinned SHA-256 digests, builds the preview AARs from an isolated `git archive` of the exact `next.commit` using `scripts/gradle-with-maven-retry.sh --no-daemon`, and runs `reference.py --check`. It leaves the working tree and local Maven repository untouched. Pass `--write` to refresh `website/src/data/api.json`. With the published files and Gradle dependencies already cached, use `python3 -B website/scripts/check_reference.py --offline --stable "$STABLE_DIR"`.
 
+To reuse published files between checks, pass `--seed-release-cache DIR` once with a new directory outside the checkout. The script creates it after verifying all six downloads. On subsequent runs, pass `--release-cache DIR` to recheck each file against the current SHA-256 pins and fetch missing or invalid files from Central. The cache stays read-only. Both modes still build and check the preview. For a fully offline run, use `--offline --stable DIR`.
+
 ## Inputs for a manual refresh
 
 Use Python 3.11 or later and put a JDK with `javap` on your path. No Python packages are required. The generator reads local artifacts and runs offline.

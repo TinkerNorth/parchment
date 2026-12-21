@@ -1,6 +1,7 @@
 """Regression checks for the committed API reference and binary extraction."""
 from datetime import datetime, timezone
 from email.message import Message
+from hashlib import sha256
 import http.client
 import io
 import json
@@ -359,6 +360,121 @@ public class mobi.parchment.Empty extends java.lang.Object
             for wrong_module in ("library", "recyclerview"):
                 with self.assertRaisesRegex(ValueError, "Unexpected module"):
                     inspect_aar(aar, wrong_module, {}, {})
+
+
+class ReleaseCacheTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = Path(tmp.name) / "cache"
+        self.release = Path(tmp.name) / "release"
+        self.release.mkdir()
+        self.files = {name: name.encode() for name in check_reference.CHECKSUMS}
+        pins = {name: sha256(data).hexdigest() for name, data in self.files.items()}
+        patcher = patch.object(check_reference, "CHECKSUMS", pins)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.requests = []
+
+    def open(self, request, timeout):
+        name = request.full_url.rsplit("/", 1)[1]
+        self.assertTrue(request.full_url.startswith("https://repo.maven.apache.org/maven2/mobi/parchment/"))
+        self.requests.append(name)
+        return _BytesResponse(self.files[name])
+
+    def fetch(self, **kwargs):
+        verify_release(self.release, download=True, opener=self.open, sleep=self.fail, **kwargs)
+
+    def test_warm_cache_supplies_only_verified_bytes_to_a_fresh_release(self):
+        self.fetch(seed=self.cache)
+        self.assertCountEqual(self.requests, self.files)
+        self.assertCountEqual((entry.name for entry in self.cache.iterdir()), self.files)
+        with TemporaryDirectory() as folder:
+            verify_release(Path(folder), download=True, cache=self.cache, opener=self.fail)
+            for name, data in self.files.items():
+                (self.cache / name).write_bytes(b"changed after verification")
+                self.assertEqual((Path(folder) / name).read_bytes(), data)
+
+    def test_cache_hit_still_builds_preview_and_checks_the_reference(self):
+        self.fetch(seed=self.cache)
+        with (
+            patch("check_reference.download_with_retry", side_effect=AssertionError("unexpected download")),
+            patch("check_reference.assemble_preview") as assemble,
+            patch("check_reference.subprocess.run") as run,
+        ):
+            check_reference.main(["--release-cache", str(self.cache)])
+        assemble.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertIn("--check", command)
+        self.assertNotEqual(command[command.index("--stable") + 1], str(self.cache))
+
+    def test_only_missing_corrupt_or_repinned_files_are_fetched_and_cache_is_read_only(self):
+        self.fetch(seed=self.cache)
+        missing, corrupt, changed = self.requests[:3]
+        (self.cache / missing).unlink()
+        (self.cache / corrupt).write_bytes(b"wrong")
+        self.files[changed] = b"repinned"
+        check_reference.CHECKSUMS[changed] = sha256(self.files[changed]).hexdigest()
+        for name in (missing, corrupt, changed):
+            (self.release / name).unlink()
+        self.requests.clear()
+        self.fetch(cache=self.cache)
+        self.assertCountEqual(self.requests, [missing, corrupt, changed])
+        for name in (missing, corrupt, changed):
+            self.assertEqual((self.release / name).read_bytes(), self.files[name])
+        self.assertFalse((self.cache / missing).exists())
+        self.assertEqual((self.cache / corrupt).read_bytes(), b"wrong")
+
+    def test_skip_cache_links_even_to_valid_bytes(self):
+        self.fetch(seed=self.cache)
+        linked = self.requests[0]
+        target = self.cache / linked
+        target.unlink()
+        try:
+            target.symlink_to(self.release / linked)
+        except OSError as error:
+            if sys.platform != "win32":
+                raise
+            self.skipTest(str(error))
+        self.requests.clear()
+        self.fetch(cache=self.cache)
+        self.assertEqual(self.requests, [linked])
+
+    def test_corrupt_cache_never_substitutes_for_failed_download(self):
+        self.fetch(seed=self.cache)
+        name = self.requests[0]
+        (self.cache / name).write_bytes(b"unknown")
+        with patch("check_reference.download_with_retry", side_effect=URLError("down")):
+            with self.assertRaises(URLError):
+                self.fetch(cache=self.cache)
+
+    def test_bad_last_download_leaves_no_seed(self):
+        self.fetch()
+        self.files[self.requests[-1]] = b"tampered"
+        with self.assertRaisesRegex(ValueError, "Unverified published artifact"):
+            self.fetch(seed=self.cache)
+        self.assertFalse(self.cache.exists())
+
+    def test_existing_directory_cannot_be_seeded(self):
+        self.cache.mkdir()
+        (self.cache / "unrelated").touch()
+        with self.assertRaises(FileExistsError):
+            self.fetch(seed=self.cache)
+        self.assertEqual(list(self.cache.iterdir()), [self.cache / "unrelated"])
+
+    def test_unknown_pin_fails_before_fetch_or_cache_access(self):
+        check_reference.CHECKSUMS.pop(f"parchment-{STABLE}.aar")
+        with self.assertRaisesRegex(ValueError, "Unverified published artifact"):
+            self.fetch(cache=self.cache)
+        self.assertFalse(self.requests)
+
+    def test_cache_modes_cannot_bypass_local_or_offline_checks(self):
+        for mode in ("--release-cache", "--seed-release-cache"):
+            for args in (["--offline"], ["--stable", str(self.release)]):
+                with self.subTest(mode=mode, args=args), patch("sys.stderr", new=io.StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        check_reference.main([mode, str(self.cache), *args])
+                    self.assertEqual(error.exception.code, 2)
 
 
 class CheckReferenceTest(unittest.TestCase):

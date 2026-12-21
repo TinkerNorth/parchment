@@ -93,19 +93,54 @@ def download_with_retry(
     raise RuntimeError(f"Unreachable retry state for {url}")
 
 
-def verify_release(folder, download, *, opener=urlopen, sleep=time.sleep):
+def cached_bytes(cache, name, expected):
+    if cache is None or cache.is_symlink():
+        return None
+    entry = cache / name
+    if entry.is_symlink() or not entry.is_file():
+        return None
+    data = entry.read_bytes()
+    if sha256(data).hexdigest() == expected:
+        return data
+    print(f"Ignoring unverified cache entry: {name}", file=sys.stderr)
+    return None
+
+
+def verify_release(folder, download, *, cache=None, seed=None, opener=urlopen, sleep=time.sleep):
+    if not download and (cache is not None or seed is not None):
+        raise ValueError("Local release checks cannot use a cache")
+    if cache is not None and seed is not None:
+        raise ValueError("Cache input and output are mutually exclusive")
+    if seed is not None and (seed.exists() or seed.is_symlink()):
+        raise FileExistsError(seed)
+    verified = {}
     group = ARTIFACT_GROUP.replace(".", "/")
     for _, artifact in MODULES:
         for suffix in (".aar", "-sources.jar"):
             name = f"{artifact}-{STABLE}{suffix}"
-            file = folder / name
-            if download:
-                url = f"https://repo.maven.apache.org/maven2/{group}/{artifact}/{STABLE}/{name}"
-                file.write_bytes(download_with_retry(url, opener=opener, sleep=sleep))
-            if not file.is_file():
-                raise ValueError(f"Missing published artifact: {name}")
-            if sha256(file.read_bytes()).hexdigest() != CHECKSUMS.get(name):
+            expected = CHECKSUMS.get(name)
+            if not expected or Path(name).name != name:
                 raise ValueError(f"Unverified published artifact: {name}")
+            file = folder / name
+            data = cached_bytes(cache, name, expected)
+            if data is None:
+                if download:
+                    url = f"https://repo.maven.apache.org/maven2/{group}/{artifact}/{STABLE}/{name}"
+                    data = download_with_retry(url, opener=opener, sleep=sleep)
+                elif file.is_file():
+                    data = file.read_bytes()
+                else:
+                    raise ValueError(f"Missing published artifact: {name}")
+                if sha256(data).hexdigest() != expected:
+                    raise ValueError(f"Unverified published artifact: {name}")
+            if download:
+                file.write_bytes(data)
+            if seed is not None:
+                verified[name] = data
+    if seed is not None:
+        seed.mkdir(mode=0o700)
+        for name, data in verified.items():
+            (seed / name).write_bytes(data)
 
 
 def assemble_preview(preview, *, offline=False, runner=subprocess.run, os_name=None):
@@ -123,7 +158,10 @@ def assemble_preview(preview, *, offline=False, runner=subprocess.run, os_name=N
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stable", type=Path, help="Use locally downloaded release files")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--stable", type=Path, help="Use locally downloaded release files")
+    sources.add_argument("--release-cache", type=Path, help="Read verified files from a cache before trying Central")
+    sources.add_argument("--seed-release-cache", type=Path, help="Copy verified Central files to a new directory")
     parser.add_argument("--offline", action="store_true", help="Require local inputs and cached dependencies")
     parser.add_argument(
         "--write",
@@ -136,7 +174,7 @@ def main(argv=None):
     with TemporaryDirectory(prefix="parchment-api-") as tmp:
         root = Path(tmp)
         release = args.stable.resolve() if args.stable else root
-        verify_release(release, args.stable is None)
+        verify_release(release, args.stable is None, cache=args.release_cache, seed=args.seed_release_cache)
         preview = root / "preview"
         preview.mkdir()
         archive = root / "source.tar"
