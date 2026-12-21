@@ -56,6 +56,18 @@ class AdaptiveMasonryTest {
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
     @Test
+    fun onlyStableLongKeysResolveAgainstTheCurrentSnapshot() {
+        val first = MasonryAlbum(listOf(BASE, 0L, Long.MAX_VALUE), FocusRequester())
+        val edited = MasonryAlbum(listOf(Long.MAX_VALUE, BASE), FocusRequester())
+        assertEquals(BASE, first.getKey(0))
+        assertEquals(1, first.getIndex(0L))
+        assertEquals(-1, first.getIndex(0))
+        assertEquals(1, edited.getIndex(first.getKey(0)))
+        assertEquals(0, edited.getIndex(Long.MAX_VALUE))
+        assertEquals(-1, edited.getIndex(0L))
+    }
+
+    @Test
     fun measuredPhotosMatchStaggeredGridAcrossTheLaneThresholdAndAfterScrolling() {
         activity.scenario.onActivity { screen ->
             for (width in listOf(208, 209, 211)) {
