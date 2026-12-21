@@ -24,6 +24,8 @@ The device tests switch between two 40-card shelves in the same Android view and
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.
 
-Parchment can measure a new row before attaching it. With Compose UI 1.13.1, put the `ComposeView` inside a `PooledRowLayout`, set its content and call `createComposition(ComposeViewContext(host))` before the first measurement. The `host` must already be attached to the screen’s window. If the collection itself is still detached, use an attached view from the same screen.
+Parchment can measure a new row before attaching it. Even the list passed to `getView` as `parent` can still be detached. With Compose UI 1.13.1, create a `ComposeViewContext` from an attached view on the same screen and pass it to the screen’s adapter. Put the `ComposeView` inside a `PooledRowLayout`, set its content and call `createComposition(host)` with that context before the first measurement.
 
 Update the content on every bind and key item-specific state with `remember(itemId)`. Keep the default pooling strategy so a composition survives reuse. Removing the child or releasing the row disposes the composition.
+
+The test lays out the shelf before attachment, attaches it and scrolls through six cards. It disables the item cache and prefetch to force reuse, checks the last card’s remembered ID and verifies that removing the adapter disposes every composition.
