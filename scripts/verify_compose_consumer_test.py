@@ -101,6 +101,36 @@ class ComposeArchiveTest(unittest.TestCase):
             with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "Compose AAR"):
                 verify_library(self.library)
 
+    def test_duplicate_entries_in_either_archive_fail(self):
+        self.write_sources(self.checkout_sources().items())
+        for name in ("classes.jar", *self.layouts):
+            with self.subTest(name=name):
+                self.write_aar(self.filenames)
+                with ZipFile(self.library, "a") as archive, self.assertWarnsRegex(UserWarning, "Duplicate name"):
+                    archive.writestr(name, archive.read(name))
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    verify_library(self.library)
+        with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+            self.write_aar([*self.filenames, self.filenames[0]])
+        with self.assertRaisesRegex(ValueError, "Duplicate.*classes.jar"):
+            verify_library(self.library)
+
+    def test_corrupt_unused_entry_fails_before_resolution(self):
+        self.write_sources(self.checkout_sources().items())
+        with ZipFile(self.library, "a") as archive:
+            archive.writestr("extra", b"original-payload")
+        self.library.write_bytes(self.library.read_bytes().replace(b"original-payload", b"modified-payload"))
+        with self.assertRaisesRegex(ValueError, "corrupt"):
+            verify_library(self.library)
+
+    @patch("verify_compose_consumer.subprocess.check_output", return_value="")
+    def test_duplicate_reader_fails_before_javap(self, javap):
+        with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+            self.write_aar(["probe/shelf/ReaderKt.class"] * 2)
+        with self.assertRaisesRegex(ValueError, "Duplicate.*classes.jar"):
+            verify_reader(self.library, "metadata")
+        javap.assert_not_called()
+
     def test_missing_layout_fails_even_with_valid_bytecode(self):
         self.write_sources(self.checkout_sources().items())
         for missing in self.layouts:
