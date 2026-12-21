@@ -9,8 +9,14 @@ dependency. The fixture has no production sources.
 ./gradlew --no-configuration-cache -p examples/compose -PcheckPaging=true :paging-check:testDebugUnitTest :paging-check:lintDebug
 ```
 
-The test taps a Compose retry control and the same native row before and
+The first test taps a Compose retry control and the same native row before and
 after its placeholder fills. It refreshes the data, checks the new click
-target, then removes the screen during a pending load. The presenter only
-uses a range update for an append that exactly replaces existing slots.
-Other events trigger a full refresh. Row positions are not stable IDs.
+target, then removes the screen during a pending load.
+
+The second test starts on the last page. A failed prepend offers a retry.
+The first row stays disabled while the earlier page loads. After the retry,
+tapping that same position opens photo zero. The last page stays visible.
+
+The presenter only uses a range update for an append that exactly replaces
+existing slots. Other events trigger a full refresh. A row position can
+refer to a different photo after a refresh.

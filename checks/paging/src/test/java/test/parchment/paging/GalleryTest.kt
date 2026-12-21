@@ -35,7 +35,6 @@ internal class GalleryTest {
     private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     private val view = ComposeView(controller.get())
     private val surface = Canvas()
-    private val gallery = Gallery()
     private val visible = mutableStateOf(true)
     private val list: ListView<*>? get() = view.findViewById(R.id.parchment_compose_list)
 
@@ -43,23 +42,15 @@ internal class GalleryTest {
     fun close() {
         view.disposeComposition()
         controller.close()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
     fun retryFillsThePlaceholderAndRefreshChangesWhichPhotoOpensThere() {
-        controller.get().setContentView(view)
-        view.setContent { if (visible.value) GalleryScreen(gallery) }
-        await(Action.LOADING) { gallery.started.isCompleted && list != null }
-        val attached = requireNotNull(list)
-        assertSame(gallery.rows, attached.adapter)
-        assertFalse(gallery.rows.hasStableIds())
+        val gallery = Gallery()
+        val attached = gallery.retryInitialLoad()
         val control = top(attached) / 2f
-
-        gallery.allowFailure.complete(Unit)
-        await(Action.RETRY_REFRESH)
-        assertEquals(0, attached.count)
-        tap(control)
-        await(Action.RETRY_APPEND) { fourthPhoto() != null }
+        gallery.await(Action.RETRY_APPEND) { fourthPhoto() != null }
         assertEquals(6, attached.count)
         val placeholder = requireNotNull(fourthPhoto())
         val slot = top(placeholder) + placeholder.height / 2f
@@ -70,25 +61,67 @@ internal class GalleryTest {
         assertFalse(placeholder.performClick())
 
         tap(control)
-        await(Action.REFRESH) { fourthPhoto()?.photo == 3L }
+        gallery.await(Action.REFRESH) { fourthPhoto()?.photo == 3L }
         assertEquals(1, gallery.generations.get())
         tap(slot)
-        await(Action.REFRESH) { fourthPhoto()?.opened == 3L }
+        gallery.await(Action.REFRESH) { fourthPhoto()?.opened == 3L }
 
         tap(control)
-        await(Action.RETRY_REFRESH) { gallery.generations.get() == 2 }
+        gallery.await(Action.RETRY_REFRESH) { gallery.generations.get() == 2 }
         assertEquals(3L, fourthPhoto()?.photo)
         tap(control)
-        await(Action.REFRESH) { fourthPhoto()?.photo == 99L }
+        gallery.await(Action.REFRESH) { fourthPhoto()?.photo == 99L }
         assertSame(attached, list)
         assertEquals(3L, (attached.getChildAt(0) as PhotoButton).photo)
         tap(slot)
-        await(Action.REFRESH) { fourthPhoto()?.opened == 99L }
+        gallery.await(Action.REFRESH) { fourthPhoto()?.opened == 99L }
 
         tap(control)
-        await(Action.LOADING) { gallery.blocked.isCompleted }
+        gallery.await(Action.LOADING) { gallery.blocked.isCompleted }
         visible.value = false
-        await(Action.LOADING) { gallery.cancelled.isCompleted && attached.adapter == null }
+        gallery.await(Action.LOADING) { gallery.cancelled.isCompleted && attached.adapter == null }
+    }
+
+    @Test
+    fun retryLoadsTheMissingFirstPageWithoutChangingTheLastPage() {
+        val gallery = Gallery(startAtEnd = true)
+        val attached = gallery.retryInitialLoad()
+        val control = top(attached) / 2f
+        gallery.await(Action.RETRY_PREPEND) { fourthPhoto()?.photo == 3L }
+        assertEquals(6, attached.count)
+        val first = attached.getChildAt(0) as PhotoButton
+        val slot = top(first) + first.height / 2f
+        assertNull(first.photo)
+        assertFalse(first.isEnabled || first.isClickable || first.isFocusable)
+        tap(slot)
+        assertNull(first.opened)
+
+        tap(control)
+        gallery.await(Action.LOADING) { gallery.prepending.isCompleted }
+        assertNull((attached.getChildAt(0) as PhotoButton).photo)
+        assertEquals(3L, fourthPhoto()?.photo)
+        gallery.allowPrepend.complete(Unit)
+        gallery.await(Action.REFRESH) { (attached.getChildAt(0) as? PhotoButton)?.photo == 0L }
+        assertEquals(1, gallery.generations.get())
+        assertEquals(6, attached.count)
+        assertEquals(3L, fourthPhoto()?.photo)
+        tap(slot)
+        gallery.await(Action.REFRESH) { (attached.getChildAt(0) as? PhotoButton)?.opened == 0L }
+    }
+
+    private fun Gallery.retryInitialLoad(): ListView<*> {
+        controller.get().setContentView(view)
+        view.setContent { if (visible.value) GalleryScreen(this) }
+        await(Action.LOADING) { started.isCompleted && list != null }
+        val attached = requireNotNull(list)
+        assertSame(rows, attached.adapter)
+        assertFalse(rows.hasStableIds())
+
+        allowFailure.complete(Unit)
+        await(Action.RETRY_REFRESH)
+        assertEquals(0, attached.count)
+        tap(top(attached) / 2f)
+        return attached
     }
 
     private fun fourthPhoto(): PhotoButton? = list?.getChildAt(3) as? PhotoButton
@@ -107,17 +140,20 @@ internal class GalleryTest {
         view.draw(surface)
     }
 
-    private fun await(
+    private fun Gallery.await(
         action: Action,
         condition: () -> Boolean = { true },
     ) {
         val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
         while (System.nanoTime() < limit) {
             frame()
-            if (gallery.rendered == action && condition()) return
+            if (rendered == action && condition()) return
             Thread.sleep(8L)
         }
-        fail("Waiting for $action. Rendered " + gallery.rendered + ", states " + gallery.rows.pages.loadStateFlow.value)
+        fail(
+            "Waiting for $action. Rendered $rendered, started ${started.isCompleted}, " +
+                "list ${list != null}, states ${rows.pages.loadStateFlow.value}",
+        )
     }
 
     private fun tap(y: Float) {
