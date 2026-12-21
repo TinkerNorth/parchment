@@ -70,6 +70,17 @@ viewport edge. In a right-to-left layout, a short final row starts on the
 right. The [grid tests](src/androidTest/java/mobi/parchment/widget/adapterview/LazyJustifiedGridTest.kt)
 also exercise scrolling through a gap without a visible child.
 
+Supply stable photo IDs and a lookup for the same snapshot. After the first
+nonzero measurement, `jump(position, edge)` places a row at a signed
+distance from the top, within the available scroll range. A negative edge
+clips the row. Distant jumps read aspect ratios through the requested row
+and its lookahead. They compose only photos that intersect the destination.
+
+Use `grid.append(next)` when the old photos keep their IDs, order and
+ratios. The first visible photo keeps its signed edge through an append or
+width change, within the new bounds. A viewport entirely inside a gap
+uses the nearest row. A temporary zero dimension defers restoration.
+
 ## One native mosaic group
 
 The internal [MosaicGroup](src/main/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicPattern.kt) experiment places Compose children directly. It shares the core package to read the same integer pixel bounds as the pattern hosts. Supply a bounded width for vertical patterns or a bounded height for horizontal patterns. Emit one child per tile in order. An incomplete group uses the furthest occupied edge of its children. If the group is too long, it clips the tiles at the viewport edge.

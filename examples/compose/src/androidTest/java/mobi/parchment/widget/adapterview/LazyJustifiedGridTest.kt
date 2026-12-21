@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.node.RootForTest
@@ -19,7 +20,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,11 +30,14 @@ import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+private val photoToken = SemanticsPropertyKey<Any>("PhotoToken")
 
 @RunWith(AndroidJUnit4::class)
 class LazyJustifiedGridTest {
@@ -122,6 +128,69 @@ class LazyJustifiedGridTest {
     }
 
     @Test
+    fun resizingWithinAGapKeepsTheNearestRowsSignedEdge() {
+        activity.scenario.onActivity { screen ->
+            val scene = PhotoScene(screen, PhotoItems(5), 100, 5)
+            scene.resize(315, 1)
+            scene.move(106f)
+            assertTrue(scene.photos.isEmpty())
+            scene.resize(205, 1)
+            assertTrue(scene.photos.isEmpty())
+            scene.move(1f)
+            assertEquals(setOf(2, 3), scene.photos.keys)
+            assertEquals(0, scene.bounds(3).top)
+        }
+    }
+
+    @Test
+    fun aColdJumpMeasuresOnlyTheSelectedRowAndWidthChangesKeepItsClippedPhoto() {
+        activity.scenario.onActivity { screen ->
+            val items = PhotoItems(100_003)
+            val scene = PhotoScene(screen, items, 100, 0)
+            scene.resize(300, 51)
+            items.measured.clear()
+            items.composed.clear()
+            scene.grid.jump(15_001, -7)
+            assertEquals(setOf(15_000, 15_001, 15_002), items.measured)
+            assertEquals(items.measured, items.composed)
+            assertEquals(Rect(100, -7, 200, 93), scene.bounds(15_001))
+            val token = scene.token(15_000)
+            scene.resize(200, 51)
+            assertEquals(setOf(15_000, 15_001), scene.photos.keys)
+            assertEquals(Rect(0, -7, 100, 93), scene.bounds(15_000))
+            assertSame(token, scene.token(15_000))
+            scene.resize(0, 51)
+            assertTrue(scene.photos.isEmpty())
+            scene.resize(300, 51)
+            assertEquals(Rect(0, -7, 100, 93), scene.bounds(15_000))
+        }
+    }
+
+    @Test
+    fun appendingAPanoramaMovesThePreviousRowButKeepsTheClippedPhoto() {
+        activity.scenario.onActivity { screen ->
+            val initial = PhotoItems(4, 1.2f, 1.2f, 1.4f, 1.4f)
+            val scene = PhotoScene(screen, initial, 20, 0)
+            scene.resize(60, 10)
+            scene.grid.jump(3, -2)
+            assertEquals(setOf(3), scene.photos.keys)
+            assertEquals(-2, scene.bounds(3).top)
+            val token = scene.token(3)
+            val expanded = PhotoItems(5, 1.2f, 1.2f, 1.4f, 1.4f, 5f)
+            scene.grid.append(expanded)
+            assertEquals(setOf(2, 3), scene.photos.keys)
+            assertEquals(-2, scene.bounds(3).top)
+            assertSame(token, scene.token(3))
+            scene.move(-100f, -27f)
+            scene.move(100f, 48f)
+            assertEquals(setOf(4), scene.photos.keys)
+            assertEquals(Rect(0, -2, 60, 10), scene.bounds(4))
+            assertTrue(4 in expanded.composed)
+            assertFalse(4 in initial.composed)
+        }
+    }
+
+    @Test
     fun emptyAndCollapsedGridsComposeNothingAndConsumeNoScroll() {
         activity.scenario.onActivity { screen ->
             val items = PhotoItems(5)
@@ -178,6 +247,11 @@ private class PhotoScene(
         return Rect(left, top, left + photo.size.width, top + photo.size.height)
     }
 
+    fun token(position: Int): Any {
+        val photo = photos.getValue(position)
+        return photo.config[photoToken]
+    }
+
     fun move(
         delta: Float,
         expected: Float = delta,
@@ -202,6 +276,13 @@ private class PhotoItems(
     val measured = mutableSetOf<Int>()
     val composed = mutableSetOf<Int>()
 
+    override fun idAt(position: Int): Long = 4_294_967_300L + position
+
+    override fun positionForStableId(id: Long): Int {
+        val position = id - idAt(0)
+        return if (position in 0L until itemCount.toLong()) position.toInt() else -1
+    }
+
     override fun getItemAspectRatio(position: Int): Float = if (ratios.isEmpty()) 1f else ratios[position]
 
     @Composable
@@ -209,8 +290,13 @@ private class PhotoItems(
         index: Int,
         key: Any,
     ) {
-        SideEffect { composed += index }
-        Layout(modifier = Modifier.testTag(index.toString())) { _, bounds ->
+        val token = remember { Any() }
+        SideEffect {
+            assertEquals(idAt(index), key)
+            composed += index
+        }
+        val tag = Modifier.testTag(index.toString()).semantics { this[photoToken] = token }
+        Layout(modifier = tag) { _, bounds ->
             measured += index
             layout(bounds.minWidth, bounds.minHeight) {}
         }
