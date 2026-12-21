@@ -19,9 +19,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import mobi.parchment.compose.library.R
 import mobi.parchment.recyclerview.PooledRowLayout
 import mobi.parchment.widget.adapterview.AdapterViewManager
+import mobi.parchment.widget.adapterview.PrefetchShelf
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -65,6 +67,68 @@ class PooledComposeRowTest {
         val committed = cards.rebound.await(FRAME_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         assertTrue("Last item committed", committed)
         activity.scenario.onActivity(::releaseShelf)
+    }
+
+    @Test
+    fun scrollingToAPrefetchedCardAttachesItWithoutAnotherBind() {
+        withPrefetchedCard { host, card ->
+            val binds = cards.binds
+            assertEquals(CARD_SIZE, host.scrollByPixels(CARD_SIZE))
+            val row = host.getChildAt(host.childCount - 1)
+            assertSame(card.parent, row)
+            assertEquals(1, host.getPositionForView(row))
+            assertEquals(0, row.left)
+            assertTrue(card.isAttachedToWindow)
+            assertEquals(binds, cards.binds)
+        }
+    }
+
+    @Test
+    fun evictedPrefetchStaysPooledUntilAdapterRemoval() {
+        withPrefetchedCard { host, card ->
+            host.setItemPrefetchEnabled(false)
+            assertNull(host.cachedCard(1))
+            assertFalse(card.isAttachedToWindow)
+            assertTrue(card.hasComposition)
+        }
+    }
+
+    private fun withPrefetchedCard(check: (PrefetchShelf, ComposeView) -> Unit) {
+        lateinit var host: PrefetchShelf
+        activity.scenario.onActivity { screen ->
+            val parent = screen.findViewById<ViewGroup>(android.R.id.content)
+            host = PrefetchShelf(screen)
+            cards = Cards(ComposeViewContext(parent))
+            host.setItemViewCacheSize(0)
+            host.setItemPrefetchEnabled(true)
+            host.adapter = cards
+            // A card touching the viewport edge is already attached during normal layout.
+            val width = CARD_SIZE - 1
+            parent.addView(host, width, CARD_SIZE)
+            host.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), size)
+            host.layout(0, 0, width, CARD_SIZE)
+            assertEquals(1, host.childCount)
+            val binds = cards.binds
+            host.prefetchWithExpiredDeadline()
+            assertNull(host.cachedCard(1))
+            host.scheduleNextCard()
+            assertEquals(binds, cards.binds)
+            assertEquals(1L, cards.rebound.count)
+        }
+        assertTrue("Detached card committed", cards.rebound.await(FRAME_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+        activity.scenario.onActivity {
+            assertEquals(1, host.childCount)
+            val row = host.cachedCard(1) as PooledRowLayout
+            val card = row.getChildAt(0) as ComposeView
+            assertFalse(card.isAttachedToWindow)
+            assertTrue(card.hasComposition)
+            assertEquals(CARD_SIZE, card.measuredWidth)
+            assertEquals(LAST_ID, card.tag)
+            check(host, card)
+            assertEquals(0, cards.disposals)
+            host.adapter = null
+            cards.assertReleased()
+        }
     }
 
     private fun scrollShelf(screen: ShelfConsumerActivity) {
@@ -172,6 +236,8 @@ class PooledComposeRowTest {
         val rebound = CountDownLatch(1)
         var disposals = 0
             private set
+        var binds = 0
+            private set
         private val created = mutableListOf<ComposeView>()
         var reused = false
             private set
@@ -194,6 +260,7 @@ class PooledComposeRowTest {
             convertView: View?,
             parent: ViewGroup,
         ): View {
+            binds++
             val row = convertView as? PooledRowLayout ?: newRow(parent)
             val content = row.getChildAt(0) as ComposeView
             val id = getItemId(position)
