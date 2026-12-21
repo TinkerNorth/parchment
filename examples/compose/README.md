@@ -20,6 +20,14 @@ The [local Compose library](../../compose/README.md) supplies [the shelf saver](
 
 The device tests switch between two 40-card shelves in the same Android view and recreate the Activity. They check that the leading cards remain at −24 and −41 pixels and that each shelf keeps its selected stable ID. Removing the shelf from composition releases its adapter. Showing it again restores its history in a new view. [Consumer test](src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt)
 
+## One native mosaic group
+
+The internal [MosaicGroup](src/main/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicPattern.kt) experiment places Compose children directly. It shares the core package to read the same integer pixel bounds as the pattern hosts. Supply a bounded width for vertical patterns or a bounded height for horizontal patterns. Emit one child per tile in order. An incomplete group uses the furthest occupied edge of its children. If the group is too long, it clips the tiles at the viewport edge.
+
+Keep the same `MosaicPattern` while the tile definitions and orientation stay the same. It takes a private snapshot once and reuses the measured geometry until the breadth, spacing or ratio changes.
+
+The [device test](src/androidTest/java/mobi/parchment/compose/MosaicGroupTest.kt) checks each child’s label and bounds. Horizontal groups follow the layout direction. Vertical groups keep their physical columns. This example measures every child in a single group and provides no scrolling, recycling or state restoration.
+
 ## Compose content in a recycled row
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.
