@@ -47,6 +47,14 @@ The [lazy shelf test](../examples/compose/src/androidTest/java/mobi/parchment/co
 checks D-pad focus after view reuse and the saved size when the screen
 keeps history for just one shelf.
 
+The [gesture test](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedShelfTest.kt)
+starts each swipe over a shelf in a padded `LazyColumn`. Horizontal drags
+and flings move the shelf. Vertical gestures move the column. Switching
+between LTR and RTL preserves the shelf’s pixel offset and physical card
+order. Enable `android:supportsRtl="true"` on the application so the
+embedded view can follow layout direction changes. Sharing fling distance
+with a parent on the same axis remains untested here.
+
 The [AndroidView wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt)
 takes a shelf ID, an Android adapter, the shared store and an optional Modifier.
 Keep the adapter stable while its contents belong to the same shelf. The wrapper
