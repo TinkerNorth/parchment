@@ -12,15 +12,20 @@ import android.widget.BaseAdapter
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReusableContentHost
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.AbstractComposeView
 import mobi.parchment.widget.adapterview.listview.ListView
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 
 class ShelfConsumerActivity : ComponentActivity() {
     private val shelfId = mutableLongStateOf(1L)
     private val visible = mutableStateOf(true)
+    private val active = mutableStateOf(true)
+    val hidden = CountDownLatch(1)
     private val first = Cards(1000L)
     private val second = Cards(2000L)
 
@@ -37,6 +42,14 @@ class ShelfConsumerActivity : ComponentActivity() {
 
     fun selectSecondShelf() {
         shelfId.longValue = 2L
+    }
+
+    fun deactivateShelf() {
+        active.value = false
+    }
+
+    fun activateShelf() {
+        active.value = true
     }
 
     fun hideShelf() {
@@ -56,7 +69,13 @@ class ShelfConsumerActivity : ComponentActivity() {
         override fun Content() {
             val state = rememberShelfStateStore()
             val key = shelfId.longValue
-            if (visible.value) ParchmentShelf(key, if (key == 1L) first else second, state)
+            if (visible.value) {
+                ReusableContentHost(active.value) {
+                    ParchmentShelf(key, if (key == 1L) first else second, state)
+                }
+            } else {
+                SideEffect(hidden::countDown)
+            }
         }
     }
 
