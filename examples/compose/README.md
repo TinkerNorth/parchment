@@ -48,6 +48,13 @@ The [comparison](src/androidTest/java/mobi/parchment/widget/adapterview/NativeCa
 checks the visible edges and source positions against the View in both
 layout directions. It also samples pixels at a rounded corner and in a gap.
 
+Drag left in LTR or right in RTL to reveal later cards. A positive
+`scroll.state.scrollBy` delta advances in either layout direction. The
+strip scrolls freely between finite ends. Call `jump(position)` for a
+full-size card or `jump(position, physicalLeft)` to align the exposed
+edge in pixels within the available range. At the tail the preview moves
+to the leading side so the last card can open fully.
+
 ## Justified photo rows
 
 The internal [JustifiedViewport](src/main/java/mobi/parchment/widget/adapterview/JustifiedViewport.kt)
