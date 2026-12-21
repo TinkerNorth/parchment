@@ -805,7 +805,20 @@ In Kotlin, passing `::showRange` separately to the add and remove methods can cr
 private val rangeListener = OnViewportChangedListener(::showRange)
 
 fun startObserving() = gallery.addOnViewportChangedListener(rangeListener)
+
 fun stopObserving() = gallery.removeOnViewportChangedListener(rangeListener)
+```
+
+In Java, a component that implements `OnViewportChangedListener` can register and remove itself.
+
+```java
+public void startObserving() {
+    mGallery.addOnViewportChangedListener(this);
+}
+
+public void stopObserving() {
+    mGallery.removeOnViewportChangedListener(this);
+}
 ```
 
 Each listener receives the current `ViewportState` on the main looper, then receives distinct snapshots after layout or motion. Changes within one looper turn can coalesce. The callback runs outside layout and may change its own registration or issue a scroll request. Read `getViewportState()` (`gallery.viewportState` in Kotlin) for the same immutable value on demand.

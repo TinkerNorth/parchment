@@ -26,7 +26,9 @@ const sections = [fragment("sections"), fragment("isolated")];
 const snap = fragment("snap", "xml");
 const paging = fragment("paging", "xml");
 
+const viewport = [fragment("viewport_kotlin", "kotlin"), fragment("viewport_java")];
 const common = {
+    "independent-viewport-observers": [],
     adaptive: [xml("adaptive")],
     "paired-parallax": [xml("pair"), fragment("presentation"), fragment("scene_map")],
     "androidx-foreground": [fragment("recycler_pair")],
@@ -167,7 +169,11 @@ export function classify(guidePages) {
     for (const [track, routes] of Object.entries(cases)) {
         const pending = new Set(Object.keys(routes));
         for (const page of guidePages.filter((page) => page.next === (track === "next"))) {
-            const fixtures = routes[page.id] ?? [];
+            // The 3.1.0 guide describes viewport observers without code examples.
+            const fixtures =
+                page.id === "independent-viewport-observers" && page.snippets.length
+                    ? viewport
+                    : (routes[page.id] ?? []);
             if (page.snippets.length !== fixtures.length) {
                 throw Error(
                     "Update example coverage for /" +
