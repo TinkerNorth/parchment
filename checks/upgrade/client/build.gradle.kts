@@ -42,7 +42,10 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 tasks.withType<KotlinCompile>().configureEach {
-    compilerOptions { allWarningsAsErrors.set(true) }
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+        freeCompilerArgs.add("-Xrender-internal-diagnostic-names")
+    }
 }
 
 apply(from = "artifacts.gradle.kts")

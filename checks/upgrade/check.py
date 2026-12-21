@@ -261,6 +261,35 @@ def compile_clients(work, library, offline, api_level="2.4.0"):
     return clients
 
 
+def verify_nullability(work, repo, version, offline):
+    fixture = HERE / "contracts/InvalidNulls.kt"
+    source = work / "client/src/core/java" / fixture.name
+    shutil.copy(fixture, source)
+    try:
+        gradle(work, offline, f"-PparchmentVersion={version}", "-PparchmentApi=candidate",
+               f"-Pstaged={repo.as_uri()}", ":client:compileCoreReleaseKotlin")
+    except subprocess.CalledProcessError as error:
+        task = "Execution failed for task ':client:compileCoreReleaseKotlin'"
+        if error.returncode != 1 or error.output.count("* What went wrong:") != 1:
+            raise
+        if task not in error.output:
+            raise
+        actual = sorted(line for line in error.output.splitlines() if line.startswith("e:"))
+        prefix = f"e: {source.as_uri()}"
+        expected = (
+            (f"{prefix}:10:5 [RETURN_TYPE_MISMATCH] ", "'WorkloadHintSink?'"),
+            (f"{prefix}:13:30 [NULL_FOR_NONNULL_TYPE] ", "'WorkingRangeSpec'"),
+        )
+        if len(actual) != len(expected):
+            raise
+        for line, (start, type_name) in zip(actual, expected):
+            if not line.startswith(start) or type_name not in line:
+                raise
+        print("Kotlin rejected the unchecked workload sink and null working range as expected.")
+    else:
+        raise ValueError("The staged core accepted invalid Kotlin nullability calls")
+
+
 def run_apps(work, library, clients, args):
     build = project(work, "app", library, args.offline, clients)
     results = {"versions": library[1], "clients": {s: digest(a) for s, a in clients.items()}}
@@ -320,6 +349,7 @@ def main(argv=None):
             work / "rebuilt-clients", candidate, args.offline, api_level="candidate"
         )
         results["source"] = run_apps(work / "source", candidate, rebuilt, args)
+        verify_nullability(work / "rebuilt-clients", candidate[2], candidate[0], args.offline)
     if tuple(results.keys()) != PHASES:
         raise ValueError(f"Unexpected upgrade phases: expected {PHASES}, got {tuple(results.keys())}")
     report = json.dumps(results, indent=2, sort_keys=True)
