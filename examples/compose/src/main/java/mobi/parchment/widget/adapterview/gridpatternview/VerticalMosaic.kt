@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,11 +47,13 @@ internal class VerticalMosaic(
     private var chapters = layout.pattern.verticalIndex(items.itemCount)
     private var anchor: MosaicAnchor? = null
     private var viewport: MosaicViewport? = null
-    private var extent = 0
+    private var extent by mutableIntStateOf(0)
     private var offset by mutableLongStateOf(0L)
     private var fraction by mutableDoubleStateOf(0.0)
     private var maximum by mutableLongStateOf(0L)
-    private var control by mutableStateOf<Remeasurement?>(null)
+    private var attached by mutableStateOf<Remeasurement?>(null)
+    private val control: Remeasurement?
+        get() = if (extent == 0) null else attached
 
     val scroll: ScrollableState =
         object : ScrollableState by ScrollableState(::consume) {
@@ -78,14 +81,14 @@ internal class VerticalMosaic(
     private val measurement =
         object : RemeasurementModifier {
             override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
-                control = remeasurement
+                attached = remeasurement
             }
         }
 
     @Composable
     fun Content(modifier: Modifier = Modifier) {
         DisposableEffect(this) {
-            onDispose { control = null }
+            onDispose { attached = null }
         }
         val surface =
             modifier
@@ -123,7 +126,8 @@ internal class VerticalMosaic(
         require(constraints.hasBoundedWidth && constraints.hasBoundedHeight) { "A mosaic needs bounded dimensions" }
         require(items.itemCount == chapters.itemCount()) { "Supply a new snapshot when the item count changes" }
         val width = constraints.maxWidth
-        extent = constraints.maxHeight
+        extent = if (width == 0) 0 else constraints.maxHeight
+        if (extent == 0) return layout(width, constraints.maxHeight) {}
         val snapshot = items as? KeyedMosaicItems
         val window = viewport?.takeIf { it.breadth == width } ?: reflow(width, snapshot)
         maximum = (window.length - extent).coerceAtLeast(0L)

@@ -86,6 +86,25 @@ class MosaicScrollTest {
     }
 
     @Test
+    fun aCollapsedWindowPausesScrollingWithoutLosingFractionalTravel() {
+        activity.scenario.onActivity { screen ->
+            val scene = Scene(screen, 3)
+            scene.move(9.25f)
+            scene.resize(0)
+            assertTrue(scene.edges.isEmpty())
+            scene.move(16f, 0f)
+            scene.move(-16f, 0f)
+            assertFalse(scene.mosaic.scroll.canScrollForward)
+            assertFalse(scene.mosaic.scroll.canScrollBackward)
+            scene.resize(48)
+            assertTrue(scene.mosaic.scroll.canScrollForward)
+            assertTrue(scene.mosaic.scroll.canScrollBackward)
+            scene.move(0.25f)
+            assertEquals(mapOf(0 to -10f), scene.edges)
+        }
+    }
+
+    @Test
     fun emptyShortAndDetachedWindowsConsumeNoDistance() {
         activity.scenario.onActivity { screen ->
             for (count in 0..1) {

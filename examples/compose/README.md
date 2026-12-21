@@ -129,8 +129,10 @@ For edits, start with `KeyedMosaicItems` and call `submit` with the next
 complete snapshot. The first visible tile in adapter order keeps its ID
 and signed edge across moves and width changes, within the new bounds.
 If the ID disappeared, the old position or the new last item takes its place.
-Pass `null` to show a blank viewport while loading. An empty snapshot
-clears the anchor, even between attachments. The
+Pass `null` to show a blank viewport while loading. A zero width or height
+pauses scrolling and placement until the viewport reopens. The saved ID
+and edge survive moves during that pause. An empty snapshot clears the
+anchor, even between attachments. The
 [mutation tests](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicMutationTest.kt)
 also check focus on a tile that stays visible through a move.
 
