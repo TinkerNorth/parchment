@@ -298,6 +298,10 @@ class Gallery:
         guide = read(self.ref, java("Guide"))
         for name, title, detail, _ in re.findall(pattern, guide, re.MULTILINE):
             file, symbol = GUIDE_SOURCES[name]
+            if name == "COMPOSE":
+                library = file.removeprefix("examples/")
+                if git("ls-tree", "--name-only", self.ref, "--", library).strip():
+                    file = library
             path = symbol_line(self.ref, file, symbol) if symbol else file
             self.add(topic, title, self.labels[detail], GUIDE_TERMS[name], path)
 

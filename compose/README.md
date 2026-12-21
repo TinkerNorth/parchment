@@ -19,6 +19,11 @@ through Compose saved state. Keep the same shelf IDs across activity recreation.
 The [consumer tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt)
 exercise selection and pixel offsets across shelf changes, removal and recreation.
 
-The library requires API 24. It exposes core Parchment and Compose runtime types.
-The AndroidView wrapper and the RecyclerView pooling tests live in the example.
+The [AndroidView wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt)
+takes a shelf ID, an Android adapter, the shared store and an optional Modifier.
+Keep the adapter stable while its contents belong to the same shelf. The wrapper
+detaches it when Compose resets or releases the view.
+
+The library requires API 24. It exposes core Parchment, Compose runtime and UI types.
+The RecyclerView pooling tests live in the example.
 The Java core keeps its own API level and runtime dependency graph.

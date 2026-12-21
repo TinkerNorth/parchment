@@ -433,8 +433,11 @@ def compose(root, blocks, ref):
     share = "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
     put(root / "gradle/compose.versions.toml", git_show(ref, source + "gradle/libs.versions.toml"))
     layout = "src/main/res/layout/compose_shelf.xml"
+    library = git_object_type(f"{ref}:compose/{share}") == "blob"
+    host = "compose/" if library else source
+    namespace = "mobi.parchment.compose.library" if library else "mobi.parchment.compose"
     for path in (share, layout):
-        put(module / path, git_show(ref, source + path))
+        put(module / path, git_show(ref, host + path))
     if git_object_type(f"{ref}:compose") == "tree":
         state = "src/main/java/mobi/parchment/compose/ShelfState.kt"
         put(module / state, git_show(ref, "compose/" + state))
@@ -465,7 +468,7 @@ import androidx.compose.ui.Modifier
     alias(ui.plugins.compose.compiler)
 }}
 android {{
-    namespace = "mobi.parchment.compose"
+    namespace = "{namespace}"
     compileSdk {{ version = release(37) {{ minorApiLevel = 1 }} }}
     defaultConfig {{ minSdk = 24 }}
     buildFeatures {{ compose = true }}
