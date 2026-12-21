@@ -68,6 +68,12 @@ class ComposeArchiveTest(unittest.TestCase):
             "mobi/parchment/compose/ParchmentListKt.class",
             "mobi/parchment/compose/ParchmentGridKt.class",
             "mobi/parchment/compose/ParchmentPatternGridKt.class",
+            "mobi/parchment/compose/ParchmentMasonryGridKt.class",
+            "mobi/parchment/compose/ParchmentJustifiedGridKt.class",
+            "mobi/parchment/compose/ParchmentCarouselKt.class",
+            "mobi/parchment/compose/ParchmentParallaxKt.class",
+            "mobi/parchment/compose/CarouselStyle.class",
+            "mobi/parchment/compose/ParallaxLayers.class",
             "META-INF/test.kotlin_module",
         ]
         self.layouts = {
@@ -75,6 +81,7 @@ class ComposeArchiveTest(unittest.TestCase):
             "res/layout/parchment_compose_list.xml",
             "res/layout/parchment_compose_grid.xml",
             "res/layout/parchment_compose_pattern_grid.xml",
+            "res/layout/parchment_compose_pair.xml",
         }
 
     def write_aar(self, names, omit_layout=None):
@@ -181,17 +188,24 @@ class ComposeArchiveTest(unittest.TestCase):
             "ParchmentListKt.ParchmentList",
             "ParchmentGridKt.ParchmentGrid",
             "ParchmentPatternGridKt.ParchmentPatternGrid",
+            "ParchmentMasonryGridKt.ParchmentMasonryGrid",
+            "ParchmentJustifiedGridKt.ParchmentJustifiedGrid",
+            "ParchmentCarouselKt.ParchmentCarousel",
+            "ParchmentParallaxKt.ParchmentParallax",
         }
         for missing in [None, *calls]:
             javap.return_value = "\n".join(
                 f"  24: invokestatic #81   // Method mobi/parchment/compose/{call}:()V"
                 for call in calls - {missing}
             )
-            if missing is None:
-                verify_reader(self.library, "pom")
-            else:
+            if missing is not None:
                 javap.return_value += (
                     f"\n  50: ldc #87  // String invokestatic #17  // Method mobi/parchment/compose/{missing}:()V"
                 )
-                with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
-                    verify_reader(self.library, "metadata")
+            for mode in ("metadata", "pom"):
+                with self.subTest(mode=mode, missing=missing):
+                    if missing is None:
+                        verify_reader(self.library, mode)
+                    else:
+                        with self.assertRaisesRegex(ValueError, missing):
+                            verify_reader(self.library, mode)
