@@ -124,21 +124,21 @@ dependencies {
 val detekt =
     tasks.register<JavaExec>("detekt") {
         group = "verification"
-        description = "Checks Compose Kotlin and any requested consumer fixtures."
+        description = "Checks Kotlin modules and any requested consumer fixtures."
         classpath(detektClasspath)
         mainClass.set("io.gitlab.arturbosch.detekt.cli.Main")
-        val composeSources =
-            listOf(rootProject, project(":parchment-compose")).map { module ->
+        val moduleSources =
+            rootProject.allprojects.map { module ->
                 val sources = module.fileTree("src") { include("**/*.kt", "**/*.kts") }
                 val kotlin = sources.matching { include("**/*.kt") }.files
                 check(kotlin.isNotEmpty()) { "No Kotlin sources in ${sources.dir}" }
                 // A misspelled source set is visible to Detekt but absent from Android's ktlint tasks.
                 val checks = module.tasks.withType<KtLintCheckTask>().filter { it.enabled }
                 val missing = kotlin - checks.flatMap { it.source.files }.toSet()
-                check(missing.isEmpty()) { "Compose sources missing from ktlint: $missing" }
+                check(missing.isEmpty()) { "Kotlin sources missing from ktlint: $missing" }
                 sources
             }
-        val sources = files(composeSources, consumerSources)
+        val sources = files(moduleSources, consumerSources)
         if (consumerSources.isNotEmpty()) {
             val allFixtures =
                 fileTree("../..") {

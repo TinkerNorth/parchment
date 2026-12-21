@@ -26,7 +26,7 @@ spotless {
         endWithNewline()
     }
     format("composeKotlin") {
-        target("compose/src/**/*.kt", "examples/compose/src/**/*.kt")
+        target("compose/src/**/*.kt", "coroutines/src/**/*.kt", "examples/compose/src/**/*.kt")
         // Check the prefix without rewriting other authors' notices.
         val header = sourceHeader.readText().replace("\r\n", "\n")
         forbidRegex(

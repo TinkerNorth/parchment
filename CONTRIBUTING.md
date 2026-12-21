@@ -70,17 +70,20 @@ Preserve existing notices and keep all contributed code under Apache-2.0.
   Some engine classes have public visibility for historical reasons. Check published
   consumers and subclass hooks before removing or narrowing a declaration.
 
-### Kotlin in the Compose example and library
+### Kotlin in the standalone Android build
 
-The standalone build includes the example and the internal Android library
-in [compose](compose/README.md). The library uses explicit Kotlin API mode.
+The standalone build includes the Compose example and the internal
+[Compose](compose/README.md) and [viewport Flow](coroutines/README.md)
+libraries. Both libraries use explicit Kotlin API mode.
 Run both checks from the repository root.
 The shared Android build runs them locally and on CI.
 
 ```sh
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
   -PcheckConsumerFixtures=true help ktlintCheck detekt
-./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin :parchment-compose:assembleRelease
+./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin \
+  :parchment-compose:assembleRelease :parchment-coroutines:testDebugUnitTest \
+  :parchment-coroutines:assembleRelease
 ```
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and

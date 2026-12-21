@@ -21,7 +21,8 @@ case "${1:-}" in
     scripts/gradle-with-maven-retry.sh --console=plain --warning-mode=fail --no-configuration-cache \
       -p examples/compose -PcheckConsumerFixtures=true help ktlintCheck detekt
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose lintDebug compileDebugAndroidTestKotlin \
-      :parchment-compose:assembleRelease
+      :parchment-compose:assembleRelease \
+      :parchment-coroutines:testDebugUnitTest :parchment-coroutines:assembleRelease
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf

@@ -119,6 +119,7 @@ class AndroidGatesTest(unittest.TestCase):
             [
                 "--console=plain", "-p", "examples/compose", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
+                ":parchment-coroutines:testDebugUnitTest", ":parchment-coroutines:assembleRelease",
             ],
             calls[5],
         )

@@ -1,5 +1,6 @@
 [versions]
 kotlin = "2.4.21"
+coroutines = "1.9.0"
 composeBom = "2026.12.00"
 activity = "1.13.0"
 ktlintPlugin = "14.2.0"
@@ -7,6 +8,8 @@ ktlint = "1.5.0"
 detekt = "1.23.8"
 
 [libraries]
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 parchment-core = { module = "mobi.parchment:parchment" }
 parchment-recyclerview = { module = "mobi.parchment:parchment-recyclerview" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }

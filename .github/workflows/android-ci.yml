@@ -134,6 +134,8 @@ jobs:
             adpf/build/reports/lint-results-*.html
             compose/build/reports/lint-results-*.html
             compose/build/reports/ktlint/
+            coroutines/build/reports/lint-results-*.html
+            coroutines/build/reports/ktlint/
             examples/compose/build/reports/lint-results-*.html
             examples/compose/build/consumer-fixtures/reports/ktlint/
             examples/compose/build/consumer-fixtures/reports/detekt/
@@ -149,6 +151,7 @@ jobs:
             sample/build/reports/tests/
             recyclerview/build/reports/tests/
             adpf/build/reports/tests/
+            coroutines/build/reports/tests/
             layout-compiler/build/reports/tests/
           retention-days: 7
 
