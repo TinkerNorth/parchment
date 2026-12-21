@@ -21,7 +21,10 @@ internal class RecreationTracker<T : Activity>(
     private var mRecreatedWithNullState = false
     private var mIgnoredOriginalEvents = 0
 
-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+    override fun onActivityCreated(
+        activity: Activity,
+        savedInstanceState: Bundle?,
+    ) {
         if (!mType.isInstance(activity)) return
         mLock.lock()
         try {
@@ -31,18 +34,17 @@ internal class RecreationTracker<T : Activity>(
             }
             if (savedInstanceState == null) {
                 mRecreatedWithNullState = true
-                mCondition.signalAll()
-                return
+            } else {
+                mCreated = mType.cast(activity)
+                mResumed = null
             }
-            mCreated = mType.cast(activity)
-            mResumed = null
             mCondition.signalAll()
         } finally {
             mLock.unlock()
         }
     }
 
-    override fun onActivityStarted(activity: Activity) {}
+    override fun onActivityStarted(activity: Activity) = Unit
 
     override fun onActivityResumed(activity: Activity) {
         if (!mType.isInstance(activity)) return
@@ -61,11 +63,14 @@ internal class RecreationTracker<T : Activity>(
         }
     }
 
-    override fun onActivityPaused(activity: Activity) {}
+    override fun onActivityPaused(activity: Activity) = Unit
 
-    override fun onActivityStopped(activity: Activity) {}
+    override fun onActivityStopped(activity: Activity) = Unit
 
-    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+    override fun onActivitySaveInstanceState(
+        activity: Activity,
+        outState: Bundle,
+    ) = Unit
 
     override fun onActivityDestroyed(activity: Activity) {
         if (!mType.isInstance(activity)) return
@@ -92,22 +97,18 @@ internal class RecreationTracker<T : Activity>(
         mLock.lock()
         try {
             while (true) {
-                if (mRecreatedWithNullState) {
-                    throw IllegalStateException(
-                        "Recreated ${mType.simpleName} received null savedInstanceState"
-                    )
+                check(!mRecreatedWithNullState) {
+                    "Recreated ${mType.simpleName} received null savedInstanceState"
                 }
                 val resumed = mResumed
                 if (resumed != null && mOriginalDestroyed) {
                     return resumed
                 }
                 val remainingNanos = deadlineNanos - System.nanoTime()
-                if (remainingNanos <= 0L) {
-                    throw IllegalStateException(
-                        "Timed out after ${timeoutMillis}ms waiting for recreated ${mType.simpleName} " +
-                            "(originalDestroyed=$mOriginalDestroyed, created=${mCreated != null}, " +
-                            "resumed=${mResumed != null}, ignoredOriginalEvents=$mIgnoredOriginalEvents)"
-                    )
+                check(remainingNanos > 0L) {
+                    "Timed out after ${timeoutMillis}ms waiting for recreated ${mType.simpleName} " +
+                        "(originalDestroyed=$mOriginalDestroyed, created=${mCreated != null}, " +
+                        "resumed=${mResumed != null}, ignoredOriginalEvents=$mIgnoredOriginalEvents)"
                 }
                 try {
                     mCondition.awaitNanos(remainingNanos)

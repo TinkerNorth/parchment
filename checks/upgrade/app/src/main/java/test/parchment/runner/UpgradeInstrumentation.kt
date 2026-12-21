@@ -15,12 +15,20 @@ import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import test.parchment.upgrade.UpgradeActivity
 
+private const val RECREATION_TIMEOUT_MS = 15_000L
+private const val READY_TIMEOUT_MS = 10_000L
+private const val SETTLE_TIMEOUT_MS = 1_000L
+private const val POLL_INTERVAL_MS = 25L
+private const val REFRESH_INTERVAL_MS = 500L
+
 class UpgradeInstrumentation : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         start()
     }
 
+    // The host needs the original failure, including linkage errors from a frozen client.
+    @Suppress("TooGenericExceptionCaught")
     override fun onStart() {
         val result = Bundle()
         var automation: UiAutomation? = null
@@ -29,9 +37,10 @@ class UpgradeInstrumentation : Instrumentation() {
         var passed = false
         try {
             val activeAutomation = checkNotNull(uiAutomation) { "UiAutomation unavailable" }
-            val activeInfo = checkNotNull(activeAutomation.serviceInfo) {
-                "UiAutomation service info unavailable"
-            }
+            val activeInfo =
+                checkNotNull(activeAutomation.serviceInfo) {
+                    "UiAutomation service info unavailable"
+                }
             automation = activeAutomation
             serviceInfo = activeInfo
             originalFlags = activeInfo.flags
@@ -51,7 +60,7 @@ class UpgradeInstrumentation : Instrumentation() {
                 try {
                     runOnMainSync(prepare)
                     prepare.throwFailure()
-                    tracker.await(15_000L)
+                    tracker.await(RECREATION_TIMEOUT_MS)
                 } finally {
                     application.unregisterActivityLifecycleCallbacks(tracker)
                 }
@@ -73,23 +82,7 @@ class UpgradeInstrumentation : Instrumentation() {
             val activeInfo = serviceInfo
             if (activeAutomation != null && activeInfo != null) {
                 try {
-                    activeInfo.flags = originalFlags
-                    activeAutomation.setServiceInfo(activeInfo)
-                    if (
-                        (originalFlags and
-                            AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE) == 0
-                    ) {
-                        val manager =
-                            targetContext.getSystemService(Context.ACCESSIBILITY_SERVICE)
-                                as AccessibilityManager
-                        val settleDeadline = SystemClock.uptimeMillis() + 1_000L
-                        while (
-                            manager.isTouchExplorationEnabled &&
-                                SystemClock.uptimeMillis() < settleDeadline
-                        ) {
-                            SystemClock.sleep(25L)
-                        }
-                    }
+                    restoreTouchExploration(activeAutomation, activeInfo, originalFlags)
                 } catch (_: Throwable) {
                 }
             }
@@ -97,8 +90,24 @@ class UpgradeInstrumentation : Instrumentation() {
         finish(if (passed) Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
     }
 
+    private fun restoreTouchExploration(
+        automation: UiAutomation,
+        info: AccessibilityServiceInfo,
+        originalFlags: Int,
+    ) {
+        info.flags = originalFlags
+        automation.setServiceInfo(info)
+        val touchExploration = AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+        if (originalFlags and touchExploration != 0) return
+        val manager = targetContext.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val settleDeadline = SystemClock.uptimeMillis() + SETTLE_TIMEOUT_MS
+        while (manager.isTouchExplorationEnabled && SystemClock.uptimeMillis() < settleDeadline) {
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+    }
+
     private fun waitForAsyncReady(screen: UpgradeActivity) {
-        val deadline = SystemClock.uptimeMillis() + 10_000L
+        val deadline = SystemClock.uptimeMillis() + READY_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
             val ready = AsyncReady(screen)
             runOnMainSync(ready)
@@ -106,22 +115,22 @@ class UpgradeInstrumentation : Instrumentation() {
             if (ready.ready) {
                 return
             }
-            SystemClock.sleep(25L)
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
     }
 
     private fun ensureTouchExplorationEnabled(
         automation: UiAutomation,
         info: AccessibilityServiceInfo,
-        context: Context
+        context: Context,
     ) {
         val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
         val requiredFlags =
             info.flags or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
         info.flags = requiredFlags
         automation.setServiceInfo(info)
-        val deadline = SystemClock.uptimeMillis() + 10_000L
-        var nextRefresh = SystemClock.uptimeMillis() + 500L
+        val deadline = SystemClock.uptimeMillis() + READY_TIMEOUT_MS
+        var nextRefresh = SystemClock.uptimeMillis() + REFRESH_INTERVAL_MS
         while (SystemClock.uptimeMillis() < deadline) {
             if (manager.isEnabled && manager.isTouchExplorationEnabled) {
                 waitForIdleSync()
@@ -133,9 +142,9 @@ class UpgradeInstrumentation : Instrumentation() {
             if (now >= nextRefresh) {
                 info.flags = requiredFlags
                 automation.setServiceInfo(info)
-                nextRefresh = now + 500L
+                nextRefresh = now + REFRESH_INTERVAL_MS
             }
-            SystemClock.sleep(25L)
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
         check(manager.isEnabled && manager.isTouchExplorationEnabled) {
             "UiAutomation failed to enable touch exploration " +
@@ -146,6 +155,8 @@ class UpgradeInstrumentation : Instrumentation() {
     private abstract class Probe : Runnable {
         private var mFailure: Throwable? = null
 
+        // Relay assertion and linkage errors to the instrumentation thread via throwFailure().
+        @Suppress("TooGenericExceptionCaught")
         final override fun run() {
             try {
                 exercise()
@@ -162,7 +173,9 @@ class UpgradeInstrumentation : Instrumentation() {
         abstract fun exercise()
     }
 
-    private class Prepare(private val mScreen: UpgradeActivity) : Probe() {
+    private class Prepare(
+        private val mScreen: UpgradeActivity,
+    ) : Probe() {
         var anchor = -1
             private set
 
@@ -172,13 +185,18 @@ class UpgradeInstrumentation : Instrumentation() {
         }
     }
 
-    private class Verify(private val mScreen: UpgradeActivity, private val mAnchor: Int) : Probe() {
+    private class Verify(
+        private val mScreen: UpgradeActivity,
+        private val mAnchor: Int,
+    ) : Probe() {
         override fun exercise() {
             mScreen.verifyRestoration(mAnchor)
         }
     }
 
-    private class AsyncReady(private val mScreen: UpgradeActivity) : Probe() {
+    private class AsyncReady(
+        private val mScreen: UpgradeActivity,
+    ) : Probe() {
         var ready = false
             private set
 
@@ -187,7 +205,9 @@ class UpgradeInstrumentation : Instrumentation() {
         }
     }
 
-    private class FinishAsync(private val mScreen: UpgradeActivity) : Probe() {
+    private class FinishAsync(
+        private val mScreen: UpgradeActivity,
+    ) : Probe() {
         override fun exercise() {
             try {
                 mScreen.finishAsyncVerification()

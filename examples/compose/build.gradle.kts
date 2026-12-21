@@ -1,3 +1,5 @@
+import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
+
 plugins {
     alias(shared.plugins.android.library)
     alias(libs.plugins.compose.compiler)
@@ -41,10 +43,40 @@ android {
     }
 }
 
+// The upgrade harness assembles the consumers in temporary projects. Check their original
+// sources only on request, and keep them off every Compose compilation classpath.
+val upgradeSources =
+    if (providers.gradleProperty("checkUpgradeFixtures").orNull == "true") {
+        val required =
+            mapOf(
+                "app" to listOf("main", "test"),
+                "client" to listOf("main", "core", "bridge", "pre31", "v31Core", "v31Bridge"),
+            )
+        required.map { (module, sets) ->
+            val sources = fileTree("../../checks/upgrade/$module/src") { include("**/*.kt", "**/*.kts") }
+            for (name in sets) {
+                check(!sources.matching { include("$name/**/*.kt") }.isEmpty) {
+                    "No Kotlin upgrade fixtures in $module/src/$name"
+                }
+            }
+            sources
+        }
+    } else {
+        emptyList()
+    }
+
 ktlint {
     version.set(libs.versions.ktlint.get())
     android.set(true)
     verbose.set(true)
+    kotlinScriptAdditionalPaths {
+        upgradeSources.forEach { include(it) }
+    }
+}
+
+// Keep ktlint's saved findings and formatting snapshot separate from standalone runs.
+if (upgradeSources.isNotEmpty()) {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/consumer-fixtures"))
 }
 
 // Run the CLI in its own JVM. The detekt 1.x Gradle plugin uses deprecated Gradle APIs.
@@ -74,15 +106,23 @@ dependencies {
 val detekt =
     tasks.register<JavaExec>("detekt") {
         group = "verification"
-        description = "Checks the Compose library, example and instrumentation tests."
+        description = "Checks Compose Kotlin and any requested consumer fixtures."
         classpath(detektClasspath)
         mainClass.set("io.gitlab.arturbosch.detekt.cli.Main")
-        val roots =
+        val composeSources =
             listOf("src", "../../compose/src").map { directory ->
                 val sources = fileTree(directory) { include("**/*.kt", "**/*.kts") }
                 check(!sources.isEmpty) { "No Kotlin sources in $directory" }
                 sources
             }
+        val roots = composeSources + upgradeSources
+        if (upgradeSources.isNotEmpty()) {
+            val allFixtures = fileTree("../../checks/upgrade") { include("*/src/**/*.kt", "*/src/**/*.kts") }
+            val lintTask = tasks.named<KtLintCheckTask>("runKtlintCheckOverKotlinScripts").get()
+            val covered = files(roots).files.intersect(lintTask.source.files)
+            val missing = allFixtures.files - covered
+            check(missing.isEmpty()) { "Upgrade fixtures missing from ktlint or detekt: $missing" }
+        }
         inputs.files(roots).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.file("detekt.yml").withPathSensitivity(PathSensitivity.NONE)
         val report = layout.buildDirectory.file("reports/detekt/detekt.html")

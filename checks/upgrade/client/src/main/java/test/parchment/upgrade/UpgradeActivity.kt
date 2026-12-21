@@ -16,7 +16,20 @@ import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.StableLayoutManagerState
 import mobi.parchment.widget.adapterview.listview.ListView
 
-private class NestedHost(context: Context) : FrameLayout(context) {
+private const val LONG_EDGE_PX = 360
+private const val SHORT_EDGE_PX = 256
+private const val FOREGROUND_ROW_HEIGHT_PX = 60
+private const val BACKGROUND_ROW_HEIGHT_PX = 80
+private const val CELL_SPACING_PX = 4
+private const val PRE_SCROLL_DIVISOR = 4
+private const val DRAG_START_Y = 220f
+private const val DRAG_END_Y = 40f
+private const val DRAG_STEPS = 6
+private const val DRAG_STEP_MS = 16L
+
+private class NestedHost(
+    context: Context,
+) : FrameLayout(context) {
     var startCalls = 0
         private set
     var preScrollCalls = 0
@@ -26,16 +39,25 @@ private class NestedHost(context: Context) : FrameLayout(context) {
     var stopCalls = 0
         private set
 
-    override fun onStartNestedScroll(child: View, target: View, axes: Int): Boolean {
+    override fun onStartNestedScroll(
+        child: View,
+        target: View,
+        axes: Int,
+    ): Boolean {
         val accepts = axes == View.SCROLL_AXIS_VERTICAL
         if (accepts) startCalls += 1
         return accepts
     }
 
-    override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray) {
+    override fun onNestedPreScroll(
+        target: View,
+        dx: Int,
+        dy: Int,
+        consumed: IntArray,
+    ) {
         preScrollCalls += 1
         if (dy != 0) {
-            consumed[1] = dy / 4
+            consumed[1] = dy / PRE_SCROLL_DIVISOR
         }
     }
 
@@ -44,7 +66,7 @@ private class NestedHost(context: Context) : FrameLayout(context) {
         dxConsumed: Int,
         dyConsumed: Int,
         dxUnconsumed: Int,
-        dyUnconsumed: Int
+        dyUnconsumed: Int,
     ) {
         scrollCalls += 1
     }
@@ -55,7 +77,7 @@ private class NestedHost(context: Context) : FrameLayout(context) {
 }
 
 class UpgradeActivity : Activity() {
-    private val mRows = Rows(60)
+    private val mRows = Rows(FOREGROUND_ROW_HEIGHT_PX)
     private val mJavaProbe = JavaContractProbe()
     private lateinit var mContainer: NestedHost
 
@@ -71,12 +93,14 @@ class UpgradeActivity : Activity() {
         stage.layoutDirection = View.LAYOUT_DIRECTION_RTL
         val front = stage.findViewById<ListView<Rows>>(R.id.foreground)
         val back = stage.findViewById<ListView<Rows>>(R.id.background)
-        back.adapter = Rows(80)
+        back.adapter = Rows(BACKGROUND_ROW_HEIGHT_PX)
         front.adapter = mRows
         front.setOnScrollListener(mRows)
-        val options = ParallaxOptions.Builder()
-            .presentation(ParallaxOptions.Presentation.STRIP)
-            .build()
+        val options =
+            ParallaxOptions
+                .Builder()
+                .presentation(ParallaxOptions.Presentation.STRIP)
+                .build()
         stage.options = options
         check(stage.options === options)
         mContainer.addView(stage)
@@ -86,7 +110,7 @@ class UpgradeActivity : Activity() {
     fun prepare(): Int {
         val front = findViewById<ListView<Rows>>(R.id.foreground)
         val stage = findViewById<ParallaxView>(R.id.stage)
-        size(stage, 360, 256)
+        size(stage)
         check(front.isAttachedToWindow && front.childCount > 1)
         check(front.layoutDirection == View.LAYOUT_DIRECTION_RTL)
         check(front.isNestedScrollingEnabled)
@@ -94,7 +118,7 @@ class UpgradeActivity : Activity() {
         check(front.hasNestedScrollingParent())
         front.stopNestedScroll()
         check(!front.hasNestedScrollingParent())
-        check(front.getChildAt(1).top - front.getChildAt(0).bottom == 4)
+        check(front.getChildAt(1).top - front.getChildAt(0).bottom == CELL_SPACING_PX)
         val back = stage.findViewById<ListView<Rows>>(R.id.background)
         check(back.childCount > 0)
 
@@ -104,7 +128,7 @@ class UpgradeActivity : Activity() {
         val backBeforeTop = back.getChildAt(0).top
         val startsBeforeDrag = mContainer.startCalls
         val stopsBeforeDrag = mContainer.stopCalls
-        Touches.drag(front, true, 220f, 40f, 6, 16L)
+        Touches.drag(front, true, DRAG_START_Y, DRAG_END_Y, DRAG_STEPS, DRAG_STEP_MS)
         check(mContainer.startCalls > startsBeforeDrag) { "Expected real nested scroll start" }
         check(mContainer.preScrollCalls > 0) { "Expected real nested pre-scroll callbacks" }
         check(mContainer.scrollCalls > 0) { "Expected real nested scroll callbacks" }
@@ -122,10 +146,10 @@ class UpgradeActivity : Activity() {
             "Expected parallax background to project when foreground scrolled to $position"
         }
 
-        size(stage, 256, 360)
-        check(stage.width == 256 && stage.height == 360)
-        check(front.width == 256 && front.height == 360)
-        check(front.childCount > 1 && front.getChildAt(0).width == 256)
+        size(stage, SHORT_EDGE_PX, LONG_EDGE_PX)
+        check(stage.width == SHORT_EDGE_PX && stage.height == LONG_EDGE_PX)
+        check(front.width == SHORT_EDGE_PX && front.height == LONG_EDGE_PX)
+        check(front.childCount > 1 && front.getChildAt(0).width == SHORT_EDGE_PX)
         check(front.firstVisiblePosition == position) {
             "Lost anchor $position across rotation resize, found ${front.firstVisiblePosition}"
         }
@@ -138,7 +162,7 @@ class UpgradeActivity : Activity() {
         check(!stage.isAttachedToWindow)
         val restored = attach()
         restored.restoreHierarchyState(state)
-        size(findViewById(R.id.stage), 256, 360)
+        size(findViewById(R.id.stage), SHORT_EDGE_PX, LONG_EDGE_PX)
         check(restored.firstVisiblePosition == position) {
             "Lost anchor $position, restored ${restored.firstVisiblePosition}"
         }
@@ -148,7 +172,7 @@ class UpgradeActivity : Activity() {
     private fun verifyAccessibility(
         stage: ParallaxView,
         front: ListView<Rows>,
-        back: ListView<Rows>
+        back: ListView<Rows>,
     ) {
         check(back.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
             "Expected passive parallax background to hide descendants from accessibility"
@@ -162,18 +186,20 @@ class UpgradeActivity : Activity() {
         check(!children.contains(back)) { "Expected passive background hidden from accessibility traversal" }
 
         val listNode = front.createAccessibilityNodeInfo()
-        val collectionInfo = checkNotNull(listNode.collectionInfo) {
-            "Expected AccessibilityNodeInfo.CollectionInfo on foreground list"
-        }
+        val collectionInfo =
+            checkNotNull(listNode.collectionInfo) {
+                "Expected AccessibilityNodeInfo.CollectionInfo on foreground list"
+            }
         check(collectionInfo.rowCount == mRows.count && collectionInfo.columnCount == 1) {
             "Unexpected CollectionInfo ${collectionInfo.rowCount}x${collectionInfo.columnCount}"
         }
 
         val firstRow = front.getChildAt(0)
         val rowNode = firstRow.createAccessibilityNodeInfo()
-        val itemInfo = checkNotNull(rowNode.collectionItemInfo) {
-            "Expected AccessibilityNodeInfo.CollectionItemInfo on visible row"
-        }
+        val itemInfo =
+            checkNotNull(rowNode.collectionItemInfo) {
+                "Expected AccessibilityNodeInfo.CollectionItemInfo on visible row"
+            }
         check(itemInfo.rowIndex == 0 && itemInfo.rowSpan == 1 && itemInfo.columnSpan == 1) {
             "Unexpected CollectionItemInfo row=${itemInfo.rowIndex} span=${itemInfo.rowSpan}x${itemInfo.columnSpan}"
         }
@@ -192,8 +218,8 @@ class UpgradeActivity : Activity() {
     fun verifyRotatedAnchor(expected: Int) {
         val stage = findViewById<ParallaxView>(R.id.stage)
         val front = findViewById<ListView<Rows>>(R.id.foreground)
-        size(stage, 256, 360)
-        check(front.width == 256 && front.height == 360 && front.childCount > 1)
+        size(stage, SHORT_EDGE_PX, LONG_EDGE_PX)
+        check(front.width == SHORT_EDGE_PX && front.height == LONG_EDGE_PX && front.childCount > 1)
         check(front.firstVisiblePosition == expected) {
             "Expected anchor $expected after configuration rotation, found ${front.firstVisiblePosition}"
         }
@@ -215,11 +241,15 @@ class UpgradeActivity : Activity() {
     }
 }
 
-internal fun size(view: View, width: Int = 360, height: Int = 256) {
+internal fun size(
+    view: View,
+    width: Int = LONG_EDGE_PX,
+    height: Int = SHORT_EDGE_PX,
+) {
     val exact = View.MeasureSpec.EXACTLY
     view.measure(
         View.MeasureSpec.makeMeasureSpec(width, exact),
-        View.MeasureSpec.makeMeasureSpec(height, exact)
+        View.MeasureSpec.makeMeasureSpec(height, exact),
     )
     view.layout(0, 0, width, height)
 }

@@ -76,15 +76,22 @@ Run both checks from the repository root.
 The shared Android build runs them locally and on CI.
 
 ```sh
-./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose help ktlintCheck detekt
+./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
+  -PcheckUpgradeFixtures=true help ktlintCheck detekt
 ./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin :parchment-compose:assembleRelease
 ```
 
-Run `./gradlew -p examples/compose ktlintFormat` to apply formatting. The formatter
-also checks the Kotlin build scripts. Detekt checks the source sets, including
-instrumentation tests. Composable names follow Compose conventions. Kotlin
-compilation enables extra warnings and return value checks. Compiler and
-Android lint warnings fail the build. Keep these checks free of baselines.
+Run `./gradlew -p examples/compose ktlintFormat` to format the example and
+its Kotlin build scripts. Add `-PcheckUpgradeFixtures=true` to check or format
+Kotlin sources in the upgrade app and client alongside the example. The upgrade
+runner compiles these sources in temporary projects. They stay off the example's
+classpath.
+
+Detekt checks source syntax across all source sets, including tests. Rules
+requiring type resolution need each variant's compile classpath and do not run
+in this check. Composable names follow Compose conventions. The example enables
+extra Kotlin warnings and return value checks. Compiler and Android lint
+warnings fail the build. Keep these checks free of baselines.
 
 Prefer immutable values, named steps and one flow per function. Give stored
 callbacks a name and use function references. Keep Compose content blocks

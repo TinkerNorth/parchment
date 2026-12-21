@@ -94,6 +94,9 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertIn(":adpf:testDebugUnitTest", calls[2])
         self.assertIn(":adpf:assembleRelease", calls[2])
         self.assertIn(":adpf:releaseJavadocJar", calls[2])
+        self.assertIn(":benchmark:lintRelease", calls[2])
+        self.assertIn(":benchmark:testDebugUnitTest", calls[2])
+        self.assertIn(":benchmark:assembleRelease", calls[2])
         self.assertIn("spotlessCheck", calls[2])
         self.assertIn(":layout-compiler:check", calls[2])
         self.assertIn(":layout-compiler:jar", calls[2])
@@ -104,7 +107,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
-                "-p", "examples/compose", "help", "ktlintCheck", "detekt",
+                "-p", "examples/compose", "-PcheckUpgradeFixtures=true", "help", "ktlintCheck", "detekt",
             ],
             calls[4],
         )

@@ -6,7 +6,6 @@ package test.parchment.runner
 import android.content.Context
 import android.content.res.Configuration
 import android.view.accessibility.AccessibilityManager
-import java.util.concurrent.TimeUnit
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -15,6 +14,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import test.parchment.upgrade.UpgradeActivity
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 35, 37])

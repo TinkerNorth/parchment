@@ -12,26 +12,34 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefiniti
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager
 import mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper
 
-private class Holder(val label: TextView) : RecyclerView.ViewHolder(label)
+private class Holder(
+    val label: TextView,
+) : RecyclerView.ViewHolder(label)
 
 private class Prints : RecyclerView.Adapter<Holder>() {
     override fun getItemCount() = 30
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        Holder(TextView(parent.context))
+    override fun onCreateViewHolder(
+        parent: ViewGroup,
+        viewType: Int,
+    ) = Holder(TextView(parent.context))
 
-    override fun onBindViewHolder(holder: Holder, position: Int) {
+    override fun onBindViewHolder(
+        holder: Holder,
+        position: Int,
+    ) {
         holder.label.text = position.toString()
     }
 }
 
 internal fun verifySurface(activity: Activity) {
     val gallery = RecyclerView(activity)
-    val tiles = listOf(
-        GridPatternItemDefinition(0, 0, 1, 2),
-        GridPatternItemDefinition(1, 0, 1, 1),
-        GridPatternItemDefinition(1, 1, 1, 1)
-    )
+    val tiles =
+        listOf(
+            GridPatternItemDefinition(0, 0, 1, 2),
+            GridPatternItemDefinition(1, 0, 1, 1),
+            GridPatternItemDefinition(1, 1, 1, 1),
+        )
     val pattern = GridPatternGroupDefinition(true, tiles)
     gallery.layoutManager = PatternLayoutManager(RecyclerView.VERTICAL, 0, 1f, listOf(pattern))
     gallery.adapter = Prints()

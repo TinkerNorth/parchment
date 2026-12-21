@@ -6,10 +6,12 @@ package test.parchment.upgrade
 import android.app.Activity
 import mobi.parchment.widget.adapterview.gridview.GridView
 
+private const val ROW_HEIGHT_PX = 60
+
 internal fun verifySurface(activity: Activity) {
     activity.setContentView(R.layout.grid)
     val grid = activity.findViewById<GridView<Rows>>(R.id.grid)
-    grid.adapter = Rows(60)
+    grid.adapter = Rows(ROW_HEIGHT_PX)
     size(grid)
     val first = grid.getChildAt(0)
     val next = grid.getChildAt(1)

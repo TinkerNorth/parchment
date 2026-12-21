@@ -1,7 +1,31 @@
+# The upgrade clients use package test.parchment. Only test source sets are tests.
+complexity:
+  TooManyFunctions:
+    excludes: &testSources ['**/src/test/**', '**/src/androidTest/**']
+
+exceptions:
+  InstanceOfCheckForException:
+    excludes: *testSources
+  ThrowingExceptionsWithoutMessageOrCause:
+    excludes: *testSources
+  TooGenericExceptionCaught:
+    excludes: *testSources
+
 naming:
   FunctionNaming:
+    excludes: *testSources
     ignoreAnnotated: ['Composable']
+
+performance:
+  ForEachOnRange:
+    excludes: *testSources
+  SpreadOperator:
+    excludes: *testSources
 
 potential-bugs:
   UnsafeCallOnNullableType:
-    active: true
+    excludes: *testSources
+
+style:
+  MagicNumber:
+    excludes: ['**/src/test/**', '**/src/androidTest/**', '**/*.kts']
