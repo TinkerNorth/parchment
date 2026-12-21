@@ -28,6 +28,12 @@ Keep the same `MosaicPattern` while the tile definitions and orientation stay th
 
 The [device test](src/androidTest/java/mobi/parchment/compose/MosaicGroupTest.kt) checks each child’s label and bounds. Horizontal groups follow the layout direction. Vertical groups keep their physical columns. This example measures every child in a single group and provides no scrolling, recycling or state restoration.
 
+## Repeating groups in a lazy list
+
+The internal [mosaicGroups](src/main/java/mobi/parchment/compose/LazyMosaic.kt) helper adds one lazy list item per pattern group. Use a vertical pattern inside `LazyColumn` or a horizontal one inside `LazyRow`. The list owns scrolling and spacing between groups. The helper supplies the zero-based tile index to the content block, including the last partial group. Keep the pattern instance stable so Compose can reuse groups with the same content type.
+
+The [device test](src/androidTest/java/mobi/parchment/compose/LazyMosaicTest.kt) places 100,003 tiles between a header and a footer. It checks list offsets, tile coordinates and reuse after scrolling and jumping to distant groups. A visible group measures all its tiles, including any outside the viewport. Keep groups small. This experiment assumes a fixed order and does not restore an individual tile after edits.
+
 ## Compose content in a recycled row
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.

@@ -62,6 +62,7 @@ val detektClasspath =
 dependencies {
     add(detektCli.name, libs.detekt.cli)
     implementation(libs.parchment.core)
+    implementation(libs.compose.foundation)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(project(":parchment-compose"))

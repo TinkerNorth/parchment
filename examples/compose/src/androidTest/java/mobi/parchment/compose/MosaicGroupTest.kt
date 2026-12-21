@@ -133,7 +133,7 @@ class MosaicGroupTest {
     ): SemanticsNode {
         val host = ComposeView(screen)
         host.setPadding(INSET, INSET, INSET, INSET)
-        val pattern = MosaicPattern(vertical, placements(vertical))
+        val pattern = MosaicPattern(vertical, mosaicPlacements(vertical))
         host.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 MosaicGroup(pattern, GAP, RATIO, Modifier.testTag("group")) {
@@ -168,7 +168,7 @@ private fun reject(
 ) {
     val parent = screen.findViewById<ViewGroup>(android.R.id.content)
     val host = ComposeView(screen)
-    val pattern = MosaicPattern(true, placements(true))
+    val pattern = MosaicPattern(true, mosaicPlacements(true))
     host.setContent {
         MosaicGroup(pattern, GAP, RATIO) {
             repeat(count) { Tile(it) }
@@ -186,7 +186,7 @@ private fun reject(
     assertFalse(host.hasComposition)
 }
 
-private fun placements(vertical: Boolean): List<GridPatternItemDefinition> =
+internal fun mosaicPlacements(vertical: Boolean): List<GridPatternItemDefinition> =
     listOf(
         GridPatternItemDefinition(1, 2, 1, 1),
         GridPatternItemDefinition(0, 0, 2, 2),

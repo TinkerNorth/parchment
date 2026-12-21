@@ -10,6 +10,7 @@ detekt = "1.23.8"
 parchment-core = { module = "mobi.parchment:parchment" }
 parchment-recyclerview = { module = "mobi.parchment:parchment-recyclerview" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-runtime = { module = "androidx.compose.runtime:runtime" }
 compose-saveable = { module = "androidx.compose.runtime:runtime-saveable" }
