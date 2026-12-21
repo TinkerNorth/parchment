@@ -64,16 +64,25 @@ internal class JustifiedViewport(
         if (extent <= 0) return emptyList()
         val end = offset.coerceAtMost(Long.MAX_VALUE - extent) + extent
         val count = index.collectVisible(offset, end, album.itemCount)
-        return List(count) { slot ->
-            val position = index.visiblePosition(slot)
-            val top = index.top(position)
-            VisiblePhoto(
-                position,
-                index.left(position),
-                (top - offset).toInt(),
-                index.width(position),
-                (index.bottom(position) - top).toInt(),
-            )
-        }
+        return List(count) { slot -> photo(index.visiblePosition(slot), offset) }
+    }
+
+    fun gapPhoto(offset: Long): VisiblePhoto? {
+        val position = index.gapAnchor(offset, album.itemCount)
+        return if (position < 0) null else photo(position, offset)
+    }
+
+    private fun photo(
+        position: Int,
+        offset: Long,
+    ): VisiblePhoto {
+        val top = index.top(position)
+        return VisiblePhoto(
+            position,
+            index.left(position),
+            (top - offset).toInt(),
+            index.width(position),
+            (index.bottom(position) - top).toInt(),
+        )
     }
 }
