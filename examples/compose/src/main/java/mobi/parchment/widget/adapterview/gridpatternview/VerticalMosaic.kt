@@ -3,12 +3,20 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.MeasureResult
@@ -16,6 +24,7 @@ import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.unit.Constraints
 import mobi.parchment.compose.LazyMosaic
+import kotlin.math.roundToLong
 
 /** A single bounded viewport over a fixed item snapshot. */
 internal class VerticalMosaic(
@@ -25,8 +34,34 @@ internal class VerticalMosaic(
     private val chapters = layout.pattern.verticalIndex(items.itemCount)
     private var viewport: MosaicViewport? = null
     private var extent = 0
-    private var offset = 0L
-    private var control: Remeasurement? = null
+    private var offset by mutableLongStateOf(0L)
+    private var fraction by mutableDoubleStateOf(0.0)
+    private var maximum by mutableLongStateOf(0L)
+    private var control by mutableStateOf<Remeasurement?>(null)
+
+    val scroll: ScrollableState =
+        object : ScrollableState by ScrollableState(::consume) {
+            override val canScrollForward: Boolean
+                get() = control != null && (offset < maximum || fraction < 0)
+
+            override val canScrollBackward: Boolean
+                get() = control != null && (offset > 0 || fraction > 0)
+        }
+
+    // Round only the local movement. Large absolute offsets lose pixels in a Float.
+    private fun consume(delta: Float): Float {
+        val host = control ?: return 0f
+        val movement = (fraction + delta).coerceIn(-offset.toDouble(), (maximum - offset).toDouble())
+        val consumed = movement - fraction
+        val pixels = movement.roundToLong()
+        fraction = movement - pixels
+        if (pixels != 0L) {
+            offset += pixels
+            host.forceRemeasure()
+        }
+        return consumed.toFloat()
+    }
+
     private val measurement =
         object : RemeasurementModifier {
             override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
@@ -39,7 +74,12 @@ internal class VerticalMosaic(
         DisposableEffect(this) {
             onDispose { control = null }
         }
-        LazyLayout(itemProvider = { items }, modifier = modifier.clipToBounds().then(measurement), measurePolicy = this)
+        val surface =
+            modifier
+                .clipToBounds()
+                .then(measurement)
+                .scrollable(scroll, Orientation.Vertical, reverseDirection = true)
+        LazyLayout(itemProvider = { items }, modifier = surface, measurePolicy = this)
     }
 
     fun jump(
@@ -48,6 +88,7 @@ internal class VerticalMosaic(
     ) {
         val host = checkNotNull(control)
         offset = checkNotNull(viewport).pixels.scrollForTile(position, edgeFromPadding, extent)
+        fraction = 0.0
         host.forceRemeasure()
     }
 
@@ -60,7 +101,11 @@ internal class VerticalMosaic(
                 ?: MosaicViewport(chapters, width, layout.spacingPx, layout.ratio)
         viewport = window
         extent = constraints.maxHeight
-        offset = offset.coerceAtMost((window.length - extent).coerceAtLeast(0L))
+        maximum = (window.length - extent).coerceAtLeast(0L)
+        if (offset > maximum || (offset == maximum && fraction > 0)) {
+            offset = maximum
+            fraction = 0.0
+        }
         return measureTiles(window.visible(offset, extent), constraints)
     }
 }
