@@ -21,6 +21,13 @@ internal class PairedStage(
     private val movement = SpatialScroll(::constrain)
     val scroll = movement.state
 
+    fun submit(next: PairedScenes) {
+        val previous = scenes.foreground
+        scenes = next.resized(previous.viewport())
+        movement.update(scenes.foreground.sizes.restore(previous.sizes, movement.offset))
+        movement.forceRemeasure()
+    }
+
     private fun constrain(offset: Long): Long =
         if (scenes.foreground.viewport() == 0) 0L else offset.coerceIn(0L, scenes.foreground.maximum)
 

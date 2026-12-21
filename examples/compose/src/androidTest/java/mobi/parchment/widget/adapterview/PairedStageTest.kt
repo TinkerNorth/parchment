@@ -71,6 +71,45 @@ class PairedStageTest {
     }
 
     @Test
+    fun independentlyInsertedScenesKeepTheReadingEdgeAndUseTheirMappedArtwork() {
+        activity.scenario.onActivity { screen ->
+            val book = BookScreen(screen, 4)
+            book.move(117f)
+            assertEquals(-17f, book.top("text1"), 0f)
+            book.replace(listOf(10, 0, 1, 2, 3), listOf(0, 1, 2, 3))
+            assertEquals(setOf("text1", "text2"), book.labels())
+            assertEquals(-17f, book.top("text1"), 0f)
+            assertEquals(-16.32f, book.top("art1"), 0.001f)
+            book.replace(listOf(10, 0, 1, 2, 3), listOf(88, 0, 1, 2, 3))
+            assertEquals(-17f, book.top("text1"), 0f)
+            assertEquals(-16.32f, book.top("art1"), 0.001f)
+            book.replace(listOf(10, 0, 1, 2, 3), listOf(88, 0, 2, 3))
+            assertEquals(setOf("text1", "text2"), book.labels())
+            assertFalse(book.placed.getValue("art1").isAttached)
+            assertFalse(book.placed.getValue("art2").isAttached)
+        }
+    }
+
+    @Test
+    fun deletingTheReaderFallsBackToItsOrdinalAndClearingDropsTheOffset() {
+        activity.scenario.onActivity { screen ->
+            val book = BookScreen(screen, 4)
+            book.move(112f)
+            book.replace(listOf(0, 2, 3), listOf(0, 2, 3))
+            assertEquals(setOf("text2", "text3"), book.labels())
+            assertEquals(-12f, book.top("text2"), 0f)
+            book.replace(listOf(3), listOf(3))
+            assertEquals(0f, book.top("text3"), 0f)
+            assertFalse(book.stage.scroll.canScrollForward)
+            book.replace(emptyList(), emptyList())
+            assertEquals(emptySet<String>(), book.labels())
+            book.replace(listOf(5, 6), listOf(5, 6))
+            assertEquals(setOf("text5"), book.labels())
+            assertEquals(0f, book.top("art5"), 0f)
+        }
+    }
+
+    @Test
     fun aCollapsedReaderConsumesNothingAndAdaptsToItsNextMeasurement() {
         activity.scenario.onActivity { screen ->
             val book = BookScreen(screen, 2)
@@ -116,6 +155,16 @@ private class BookScreen(
         }
         screen.setContentView(host, ViewGroup.LayoutParams(96, 96))
         resize(96)
+    }
+
+    fun replace(
+        text: List<Long>,
+        art: List<Long>,
+    ) {
+        val front = SceneStrip(96, 4, text.map { SceneCell(it, 96) })
+        val back = SceneStrip(96, 0, art.map { SceneCell(it, 96) })
+        val map = ParallaxSceneMap(text.toLongArray(), text.toLongArray())
+        stage.submit(PairedScenes(front, back, ParallaxOptions.Builder().sceneMap(map).build()))
     }
 
     fun resize(height: Int) {

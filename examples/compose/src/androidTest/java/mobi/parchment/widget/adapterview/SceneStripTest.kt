@@ -74,6 +74,17 @@ class SceneStripTest {
     }
 
     @Test
+    fun restorationTracksTheNextVisibleEdgeInAGapAndKeepsShrinkingReadersVisible() {
+        val before = SceneSizes(10, listOf(SceneCell(1, 80), SceneCell(2, 110)))
+        val after = SceneSizes(12, listOf(SceneCell(9, 40), SceneCell(2, 10), SceneCell(1, 60)))
+        assertEquals(42L, after.restore(before, 80))
+        assertEquals(51L, after.restore(before, 89))
+        assertEquals(52L, after.restore(before, 90))
+        assertEquals(61L, after.restore(before, 170))
+        assertEquals(74L, after.restore(before, 0))
+    }
+
+    @Test
     fun emptyInputsDrawNoSceneAndAmbiguousOrInvalidCellsAreRejected() {
         val empty = strip(100)
         val one = strip(100, 1)

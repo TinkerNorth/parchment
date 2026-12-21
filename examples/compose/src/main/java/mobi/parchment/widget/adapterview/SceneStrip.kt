@@ -24,16 +24,16 @@ internal class SceneSizes(
     scenes: List<SceneCell>,
 ) {
     private val cells = scenes.toList()
+    private val positions = HashMap<Long, Int>()
     private val starts = LongArray(cells.size)
     val count = cells.size
     val height: Long
 
     init {
         require(gap >= 0) { "Negative scene spacing" }
-        val keys = HashSet<Long>()
         var end = 0L
         cells.forEachIndexed { index, item ->
-            require(keys.add(item.id)) { "Duplicate scene key ${item.id}" }
+            require(positions.put(item.id, index) == null) { "Duplicate scene key ${item.id}" }
             starts[index] = if (index == 0) 0L else end + gap
             end = starts[index] + item.height
         }
@@ -48,6 +48,19 @@ internal class SceneSizes(
     }
 
     fun start(index: Int): Long = starts[index]
+
+    fun restore(
+        previous: SceneSizes,
+        offset: Long,
+    ): Long {
+        if (previous.count == 0 || count == 0) return 0L
+        val leading = previous.indexAt(offset).coerceAtLeast(0)
+        val inGap = offset >= previous.start(leading) + previous[leading].height
+        val anchor = if (inGap && leading + 1 < previous.count) leading + 1 else leading
+        val position = positions[previous[anchor].id] ?: anchor.coerceAtMost(count - 1)
+        val clipped = offset - previous.start(anchor)
+        return start(position) + clipped.coerceAtMost(cells[position].height - 1L)
+    }
 }
 
 internal class SceneStrip private constructor(
