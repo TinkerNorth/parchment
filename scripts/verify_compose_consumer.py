@@ -24,6 +24,10 @@ HOST_LAYOUTS = {
     "ParchmentList": "parchment_compose_list",
     "ParchmentGrid": "parchment_compose_grid",
     "ParchmentPatternGrid": "parchment_compose_pattern_grid",
+    "ParchmentMasonryGrid": None,
+    "ParchmentJustifiedGrid": None,
+    "ParchmentCarousel": None,
+    "ParchmentParallax": "parchment_compose_pair",
 }
 
 
@@ -87,12 +91,13 @@ def verify_library(library):
     with open_classes(library) as jar:
         names = set(jar.namelist())
     required = {f"mobi/parchment/compose/{name}Kt.class" for name in (*HOST_LAYOUTS, "ShelfState")}
+    required.update(f"mobi/parchment/compose/{name}.class" for name in ("CarouselStyle", "ParallaxLayers"))
     if missing := required - names:
         raise ValueError(f"Compose AAR lacks classes: {sorted(missing)}")
     if not any(n.endswith(".kotlin_module") for n in names):
         raise ValueError("Compose AAR lacks Kotlin metadata")
     with ZipFile(library) as archive:
-        layouts = {f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values()}
+        layouts = {f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values() if name is not None}
         if missing := layouts.difference(archive.namelist()):
             raise ValueError(f"Compose AAR lacks layouts: {sorted(missing)}")
     verify_sources(library.with_name(library.stem + "-sources.jar"))
