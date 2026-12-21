@@ -28,10 +28,14 @@ import mobi.parchment.compose.ParchmentList
 import mobi.parchment.compose.rememberShelfStateStore
 import java.util.concurrent.atomic.AtomicInteger
 
-internal class Gallery {
+internal class Gallery(
+    startAtEnd: Boolean = false,
+) {
     val rows = PhotoRows()
     val started = CompletableDeferred<Unit>()
     val allowFailure = CompletableDeferred<Unit>()
+    val prepending = CompletableDeferred<Unit>()
+    val allowPrepend = CompletableDeferred<Unit>()
     val blocked = CompletableDeferred<Unit>()
     val cancelled = CompletableDeferred<Unit>()
     val generations = AtomicInteger()
@@ -39,6 +43,7 @@ internal class Gallery {
     val pager =
         Pager(
             PagingConfig(pageSize = 3, initialLoadSize = 3, prefetchDistance = 1, enablePlaceholders = true),
+            initialKey = if (startAtEnd) 3 else 0,
             pagingSourceFactory = ::source,
         )
 
@@ -50,7 +55,7 @@ private class PhotoSource(
     private val generation: Int,
 ) : PagingSource<Int, Long>() {
     private var failRefresh = true
-    private var failAppend = true
+    private var failBoundary = true
 
     override fun getRefreshKey(state: PagingState<Int, Long>): Int? = null
 
@@ -63,9 +68,14 @@ private class PhotoSource(
                 gallery.allowFailure.await()
                 LoadResult.Error(IllegalStateException("Refresh failed"))
             }
-            params is LoadParams.Append && failAppend -> {
-                failAppend = false
-                LoadResult.Error(IllegalStateException("Append failed"))
+            params !is LoadParams.Refresh && failBoundary -> {
+                failBoundary = false
+                LoadResult.Error(IllegalStateException("Boundary load failed"))
+            }
+            params is LoadParams.Prepend -> {
+                gallery.prepending.complete(Unit)
+                gallery.allowPrepend.await()
+                page(params.key)
             }
             else -> page(params.key ?: 0)
         }
@@ -75,7 +85,7 @@ private class PhotoSource(
         val end = if (generation == 1 && start == 0) 3 else keys.size
         return LoadResult.Page(
             data = keys.subList(start, end),
-            prevKey = null,
+            prevKey = if (start == 0) null else 0,
             nextKey = end.takeIf { it < keys.size },
             itemsBefore = start,
             itemsAfter = keys.size - end,
@@ -97,6 +107,7 @@ internal enum class Action(
 ) {
     LOADING("Loading"),
     RETRY_REFRESH("Retry refresh"),
+    RETRY_PREPEND("Retry prepend"),
     RETRY_APPEND("Retry append"),
     REFRESH("Refresh"),
 }
@@ -105,8 +116,9 @@ private fun action(state: CombinedLoadStates?): Action =
     when {
         state == null || state.refresh is LoadState.Loading -> Action.LOADING
         state.refresh is LoadState.Error -> Action.RETRY_REFRESH
+        state.prepend is LoadState.Error -> Action.RETRY_PREPEND
         state.append is LoadState.Error -> Action.RETRY_APPEND
-        state.append is LoadState.Loading -> Action.LOADING
+        state.prepend is LoadState.Loading || state.append is LoadState.Loading -> Action.LOADING
         else -> Action.REFRESH
     }
 
