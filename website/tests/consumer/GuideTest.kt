@@ -17,7 +17,9 @@ import android.widget.CheckedTextView
 import android.widget.TextView
 import java.time.Duration
 import java.util.concurrent.Executor
+import mobi.parchment.widget.adapterview.OnViewportChangedListener
 import mobi.parchment.widget.adapterview.ParallaxOptions
+import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider
@@ -40,6 +42,36 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
 class GuideTest {
+    @Test
+    fun removingAViewportListenerCancelsOnlyItsQueuedUpdate() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val screen = controller.get()
+            val list = ListView<Adapter>(screen)
+            val places = listOf("Cove", "Arch")
+            list.adapter = ArrayAdapter(screen, android.R.layout.simple_list_item_1, places)
+            screen.setContentView(list)
+            val main = Shadows.shadowOf(Looper.getMainLooper())
+            main.idle()
+
+            val paused = ViewportReader(list)
+            val active = ViewportReader(list)
+            paused.startObserving()
+            active.startObserving()
+            active.startObserving()
+            paused.stopObserving()
+            main.idle()
+
+            val current = list.viewportState
+            assertEquals(places.size, current.itemCount)
+            assertEquals(listOf(current), active.states)
+            assertEquals(0, paused.states.size)
+            active.stopObserving()
+        } finally {
+            controller.close()
+        }
+    }
+
     @Test
     fun aReusedTaskRowResetsItsCheckMark() {
         val list = ListView<Adapter>(RuntimeEnvironment.getApplication())
@@ -349,6 +381,25 @@ class GuideTest {
                 val item = root.getChildAt(index) as TextView
                 item.text.toString() to Rect(item.left, item.top, item.right, item.bottom)
             }
+        }
+    }
+
+    private class ViewportReader(
+        private val gallery: ListView<*>,
+    ) {
+        private val rangeListener = OnViewportChangedListener(::showRange)
+        val states = mutableListOf<ViewportState>()
+
+        fun startObserving() = gallery.addOnViewportChangedListener(rangeListener)
+
+        fun stopObserving() = gallery.removeOnViewportChangedListener(rangeListener)
+
+        private fun showRange(
+            host: View,
+            state: ViewportState,
+        ) {
+            assertSame(gallery, host)
+            states.add(state)
         }
     }
 
