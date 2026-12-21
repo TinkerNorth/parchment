@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview
+
+import androidx.compose.foundation.lazy.layout.LazyLayout
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.unit.Constraints
+
+internal interface JustifiedItems :
+    LazyLayoutItemProvider,
+    JustifiedPhotos
+
+/** One bounded vertical grid. Supply one composable child per photo. */
+internal class LazyJustifiedGrid(
+    private val items: JustifiedItems,
+    private val targetHeight: Int,
+    private val gap: Int,
+) : LazyLayoutMeasurePolicy {
+    private val count = items.itemCount
+    private var viewport = JustifiedViewport(0, targetHeight, gap, items)
+    private var extent = 0
+    private val movement = SpatialScroll(::constrain)
+    val scroll = movement.state
+
+    @Composable
+    fun Content(modifier: Modifier = Modifier) {
+        LazyLayout(itemProvider = { items }, modifier = modifier.spatialScroll(movement), measurePolicy = this)
+    }
+
+    private fun constrain(requested: Long): Long = viewport.constrain(requested, extent)
+
+    override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        require(constraints.hasBoundedWidth && constraints.hasBoundedHeight) { "A photo grid needs bounded dimensions" }
+        require(items.itemCount == count) { "Keep each photo snapshot immutable" }
+        val width = constraints.maxWidth
+        extent = constraints.maxHeight
+        if (viewport.width != width) viewport = JustifiedViewport(width, targetHeight, gap, items)
+        movement.update()
+        val visible = viewport.visible(movement.offset, extent)
+        val children =
+            visible.map { photo ->
+                compose(photo.position).single().measure(Constraints.fixed(photo.width, photo.height))
+            }
+        return layout(width, extent) {
+            children.forEachIndexed { index, child ->
+                val photo = visible[index]
+                child.placeRelative(photo.left, photo.top)
+            }
+        }
+    }
+}
