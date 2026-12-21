@@ -62,11 +62,12 @@ class PreviewMotionTest {
             inflated.id = R.id.parchment_view
             host.addView(inflated)
             val grid: GridView<ArrayAdapter<String>> = host.findViewById(R.id.parchment_view)
-            grid.adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_list_item_1,
-                List(12) { "Item $it" },
-            )
+            grid.adapter =
+                ArrayAdapter(
+                    context,
+                    android.R.layout.simple_list_item_1,
+                    List(12) { "Item $it" },
+                )
             for ((width, expected) in listOf(283 to 1, 284 to 2, 415 to 2, 416 to 3, 283 to 1)) {
                 grid.measure(
                     View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -113,12 +114,13 @@ class PreviewMotionTest {
         val masonryHost = FrameLayout(context)
         inflater.inflate(R.layout.masonry, masonryHost, true)
         val masonry: MasonryGridView<BaseAdapter> = masonryHost.findViewById(R.id.prints)
-        val masonryPhotos = listOf(
-            PreviewFragments.Photo(400, 200),
-            PreviewFragments.Photo(200, 400),
-            PreviewFragments.Photo(300, 300),
-            PreviewFragments.Photo(300, 300),
-        )
+        val masonryPhotos =
+            listOf(
+                PreviewFragments.Photo(400, 200),
+                PreviewFragments.Photo(200, 400),
+                PreviewFragments.Photo(300, 300),
+                PreviewFragments.Photo(300, 300),
+            )
         masonry.adapter = PhotoAspectAdapter(PreviewFragments.Dimensions(masonryPhotos))
         layoutView(masonry, 360, 800)
         val m0 = masonry.getChildAt(0)
@@ -140,12 +142,13 @@ class PreviewMotionTest {
         justifiedView.id = R.id.parchment_view
         justifiedHost.addView(justifiedView)
         val justified: JustifiedGridView<BaseAdapter> = justifiedHost.findViewById(R.id.parchment_view)
-        val justifiedPhotos = listOf(
-            PreviewFragments.Photo(200, 100),
-            PreviewFragments.Photo(100, 100),
-            PreviewFragments.Photo(150, 100),
-            PreviewFragments.Photo(150, 100),
-        )
+        val justifiedPhotos =
+            listOf(
+                PreviewFragments.Photo(200, 100),
+                PreviewFragments.Photo(100, 100),
+                PreviewFragments.Photo(150, 100),
+                PreviewFragments.Photo(150, 100),
+            )
         justified.adapter = PhotoAspectAdapter(PreviewFragments.Dimensions(justifiedPhotos))
         layoutView(justified, 360, 600)
         val j0 = justified.getChildAt(0)
@@ -196,11 +199,13 @@ class PreviewMotionTest {
                     topEdge,
                 )
                 assertTrue(
-                    "${activity.simpleName}: top EdgeEffect must record positive pull (pulls=${topEdge!!.pullCount}, distance=${topEdge.totalPull})",
+                    "${activity.simpleName}: top EdgeEffect must record positive pull " +
+                        "(pulls=${topEdge!!.pullCount}, distance=${topEdge.totalPull})",
                     topEdge.pullCount > 0 && topEdge.totalPull > 0f,
                 )
                 assertTrue(
-                    "${activity.simpleName}: top EdgeEffect must release on touch up (releases=${topEdge.releaseCount})",
+                    "${activity.simpleName}: top EdgeEffect must release on touch up " +
+                        "(releases=${topEdge.releaseCount})",
                     topEdge.releaseCount > 0,
                 )
 
@@ -229,7 +234,7 @@ class PreviewMotionTest {
                     previewWidth < heroWidth,
                 )
 
-                // Verify the inner TextView inside the masked preview CarouselWindow retains full hero width (no reflow).
+                // Clipping the preview should leave its TextView at full hero width.
                 val innerPreview = findInnerTextView(initialPreview, "Fog Arch")
                 assertNotNull(
                     "${activity.simpleName}: inner Fog Arch TextView must exist inside preview window",
@@ -256,7 +261,8 @@ class PreviewMotionTest {
                     expandedChild,
                 )
                 assertTrue(
-                    "${activity.simpleName}: Fog Arch width (${expandedChild!!.width}) must expand beyond initial preview ($previewWidth)",
+                    "${activity.simpleName}: Fog Arch width (${expandedChild!!.width}) " +
+                        "must expand beyond initial preview ($previewWidth)",
                     expandedChild.width > previewWidth,
                 )
                 assertEquals(
@@ -344,11 +350,12 @@ class PreviewMotionTest {
             val pinnedLayout = screen.pin(screen.resources)
             screen.setContentView(R.layout.motion_pinned)
             val pinnedGallery: GridPatternView<Adapter> = screen.findViewById(R.id.prints)
-            val chapterAdapter = ArrayAdapter(
-                screen,
-                android.R.layout.simple_list_item_1,
-                listOf("Autumn") + List(10) { "Leaf $it" },
-            )
+            val chapterAdapter =
+                ArrayAdapter(
+                    screen,
+                    android.R.layout.simple_list_item_1,
+                    listOf("Autumn") + List(10) { "Leaf $it" },
+                )
             val pinnedSections = SectionAdapter(1, false)
             pinnedSections.insertSection(0, chapterAdapter)
             pinnedGallery.setSectionLayoutLookup(ConstantLayoutLookup(pinnedLayout))
@@ -364,11 +371,12 @@ class PreviewMotionTest {
             val decoratedLayout = screen.decorate(48, 36, paper)
             screen.setContentView(R.layout.motion_pinned)
             val decoratedGallery: GridPatternView<Adapter> = screen.findViewById(R.id.prints)
-            val decoratedAdapter = ArrayAdapter(
-                screen,
-                android.R.layout.simple_list_item_1,
-                listOf("Header") + List(4) { "Tile $it" } + listOf("Footer"),
-            )
+            val decoratedAdapter =
+                ArrayAdapter(
+                    screen,
+                    android.R.layout.simple_list_item_1,
+                    listOf("Header") + List(4) { "Tile $it" } + listOf("Footer"),
+                )
             val decoratedSections = SectionAdapter(1, false)
             decoratedSections.insertSection(0, decoratedAdapter)
             decoratedGallery.setSectionLayoutLookup(ConstantLayoutLookup(decoratedLayout))
@@ -387,22 +395,24 @@ class PreviewMotionTest {
     private fun verifyChapterAndContactLayouts(screen: PreviewFragments) {
         // chapters(): inserts into Autumn and restarts the mosaic cleanly at index 5.
         val chapterView = GridPatternView<Adapter>(screen)
-        val heroGroup = listOf(
-            GridPatternItemDefinition(0, 0, 2, 2),
-            GridPatternItemDefinition(0, 2, 1, 1),
-            GridPatternItemDefinition(1, 2, 1, 1),
-        )
+        val heroGroup =
+            listOf(
+                GridPatternItemDefinition(0, 0, 2, 2),
+                GridPatternItemDefinition(0, 2, 1, 1),
+                GridPatternItemDefinition(1, 2, 1, 1),
+            )
         chapterView.addGridPatternGroupDefinition(heroGroup)
-        val prints = MutablePrints(
-            mutableListOf(
-                PreviewFragments.Photo(100, 100),
-                PreviewFragments.Photo(100, 100),
-                PreviewFragments.Photo(100, 100),
-                PreviewFragments.Photo(100, 100),
-                PreviewFragments.Photo(100, 100),
-                PreviewFragments.Photo(100, 100),
-            ),
-        )
+        val prints =
+            MutablePrints(
+                mutableListOf(
+                    PreviewFragments.Photo(100, 100),
+                    PreviewFragments.Photo(100, 100),
+                    PreviewFragments.Photo(100, 100),
+                    PreviewFragments.Photo(100, 100),
+                    PreviewFragments.Photo(100, 100),
+                    PreviewFragments.Photo(100, 100),
+                ),
+            )
         screen.chapters(chapterView, prints, PreviewFragments.Photo(200, 100))
         layoutView(chapterView, 360, 1200)
         assertEquals(7, chapterView.count)
@@ -413,16 +423,18 @@ class PreviewMotionTest {
 
         // bind(): mixes mosaic highlights with 2-column contacts via SectionLayoutLookup.
         val mixedGallery = GridPatternView<Adapter>(screen)
-        val highlights = ArrayAdapter(
-            screen,
-            android.R.layout.simple_list_item_1,
-            listOf("H0", "H1", "H2"),
-        )
-        val contacts = ArrayAdapter(
-            screen,
-            android.R.layout.simple_list_item_1,
-            listOf("C0", "C1", "C2", "C3"),
-        )
+        val highlights =
+            ArrayAdapter(
+                screen,
+                android.R.layout.simple_list_item_1,
+                listOf("H0", "H1", "H2"),
+            )
+        val contacts =
+            ArrayAdapter(
+                screen,
+                android.R.layout.simple_list_item_1,
+                listOf("C0", "C1", "C2", "C3"),
+            )
         val mixedSections = SectionAdapter(2, false)
         mixedSections.insertSection(0, highlights)
         mixedSections.insertSection(1, contacts)
@@ -445,11 +457,12 @@ class PreviewMotionTest {
         val saved = Bundle()
         var savedPosition = 0
         val albumAdapter = FixedSizeAdapter(List(20) { "Photo $it" }, 120, 120)
-        val album = object : PreviewFragments.Album {
-            override fun getId(): Long = 42L
+        val album =
+            object : PreviewFragments.Album {
+                override fun getId(): Long = 42L
 
-            override fun getPhotoAdapter(): Adapter = albumAdapter
-        }
+                override fun getPhotoAdapter(): Adapter = albumAdapter
+            }
 
         Robolectric.buildActivity(PreviewFragments::class.java).use { controller ->
             val screen = controller.setup().get()
@@ -577,7 +590,11 @@ class PreviewMotionTest {
         assertEquals(17, messages.lastVisiblePosition)
     }
 
-    private fun layoutView(view: View, width: Int, height: Int) {
+    private fun layoutView(
+        view: View,
+        width: Int,
+        height: Int,
+    ) {
         view.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
@@ -585,7 +602,10 @@ class PreviewMotionTest {
         view.layout(0, 0, width, height)
     }
 
-    private fun findChildContainingText(parent: ViewGroup, label: String): View? {
+    private fun findChildContainingText(
+        parent: ViewGroup,
+        label: String,
+    ): View? {
         for (i in 0 until parent.childCount) {
             val child = parent.getChildAt(i)
             if (findInnerTextView(child, label) != null) return child
@@ -607,27 +627,36 @@ class PreviewMotionTest {
             else -> null
         }
 
-    private class PhotoAspectAdapter(private val dimensions: PreviewFragments.Dimensions) :
-        BaseAdapter(), ItemAspectRatios {
+    private class PhotoAspectAdapter(
+        private val dimensions: PreviewFragments.Dimensions,
+    ) : BaseAdapter(),
+        ItemAspectRatios {
         override fun getCount(): Int = dimensions.photos.size
 
         override fun getItem(position: Int): PreviewFragments.Photo = dimensions.photos[position]
 
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getItemAspectRatio(position: Int): Float =
-            dimensions.getItemAspectRatio(position)
+        override fun getItemAspectRatio(position: Int): Float = dimensions.getItemAspectRatio(position)
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = "Photo $position"
             return view
         }
     }
 
-    private class MutablePrints(private val items: MutableList<PreviewFragments.Photo>) :
-        PreviewFragments.Prints() {
-        override fun insertAutumnPrint(position: Int, print: PreviewFragments.Photo) {
+    private class MutablePrints(
+        private val items: MutableList<PreviewFragments.Photo>,
+    ) : PreviewFragments.Prints() {
+        override fun insertAutumnPrint(
+            position: Int,
+            print: PreviewFragments.Photo,
+        ) {
             items.add(position, print)
         }
 
@@ -637,22 +666,30 @@ class PreviewMotionTest {
 
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = "Print $position"
             return view
         }
     }
 
-    private class ConstantLayoutLookup(private val layout: SectionLayout) :
-        SectionLayoutLookup<Adapter> {
+    private class ConstantLayoutLookup(
+        private val layout: SectionLayout,
+    ) : SectionLayoutLookup<Adapter> {
         override fun layoutFor(section: Adapter): SectionLayout = layout
     }
 
     private class RecordingDecoration : SectionDecoration {
         var drawCalls: Int = 0
 
-        override fun drawBackground(canvas: Canvas, bounds: SectionDrawBounds) {
+        override fun drawBackground(
+            canvas: Canvas,
+            bounds: SectionDrawBounds,
+        ) {
             drawCalls += 1
         }
     }
@@ -668,7 +705,11 @@ class PreviewMotionTest {
 
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = items[position]
             view.layoutParams = ViewGroup.LayoutParams(widthPx, heightPx)
@@ -676,8 +717,10 @@ class PreviewMotionTest {
         }
     }
 
-    private class StableRangeAdapter(private val firstId: Long, private val total: Int) :
-        BaseAdapter() {
+    private class StableRangeAdapter(
+        private val firstId: Long,
+        private val total: Int,
+    ) : BaseAdapter() {
         override fun getCount(): Int = total
 
         override fun getItem(position: Int): Long = firstId + position
@@ -686,15 +729,20 @@ class PreviewMotionTest {
 
         override fun getItemId(position: Int): Long = firstId + position
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = "ID ${firstId + position}"
             return view
         }
     }
 
-    private class MutableListAdapter(private val items: MutableList<String>) :
-        IncrementalAdapter() {
+    private class MutableListAdapter(
+        private val items: MutableList<String>,
+    ) : IncrementalAdapter() {
         fun addAll(extra: List<String>) {
             items.addAll(extra)
         }
@@ -705,7 +753,11 @@ class PreviewMotionTest {
 
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = items[position]
             view.layoutParams = ViewGroup.LayoutParams(360, 60)
@@ -716,14 +768,25 @@ class PreviewMotionTest {
     private class TestGesture : PreviewFragments.Gesture() {
         override fun canDrag(position: Int): Boolean = true
 
-        override fun canSwipe(position: Int, direction: Int): Boolean = false
+        override fun canSwipe(
+            position: Int,
+            direction: Int,
+        ): Boolean = false
 
-        override fun onMove(from: Int, to: Int): Boolean = true
+        override fun onMove(
+            from: Int,
+            to: Int,
+        ): Boolean = true
 
-        override fun onSwipe(position: Int, direction: Int): Boolean = false
+        override fun onSwipe(
+            position: Int,
+            direction: Int,
+        ): Boolean = false
     }
 
-    private class SpyEdgeEffect(context: Context) : EdgeEffect(context) {
+    private class SpyEdgeEffect(
+        context: Context,
+    ) : EdgeEffect(context) {
         var pullCount: Int = 0
         var totalPull: Float = 0f
         var releaseCount: Int = 0
@@ -733,12 +796,18 @@ class PreviewMotionTest {
             super.onPull(deltaDistance)
         }
 
-        override fun onPull(deltaDistance: Float, displacement: Float) {
+        override fun onPull(
+            deltaDistance: Float,
+            displacement: Float,
+        ) {
             recordPull(deltaDistance)
             super.onPull(deltaDistance, displacement)
         }
 
-        override fun onPullDistance(deltaDistance: Float, displacement: Float): Float {
+        override fun onPullDistance(
+            deltaDistance: Float,
+            displacement: Float,
+        ): Float {
             recordPull(deltaDistance)
             return super.onPullDistance(deltaDistance, displacement)
         }
@@ -759,7 +828,10 @@ class PreviewMotionTest {
     private class SpyEdgeEffectFactory : CollectionEdgeEffectFactory {
         private val edges = mutableMapOf<Int, SpyEdgeEffect>()
 
-        override fun createEdgeEffect(host: AbstractAdapterView<*, *>, edge: Int): EdgeEffect {
+        override fun createEdgeEffect(
+            host: AbstractAdapterView<*, *>,
+            edge: Int,
+        ): EdgeEffect {
             val effect = SpyEdgeEffect(host.context)
             edges[edge] = effect
             return effect
