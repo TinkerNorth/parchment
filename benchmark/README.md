@@ -294,7 +294,16 @@ python3 benchmark/scripts/suite.py run-android \
 
 Run on **physical 60 Hz and 120 Hz Android devices** (preflight verifies the screen is awake and unlocked, `--refresh-rate` locks and restores `peak_refresh_rate` / `min_refresh_rate` while checking every trial's observed display rate, and thermal state is recorded via `PowerManager.getCurrentThermalStatus()`). Running `--candidate-apk` and `--baseline-apk` in two paired passes installs and ART speed-compiles each APK once while pairing each build with a contemporaneous `recycler-control` (matching the `host-jvm` capture design):
 
+Keep both passes at each rate on the same unlocked device with unchanged
+orientation and power conditions. The first engine alternates between
+iterations. The runner force-stops the app before cold trials and starts
+warm trials without a forced stop. Save the build revisions, commands and
+independent APK hashes with the raw files. The runner requires new output paths.
+
 ```sh
+runs=$(mktemp -d)
+echo "$runs"
+
 # Physical 60 Hz paired passes (candidate vs recycler-control, then 3.0.0 baseline vs recycler-control)
 python3 benchmark/scripts/suite.py run-android \
   --serial "$SERIAL_60HZ" \
@@ -302,7 +311,7 @@ python3 benchmark/scripts/suite.py run-android \
   --motion-mode real-motion \
   --refresh-rate 60 \
   --iterations 5 \
-  --output benchmark/results/release-suite/physical-60hz-candidate-and-recycler.jsonl
+  --output "$runs/physical-60hz-candidate-and-recycler.jsonl"
 
 python3 benchmark/scripts/suite.py run-android \
   --serial "$SERIAL_60HZ" \
@@ -311,7 +320,7 @@ python3 benchmark/scripts/suite.py run-android \
   --motion-mode real-motion \
   --refresh-rate 60 \
   --iterations 5 \
-  --output benchmark/results/release-suite/physical-60hz-baseline-3.0.0.jsonl
+  --output "$runs/physical-60hz-baseline-3.0.0.jsonl"
 
 # Physical 120 Hz paired passes with --release-axes (Pixel 8 locked to 120 Hz, 270 trials per pass)
 python3 benchmark/scripts/suite.py run-android \
@@ -321,7 +330,7 @@ python3 benchmark/scripts/suite.py run-android \
   --refresh-rate 120 \
   --release-axes \
   --iterations 5 \
-  --output benchmark/results/release-suite/physical-120hz-candidate-and-recycler.jsonl
+  --output "$runs/physical-120hz-candidate-and-recycler.jsonl"
 
 python3 benchmark/scripts/suite.py run-android \
   --serial "$SERIAL_120HZ" \
@@ -331,9 +340,36 @@ python3 benchmark/scripts/suite.py run-android \
   --refresh-rate 120 \
   --release-axes \
   --iterations 5 \
-  --output benchmark/results/release-suite/physical-120hz-baseline-3.0.0.jsonl
+  --output "$runs/physical-120hz-baseline-3.0.0.jsonl"
+```
 
-# Validate and render combined report (keeping all 5 hardware slots strictly separated)
+### Check the physical pairs before analysis
+
+Use the directory from the capture above. To verify the archived inputs
+instead, set `runs=benchmark/results/release-suite`.
+
+```sh
+python3 scripts/check_physical_pairs.py --refresh-rate 60 \
+  "$runs/physical-60hz-candidate-and-recycler.jsonl" "$runs/physical-60hz-baseline-3.0.0.jsonl"
+python3 scripts/check_physical_pairs.py --refresh-rate 120 --release-axes \
+  "$runs/physical-120hz-candidate-and-recycler.jsonl" "$runs/physical-120hz-baseline-3.0.0.jsonl"
+```
+
+This offline check requires the exact five-iteration release plans in file order,
+including the cold and warm runs and any requested extra warm axes. Each APK
+has its own RecyclerView control. The four corresponding trials must report
+equal pixel travel, cache size two and prefetch count one. The verifier checks
+the reported build hashes, model, fingerprint, SDKs, real motion at 1×, parity,
+thermal status `NONE` and zero dropped FrameMetrics reports. Deadline overruns
+remain valid observations. Display samples must round unambiguously to the
+requested whole Hz, so 59.94 qualifies for 60 and 90 does not qualify for 120.
+
+The files cannot prove physical device identity, the installed binary, stable
+refresh or thermal conditions between samples. Preserve failed runs and their
+context. Keep other protocols, including the Compose comparison tests, separate.
+
+```sh
+# Reproduce the combined report from the archived host and physical inputs
 python3 benchmark/scripts/suite.py analyze \
   benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
   benchmark/results/release-suite/host-jvm-baseline-3.0.0.jsonl \
