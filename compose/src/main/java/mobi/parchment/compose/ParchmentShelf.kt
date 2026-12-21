@@ -20,9 +20,20 @@ public fun ParchmentShelf(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = ShelfBinding(shelfId, adapter, state)
+    AdapterList(shelfId, adapter, state, modifier, ::createShelf)
+}
+
+@Composable
+internal fun AdapterList(
+    id: Long,
+    adapter: Adapter,
+    state: ShelfStateStore,
+    modifier: Modifier,
+    create: (Context) -> ListView<Adapter>,
+) {
+    val binding = ShelfBinding(id, adapter, state)
     AndroidView(
-        factory = ::createShelf,
+        factory = create,
         modifier = modifier,
         onReset = ::releaseShelf,
         onRelease = ::releaseShelf,
