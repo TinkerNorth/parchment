@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview.gridpatternview
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
+import mobi.parchment.compose.MosaicAnchor
 import java.util.BitSet
 
 internal class MosaicViewport(
@@ -46,6 +47,12 @@ internal class VisibleTile(
     val tile: PatternGeometry.Tile,
     val edge: Int,
 )
+
+/** The first visible adapter position can have a later leading edge than its siblings. */
+internal fun List<VisibleTile>.firstAnchor(idAt: (Int) -> Long): MosaicAnchor? {
+    val first = firstOrNull() ?: return null
+    return MosaicAnchor(idAt(first.position), first.position, first.edge)
+}
 
 internal fun LazyLayoutMeasureScope.measureTiles(
     visible: List<VisibleTile>,

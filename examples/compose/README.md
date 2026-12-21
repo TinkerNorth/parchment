@@ -87,11 +87,20 @@ If the item was deleted, the anchor keeps the previous position up to the new la
 The [item-level test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicItemWindowTest.kt) selects the first visible tile in adapter order. A sibling can start closer to the top of the screen. A viewport entirely inside a gap has no anchor. This test uses a fixed-size `LazyLayout` and moves between prescribed pixel offsets.
 
 The internal [VerticalMosaic](src/main/java/mobi/parchment/widget/adapterview/gridpatternview/VerticalMosaic.kt)
-measures only tiles that intersect its bounded viewport. Supply one fixed
+measures only tiles that intersect its bounded viewport. Supply a
 `LazyLayoutItemProvider` snapshot and a nonempty vertical pattern. Keep the
-same instance for one host, and create a new one when the snapshot changes.
+same instance for one host. Each snapshot must keep its own item order.
 After measurement, `jump(position, edgeFromPadding)` places a tile at the
 requested signed edge within the content bounds.
+
+For edits, start with `KeyedMosaicItems` and call `submit` with the next
+complete snapshot. The first visible tile in adapter order keeps its ID
+and signed edge across moves and width changes, within the new bounds.
+If the ID disappeared, the old position or the new last item takes its place.
+Pass `null` to show a blank viewport while loading. An empty snapshot
+clears the anchor, even between attachments. The
+[mutation tests](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicMutationTest.kt)
+also check focus on a tile that stays visible through a move.
 
 The same window handles vertical scrolling. Positive `scroll.scrollBy`
 deltas advance toward later rows. It keeps fractional input between calls

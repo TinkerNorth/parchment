@@ -63,6 +63,7 @@ class SparseMosaicTest {
             val items = sparseMosaic(trace)
             val host = ComposeView(screen)
             assertThrows(IllegalStateException::class.java) { items.jump(1, 0) }
+            assertThrows(IllegalArgumentException::class.java) { items.submit(null) }
             host.setContent { items.Content() }
             screen.mount(host)
             trace.bounds.clear()
