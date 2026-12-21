@@ -323,6 +323,7 @@ class ChangeScopeTest(unittest.TestCase):
             "scripts/stage-release.sh",
             "  devices:\n",
             "shard: [0, 1]",
+            "run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose lintDebug assembleDebugAndroidTest",
             "scripts/android-gates.sh shard ${{ matrix.shard }}",
             "name: device-xml-${{ matrix.shard }}",
             "name: instrumented-test-results-${{ matrix.shard }}",

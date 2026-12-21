@@ -198,7 +198,7 @@ jobs:
 
       - name: Check Compose and build its test APK
         if: matrix.shard == 0
-        run: scripts/gradle-with-maven-retry.sh --info -p examples/compose lintDebug assembleDebugAndroidTest
+        run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose lintDebug assembleDebugAndroidTest
 
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
