@@ -176,19 +176,7 @@ private class Window(
         Layout(modifier = record) { _, constraints -> layout(constraints.minWidth, constraints.minHeight) {} }
     }
 
-    override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
-        val children =
-            visible.map { slot ->
-                val tile = slot.tile
-                compose(slot.position).single().measure(Constraints.fixed(tile.mWidth, tile.mHeight))
-            }
-        return layout(constraints.maxWidth, constraints.maxHeight) {
-            children.forEachIndexed { index, child ->
-                val slot = visible[index]
-                child.place(slot.tile.mLeft, slot.edge)
-            }
-        }
-    }
+    override fun LazyLayoutMeasureScope.measure(constraints: Constraints) = measureTiles(visible, constraints)
 
     fun await(): Map<Int, Tile> {
         assertTrue("Window $visible committed", ready.await(8, TimeUnit.SECONDS))
@@ -197,5 +185,22 @@ private class Window(
             if (id != SELECTED) assertEquals(id, tile.draft.intValue)
         }
         return seen
+    }
+}
+
+internal fun LazyLayoutMeasureScope.measureTiles(
+    visible: List<VisibleTile>,
+    constraints: Constraints,
+): MeasureResult {
+    val children =
+        visible.map { slot ->
+            val tile = slot.tile
+            compose(slot.position).single().measure(Constraints.fixed(tile.mWidth, tile.mHeight))
+        }
+    return layout(constraints.maxWidth, constraints.maxHeight) {
+        children.forEachIndexed { index, child ->
+            val slot = visible[index]
+            child.place(slot.tile.mLeft, slot.edge)
+        }
     }
 }

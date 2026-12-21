@@ -64,6 +64,15 @@ If the item was deleted, the anchor keeps the previous position up to the new la
 
 The [item-level test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicItemWindowTest.kt) selects the first visible tile in adapter order. A sibling can start closer to the top of the screen. A viewport entirely inside a gap has no anchor. This test uses a fixed-size `LazyLayout` and moves between prescribed pixel offsets.
 
+The [sparse comparison](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/SparseMosaicTest.kt)
+gives the View, AndroidView wrapper, grouped list and item-level layout the
+same 262,144 tiles. Each group has 64 tiles separated by empty rows. Only
+one tile intersects the viewport. The test jumps to tile 64,037, returns to
+the start and restores the captured ID and clipped edge. It checks the
+rectangle, tile measurements, adapter binds and ID reads at each stop.
+The grouped list measures a whole group. The item-level test measures
+the intersecting tile. Frame timing requires a separate device benchmark.
+
 ## Compose content in a recycled row
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.
