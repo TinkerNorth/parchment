@@ -31,6 +31,24 @@ selection and reading position when a new adapter replaces it. The
 [vertical list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/VerticalListTest.kt)
 exercise modifier changes, adapter replacement, switching lists and disposal.
 
+## Masonry grids
+
+`ParchmentMasonryGrid` places each photo in the shortest column. Pass a positive
+column count. An adapter implementing `MasonryItemAspectRatios` supplies each
+photo’s width divided by its height before binding. Other items default to squares.
+
+```kotlin
+@Composable
+fun PhotoWall(id: Long, photos: Adapter, columns: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentMasonryGrid(id, photos, columns, state, modifier)
+}
+```
+
+Keep the same adapter and ID while changing the number of columns. The
+[device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/MasonryHostTest.kt)
+check unequal photos, a clipped leading edge, accessibility columns and disposal.
+
 ## Fixed grids
 
 Use `ParchmentGrid` for a vertical grid with a positive column count. Change the
