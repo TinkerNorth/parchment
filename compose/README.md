@@ -172,12 +172,15 @@ Add `--offline` to use cached dependencies. The Android host checks run this
 verification automatically.
 
 The check creates a temporary Maven repository for core and the Compose
-library at version `0.0.0-compose-test`. It compiles the same Kotlin caller in
+library at version `0.0.0-compose-test`. It compiles the same Kotlin callers in
 two fresh Android projects. One reads Gradle module metadata and the other
 reads Maven POMs with metadata redirection disabled. Neither includes this
 checkout as a Gradle build. Both declare just the Compose library.
 
-The verifier checks the wrapper and saver sources, shelf layout, Kotlin metadata,
-compiled caller and exact core and companion AAR bytes on both classpaths.
+The verifier compares every Kotlin release source with the checkout, checks
+the four host classes and layouts, the saver and Kotlin metadata, and verifies
+the exact core and companion AAR bytes on both classpaths. It uses the JDK's
+`javap` to check that both readers call the shelf, list, fixed grid, pattern
+grid and state saver.
 The verification publication exists only when a scratch directory is supplied.
 It has a local file destination and stays outside the signed release inventory.
