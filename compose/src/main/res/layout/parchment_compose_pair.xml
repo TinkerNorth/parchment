@@ -1,0 +1,21 @@
+<mobi.parchment.widget.adapterview.ParallaxView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/parchment_compose_pair"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/parchment_compose_background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:parchment_orientation="vertical"
+        app:parchment_snapPosition="onScreen" />
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/parchment_compose_foreground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:parchment_orientation="vertical"
+        app:parchment_snapPosition="onScreen" />
+</mobi.parchment.widget.adapterview.ParallaxView>
