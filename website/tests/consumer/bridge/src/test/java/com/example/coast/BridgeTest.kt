@@ -73,16 +73,25 @@ class BridgeTest {
         assertNull(gallery.onFlingListener)
     }
 
-    private class TileAdapter(private val count: Int) : RecyclerView.Adapter<TileHolder>() {
+    private class TileAdapter(
+        private val count: Int,
+    ) : RecyclerView.Adapter<TileHolder>() {
         override fun getItemCount(): Int = count
 
-        override fun onCreateViewHolder(parent: ViewGroup, type: Int): TileHolder =
-            TileHolder(TextView(parent.context))
+        override fun onCreateViewHolder(
+            parent: ViewGroup,
+            type: Int,
+        ): TileHolder = TileHolder(TextView(parent.context))
 
-        override fun onBindViewHolder(holder: TileHolder, position: Int) {
+        override fun onBindViewHolder(
+            holder: TileHolder,
+            position: Int,
+        ) {
             holder.label.text = "Tile $position"
         }
     }
 
-    private class TileHolder(val label: TextView) : RecyclerView.ViewHolder(label)
+    private class TileHolder(
+        val label: TextView,
+    ) : RecyclerView.ViewHolder(label)
 }

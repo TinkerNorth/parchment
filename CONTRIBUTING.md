@@ -79,15 +79,15 @@ The shared Android build runs them locally and on CI.
 
 ```sh
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
-  -PcheckUpgradeFixtures=true help ktlintCheck detekt
+  -PcheckConsumerFixtures=true help ktlintCheck detekt
 ./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin :parchment-compose:assembleRelease
 ```
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
-its Kotlin build scripts. Add `-PcheckUpgradeFixtures=true` to check or format
-Kotlin sources in the upgrade app and client alongside the example. The upgrade
-runner compiles these sources in temporary projects. They stay off the example's
-classpath.
+its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
+the upgrade app and client Kotlin sources and the website's bridge tests in
+`website/tests/consumer/bridge/src/test`. Both runners compile their fixtures
+in temporary projects. They stay off the example's classpath.
 
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run
