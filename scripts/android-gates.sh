@@ -20,7 +20,7 @@ case "${1:-}" in
     # bundled Kotlin plugin, which still calls Gradle's deprecated Configuration.setVisible.
     scripts/gradle-with-maven-retry.sh --console=plain --warning-mode=fail --no-configuration-cache \
       -p examples/compose -PcheckConsumerFixtures=true help ktlintCheck detekt
-    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose lintDebug compileDebugAndroidTestKotlin \
+    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
       :parchment-compose:assembleRelease \
       :parchment-coroutines:testDebugUnitTest :parchment-coroutines:assembleRelease
     python3 scripts/check_maven_archives.py --built library

@@ -1,3 +1,4 @@
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
 import org.jlleitschuh.gradle.ktlint.tasks.KtLintFormatTask
 
@@ -163,8 +164,35 @@ val detekt =
         args("--report", "html:${report.get().asFile}")
     }
 
+val checkMosaicInputs =
+    tasks.register("checkMosaicInputs") {
+        group = "verification"
+        description = "Checks the native mosaic example's compile and runtime dependencies."
+        val scopes = listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath")
+        for (scope in scopes) {
+            val modules =
+                configurations.named(scope).map { configuration ->
+                    val graph = configuration.incoming.resolutionResult
+                    graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
+                    graph.allComponents.mapNotNull { it.moduleVersion?.module?.toString() }.sorted()
+                }
+            inputs.property(scope, modules)
+            doLast {
+                val selected = modules.get()
+                check("androidx.compose.foundation:foundation-android" in selected) { "Missing Foundation in $scope" }
+                val unexpected =
+                    selected.filter {
+                        it.startsWith("androidx.recyclerview:") ||
+                            it == "parchment:recyclerview" ||
+                            it == "mobi.parchment:parchment-recyclerview"
+                    }
+                check(unexpected.isEmpty()) { "Unexpected RecyclerView in $scope: $unexpected" }
+            }
+        }
+    }
+
 tasks.named("check") {
-    dependsOn(detekt)
+    dependsOn(detekt, checkMosaicInputs)
 }
 
 // Force a fresh run on path changes. ktlint-gradle 14.2.0 skips deletion-only updates.
