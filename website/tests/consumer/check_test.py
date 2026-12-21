@@ -250,7 +250,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
         app = {
             app_package / "GuideTest.kt",
             app_package / "MotionTest.kt",
-            check.HERE / "PreviewMotionTest.kt",
+            app_package / "PreviewMotionTest.kt",
         }
         bridge_package = check.HERE / "bridge" / package
         bridge = {bridge_package / "BridgeTest.kt", bridge_package / "PreviewBridgeTest.kt"}
