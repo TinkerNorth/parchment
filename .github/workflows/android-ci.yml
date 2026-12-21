@@ -154,6 +154,9 @@ jobs:
     name: API 35 shard ${{ matrix.shard }}
     needs: changes
     if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    outputs:
+      shard_0: ${{ steps.report_ids.outputs.shard_0 }}
+      shard_1: ${{ steps.report_ids.outputs.shard_1 }}
     strategy:
       fail-fast: false
       matrix:
@@ -225,13 +228,22 @@ jobs:
           fi
 
       - name: Upload shard reports
+        id: reports
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: device-xml-${{ matrix.shard }}
+          # download-artifact groups by name before filtering by ID.
+          name: device-xml-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/reports/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
+
+      - name: Record the successful shard's report ID
+        id: report_ids
+        env:
+          SHARD: ${{ matrix.shard }}
+          ARTIFACT_ID: ${{ steps.reports.outputs.artifact-id }}
+        run: echo "shard_${SHARD}=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
 
       - name: Upload instrumented test results
         if: ${{ always() && !cancelled() }}
@@ -267,14 +279,23 @@ jobs:
           SCOPE: ${{ needs.changes.outputs.scope }}
           RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
           DEVICES: ${{ needs.devices.result }}
+          SHARD_0: ${{ needs.devices.outputs.shard_0 }}
+          SHARD_1: ${{ needs.devices.outputs.shard_1 }}
         run: python3 -I scripts/ci_scope.py check
 
-      - name: Download shard JUnit XML
+      - name: Download shard 0 JUnit XML
         if: needs.changes.outputs.scope != 'docs-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: device-xml-*
-          path: ${{ runner.temp }}/reports
+          artifact-ids: ${{ needs.devices.outputs.shard_0 }}
+          path: ${{ runner.temp }}/reports/device-xml-0
+
+      - name: Download shard 1 JUnit XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.devices.outputs.shard_1 }}
+          path: ${{ runner.temp }}/reports/device-xml-1
 
       - name: Require every API 35 test exactly once
         if: needs.changes.outputs.scope != 'docs-only'
