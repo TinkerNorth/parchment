@@ -5,10 +5,6 @@ package test.parchment.runner
 
 import android.app.Activity
 import android.os.Bundle
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -21,6 +17,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import test.parchment.upgrade.UpgradeActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 35, 37])
@@ -310,7 +310,7 @@ class RecreationTrackerTest {
                     result,
                     failure,
                     interruptedAfterCatch,
-                )
+                ),
             )
         waiter.start()
         assertTrue(started.await(1L, TimeUnit.SECONDS))

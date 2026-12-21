@@ -135,8 +135,8 @@ jobs:
             compose/build/reports/lint-results-*.html
             compose/build/reports/ktlint/
             examples/compose/build/reports/lint-results-*.html
-            examples/compose/build/reports/ktlint/
-            examples/compose/build/reports/detekt/
+            examples/compose/build/consumer-fixtures/reports/ktlint/
+            examples/compose/build/consumer-fixtures/reports/detekt/
           retention-days: 7
 
       - name: Upload test results
