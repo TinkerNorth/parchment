@@ -103,6 +103,29 @@ compile dependencies on the `core` flavor:
   - The bridge client toggles `RecyclerParallaxView.isHardwareBackgroundPlaneEnabled`
     and checks that the plane stays inactive while the stage is detached.
 
+### Kotlin overrides in the 3.1.0 core client
+
+[StagedInputs.kt](client/src/v31Core/kotlin/test/parchment/upgrade/StagedInputs.kt)
+compiles two forms of Kotlin overrides accepted by the published Java interfaces.
+One client always supplies a parent and a prepared payload. The other accepts a
+nullable parent for standalone pool warming and a nullable payload for binding.
+The probes only pass null to implementations that can handle it.
+
+[AdapterSwap.kt](client/src/v31Core/kotlin/test/parchment/upgrade/AdapterSwap.kt)
+reads an installed adapter through both a concrete list and its generic base type.
+It reads a selected view after layout, then verifies that clearing the adapter
+removes the selection. It also exercises removal through the Kotlin property,
+Java setter, and `swapAdapter`.
+
+Keep the existing compile-only AndroidX annotations on these interfaces. Adding
+`@Nullable` to the parent and payload parameters with either AndroidX or JSpecify
+would break the first client's overrides when recompiled, even with unchanged JVM
+descriptors. Applying `@NullMarked` without marking the optional inputs would
+reject the second client's null calls and prevent adapter removal. Run the
+published, binary-swap, and recompiled clients before revising these contracts.
+
+### Host and device coverage
+
 Robolectric runs the debug client and recreation tracker suites on API 24, 35 and 37
 (48 host tests per surface: 6 in `UpgradeTest` and 42 in `RecreationTrackerTest`).
 The device runner uses framework instrumentation (`Application.ActivityLifecycleCallbacks`

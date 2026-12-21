@@ -67,7 +67,10 @@ MAX_GRADLE_ATTEMPTS = 5
 RETRY_BASE_DELAY_SECONDS = 30
 MAX_RETRY_DELAY_SECONDS = 60
 MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
-PROBES_310 = {"core": "AdapterSwapKt", "bridge": "HardwarePlaneKt"}
+PROBES_310 = {
+    "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs"),
+    "bridge": ("HardwarePlaneKt",),
+}
 CLIENT_CLASSES = {
     "core": (
         "Rows",
@@ -268,7 +271,7 @@ def compile_clients(work, library, offline, api_level="2.4.0"):
         with ZipFile(archive) as aar, ZipFile(io.BytesIO(aar.read("classes.jar"))) as jar:
             required = CLIENT_CLASSES[surface]
             if api_level in ("3.1.0", "candidate"):
-                required += (PROBES_310[surface],)
+                required += PROBES_310[surface]
             for name in required:
                 jar.getinfo("test/parchment/upgrade/" + name + ".class")
         clients[surface] = archive
