@@ -85,9 +85,10 @@ The shared Android build runs them locally and on CI.
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
 its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
-the upgrade app and client Kotlin sources and the website's bridge tests in
-`website/tests/consumer/bridge/src/test`. Both runners compile their fixtures
-in temporary projects. They stay off the example's classpath.
+the upgrade app and client Kotlin sources and the guide tests under
+`website/tests/consumer/app/src/test` and `website/tests/consumer/bridge/src/test`.
+Both runners compile their fixtures in temporary projects. They stay off the
+example's classpath.
 
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run

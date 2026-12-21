@@ -375,8 +375,8 @@ def rewrite_next_grid_layouts(source, layouts):
     return rewritten
 
 
-def copy_bridge_test(root, name):
-    relative = Path("bridge/src/test/java/com/example/coast") / name
+def copy_test(root, module, name):
+    relative = Path(module) / "src/test/java/com/example/coast" / name
     (root / relative).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / relative, root / relative)
 
@@ -408,7 +408,7 @@ def motion_examples(root, preview=False, blocks=None):
     tests.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "MotionTest.kt", tests)
     shutil.copy(HERE / "PreviewMotionTest.kt", tests)
-    copy_bridge_test(root, "PreviewBridgeTest.kt")
+    copy_test(root, "bridge", "PreviewBridgeTest.kt")
     if preview:
         for name, block_key in (
             ("next_place", "place"),
@@ -437,7 +437,7 @@ def motion_examples(root, preview=False, blocks=None):
             rewrite_next_grid_layouts(blocks.example("next_pattern_java", "java"), pattern_layouts),
         )
         shutil.copy(HERE / "NextGridTest.kt", tests)
-        copy_bridge_test(root, "NextBridgeTest.kt")
+        copy_test(root, "bridge", "NextBridgeTest.kt")
 
 
 def bridge_host_activities(bridge, preview):
@@ -590,10 +590,8 @@ def examples(root, preview=False, stable=None, blocks=None):
         "package com.example.coast\n\n"
         + "\n\n".join(tasks),
     )
-    tests = root / "app/src/test/java/com/example/coast"
-    tests.mkdir(parents=True, exist_ok=True)
-    shutil.copy(HERE / "GuideTest.kt", tests)
-    copy_bridge_test(root, "BridgeTest.kt")
+    copy_test(root, "app", "GuideTest.kt")
+    copy_test(root, "bridge", "BridgeTest.kt")
 
 
 def verify_r8_mapping(mapping_text, kept_exact, retained_any, module_name):

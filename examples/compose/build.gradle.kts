@@ -63,9 +63,13 @@ val consumerSources =
                 }
                 sources
             }
-        val bridge = fileTree("../../website/tests/consumer/bridge/src/test") { include("**/*.kt") }
-        check(!bridge.isEmpty) { "No Kotlin bridge tests in the website consumer" }
-        upgrades + listOf(bridge)
+        val guides =
+            listOf("app", "bridge").map { module ->
+                val tests = fileTree("../../website/tests/consumer/$module/src/test") { include("**/*.kt") }
+                check(!tests.isEmpty) { "No Kotlin $module tests in the website consumer" }
+                tests
+            }
+        upgrades + guides
     } else {
         emptyList()
     }
@@ -129,7 +133,7 @@ val detekt =
             val allFixtures =
                 fileTree("../..") {
                     include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
-                    include("website/tests/consumer/bridge/src/test/**/*.kt")
+                    include("website/tests/consumer/*/src/test/**/*.kt")
                 }
             val covered = sources.files.intersect(scriptCheck.get().source.files)
             val missing = allFixtures.files - covered
