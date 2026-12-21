@@ -100,6 +100,32 @@ The library requires API 24. It exposes core Parchment, Compose runtime and UI t
 The RecyclerView pooling tests live in the example.
 The Java core keeps its own API level and runtime dependency graph.
 
+## Paired lists
+
+`ParchmentParallax` places a decorative vertical list behind a second vertical
+list. Only the foreground accepts navigation, touch and accessibility input.
+The foreground also owns the saved reading position. To change the artwork
+independently, keep its foreground adapter and pair ID stable.
+
+```kotlin
+@Composable
+fun Chapters(id: Long, artwork: Adapter, chapters: Adapter, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    val layers = ParallaxLayers(artwork, chapters)
+    ParchmentParallax(id, layers, state, modifier)
+}
+```
+
+The default pairs scenes in order. Pass `ParallaxOptions` to configure scene
+mapping and the handoff point. The default rendering path uses Canvas.
+Setting `hardwareBackgroundPlane = true` requests an optional hardware plane.
+The View still checks eligibility. Set `motionEnabled = false` to disable
+continuous travel. System motion preferences also apply.
+
+The [paired tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/PairedHostTest.kt)
+exercise a handoff while idle, a background-only replacement, foreground offset,
+decorative accessibility, reduced-motion fallback and release of both adapters.
+
 ## Verify the private Android consumer
 
 Run `python3 -B scripts/verify_compose_consumer.py` from the repository root.
