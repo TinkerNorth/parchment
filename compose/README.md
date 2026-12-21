@@ -31,6 +31,64 @@ selection and reading position when a new adapter replaces it. The
 [vertical list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/VerticalListTest.kt)
 exercise modifier changes, adapter replacement, switching lists and disposal.
 
+## Masonry grids
+
+`ParchmentMasonryGrid` places each photo in the shortest column. Pass a positive
+column count. An adapter implementing `MasonryItemAspectRatios` supplies each
+photo’s width divided by its height before binding. Other items default to squares.
+
+```kotlin
+@Composable
+fun PhotoWall(id: Long, photos: Adapter, columns: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentMasonryGrid(id, photos, columns, state, modifier)
+}
+```
+
+Keep the same adapter and ID while changing the number of columns. The
+[device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/MasonryHostTest.kt)
+check unequal photos, a clipped leading edge, accessibility columns and disposal.
+
+## Justified photo rows
+
+`ParchmentJustifiedGrid` fills each complete row and limits the height of a
+partial last row. Pass a positive target height in pixels. The adapter can
+implement `ItemAspectRatios` to supply the width divided by the height of each
+photo. Changing the target reflows the existing View.
+
+```kotlin
+@Composable
+fun Album(id: Long, photos: Adapter, heightPx: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentJustifiedGrid(id, photos, heightPx, state, modifier)
+}
+```
+
+For right-to-left layouts enable `android:supportsRtl="true"` on the application.
+The [album tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/JustifiedHostTest.kt)
+check both directions, reflow of a partial row, a clipped leading edge and removal.
+
+## Masked carousels
+
+`ParchmentCarousel` takes a `CarouselStyle`. Use the hero preset for one
+dominant card or multi-browse to fit several large cards. The preferred
+card width is a positive pixel value used for multi-browse. A single card
+fills the strip in either mode.
+
+```kotlin
+@Composable
+fun Covers(id: Long, covers: Adapter, widthPx: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    val style = CarouselStyle(MaskedCarouselView.Preset.MULTI_BROWSE, widthPx, cornerRadiusPx = 12f)
+    ParchmentCarousel(id, covers, style, state, modifier)
+}
+```
+
+Set `hardwareShaderMasking = false` for the View’s outline or software path.
+The default allows the View to use shader masking when supported. A zero
+corner radius disables rounding. The [device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt)
+exercise visible card and preview bounds, preset changes, masking options and release.
+
 ## Fixed grids
 
 Use `ParchmentGrid` for a vertical grid with a positive column count. Change the
@@ -48,6 +106,26 @@ fun PrintGrid(gridId: Long, prints: Adapter, columns: Int, modifier: Modifier = 
 The [grid tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/FixedGridTest.kt)
 compare item bounds with accessibility rows and columns, including a partial
 last row. They also verify observer removal after a change of adapter or disposal.
+
+## Pattern grids
+
+Use `ParchmentPatternGrid` with a vertical `SectionLayout`. The layout applies to
+the whole adapter or repeats from the start of each immediate section in a
+sectioned adapter. A pinned heading occupies the first real item of each
+nonempty section. The heading extent is in pixels.
+
+```kotlin
+@Composable
+fun PrintMosaic(gridId: Long, prints: Adapter, layout: SectionLayout, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentPatternGrid(gridId, prints, layout, state, modifier)
+}
+```
+
+Keep the same layout instance until the policy changes. For example, pass
+`layout.withPinnedHeader(36)` to reserve a 36 pixel heading. Create that
+derived policy once per change. The [pattern tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/PatternGridTest.kt)
+check tile bounds, heading changes, repeated groups and adapter replacement.
 
 ## Shelf state
 
@@ -82,6 +160,32 @@ The library requires API 24. It exposes core Parchment, Compose runtime and UI t
 The RecyclerView pooling tests live in the example.
 The Java core keeps its own API level and runtime dependency graph.
 
+## Paired lists
+
+`ParchmentParallax` places a decorative vertical list behind a second vertical
+list. Only the foreground accepts navigation, touch and accessibility input.
+The foreground also owns the saved reading position. To change the artwork
+independently, keep its foreground adapter and pair ID stable.
+
+```kotlin
+@Composable
+fun Chapters(id: Long, artwork: Adapter, chapters: Adapter, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    val layers = ParallaxLayers(artwork, chapters)
+    ParchmentParallax(id, layers, state, modifier)
+}
+```
+
+The default pairs scenes in order. Pass `ParallaxOptions` to configure scene
+mapping and the handoff point. The default rendering path uses Canvas.
+Setting `hardwareBackgroundPlane = true` requests an optional hardware plane.
+The View still checks eligibility. Set `motionEnabled = false` to disable
+continuous travel. System motion preferences also apply.
+
+The [paired tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/PairedHostTest.kt)
+exercise a handoff while idle, a background-only replacement, foreground offset,
+decorative accessibility, reduced-motion fallback and release of both adapters.
+
 ## Verify the private Android consumer
 
 Run `python3 -B scripts/verify_compose_consumer.py` from the repository root.
@@ -89,12 +193,15 @@ Add `--offline` to use cached dependencies. The Android host checks run this
 verification automatically.
 
 The check creates a temporary Maven repository for core and the Compose
-library at version `0.0.0-compose-test`. It compiles the same Kotlin caller in
+library at version `0.0.0-compose-test`. It compiles the same Kotlin callers in
 two fresh Android projects. One reads Gradle module metadata and the other
 reads Maven POMs with metadata redirection disabled. Neither includes this
 checkout as a Gradle build. Both declare just the Compose library.
 
-The verifier checks the wrapper and saver sources, shelf layout, Kotlin metadata,
-compiled caller and exact core and companion AAR bytes on both classpaths.
+The verifier compares every Kotlin release source with the checkout, checks
+the four host classes and layouts, the saver and Kotlin metadata, and verifies
+the exact core and companion AAR bytes on both classpaths. It uses the JDK's
+`javap` to check that both readers call the shelf, list, fixed grid, pattern
+grid and state saver.
 The verification publication exists only when a scratch directory is supplied.
 It has a local file destination and stays outside the signed release inventory.

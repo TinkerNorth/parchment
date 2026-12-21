@@ -97,6 +97,10 @@ test("intent aliases prefer the active release, preserve Next-only ranking, and 
             );
         }
 
+        for (const query of ["AndroidView", "Compose interop", "native Compose"]) {
+            assert.equal(first(query, version), prefix + "guides/compose/", query);
+        }
+
         const osPaths = allPaths("os", version);
         assert.ok(
             !osPaths.includes("#demo-stretch") && !osPaths.includes("next/#demo-stretch"),

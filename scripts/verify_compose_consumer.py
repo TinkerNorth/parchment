@@ -1,9 +1,11 @@
-"""Compile an isolated shelf consumer using each Gradle repository metadata mode."""
+"""Compile isolated Compose consumers using each Gradle repository metadata mode."""
 
 import argparse
 import hashlib
 import io
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +19,12 @@ VERSION = "0.0.0-compose-test"
 CORE = "parchment"
 COMPANION = "parchment-compose"
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
+HOST_LAYOUTS = {
+    "ParchmentShelf": "compose_shelf",
+    "ParchmentList": "parchment_compose_list",
+    "ParchmentGrid": "parchment_compose_grid",
+    "ParchmentPatternGrid": "parchment_compose_pattern_grid",
+}
 
 
 def digest(archive):
@@ -50,9 +58,9 @@ def verify_inputs(lines, staged):
         raise ValueError(f"Missing Parchment or Compose inputs {list(expected)} {sorted(required)}")
 
 
-def classes(aar):
-    with ZipFile(aar) as archive, ZipFile(io.BytesIO(archive.read("classes.jar"))) as jar:
-        return set(jar.namelist())
+def open_classes(aar):
+    with ZipFile(aar) as archive:
+        return ZipFile(io.BytesIO(archive.read("classes.jar")))
 
 
 def gradle(project, offline, *tasks):
@@ -76,14 +84,17 @@ def stage(repository, offline):
 
 
 def verify_library(library):
-    package = "mobi/parchment/compose"
-    names = classes(library)
-    required = {f"{package}/{name}Kt.class" for name in ("ShelfState", "ParchmentShelf")}
-    if not required <= names or not any(n.endswith(".kotlin_module") for n in names):
-        raise ValueError("Compose AAR lacks the shelf, saver or Kotlin metadata")
+    with open_classes(library) as jar:
+        names = set(jar.namelist())
+    required = {f"mobi/parchment/compose/{name}Kt.class" for name in (*HOST_LAYOUTS, "ShelfState")}
+    if missing := required - names:
+        raise ValueError(f"Compose AAR lacks classes: {sorted(missing)}")
+    if not any(n.endswith(".kotlin_module") for n in names):
+        raise ValueError("Compose AAR lacks Kotlin metadata")
     with ZipFile(library) as archive:
-        if "res/layout/compose_shelf.xml" not in archive.namelist():
-            raise ValueError("Compose AAR lacks the shelf layout")
+        layouts = {f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values()}
+        if missing := layouts.difference(archive.namelist()):
+            raise ValueError(f"Compose AAR lacks layouts: {sorted(missing)}")
     verify_sources(library.with_name(library.stem + "-sources.jar"))
 
 
@@ -106,8 +117,22 @@ def verify_sources(archive):
 
 
 def verify_reader(archive, mode):
-    if "probe/shelf/ReaderKt.class" not in classes(archive):
-        raise ValueError(f"Missing compiled {mode} shelf consumer")
+    reader = "probe/shelf/ReaderKt.class"
+    with open_classes(archive) as jar, tempfile.TemporaryDirectory() as directory:
+        if reader not in jar.namelist():
+            raise ValueError(f"Missing compiled {mode} Compose consumer")
+        target = Path(directory) / "ReaderKt.class"
+        target.write_bytes(jar.read(reader))
+        home = os.environ.get("JAVA_HOME")
+        javap = Path(home) / "bin/javap" if home else "javap"
+        code = subprocess.check_output([javap, "-c", target], text=True)
+    required = {f"{name}Kt.{name}" for name in HOST_LAYOUTS}
+    required.add("ShelfStateKt.rememberShelfStateStore")
+    called = re.findall(
+        r"^\s*\d+:\s+invokestatic\s+#\d+\s+// Method mobi/parchment/compose/(\w+Kt\.\w+):", code, re.MULTILINE
+    )
+    if missing := required.difference(called):
+        raise ValueError(f"Compiled {mode} consumer lacks calls: {sorted(missing)}")
 
 
 def consume(project, staged, offline, mode):

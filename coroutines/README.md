@@ -61,6 +61,29 @@ For media, put `gallery.observeUpcomingMedia(media).use { awaitCancellation() }`
 inside its own `repeatOnLifecycle` block. Each stop closes the subscription
 and cancels outstanding targets.
 
+## Wait for a scroll
+
+Call `awaitSmoothScrollToPosition` from any dispatcher. The request starts
+on the main looper. An empty collection can reject the request, in which
+case the function returns `null`. An accepted request returns its native
+`ScrollCompletion.Outcome`, one of `COMPLETED`, `INTERRUPTED`, `REPLACED`
+or `TARGET_REMOVED`.
+
+```kotlin
+import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.awaitSmoothScrollToPosition
+
+val waiting = screenScope.launch {
+    val outcome = gallery.awaitSmoothScrollToPosition(position)
+    showResult(outcome)
+}
+```
+
+Cancelling `waiting` before its main-thread dispatch skips the request.
+Once submitted, **cancellation ends only the wait**. The motion may finish
+or a newer request may take its place. Use `gallery.stopScroll()` only
+when you intend to stop whichever motion is current.
+
 ## Media and working ranges
 
 Use the native listeners directly on the main looper. A buffered Flow can

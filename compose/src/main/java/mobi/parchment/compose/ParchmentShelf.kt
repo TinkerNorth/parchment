@@ -38,12 +38,13 @@ internal class CollectionBinding<V : AbstractAdapterView<Adapter, *>>(
     fun Content(
         modifier: Modifier,
         create: (Context) -> V,
+        release: (V) -> Unit = ::releaseCollection,
     ) {
         AndroidView(
             factory = create,
             modifier = modifier,
-            onReset = ::releaseCollection,
-            onRelease = ::releaseCollection,
+            onReset = release,
+            onRelease = release,
             update = ::bind,
         )
     }

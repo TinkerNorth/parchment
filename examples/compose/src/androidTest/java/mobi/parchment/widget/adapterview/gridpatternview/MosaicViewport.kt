@@ -18,13 +18,23 @@ private fun template(vertical: Boolean): PatternChapterIndex.Template {
 }
 
 internal class MosaicViewport(
-    vertical: Boolean,
-    itemCount: Int,
-    starts: IntArray = intArrayOf(),
+    private val chapters: PatternChapterIndex,
+    breadth: Int,
+    spacing: Int,
+    ratio: Float,
 ) {
-    private val template = if (vertical) verticalTemplate else horizontalTemplate
-    private val chapters = PatternChapterIndex(template, starts, itemCount)
-    val pixels = chapters.measure(TEST_BREADTH, 3, 1.5f)
+    constructor(
+        vertical: Boolean,
+        itemCount: Int,
+        starts: IntArray = intArrayOf(),
+    ) : this(
+        PatternChapterIndex(if (vertical) verticalTemplate else horizontalTemplate, starts, itemCount),
+        TEST_BREADTH,
+        3,
+        1.5f,
+    )
+
+    val pixels = chapters.measure(breadth, spacing, ratio)
 
     fun visible(
         offset: Long,

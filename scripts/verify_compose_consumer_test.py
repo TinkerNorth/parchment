@@ -65,29 +65,41 @@ class ComposeArchiveTest(unittest.TestCase):
         self.filenames = [
             "mobi/parchment/compose/ShelfStateKt.class",
             "mobi/parchment/compose/ParchmentShelfKt.class",
+            "mobi/parchment/compose/ParchmentListKt.class",
+            "mobi/parchment/compose/ParchmentGridKt.class",
+            "mobi/parchment/compose/ParchmentPatternGridKt.class",
             "META-INF/test.kotlin_module",
         ]
+        self.layouts = {
+            "res/layout/compose_shelf.xml",
+            "res/layout/parchment_compose_list.xml",
+            "res/layout/parchment_compose_grid.xml",
+            "res/layout/parchment_compose_pattern_grid.xml",
+        }
 
-    def write_aar(self, names, layout=True):
+    def write_aar(self, names, omit_layout=None):
         output = io.BytesIO()
         with ZipFile(output, "w") as jar:
             for name in names:
                 jar.writestr(name, b"fixture")
         with ZipFile(self.library, "w") as aar:
             aar.writestr("classes.jar", output.getvalue())
-            if layout:
-                aar.writestr("res/layout/compose_shelf.xml", b"layout")
+            for layout in self.layouts - {omit_layout}:
+                aar.writestr(layout, b"layout")
 
     def test_missing_bytecode_or_kotlin_metadata_fails(self):
+        self.write_sources(self.checkout_sources().items())
         for missing in self.filenames:
             self.write_aar(set(self.filenames) - {missing})
             with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "Compose AAR"):
                 verify_library(self.library)
 
     def test_missing_layout_fails_even_with_valid_bytecode(self):
-        self.write_aar(self.filenames, layout=False)
-        with self.assertRaisesRegex(ValueError, "layout"):
-            verify_library(self.library)
+        self.write_sources(self.checkout_sources().items())
+        for missing in self.layouts:
+            self.write_aar(self.filenames, omit_layout=missing)
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "layout"):
+                verify_library(self.library)
 
     def write_sources(self, entries):
         with ZipFile(self.root / "test-sources.jar", "w") as jar:
@@ -159,5 +171,27 @@ class ComposeArchiveTest(unittest.TestCase):
         self.write_aar([])
         with self.assertRaisesRegex(ValueError, "compiled"):
             verify_reader(self.library, "metadata")
+
+    @patch("verify_compose_consumer.subprocess.check_output")
+    def test_compiled_reader_must_call_every_host_and_saver(self, javap):
         self.write_aar(["probe/shelf/ReaderKt.class"])
-        verify_reader(self.library, "pom")
+        calls = {
+            "ShelfStateKt.rememberShelfStateStore",
+            "ParchmentShelfKt.ParchmentShelf",
+            "ParchmentListKt.ParchmentList",
+            "ParchmentGridKt.ParchmentGrid",
+            "ParchmentPatternGridKt.ParchmentPatternGrid",
+        }
+        for missing in [None, *calls]:
+            javap.return_value = "\n".join(
+                f"  24: invokestatic #81   // Method mobi/parchment/compose/{call}:()V"
+                for call in calls - {missing}
+            )
+            if missing is None:
+                verify_reader(self.library, "pom")
+            else:
+                javap.return_value += (
+                    f"\n  50: ldc #87  // String invokestatic #17  // Method mobi/parchment/compose/{missing}:()V"
+                )
+                with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
+                    verify_reader(self.library, "metadata")

@@ -908,6 +908,7 @@ test("showcase static HTML preserves downloadable thumbnails and hides copy cont
 });
 
 test("each motion sample teaches its effect with prerequisites, API links, edge notes, and compiled recipes", () => {
+    const kotlin = join("recipes", "com/example/coast");
     const cases = [
         {
             sample: "tide-pool-descent",
@@ -1077,12 +1078,13 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
                 item.name + "JavaActivity.java",
             ];
             for (const file of expectedFiles) {
-                const code = readFileSync(join("recipes", file), "utf8").trimEnd();
+                const directory = file.endsWith(".kt") ? kotlin : "recipes";
+                const code = readFileSync(join(directory, file), "utf8").trimEnd();
                 assert.ok(snippets.includes(code), `${route} must include exact ${file}`);
             }
         }
     }
-    const mosaicKt = readFileSync(join("recipes", "MosaicActivity.kt"), "utf8");
+    const mosaicKt = readFileSync(join(kotlin, "MosaicActivity.kt"), "utf8");
     const mosaicJava = readFileSync(join("recipes", "MosaicJavaActivity.java"), "utf8");
     for (const [label, source] of [
         ["MosaicActivity.kt", mosaicKt],

@@ -385,6 +385,7 @@ def motion_examples(root, preview=False, blocks=None):
     if preview and blocks is None:
         _, blocks, _ = guide_cases()
     source = HERE.parents[1] / "recipes"
+    kotlin = source / "com/example/coast"
     app = root / "app/src"
     package = app / "main/java/com/example/coast"
     media = [
@@ -400,13 +401,12 @@ def motion_examples(root, preview=False, blocks=None):
         "Pinned",
     ]
     for item in media:
-        for name in (item + "Activity.kt", item + "JavaActivity.java"):
-            shutil.copy(source / name, package / name)
+        shutil.copy(kotlin / f"{item}Activity.kt", package)
+        shutil.copy(source / f"{item}JavaActivity.java", package)
     for layout in source.glob("*.xml"):
         shutil.copy(layout, app / "main/res/layout" / layout.name)
     copy_test(root, "app", "MotionTest.kt")
-    tests = app / "test/java/com/example/coast"
-    shutil.copy(HERE / "PreviewMotionTest.kt", tests)
+    copy_test(root, "app", "PreviewMotionTest.kt")
     copy_test(root, "bridge", "PreviewBridgeTest.kt")
     if preview:
         for name, block_key in (

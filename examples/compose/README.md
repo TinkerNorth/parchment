@@ -48,6 +48,14 @@ Adding a photo can change where an earlier row ends. The
 check this reflow, gaps, one-pixel intersections and a jump into an album
 of 100,003 photos.
 
+The internal [LazyJustifiedGrid](src/main/java/mobi/parchment/widget/adapterview/LazyJustifiedGrid.kt)
+uses this index in a bounded vertical `LazyLayout`. Keep one grid per host.
+Supply a single composable child for each photo. Only intersecting photos
+are composed and measured. Each keeps its full size as it crosses the
+viewport edge. In a right-to-left layout, a short final row starts on the
+right. The [grid tests](src/androidTest/java/mobi/parchment/widget/adapterview/LazyJustifiedGridTest.kt)
+also exercise scrolling through a gap without a visible child.
+
 ## One native mosaic group
 
 The internal [MosaicGroup](src/main/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicPattern.kt) experiment places Compose children directly. It shares the core package to read the same integer pixel bounds as the pattern hosts. Supply a bounded width for vertical patterns or a bounded height for horizontal patterns. Emit one child per tile in order. An incomplete group uses the furthest occupied edge of its children. If the group is too long, it clips the tiles at the viewport edge.
@@ -77,6 +85,15 @@ The internal [anchor](src/main/java/mobi/parchment/compose/MosaicAnchor.kt) save
 If the item was deleted, the anchor keeps the previous position up to the new last item. An empty snapshot returns `-1`. The [device test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicAnchorTest.kt) recreates the Activity and uses the resolved position and edge with the core pixel index. The lazy lists still manage their own scroll positions.
 
 The [item-level test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicItemWindowTest.kt) selects the first visible tile in adapter order. A sibling can start closer to the top of the screen. A viewport entirely inside a gap has no anchor. This test uses a fixed-size `LazyLayout` and moves between prescribed pixel offsets.
+
+The [sparse comparison](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/SparseMosaicTest.kt)
+gives the View, AndroidView wrapper, grouped list and item-level layout the
+same 262,144 tiles. Each group has 64 tiles separated by empty rows. Only
+one tile intersects the viewport. The test jumps to tile 64,037, returns to
+the start and restores the captured ID and clipped edge. It checks the
+rectangle, tile measurements, adapter binds and ID reads at each stop.
+The grouped list measures a whole group. The item-level test measures
+the intersecting tile. Frame timing requires a separate device benchmark.
 
 ## Compose content in a recycled row
 

@@ -1,6 +1,7 @@
 """Regression checks for the committed API reference and binary extraction."""
 from datetime import datetime, timezone
 from email.message import Message
+from hashlib import sha256
 import http.client
 import io
 import json
@@ -359,6 +360,183 @@ public class mobi.parchment.Empty extends java.lang.Object
             for wrong_module in ("library", "recyclerview"):
                 with self.assertRaisesRegex(ValueError, "Unexpected module"):
                     inspect_aar(aar, wrong_module, {}, {})
+
+
+class ReferenceWorkflowTest(unittest.TestCase):
+    def test_cache_key_covers_only_the_six_pinned_inputs(self):
+        expected = {f"{name}-{STABLE}{suffix}" for _, name in MODULES for suffix in (".aar", "-sources.jar")}
+        pins = json.loads((WEBSITE / "scripts/reference-sha256.json").read_text(encoding="utf-8"))
+        self.assertEqual(pins, check_reference.CHECKSUMS)
+        self.assertEqual(set(pins), expected)
+        for digest in pins.values():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+    def test_reference_cache_is_isolated_and_only_successful_main_pushes_can_save_misses(self):
+        workflow = (WEBSITE.parent / ".github/workflows/website.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  reference:\n")[1].split("\n  examples:\n")[0]
+        self.assertEqual(job.count("uses: actions/cache/"), 2)
+        self.assertNotIn("restore-keys:", job)
+        self.assertEqual(workflow.count("path: ${{ runner.temp }}/parchment-reference\n"), 2)
+        restore, check = job.split("uses: actions/cache/restore@")
+        check, save = check.split("uses: actions/cache/save@")
+        self.assertIn("id: release", restore)
+        self.assertIn("key: parchment-reference-v1-${{ hashFiles('website/scripts/reference-sha256.json') }}", check)
+        self.assertIn("CACHE_HIT: ${{ steps.release.outputs.cache-hit }}", check)
+        self.assertIn(
+            "CACHE_MISS: ${{ steps.release.outputs.cache-primary-key != '' && steps.release.outputs.cache-matched-key == '' }}",
+            check,
+        )
+        self.assertIn("node website/scripts/sources.mjs", check)
+        self.assertIn('if [[ "$CACHE_HIT" == true ]]; then', check)
+        self.assertIn('set -- --release-cache "$RUNNER_TEMP/parchment-reference"', check)
+        self.assertIn(
+            'elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$CACHE_MISS" == true ]]; then',
+            check,
+        )
+        self.assertIn('set -- --seed-release-cache "$RUNNER_TEMP/parchment-reference"', check)
+        self.assertIn('fi\n          python3 -B website/scripts/check_reference.py "$@"', check)
+        self.assertIn(
+            "if: >-\n"
+            "          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&\n"
+            "          steps.release.outputs.cache-hit != 'true' && steps.release.outputs.cache-matched-key == '' &&\n"
+            "          steps.release.outputs.cache-primary-key != ''\n",
+            check,
+        )
+        self.assertIn("key: ${{ steps.release.outputs.cache-primary-key }}", save)
+
+
+class ReleaseCacheTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = Path(tmp.name) / "cache"
+        self.release = Path(tmp.name) / "release"
+        self.release.mkdir()
+        self.files = {name: name.encode() for name in check_reference.CHECKSUMS}
+        pins = {name: sha256(data).hexdigest() for name, data in self.files.items()}
+        patcher = patch.object(check_reference, "CHECKSUMS", pins)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.requests = []
+
+    def open(self, request, timeout):
+        name = request.full_url.rsplit("/", 1)[1]
+        self.assertTrue(request.full_url.startswith("https://repo.maven.apache.org/maven2/mobi/parchment/"))
+        self.requests.append(name)
+        return _BytesResponse(self.files[name])
+
+    def fetch(self, **kwargs):
+        verify_release(self.release, download=True, opener=self.open, sleep=self.fail, **kwargs)
+
+    def seed(self, run=None):
+        def download(url, **kwargs):
+            return download_with_retry(url, opener=self.open, sleep=self.fail)
+
+        with (
+            patch("check_reference.download_with_retry", side_effect=download),
+            patch("check_reference.assemble_preview"),
+            patch("check_reference.subprocess.run", side_effect=run),
+        ):
+            check_reference.main(["--seed-release-cache", str(self.cache)])
+
+    def test_failed_reference_check_cannot_leave_a_seed(self):
+        def fail_check(command, **kwargs):
+            if "--check" in command:
+                raise RuntimeError("reference mismatch")
+
+        with self.assertRaisesRegex(RuntimeError, "reference mismatch"):
+            self.seed(fail_check)
+        self.assertFalse(self.cache.exists())
+
+    def test_warm_cache_supplies_only_verified_bytes_to_a_fresh_release(self):
+        self.seed()
+        self.assertCountEqual(self.requests, self.files)
+        self.assertCountEqual((entry.name for entry in self.cache.iterdir()), self.files)
+        with TemporaryDirectory() as folder:
+            verify_release(Path(folder), download=True, cache=self.cache, opener=self.fail)
+            for name, data in self.files.items():
+                (self.cache / name).write_bytes(b"changed after verification")
+                self.assertEqual((Path(folder) / name).read_bytes(), data)
+
+    def test_cache_hit_still_builds_preview_and_checks_the_reference(self):
+        self.seed()
+        with (
+            patch("check_reference.download_with_retry", side_effect=AssertionError("unexpected download")),
+            patch("check_reference.assemble_preview") as assemble,
+            patch("check_reference.subprocess.run") as run,
+        ):
+            check_reference.main(["--release-cache", str(self.cache)])
+        assemble.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertIn("--check", command)
+        self.assertNotEqual(command[command.index("--stable") + 1], str(self.cache))
+
+    def test_only_missing_corrupt_or_repinned_files_are_fetched_and_cache_is_read_only(self):
+        self.seed()
+        missing, corrupt, changed = self.requests[:3]
+        (self.cache / missing).unlink()
+        (self.cache / corrupt).write_bytes(b"wrong")
+        self.files[changed] = b"repinned"
+        check_reference.CHECKSUMS[changed] = sha256(self.files[changed]).hexdigest()
+        self.requests.clear()
+        self.fetch(cache=self.cache)
+        self.assertCountEqual(self.requests, [missing, corrupt, changed])
+        for name in (missing, corrupt, changed):
+            self.assertEqual((self.release / name).read_bytes(), self.files[name])
+        self.assertFalse((self.cache / missing).exists())
+        self.assertEqual((self.cache / corrupt).read_bytes(), b"wrong")
+
+    def test_skip_cache_links_even_to_valid_bytes(self):
+        self.seed()
+        linked = self.requests[0]
+        target = self.cache / linked
+        target.unlink()
+        (self.release / linked).write_bytes(self.files[linked])
+        try:
+            target.symlink_to(self.release / linked)
+        except OSError as error:
+            if sys.platform != "win32":
+                raise
+            self.skipTest(str(error))
+        self.requests.clear()
+        self.fetch(cache=self.cache)
+        self.assertEqual(self.requests, [linked])
+
+    def test_corrupt_cache_never_substitutes_for_failed_download(self):
+        self.seed()
+        name = self.requests[0]
+        (self.cache / name).write_bytes(b"unknown")
+        with patch("check_reference.download_with_retry", side_effect=URLError("down")):
+            with self.assertRaises(URLError):
+                self.fetch(cache=self.cache)
+
+    def test_bad_last_download_leaves_no_seed(self):
+        self.fetch()
+        self.files[self.requests[-1]] = b"tampered"
+        with self.assertRaisesRegex(ValueError, "Unverified published artifact"):
+            self.seed()
+        self.assertFalse(self.cache.exists())
+
+    def test_existing_directory_cannot_be_seeded(self):
+        self.cache.mkdir()
+        (self.cache / "unrelated").touch()
+        with self.assertRaises(FileExistsError):
+            self.seed()
+        self.assertEqual(list(self.cache.iterdir()), [self.cache / "unrelated"])
+
+    def test_unknown_pin_fails_before_fetch_or_cache_access(self):
+        check_reference.CHECKSUMS.pop(f"parchment-{STABLE}.aar")
+        with self.assertRaisesRegex(ValueError, "Unverified published artifact"):
+            self.fetch(cache=self.cache)
+        self.assertFalse(self.requests)
+
+    def test_cache_modes_cannot_bypass_local_or_offline_checks(self):
+        for mode in ("--release-cache", "--seed-release-cache"):
+            for args in (["--offline"], ["--stable", str(self.release)]):
+                with self.subTest(mode=mode, args=args), patch("sys.stderr", new=io.StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        check_reference.main([mode, str(self.cache), *args])
+                    self.assertEqual(error.exception.code, 2)
 
 
 class CheckReferenceTest(unittest.TestCase):
