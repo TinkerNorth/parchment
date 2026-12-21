@@ -308,10 +308,15 @@ class MainOrchestrationTest(unittest.TestCase):
                 patch("check.stage", return_value=candidate),
                 patch("check.compile_clients", side_effect=fake_compile),
                 patch("check.run_apps", side_effect=fake_run_apps),
+                patch("check.verify_nullability") as nullability,
                 patch("sys.stdout", stdout),
             ):
                 check.main(["--offline", "--output", str(output)])
 
+            nullability.assert_called_once()
+            work, repo, version, offline = nullability.call_args.args
+            self.assertEqual(work.name, "rebuilt-clients")
+            self.assertEqual((repo, version, offline), (candidate[2], candidate[0], True))
             self.assertEqual(
                 [(name, lib[0], offline, api) for name, lib, offline, api in compile_calls],
                 [

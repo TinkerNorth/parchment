@@ -113,6 +113,15 @@ device logcat and captures crash/tombstone logcat lines automatically if instrum
 fails. Each device runs 14 debug and 14 R8-minified, resource-shrunk APKs. All APKs
 are disposable test applications signed with a debug key.
 
+### Kotlin nullability control
+
+After exercising the valid clients, the runner adds [two invalid Kotlin calls](contracts/InvalidNulls.kt)
+to the temporary core client. A second compilation against the same staged AAR must reject
+returning an optional workload hint sink as required and passing null for the working range
+specification. Both diagnostics must come from the expected expressions. If a type becomes
+a platform type, a diagnostic disappears and the check fails. The invalid source never enters
+a shipped or installed APK.
+
 ## Consumer R8 / ProGuard rules
 
 `library/consumer-rules.pro` uses `-keepclassmembers` rather than unconditional `-keep`
