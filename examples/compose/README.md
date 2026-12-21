@@ -146,10 +146,22 @@ The [sparse comparison](src/androidTest/java/mobi/parchment/widget/adapterview/g
 gives the View, AndroidView wrapper, grouped list and item-level layout the
 same 262,144 tiles. Each group has 64 tiles separated by empty rows. Only
 one tile intersects the viewport. The test jumps to tile 64,037, returns to
-the start and restores the captured ID and clipped edge. It checks the
-rectangle, tile measurements, adapter binds and ID reads at each stop.
-The grouped list measures a whole group. The item-level test measures
-the intersecting tile. Frame timing requires a separate device benchmark.
+the start and restores the captured ID and clipped edge. Each host draws
+the same opaque tile color for a given ID. At every stop the test checks
+the full tile rectangle and all pixels in a cleared 96 × 48 software bitmap.
+This catches a stale fill even when the ID and bounds are correct.
+
+Each renderer logs one JSON object for each of `start`, `jump`, `return`
+and `restore`. The counters reset before each jump. `viewCreates` and
+`viewBinds` track the adapter. `tileApplies` counts committed tile
+`SideEffect` callbacks. `activeEffects` counts live tile effects across
+stops, including any retained offscreen, and must reach zero on removal.
+The grouped list measures the whole group. The item-level layout measures
+the intersecting tile. `placements` counts View `onLayout` or Compose
+`onPlaced` calls. `draws` counts tile callbacks during software drawing,
+which can repeat or include clipped tiles. Frame timing and allocations
+need a separate release run on physical hardware with pixel checks and
+logging outside the measured window.
 
 ## Compose content in a recycled row
 

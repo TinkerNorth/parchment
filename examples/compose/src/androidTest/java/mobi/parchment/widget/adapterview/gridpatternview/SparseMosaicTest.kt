@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview
 
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.View
 import android.view.View.MeasureSpec
@@ -13,12 +14,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ComposeViewContext
+import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -30,6 +36,8 @@ import mobi.parchment.compose.ShelfConsumerActivity
 import mobi.parchment.compose.keyedMosaicGroups
 import mobi.parchment.compose.library.R
 import mobi.parchment.compose.rememberShelfStateStore
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -45,6 +53,8 @@ private const val BASE = 4_294_967_296L
 private val positions = List(CAPACITY) { GridPatternItemDefinition(it * 2, 0, 1, 1) }
 private val first = MosaicAnchor(BASE, 0, 0)
 private val distant = MosaicAnchor(BASE + 64_037, 64_037, -13)
+
+private fun tileColor(id: Long) = 0xff326ab5.toInt() xor (id - BASE).toInt()
 
 @RunWith(AndroidJUnit4::class)
 class SparseMosaicTest {
@@ -116,14 +126,14 @@ class SparseMosaicTest {
         grid.setSectionLayoutLookup { policy }
         grid.adapter = Rows(direct)
         screen.mount(grid)
-        direct.compareGrid(grid)
+        direct.compareGrid(grid, grid)
 
         val wrapped = Trace("AndroidView", 2)
         val rows = Rows(wrapped)
         val host = ComposeView(screen)
         host.setContent { ParchmentPatternGrid(7L, rows, policy, rememberShelfStateStore()) }
         screen.mount(host)
-        wrapped.compareGrid(screen.findViewById(R.id.parchment_compose_pattern_grid))
+        wrapped.compareGrid(screen.findViewById(R.id.parchment_compose_pattern_grid), host)
         groups(screen)
         items(screen)
     }
@@ -139,10 +149,12 @@ class SparseMosaicTest {
             }
         }
         screen.mount(host)
-        trace.compare { target ->
+        trace.compare(host) { target ->
             val within = target.position % CAPACITY * 2 * SIZE - target.edgeFromPadding
             runBlocking { withTimeout(2_000) { state.scrollToItem(target.position / CAPACITY, within) } }
         }
+        screen.setContentView(View(screen))
+        assertEquals(0, trace.active)
     }
 
     private fun items(screen: ShelfConsumerActivity) {
@@ -151,7 +163,9 @@ class SparseMosaicTest {
         val host = ComposeView(screen)
         host.setContent { items.Content() }
         screen.mount(host)
-        trace.compare { items.jump(it.position, it.edgeFromPadding) }
+        trace.compare(host) { items.jump(it.position, it.edgeFromPadding) }
+        screen.setContentView(View(screen))
+        assertEquals(0, trace.active)
     }
 }
 
@@ -206,15 +220,35 @@ private class Rows(
         convertView: View?,
         parent: ViewGroup,
     ): View {
-        trace.binds++
+        trace.work.binds++
         val view =
             convertView ?: object : View(parent.context) {
+                init {
+                    trace.work.creates++
+                }
+
                 override fun onMeasure(
                     widthMeasureSpec: Int,
                     heightMeasureSpec: Int,
                 ) {
-                    trace.measures++
+                    trace.work.measures++
                     super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                }
+
+                override fun onLayout(
+                    changed: Boolean,
+                    left: Int,
+                    top: Int,
+                    right: Int,
+                    bottom: Int,
+                ) {
+                    trace.work.placements++
+                    super.onLayout(changed, left, top, right, bottom)
+                }
+
+                override fun onDraw(canvas: Canvas) {
+                    trace.work.draws++
+                    canvas.drawColor(tileColor(tag as Long))
                 }
             }
         view.tag = getItemId(position)
@@ -222,41 +256,97 @@ private class Rows(
     }
 }
 
+private class TileWork {
+    var reads = 0
+    var creates = 0
+    var binds = 0
+    var applies = 0
+    var measures = 0
+    var placements = 0
+    var draws = 0
+
+    fun report(
+        renderer: String,
+        stop: String,
+        id: Long,
+        rect: Rect,
+        active: Int,
+    ): String =
+        JSONObject()
+            .put("renderer", renderer)
+            .put("stop", stop)
+            .put("id", id)
+            .put("boundsPx", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom)))
+            .put("idReads", reads)
+            .put("viewCreates", creates)
+            .put("viewBinds", binds)
+            .put("tileApplies", applies)
+            .put("activeEffects", active)
+            .put("measures", measures)
+            .put("placements", placements)
+            .put("draws", draws)
+            .toString()
+}
+
 private class Trace(
     private val renderer: String,
     private val budget: Int,
 ) {
     val bounds = mutableMapOf<Long, Rect>()
-    private var reads = 0
+    var work = TileWork()
+        private set
+    var active = 0
+        private set
     val ids =
         object : AbstractList<Long>() {
             override val size = TOTAL
 
             override fun get(index: Int): Long {
-                reads++
+                work.reads++
                 return BASE + index
             }
         }
-    var measures = 0
-    var binds = 0
 
-    fun compare(jump: (MosaicAnchor) -> Unit) {
-        fun visit(anchor: MosaicAnchor): MosaicAnchor {
-            bounds.clear()
-            measures = 0
-            binds = 0
-            reads = 0
-            jump(anchor)
-            return capture(anchor)
+    fun compare(
+        host: View,
+        jump: (MosaicAnchor) -> Unit,
+    ) {
+        val bitmap = createBitmap(SIZE, HEIGHT)
+        val pixels = IntArray(SIZE * HEIGHT)
+        val canvas = Canvas(bitmap)
+
+        fun observe(
+            stop: String,
+            anchor: MosaicAnchor,
+        ): MosaicAnchor {
+            bitmap.eraseColor(0)
+            host.draw(canvas)
+            bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, HEIGHT)
+            val expected = tileColor(anchor.itemId)
+            assertTrue("$renderer did not draw $anchor", pixels.all { it == expected })
+            return capture(stop, anchor)
         }
 
-        capture(first)
-        val saved = visit(distant)
-        visit(first)
-        visit(saved)
+        fun visit(
+            stop: String,
+            anchor: MosaicAnchor,
+        ): MosaicAnchor {
+            bounds.clear()
+            work = TileWork()
+            jump(anchor)
+            return observe(stop, anchor)
+        }
+
+        observe("start", first)
+        val saved = visit("jump", distant)
+        visit("return", first)
+        visit("restore", saved)
     }
 
-    fun compareGrid(grid: GridPatternView<*>) {
+    fun compareGrid(
+        grid: GridPatternView<*>,
+        host: View,
+    ) {
         fun record() {
             for (index in 0 until grid.childCount) {
                 val child = grid.getChildAt(index)
@@ -265,7 +355,7 @@ private class Trace(
         }
 
         record()
-        compare { target ->
+        compare(host) { target ->
             grid.scrollToPositionWithOffset(target.position, target.edgeFromPadding)
             grid.place()
             record()
@@ -274,30 +364,46 @@ private class Trace(
 
     @Composable
     fun Tile(id: Long) {
+        SideEffect { work.applies++ }
+        DisposableEffect(id) {
+            active++
+            onDispose { active-- }
+        }
         val record =
-            Modifier.onPlaced {
-                val origin = it.positionInRoot()
-                val x = origin.x.toInt()
-                val y = origin.y.toInt()
-                bounds[id] = Rect(x, y, x + it.size.width, y + it.size.height)
-            }
+            Modifier
+                .onPlaced {
+                    work.placements++
+                    val origin = it.positionInRoot()
+                    val x = origin.x.toInt()
+                    val y = origin.y.toInt()
+                    bounds[id] = Rect(x, y, x + it.size.width, y + it.size.height)
+                }.drawBehind {
+                    work.draws++
+                    drawRect(Color(tileColor(id)))
+                }
         Layout(modifier = record) { _, constraints ->
-            measures++
+            work.measures++
             layout(constraints.minWidth, constraints.minHeight) {}
         }
     }
 
-    private fun capture(anchor: MosaicAnchor): MosaicAnchor {
+    private fun capture(
+        stop: String,
+        anchor: MosaicAnchor,
+    ): MosaicAnchor {
         val viewport = Rect(0, 0, SIZE, HEIGHT)
         val visible = bounds.filterValues { Rect.intersects(viewport, it) }
         val edge = anchor.edgeFromPadding
         val expected = mapOf(anchor.itemId to Rect(0, edge, SIZE, edge + SIZE))
-        val detail = "$renderer measured $measures tiles, bound $binds and read $reads IDs at $anchor"
-        println(detail)
-        assertEquals(detail, expected, visible)
-        assertTrue(detail, measures <= budget && binds <= budget)
-        assertTrue(detail, reads <= maxOf(8, budget))
+        assertEquals("$renderer $stop", expected, visible)
         val (id, rect) = visible.entries.single()
+        val detail = work.report(renderer, stop, id, rect, active)
+        assertTrue(detail, work.measures <= budget && work.binds <= budget)
+        assertTrue(detail, work.reads in 1..maxOf(8, budget))
+        assertTrue(detail, work.placements > 0 && work.draws > 0)
+        assertTrue(detail, work.binds > 0 || active > 0)
+        if (stop == "start") assertTrue(detail, work.creates > 0 || work.applies > 0)
+        println(detail)
         return MosaicAnchor(id, (id - BASE).toInt(), rect.top)
     }
 }
