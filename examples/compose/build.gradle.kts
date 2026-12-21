@@ -119,9 +119,14 @@ val detekt =
         classpath(detektClasspath)
         mainClass.set("io.gitlab.arturbosch.detekt.cli.Main")
         val composeSources =
-            listOf("src", "../../compose/src").map { directory ->
-                val sources = fileTree(directory) { include("**/*.kt", "**/*.kts") }
-                check(!sources.isEmpty) { "No Kotlin sources in $directory" }
+            listOf(rootProject, project(":parchment-compose")).map { module ->
+                val sources = module.fileTree("src") { include("**/*.kt", "**/*.kts") }
+                val kotlin = sources.matching { include("**/*.kt") }.files
+                check(kotlin.isNotEmpty()) { "No Kotlin sources in ${sources.dir}" }
+                // A misspelled source set is visible to Detekt but absent from Android's ktlint tasks.
+                val checks = module.tasks.withType<KtLintCheckTask>().filter { it.enabled }
+                val missing = kotlin - checks.flatMap { it.source.files }.toSet()
+                check(missing.isEmpty()) { "Compose sources missing from ktlint: $missing" }
                 sources
             }
         val sources = files(composeSources, consumerSources)
