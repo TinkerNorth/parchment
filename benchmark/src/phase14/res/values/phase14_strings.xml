@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phase14_card_title_default">Parchment compiled card</string>
+    <string name="phase14_card_body_default">Deterministic multi-line summary row exercising text measurement, margins, and resource lookups during cold scrolling.</string>
+    <string name="phase14_card_meta_default">Edition 0 · Coastline survey</string>
+    <string name="phase14_card_badge_default">LIVE</string>
+</resources>

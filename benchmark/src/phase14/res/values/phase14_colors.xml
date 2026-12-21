@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="phase14_card_surface">#FFF7F3EB</color>
+    <color name="phase14_card_stroke">#FFD6CCB8</color>
+    <color name="phase14_ink_primary">#FF16212C</color>
+    <color name="phase14_ink_secondary">#FF3C4C5C</color>
+    <color name="phase14_ink_muted">#FF5D6D7E</color>
+    <color name="phase14_badge_bg">#FF1F4E5F</color>
+    <color name="phase14_badge_ink">#FFF4F7F8</color>
+    <color name="phase14_accent_dot">#FFC46D3B</color>
+</resources>

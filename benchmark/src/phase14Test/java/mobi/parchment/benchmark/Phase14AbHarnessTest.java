@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.benchmark;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Looper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import java.time.Duration;
+import mobi.parchment.benchmark.generated.Phase14BenchCardFactory;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.shadows.ShadowLog;
+
+@RunWith(RobolectricTestRunner.class)
+public final class Phase14AbHarnessTest {
+    @Test
+    public void compiledFactoryMatchesLayoutInflaterStructureIdsAndDimensions() {
+        final Context context = RuntimeEnvironment.getApplication();
+        final FrameLayout parent = new FrameLayout(context);
+
+        final Phase14CompiledLayoutScenario.ParityResult parity =
+                Phase14CompiledLayoutScenario.verifyStructuralParity(context, parent, 1080);
+
+        assertThat(parity.mMatched).as("mismatch=%s", parity.mDetail).isTrue();
+        assertThat(parity.mInflatedViewCount)
+                .isEqualTo(Phase14CompiledLayoutScenario.EXPECTED_CARD_VIEW_COUNT);
+        assertThat(parity.mCompiledViewCount)
+                .isEqualTo(Phase14CompiledLayoutScenario.EXPECTED_CARD_VIEW_COUNT);
+
+        final View inflated =
+                LayoutInflater.from(context).inflate(R.layout.phase14_bench_card, parent, false);
+        final View compiled = Phase14BenchCardFactory.INSTANCE.createView(context, parent, 0);
+
+        final int[] expectedIds = {
+            R.id.phase14_card_header,
+            R.id.phase14_card_icon,
+            R.id.phase14_card_spacer,
+            R.id.phase14_card_title,
+            R.id.phase14_card_body,
+            R.id.phase14_card_footer,
+            R.id.phase14_card_meta,
+            R.id.phase14_card_badge
+        };
+        for (final int id : expectedIds) {
+            final View a = inflated.findViewById(id);
+            final View b = compiled.findViewById(id);
+            assertThat(a).isNotNull();
+            assertThat(b).isNotNull();
+            assertThat(b.getClass()).isEqualTo(a.getClass());
+            if (a instanceof TextView && b instanceof TextView) {
+                assertThat(((TextView) b).getText().toString())
+                        .isEqualTo(((TextView) a).getText().toString());
+            }
+        }
+    }
+
+    @Test
+    public void compiledLayoutScenarioEmitsValidJsonSchemaForControlAndTreatment()
+            throws Exception {
+        for (final String arm :
+                new String[] {Phase14AbBridge.ARM_CONTROL, Phase14AbBridge.ARM_TREATMENT}) {
+            final String token = "tok-compiled-" + arm;
+            final JSONObject result =
+                    runActivityScenario(
+                            Phase14AbBridge.SCENARIO_COMPILED_LAYOUT_FACTORY, arm, token, 2, 1);
+
+            assertThat(result.getInt("schemaVersion")).isEqualTo(Phase14AbBridge.SCHEMA_VERSION);
+            assertThat(result.getString("scenario"))
+                    .isEqualTo(Phase14AbBridge.SCENARIO_COMPILED_LAYOUT_FACTORY);
+            assertThat(result.getString("arm")).isEqualTo(arm);
+            assertThat(result.getString("trialId")).isEqualTo(token);
+            assertThat(result.getInt("block")).isEqualTo(2);
+            assertThat(result.getInt("orderIndex")).isEqualTo(1);
+            assertThat(result.getBoolean("warmup")).isFalse();
+            assertThat(result.getString("artifactTrack")).isEqualTo(BuildConfig.ARTIFACT_TRACK);
+            assertThat(result.getString("environment")).isEqualTo(BenchmarkTelemetry.ENV_HOST_JVM);
+            assertThat(result.getBoolean("scenarioValid"))
+                    .as("detail=%s", result.getString("validationDetail"))
+                    .isTrue();
+            assertThat(result.getBoolean("compiledFactoryEnabled"))
+                    .isEqualTo(Phase14AbBridge.ARM_TREATMENT.equals(arm));
+            assertThat(result.getBoolean("structuralParity")).isTrue();
+            assertThat(result.getInt("cardViewCount"))
+                    .isEqualTo(Phase14CompiledLayoutScenario.EXPECTED_CARD_VIEW_COUNT);
+            assertThat(result.getInt("inflateBatchCount")).isEqualTo(200);
+            assertThat(result.getDouble("inflateWallUsPerCard")).isGreaterThan(0.0);
+            assertThat(result.getInt("createViewCount")).isGreaterThanOrEqualTo(40);
+            assertThat(result.getLong("scrollDistancePx")).isGreaterThan(0L);
+            assertThat(result.has("frameCount")).isTrue();
+        }
+    }
+
+    @Test
+    public void downsampledBlurScenarioEmitsValidSchemaOnHostJvm() throws Exception {
+        final JSONObject result =
+                runActivityScenario(
+                        Phase14AbBridge.SCENARIO_DOWNSAMPLED_BLUR,
+                        Phase14AbBridge.ARM_CONTROL,
+                        "tok-blur-control",
+                        0,
+                        0);
+        assertThat(result.getString("scenario"))
+                .isEqualTo(Phase14AbBridge.SCENARIO_DOWNSAMPLED_BLUR);
+        assertThat(result.getBoolean("scenarioValid")).isTrue();
+        assertThat(result.getDouble("downsampledScale")).isEqualTo(1.0);
+        assertThat(result.getLong("scrollDistancePx")).isGreaterThan(0L);
+    }
+
+    @Test
+    public void frameCollectorComputesPhasePercentilesOverrunsAndBurstSlices() throws Exception {
+        final Phase14FrameCollector collector = new Phase14FrameCollector();
+        final long deadlineNs = 8_333_333L;
+        // Outside window (before)
+        collector.recordSample(
+                500L,
+                12_000_000L,
+                deadlineNs,
+                100_000L,
+                200_000L,
+                300_000L,
+                400_000L,
+                500_000L,
+                600_000L,
+                1_100_000L,
+                1);
+
+        // First-draw frame inside window MUST be excluded from percentiles, overruns, and burst
+        // slices, while still counted in firstDrawFrames.
+        collector.recordSample(
+                1_500L,
+                50_000_000L,
+                deadlineNs,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                9_000_000L,
+                5,
+                true);
+
+        // 10 frames inside [1000..10000], frames 9 and 10 overrun deadline
+        for (int i = 1; i <= 10; i++) {
+            final long vsync = i * 1_000L;
+            final long total = i <= 8 ? i * 1_000_000L : (9 + (i - 8)) * 1_000_000L;
+            collector.recordSample(
+                    vsync,
+                    total,
+                    deadlineNs,
+                    i * 100_000L,
+                    i * 200_000L,
+                    i * 300_000L,
+                    i * 150_000L,
+                    i * 250_000L,
+                    i * 400_000L,
+                    i * 450_000L,
+                    i == 10 ? 2 : 0);
+        }
+
+        final JSONObject out = new JSONObject();
+        collector.writeWindowMetrics(out, 1_000L, 10_000L);
+        assertThat(out.getInt("frameCount")).isEqualTo(10);
+        assertThat(out.getInt("firstDrawFrames")).isEqualTo(1);
+        assertThat(out.getInt("overrunCount")).isEqualTo(2);
+        assertThat(out.getDouble("missedDeadlineFraction")).isEqualTo(0.2);
+        assertThat(out.getInt("droppedFrames")).isEqualTo(2);
+        assertThat(out.getDouble("totalMsP50")).isEqualTo(5.0);
+        assertThat(out.getDouble("totalMsP95")).isEqualTo(11.0);
+        assertThat(out.getDouble("totalMsMax")).isEqualTo(11.0);
+        assertThat(out.getDouble("drawMsP50")).isEqualTo(1.5);
+        assertThat(out.getDouble("gpuMsP50")).isEqualTo(2.0);
+        assertThat(out.getDouble("renderThreadMsP50")).isEqualTo(2.25);
+
+        final long[] burstStarts = new long[] {1_000L, 8_000L};
+        final long[] burstEnds = new long[] {4_000L, 10_000L};
+        collector.writeBurstSliceMetrics(out, burstStarts, burstEnds, 2, 2);
+        // Burst 0 takes vsync 1000 (1ms) and 2000 (2ms); Burst 1 takes 8000 (8ms) and 9000 (10ms)
+        assertThat(out.getInt("burstFirst6FrameCount")).isEqualTo(4);
+        assertThat(out.getInt("burstFirst6Overruns")).isEqualTo(1);
+        assertThat(out.getDouble("burstFirst6FramesP50Ms")).isEqualTo(2.0);
+        assertThat(out.getDouble("burstFirst6FramesMaxMs")).isEqualTo(10.0);
+    }
+
+    @Test
+    public void trialSpecRejectsInvalidScenarioArmTokenAndOrderIndex() {
+        assertThatThrownBy(() ->
+                        new Phase14AbBridge.TrialSpec(
+                                "unknown-scenario", "control", "tok", 0, 0, false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported Phase 14 scenario");
+
+        assertThatThrownBy(() ->
+                        new Phase14AbBridge.TrialSpec(
+                                Phase14AbBridge.SCENARIO_TOUCH_PREDICTION,
+                                "baseline",
+                                "tok",
+                                0,
+                                0,
+                                false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported Phase 14 arm");
+
+        assertThatThrownBy(() ->
+                        new Phase14AbBridge.TrialSpec(
+                                Phase14AbBridge.SCENARIO_TOUCH_PREDICTION,
+                                "control",
+                                "",
+                                0,
+                                0,
+                                false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("token");
+
+        assertThatThrownBy(() ->
+                        new Phase14AbBridge.TrialSpec(
+                                Phase14AbBridge.SCENARIO_TOUCH_PREDICTION,
+                                "treatment",
+                                "tok",
+                                0,
+                                -1,
+                                false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("order_index");
+
+        final Bundle badBundle = new Bundle();
+        badBundle.putString("scenario", Phase14AbBridge.SCENARIO_TOUCH_PREDICTION);
+        badBundle.putString("arm", "control");
+        badBundle.putString("token", "tok");
+        badBundle.putString("block", "not-an-int");
+        assertThatThrownBy(() -> Phase14AbBridge.TrialSpec.fromBundle(badBundle))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("block");
+    }
+
+    @Test
+    public void invalidLaunchIntentLogsFailedAndFinishesCleanly() {
+        ShadowLog.clear();
+        final String token = "tok-invalid-intent";
+        final Intent intent =
+                new Intent(RuntimeEnvironment.getApplication(), Phase14AbActivity.class);
+        intent.putExtra("scenario", "nonexistent-scenario");
+        intent.putExtra("arm", "control");
+        intent.putExtra("token", token);
+
+        final ActivityController<Phase14AbActivity> controller =
+                Robolectric.buildActivity(Phase14AbActivity.class, intent).create();
+        try {
+            assertThat(controller.get().isFinishing()).isTrue();
+            assertThat(controller.get().session()).isNull();
+            final boolean sawFailed =
+                    ShadowLog.getLogsForTag(Phase14AbBridge.TAG).stream()
+                            .anyMatch(item ->
+                                    item.msg != null && item.msg.startsWith("FAILED " + token));
+            assertThat(sawFailed).isTrue();
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    @Test
+    public void hwcParallaxScenarioEmitsActiveBeforeResultAndRecordsDispatchDrawCount()
+            throws Exception {
+        final String token = "tok-parallax-control";
+        final JSONObject result =
+                runActivityScenario(
+                        Phase14AbBridge.SCENARIO_HWC_PARALLAX_PLANE,
+                        Phase14AbBridge.ARM_CONTROL,
+                        token,
+                        0,
+                        0);
+        assertThat(result.getBoolean("scenarioValid"))
+                .as("detail=%s", result.getString("validationDetail"))
+                .isTrue();
+        assertThat(result.has("backgroundDispatchDrawCount")).isTrue();
+        assertThat(result.getInt("backgroundDispatchDrawCount")).isGreaterThanOrEqualTo(0);
+        assertThat(result.getLong("scrollDistancePx")).isGreaterThan(0L);
+
+        int activeIdx = -1;
+        int resultIdx = -1;
+        final var logs = ShadowLog.getLogsForTag(Phase14AbBridge.TAG);
+        for (int i = 0; i < logs.size(); i++) {
+            final String msg = logs.get(i).msg;
+            if (msg == null) {
+                continue;
+            }
+            if (msg.equals(Phase14AbBridge.ACTIVE_PREFIX + token)) {
+                activeIdx = i;
+            } else if (msg.startsWith(Phase14AbBridge.RESULT_PREFIX + token + " ")) {
+                resultIdx = i;
+            }
+        }
+        assertThat(activeIdx).isGreaterThanOrEqualTo(0);
+        assertThat(resultIdx).isGreaterThan(activeIdx);
+    }
+
+    private static JSONObject runActivityScenario(
+            final String scenario,
+            final String arm,
+            final String token,
+            final int block,
+            final int orderIndex)
+            throws Exception {
+        ShadowLog.clear();
+        final Intent intent =
+                new Intent(RuntimeEnvironment.getApplication(), Phase14AbActivity.class);
+        intent.putExtra("scenario", scenario);
+        intent.putExtra("arm", arm);
+        intent.putExtra("token", token);
+        intent.putExtra("block", block);
+        intent.putExtra("order_index", orderIndex);
+        intent.putExtra("warmup", false);
+
+        final ActivityController<Phase14AbActivity> controller =
+                Robolectric.buildActivity(Phase14AbActivity.class, intent).setup();
+        final String marker = Phase14AbBridge.RESULT_PREFIX + token + " ";
+        String matchedPayload = null;
+        try {
+            for (int step = 0; step < 320; step++) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
+                for (final ShadowLog.LogItem item : ShadowLog.getLogsForTag(Phase14AbBridge.TAG)) {
+                    if (item.msg != null && item.msg.startsWith(marker)) {
+                        matchedPayload = item.msg.substring(marker.length());
+                        break;
+                    }
+                    if (item.msg != null && item.msg.startsWith("FAILED " + token)) {
+                        throw new AssertionError("Scenario failed: " + item.msg, item.throwable);
+                    }
+                }
+                if (matchedPayload != null) {
+                    break;
+                }
+            }
+        } finally {
+            controller.destroy();
+        }
+        assertThat(matchedPayload)
+                .as("Missing PHASE14_RESULT for %s/%s", scenario, arm)
+                .isNotNull();
+        return new JSONObject(matchedPayload);
+    }
+}
