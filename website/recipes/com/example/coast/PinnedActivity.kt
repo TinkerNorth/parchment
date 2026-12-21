@@ -22,11 +22,12 @@ class PinnedActivity : Activity() {
         val headerHeight = measureHeadingHeight(prints, "East coast")
         prints.setSectionLayoutLookup(Headings(headerHeight))
 
-        val sections = SectionAdapter(
-            2,
-            SectionAdapter.StableIdMode.NONE,
-            SectionAdapter.ViewTypeMode.SHARED,
-        )
+        val sections =
+            SectionAdapter(
+                2,
+                SectionAdapter.StableIdMode.NONE,
+                SectionAdapter.ViewTypeMode.SHARED,
+            )
         sections.insertSection(
             0,
             chapter("East coast", arrayOf("Cove", "Fog Arch", "Haven", "Moss Bay", "Ledge", "Pier")),
@@ -38,7 +39,10 @@ class PinnedActivity : Activity() {
         prints.adapter = sections
     }
 
-    private fun measureHeadingHeight(prints: GridPatternView<SectionAdapter>, sample: String): Int {
+    private fun measureHeadingHeight(
+        prints: GridPatternView<SectionAdapter>,
+        sample: String,
+    ): Int {
         val header = layoutInflater.inflate(R.layout.motion_heading, prints, false) as TextView
         header.text = sample
         val horizontalPadding = prints.paddingLeft + prints.paddingRight
@@ -49,19 +53,24 @@ class PinnedActivity : Activity() {
         return header.measuredHeight
     }
 
-    private fun chapter(title: String, tiles: Array<String>): SectionAdapter {
-        val section = SectionAdapter(
-            2,
-            SectionAdapter.StableIdMode.NONE,
-            SectionAdapter.ViewTypeMode.ISOLATED,
-        )
+    private fun chapter(
+        title: String,
+        tiles: Array<String>,
+    ): SectionAdapter {
+        val section =
+            SectionAdapter(
+                2,
+                SectionAdapter.StableIdMode.NONE,
+                SectionAdapter.ViewTypeMode.ISOLATED,
+            )
         section.insertSection(0, ArrayAdapter(this, R.layout.motion_heading, arrayOf(title)))
         section.insertSection(1, ArrayAdapter(this, R.layout.motion_tile, tiles))
         return section
     }
 
-    private class Headings(private val height: Int) : SectionLayoutLookup<Adapter> {
-        override fun layoutFor(child: Adapter): SectionLayout =
-            SectionLayout.grid(2).withPinnedHeader(height)
+    private class Headings(
+        private val height: Int,
+    ) : SectionLayoutLookup<Adapter> {
+        override fun layoutFor(child: Adapter): SectionLayout = SectionLayout.grid(2).withPinnedHeader(height)
     }
 }

@@ -92,7 +92,8 @@ The shared checks opt into the [Paging test](checks/paging/README.md) with
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
 its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
-the upgrade app and client Kotlin sources, the guide tests under
+the upgrade app and client Kotlin sources, the activities under
+`website/recipes/com/example/coast`, the guide tests under
 `website/tests/consumer/app/src/test` and `website/tests/consumer/bridge/src/test`,
 and the Compose reader sources and Gradle scripts in `checks/compose`.
 The runners compile these fixtures in temporary projects. They stay off

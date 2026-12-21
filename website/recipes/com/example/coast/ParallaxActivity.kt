@@ -18,22 +18,26 @@ class ParallaxActivity : Activity() {
         val prints = findViewById<ListView<ArrayAdapter<String>>>(R.id.prints)
         val captions = findViewById<ListView<ArrayAdapter<String>>>(R.id.captions)
 
-        prints.adapter = ArrayAdapter(
-            this,
-            R.layout.motion_print,
-            arrayOf("West", "North", "East", "South", "Estuary"),
-        )
-        captions.adapter = ArrayAdapter(
-            this,
-            R.layout.motion_caption,
-            arrayOf("Fog Arch", "Cedar Bluff", "Old Wharf", "Moss Bay", "Tidal Reach"),
-        )
-        val pair = ParallaxOptions.Builder()
-            .presentation(ParallaxOptions.Presentation.STRIP)
-            .alignment(ParallaxOptions.Alignment.CENTER)
-            .edges(ParallaxOptions.Edges.ENDS_TOGETHER)
-            .fallback(ParallaxOptions.Fallback.MEASURE)
-            .build()
+        prints.adapter =
+            ArrayAdapter(
+                this,
+                R.layout.motion_print,
+                arrayOf("West", "North", "East", "South", "Estuary"),
+            )
+        captions.adapter =
+            ArrayAdapter(
+                this,
+                R.layout.motion_caption,
+                arrayOf("Fog Arch", "Cedar Bluff", "Old Wharf", "Moss Bay", "Tidal Reach"),
+            )
+        val pair =
+            ParallaxOptions
+                .Builder()
+                .presentation(ParallaxOptions.Presentation.STRIP)
+                .alignment(ParallaxOptions.Alignment.CENTER)
+                .edges(ParallaxOptions.Edges.ENDS_TOGETHER)
+                .fallback(ParallaxOptions.Fallback.MEASURE)
+                .build()
         gallery.setOptions(pair)
     }
 }

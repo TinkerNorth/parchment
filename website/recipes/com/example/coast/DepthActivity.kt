@@ -20,16 +20,19 @@ class DepthActivity : Activity() {
         val captions = findViewById<ListView<ArrayAdapter<String>>>(R.id.captions)
 
         prints.adapter = ArrayAdapter(this, R.layout.motion_sheet, arrayOf("Tide pool"))
-        captions.adapter = ArrayAdapter(
-            this,
-            R.layout.motion_note,
-            arrayOf("01   Surface light", "02   Kelp forest", "03   Rock shelf"),
-        )
-        val pair = ParallaxOptions.Builder()
-            .presentation(ParallaxOptions.Presentation.ONE_SCENE)
-            .sceneMap(ParallaxSceneMap.byPosition(intArrayOf(0, 0, 0)))
-            .fallback(ParallaxOptions.Fallback.MEASURE)
-            .build()
+        captions.adapter =
+            ArrayAdapter(
+                this,
+                R.layout.motion_note,
+                arrayOf("01   Surface light", "02   Kelp forest", "03   Rock shelf"),
+            )
+        val pair =
+            ParallaxOptions
+                .Builder()
+                .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+                .sceneMap(ParallaxSceneMap.byPosition(intArrayOf(0, 0, 0)))
+                .fallback(ParallaxOptions.Fallback.MEASURE)
+                .build()
         gallery.setOptions(pair)
     }
 }

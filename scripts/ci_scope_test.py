@@ -95,7 +95,7 @@ class ChangeScopeTest(unittest.TestCase):
             "examples/compose/README.md",
             "examples/compose/build.gradle.kts",
             "config/spotless/license-header.java",
-            "website/recipes/DepthActivity.kt",
+            "website/recipes/com/example/coast/DepthActivity.kt",
             "website/recipes/DepthJavaActivity.java",
             "website/recipes/motion_depth.xml",
             "website/scripts/sources.mjs",
