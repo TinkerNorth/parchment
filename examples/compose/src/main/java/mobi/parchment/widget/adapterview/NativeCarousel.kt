@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
@@ -11,11 +12,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.CarouselStyle
 
@@ -25,12 +26,15 @@ private val maxPreview = 48.dp
 internal class NativeCarousel(
     override val itemCount: Int,
     private val style: CarouselStyle,
-    private val offset: Long,
+    private val initialOffset: Long,
     private val spacing: Int,
     private val card: @Composable (Int) -> Unit,
 ) : LazyLayoutItemProvider,
     LazyLayoutMeasurePolicy {
     private val mask = if (style.cornerRadiusPx > 0f) RoundedCornerShape(style.cornerRadiusPx) else RectangleShape
+    private var frame: CarouselGeometry? = null
+    private var rtl = false
+    val scroll = SpatialScroll(::constrain)
 
     init {
         require(itemCount >= 0 && spacing >= 0) { "Supply a nonnegative card count and spacing" }
@@ -38,7 +42,26 @@ internal class NativeCarousel(
 
     @Composable
     fun Content(modifier: Modifier = Modifier) {
-        LazyLayout(itemProvider = { this }, modifier = modifier.clipToBounds(), measurePolicy = this)
+        val strip = modifier.spatialScroll(scroll, Orientation.Horizontal)
+        LazyLayout(itemProvider = { this }, modifier = strip, measurePolicy = this)
+    }
+
+    private fun constrain(offset: Long) = frame?.clamp(offset) ?: 0L
+
+    fun jump(
+        position: Int,
+        physicalLeft: Int? = null,
+    ) {
+        if (itemCount == 0) return
+        val geometry = checkNotNull(frame)
+        val index = position.coerceIn(0, itemCount - 1)
+        val target =
+            if (physicalLeft == null) {
+                geometry.focalScroll(index)
+            } else {
+                geometry.scrollForEdge(index, physicalLeft, rtl)
+            }
+        scroll.jump(target)
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
@@ -54,6 +77,11 @@ internal class NativeCarousel(
                 style.preset == MaskedCarouselView.Preset.MULTI_BROWSE,
                 itemCount,
             )
+        val firstMeasure = frame == null
+        frame = geometry
+        rtl = layoutDirection == LayoutDirection.Rtl
+        scroll.update(if (firstMeasure) initialOffset else scroll.offset)
+        val offset = scroll.offset
         val candidates = geometry.first(offset) until geometry.endExclusive(offset)
         val windows =
             candidates.mapNotNull { index ->

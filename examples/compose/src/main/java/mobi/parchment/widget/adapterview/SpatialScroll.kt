@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.runtime.Composable
@@ -17,11 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
-/** A growing spatial index can constrain a proposed offset without knowing its final height. */
+/** A spatial index constrains logical offsets, even while its length is still being discovered. */
 internal class SpatialScroll(
     private val constrain: (Long) -> Long,
 ) : RemeasurementModifier {
@@ -85,9 +87,13 @@ internal class SpatialScroll(
 }
 
 @Composable
-internal fun Modifier.spatialScroll(scroll: SpatialScroll): Modifier {
+internal fun Modifier.spatialScroll(
+    scroll: SpatialScroll,
+    orientation: Orientation = Orientation.Vertical,
+): Modifier {
     DisposableEffect(scroll) {
         onDispose { scroll.detach() }
     }
-    return clipToBounds().then(scroll).scrollable(scroll.state, Orientation.Vertical, reverseDirection = true)
+    val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, orientation, false)
+    return clipToBounds().then(scroll).scrollable(scroll.state, orientation, reverseDirection = reverse)
 }
