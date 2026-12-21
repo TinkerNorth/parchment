@@ -68,6 +68,27 @@ For right-to-left layouts enable `android:supportsRtl="true"` on the application
 The [album tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/JustifiedHostTest.kt)
 check both directions, reflow of a partial row, a clipped leading edge and removal.
 
+## Masked carousels
+
+`ParchmentCarousel` takes a `CarouselStyle`. Use the hero preset for one
+dominant card or multi-browse to fit several large cards. The preferred
+card width is a positive pixel value used for multi-browse. A single card
+fills the strip in either mode.
+
+```kotlin
+@Composable
+fun Covers(id: Long, covers: Adapter, widthPx: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    val style = CarouselStyle(MaskedCarouselView.Preset.MULTI_BROWSE, widthPx, cornerRadiusPx = 12f)
+    ParchmentCarousel(id, covers, style, state, modifier)
+}
+```
+
+Set `hardwareShaderMasking = false` for the View’s outline or software path.
+The default allows the View to use shader masking when supported. A zero
+corner radius disables rounding. The [device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt)
+exercise visible card and preview bounds, preset changes, masking options and release.
+
 ## Fixed grids
 
 Use `ParchmentGrid` for a vertical grid with a positive column count. Change the
