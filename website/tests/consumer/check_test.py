@@ -254,7 +254,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
         }
         bridge_package = check.HERE / "bridge" / package
         bridge = {bridge_package / "BridgeTest.kt", bridge_package / "PreviewBridgeTest.kt"}
-        next_app = check.HERE / "NextGridTest.kt"
+        next_app = app_package / "NextGridTest.kt"
         next_bridge = bridge_package / "NextBridgeTest.kt"
         sources = app | bridge | {next_app, next_bridge}
         self.assertEqual(sources, set(check.HERE.rglob("*.kt")))

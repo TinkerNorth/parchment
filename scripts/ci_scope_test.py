@@ -106,6 +106,7 @@ class ChangeScopeTest(unittest.TestCase):
             "website/tests/consumer/PreviewMotionTest.kt",
             "website/tests/consumer/app/src/test/java/com/example/coast/GuideTest.kt",
             "website/tests/consumer/app/src/test/java/com/example/coast/MotionTest.kt",
+            "website/tests/consumer/app/src/test/java/com/example/coast/NextGridTest.kt",
             "website/tests/consumer/GuideFragments.java.in",
             "website/versions.json",
             "website/package.json",
