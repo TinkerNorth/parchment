@@ -148,8 +148,14 @@ starts each swipe over a shelf in a padded `LazyColumn`. Horizontal drags
 and flings move the shelf. Vertical gestures move the column. Switching
 between LTR and RTL preserves the shelf’s pixel offset and physical card
 order. Enable `android:supportsRtl="true"` on the application so the
-embedded view can follow layout direction changes. Sharing fling distance
-with a parent on the same axis remains untested here.
+embedded view can follow layout direction changes.
+
+Avoid relying on a vertical `ParchmentList` to exhaust its scroll range before
+a surrounding `LazyColumn` moves. The column can take the gesture while the
+list still has room. The [same-axis experiment](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
+forwards drag distances through a test-only Android parent. It separately
+opts into [AndroidXNestedFling](../recyclerview/README.md) for a fling that
+reaches the edge after release. The wrapper installs neither bridge.
 
 The [AndroidView wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt)
 takes a shelf ID, an Android adapter, the shared store and an optional Modifier.
