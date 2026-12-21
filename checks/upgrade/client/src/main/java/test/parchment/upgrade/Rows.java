@@ -127,6 +127,11 @@ final class Rows extends BaseAdapter implements OnScrollListener {
         notifyDataSetChanged();
     }
 
+    void invalidateAll() {
+        mIds.clear();
+        notifyDataSetInvalidated();
+    }
+
     boolean scrolled() {
         return mScrolled;
     }
