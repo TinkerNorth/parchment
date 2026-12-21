@@ -25,8 +25,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.Constraints
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import mobi.parchment.compose.MosaicAnchor
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.compose.mosaicPlacements
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
 
 private const val SELECTED = 40
 private const val DRAFT = 940
-private const val SPACING = 3
+private const val HEIGHT = 413
 private const val TAIL = 100_000
 private val initialIds = listOf(10, 20, 30, SELECTED, 50, 60, 70)
 
@@ -48,8 +48,27 @@ class MosaicItemWindowTest {
     @get:Rule
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
-    private val pattern = MosaicPattern(true, mosaicPlacements(true))
-    private val current = mutableStateOf(Window(pattern, initialIds, 0))
+    private val current = mutableStateOf(Window(initialIds, 0))
+
+    @Test
+    fun firstVisibleItemInAdapterOrderKeepsItsClippedEdgeAfterInsertion() {
+        activity.scenario.onActivity(::install)
+        current.value.await()
+        val clipped = show(initialIds, 180)
+        val anchor = checkNotNull(current.value.anchor)
+        assertEquals(MosaicAnchor(SELECTED.toLong(), 3, -24), anchor)
+        assertEquals(Offset(0f, -24f), clipped.getValue(SELECTED).origin)
+        assertEquals(setOf(SELECTED, 50, 60, 70, 1000, 1001, 1002, 1003, 1004), clipped.keys)
+        val moved = listOf(90) + initialIds
+        val position = moved.indexOfFirst { it.toLong() == anchor.itemId }
+        assertEquals(4, position)
+        val viewport = MosaicViewport(true, TAIL + moved.size)
+        val offset = viewport.pixels.scrollForTile(position, anchor.edgeFromPadding, HEIGHT)
+        assertEquals(284L, offset)
+        val after = show(moved, offset)
+        assertEquals(Offset(72f, -24f), after.getValue(SELECTED).origin)
+        assertEquals(anchor.copy(position = 4), current.value.anchor)
+    }
 
     @Test
     fun visibleTileKeepsLocalStateAndIdentityAcrossGroups() {
@@ -72,9 +91,9 @@ class MosaicItemWindowTest {
     @Test
     fun distantWindowsEvictTheCompositionAndRestoreOnlySaveableState() {
         val first = edit()
-        assertEquals((40_993..41_000).toSet(), show(initialIds, 40_000).keys)
-        assertEquals((80_993..81_000).toSet(), show(initialIds, 80_000).keys)
-        assertEquals((100_993..100_999).toSet(), show(initialIds, 100_000).keys)
+        assertEquals((40_993..41_000).toSet(), show(initialIds, 2_080_000).keys)
+        assertEquals((80_993..81_000).toSet(), show(initialIds, 4_160_000).keys)
+        assertEquals((100_993..100_999).toSet(), show(initialIds, 5_200_000).keys)
         val now = show(initialIds, 0).getValue(SELECTED)
         assertNotSame(first.token, now.token)
         assertEquals(DRAFT, now.draft.intValue)
@@ -91,9 +110,9 @@ class MosaicItemWindowTest {
 
     private fun show(
         ids: List<Int>,
-        start: Int,
+        offset: Long,
     ): Map<Int, Tile> {
-        val next = Window(pattern, ids, start)
+        val next = Window(ids, offset)
         current.value = next
         return next.await()
     }
@@ -108,7 +127,7 @@ class MosaicItemWindowTest {
                 measurePolicy = window,
             )
         }
-        screen.setContentView(host, ViewGroup.LayoutParams(107, 413))
+        screen.setContentView(host, ViewGroup.LayoutParams(TEST_BREADTH, HEIGHT))
     }
 }
 
@@ -119,16 +138,16 @@ private class Tile(
 )
 
 private class Window(
-    private val pattern: MosaicPattern,
     private val ids: List<Int>,
-    first: Int,
+    offset: Long,
 ) : LazyLayoutItemProvider,
     LazyLayoutMeasurePolicy {
     override val itemCount = TAIL + ids.size
-    private val visible = first until minOf(first + 2 * pattern.capacity, itemCount)
-    private val ready = CountDownLatch(visible.count())
+    private val visible = MosaicViewport(true, itemCount).visible(offset, HEIGHT)
+    private val ready = CountDownLatch(visible.size)
     private val seen = mutableMapOf<Int, Tile>()
     private var reads = 0
+    val anchor = visible.firstAnchor { idAt(it).toLong() }
 
     private fun idAt(index: Int): Int {
         reads++
@@ -137,7 +156,7 @@ private class Window(
 
     override fun getKey(index: Int): Any = idAt(index)
 
-    override fun getIndex(key: Any): Int = visible.firstOrNull { getKey(it) == key } ?: -1
+    override fun getIndex(key: Any): Int = visible.firstOrNull { getKey(it.position) == key }?.position ?: -1
 
     @Composable
     override fun Item(
@@ -149,7 +168,7 @@ private class Window(
         val draft = rememberSaveable { mutableIntStateOf(id) }
         val record =
             Modifier.onPlaced {
-                if (index in visible && id !in seen) {
+                if (visible.any { slot -> slot.position == index } && id !in seen) {
                     seen[id] = Tile(token, draft, it.positionInRoot())
                     ready.countDown()
                 }
@@ -158,18 +177,15 @@ private class Window(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
-        val capacity = pattern.capacity
-        val geometry = pattern.geometry(constraints.maxWidth, SPACING, 1.5f, capacity)
-        val stride = geometry.tile(capacity - 1).mOccupiedHeight + SPACING
         val children =
-            visible.map { index ->
-                val tile = geometry.tile(index % capacity)
-                compose(index).single().measure(Constraints.fixed(tile.mWidth, tile.mHeight))
+            visible.map { slot ->
+                val tile = slot.tile
+                compose(slot.position).single().measure(Constraints.fixed(tile.mWidth, tile.mHeight))
             }
         return layout(constraints.maxWidth, constraints.maxHeight) {
             children.forEachIndexed { index, child ->
-                val tile = geometry.tile(index % capacity)
-                child.place(tile.mLeft, tile.mTop + index / capacity * stride)
+                val slot = visible[index]
+                child.place(slot.tile.mLeft, slot.edge)
             }
         }
     }

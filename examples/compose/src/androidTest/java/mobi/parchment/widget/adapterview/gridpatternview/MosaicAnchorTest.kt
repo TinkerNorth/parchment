@@ -12,7 +12,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import mobi.parchment.compose.MosaicAnchor
 import mobi.parchment.compose.MosaicSnapshot
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.compose.mosaicPlacements
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -26,11 +25,13 @@ private const val VIEWPORT = 57
 @RunWith(AndroidJUnit4::class)
 class MosaicAnchorTest {
     private val captured = MosaicAnchor(ANCHOR_ID, 3, -24)
-    private var seed = captured
+    private lateinit var seed: MosaicAnchor
     private lateinit var restored: MosaicAnchor
 
     @Test
     fun recreationKeepsTheLongIdAndClippedEdgeWhileDataLoads() {
+        val visible = MosaicViewport(true, 9, intArrayOf(3)).visible(180, VIEWPORT)
+        seed = checkNotNull(visible.firstAnchor(Rows(9, 3)::idAt))
         ActivityScenario.launch(ShelfConsumerActivity::class.java).use { activity ->
             activity.onActivity(::attach)
             assertEquals(captured, restored)
@@ -44,6 +45,34 @@ class MosaicAnchorTest {
             assertEquals(5_200_180L, offset(restored, moved, vertical = true))
             assertEquals(1, moved.lookups)
         }
+    }
+
+    @Test
+    fun intersectionUsesOnlyPresentTilesAcrossChapterGapsOnBothAxes() {
+        // Pixel intervals in adapter order. Each range includes the last occupied pixel.
+        val slots = listOf(52..100, 0..100, 0..48, 156..204, 104..204, 104..152, 260..308, 364..412)
+        for (vertical in listOf(true, false)) {
+            val viewport = MosaicViewport(vertical, slots.size, intArrayOf(3))
+            for (extent in listOf(0, 1, 3, VIEWPORT)) {
+                checkIntersections(viewport, slots, extent)
+            }
+        }
+    }
+
+    @Test
+    fun anEmptyOrDistantViewportLooksUpOnlyTheChosenId() {
+        val empty = MosaicViewport(true, 0)
+        assertNull(empty.visible(0, VIEWPORT).firstAnchor { error("Empty viewport") })
+        val viewport = MosaicViewport(true, 200_000_008)
+        val reads = mutableListOf<Int>()
+        val visible = viewport.visible(10_400_000_180L, VIEWPORT)
+        val anchor =
+            visible.firstAnchor {
+                reads += it
+                ANCHOR_ID
+            }
+        assertEquals(listOf(200_000_003), reads)
+        assertEquals(MosaicAnchor(ANCHOR_ID, 200_000_003, -24), anchor)
     }
 
     @Test
@@ -74,6 +103,22 @@ class MosaicAnchorTest {
         }
     }
 
+    private fun checkIntersections(
+        viewport: MosaicViewport,
+        slots: List<IntRange>,
+        extent: Int,
+    ) {
+        for (offset in 0..413) {
+            val pixels = offset until offset + extent
+            val expected = slots.indices.filter { index -> pixels.any { it in slots[index] } }
+            val visible = viewport.visible(offset.toLong(), extent)
+            assertEquals("offset=$offset extent=$extent", expected, visible.map { it.position })
+            assertEquals(expected.map { slots[it].first - offset }, visible.map { it.edge })
+            val anchor = expected.firstOrNull()?.let { MosaicAnchor(it.toLong(), it, slots[it].first - offset) }
+            assertEquals(anchor, visible.firstAnchor(Int::toLong))
+        }
+    }
+
     private fun attach(screen: ShelfConsumerActivity) {
         val host = ComposeView(screen)
         host.id = android.R.id.custom
@@ -89,10 +134,7 @@ class MosaicAnchorTest {
         rows: Rows,
         vertical: Boolean,
     ): Long {
-        val definition = GridPatternGroupDefinition(vertical, mosaicPlacements(vertical))
-        val template = PatternChapterIndex.Template(vertical, listOf(definition))
-        val chapters = PatternChapterIndex(template, intArrayOf(3), rows.itemCount)
-        val pixels = chapters.measure(107, 3, 1.5f)
+        val pixels = MosaicViewport(vertical, rows.itemCount, intArrayOf(3)).pixels
         val position = checkNotNull(anchor.positionIn(rows))
         return pixels.scrollForTile(position, anchor.edgeFromPadding, VIEWPORT)
     }

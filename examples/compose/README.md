@@ -46,6 +46,8 @@ The internal [anchor](src/main/java/mobi/parchment/compose/MosaicAnchor.kt) save
 
 If the item was deleted, the anchor keeps the previous position up to the new last item. An empty snapshot returns `-1`. The [device test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicAnchorTest.kt) recreates the Activity and uses the resolved position and edge with the core pixel index. The lazy lists still manage their own scroll positions.
 
+The [item-level test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicItemWindowTest.kt) selects the first visible tile in adapter order. A sibling can start closer to the top of the screen. A viewport entirely inside a gap has no anchor. This test uses a fixed-size `LazyLayout` and moves between prescribed pixel offsets.
+
 ## Compose content in a recycled row
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.
