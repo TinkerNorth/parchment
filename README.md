@@ -23,9 +23,9 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 | Use an Android adapter from Compose | [Compose hosts](compose/README.md) · [Run the gallery](examples/compose/README.md#run-the-gallery) |
 | Collect viewport changes or load more rows | [Coroutine recipes](coroutines/README.md) · [Paging test](checks/paging/README.md) |
 
-**Source examples.** The Compose and coroutines modules are available in this
-checkout. Parchment 3.1.0 publishes neither module. The Paging example runs
-as an opt-in test.
+**Source examples.** Build the internal Compose and coroutines modules from
+this checkout. Neither module is published. The Paging example runs as an
+opt-in test.
 
 The documentation opens on the published 3.1.0 release — including
 [adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
