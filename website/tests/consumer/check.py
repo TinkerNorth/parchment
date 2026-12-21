@@ -435,7 +435,7 @@ def motion_examples(root, preview=False, blocks=None):
             package / "NextPatternJavaActivity.java",
             rewrite_next_grid_layouts(blocks.example("next_pattern_java", "java"), pattern_layouts),
         )
-        shutil.copy(HERE / "NextGridTest.kt", tests)
+        copy_test(root, "app", "NextGridTest.kt")
         copy_test(root, "bridge", "NextBridgeTest.kt")
 
 
