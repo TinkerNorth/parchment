@@ -15,8 +15,6 @@ import android.widget.ArrayAdapter
 import android.widget.BaseAdapter
 import android.widget.CheckedTextView
 import android.widget.TextView
-import java.time.Duration
-import java.util.concurrent.Executor
 import mobi.parchment.widget.adapterview.OnViewportChangedListener
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.ViewportState
@@ -38,6 +36,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.time.Duration
+import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
@@ -177,137 +177,152 @@ class GuideTest {
     fun guideFragmentsExecutePairScrollSmoothTilesFeedAndIsolated() {
         Robolectric.buildActivity(GuideFragments::class.java).use { controller ->
             val screen = controller.setup().get()
+            verifyOneScenePresentation(screen)
+            verifyMappedSceneTransitions(screen)
+            verifySmoothScrollHeader(screen)
+            verifyHeroAndTilePair(screen)
+            verifyFeedRemoval(screen)
+            verifySectionIsolation(screen)
+        }
+    }
 
-            // pairPresentation(): verifies ONE_SCENE isolates a single background scene even when two fit.
-            val oneScenePair = screen.pairPresentation()
-            assertEquals(2, oneScenePair.childCount)
-            assertNotSame(ParallaxOptions.DEFAULT, oneScenePair.options)
-            val oneSceneArtwork: GridPatternView<Adapter> = oneScenePair.findViewById(R.id.artwork)
-            val oneSceneChapters: ListView<Adapter> = oneScenePair.findViewById(R.id.chapters)
-            oneSceneArtwork.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 1, 2)))
-            oneSceneArtwork.adapter = FixedBoxAdapter(listOf("West", "East"), 360, 180)
-            oneSceneChapters.adapter = FixedBoxAdapter(listOf("Chapter 1", "Chapter 2"), 360, 360)
-            layoutList(oneScenePair, 360, 400)
-            assertEquals(
-                "Presentation.ONE_SCENE must attach strictly one background scene",
-                1,
-                oneSceneArtwork.childCount,
-            )
-            assertEquals("West", (oneSceneArtwork.getChildAt(0) as TextView).text.toString())
+    private fun verifyOneScenePresentation(screen: GuideFragments) {
+        val oneScenePair = screen.pairPresentation()
+        assertEquals(2, oneScenePair.childCount)
+        assertNotSame(ParallaxOptions.DEFAULT, oneScenePair.options)
+        val oneSceneArtwork: GridPatternView<Adapter> = oneScenePair.findViewById(R.id.artwork)
+        val oneSceneChapters: ListView<Adapter> = oneScenePair.findViewById(R.id.chapters)
+        oneSceneArtwork.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 1, 2)))
+        oneSceneArtwork.adapter = FixedBoxAdapter(listOf("West", "East"), 360, 180)
+        oneSceneChapters.adapter = FixedBoxAdapter(listOf("Chapter 1", "Chapter 2"), 360, 360)
+        layoutList(oneScenePair, 360, 400)
+        assertEquals(
+            "Presentation.ONE_SCENE must attach strictly one background scene",
+            1,
+            oneSceneArtwork.childCount,
+        )
+        assertEquals("West", (oneSceneArtwork.getChildAt(0) as TextView).text.toString())
+    }
 
-            // pairSceneMap(): verifies ParallaxSceneMap([101, 201, 301] -> [14, 14, 27]) switches at 301L.
-            val mappedPair = screen.pairSceneMap()
-            assertEquals(2, mappedPair.childCount)
-            assertNotSame(ParallaxOptions.DEFAULT, mappedPair.options)
-            val mappedArtwork: GridPatternView<Adapter> = mappedPair.findViewById(R.id.artwork)
-            val mappedChapters: ListView<Adapter> = mappedPair.findViewById(R.id.chapters)
-            mappedArtwork.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 2, 1)))
-            mappedArtwork.adapter =
-                StableLabeledAdapter(listOf(14L to "Scene 14", 27L to "Scene 27"), 360, 720)
-            mappedChapters.adapter =
-                StableLabeledAdapter(
-                    listOf(101L to "Ch 1", 201L to "Ch 2", 301L to "Ch 3"),
-                    360,
-                    600,
-                )
-            val contentRoot = screen.findViewById<ViewGroup>(android.R.id.content)
-            layoutList(contentRoot, 360, 800)
-            val centerY = mappedPair.height / 2
-            val scene14At101 = findLabel(mappedArtwork, "Scene 14")
-            assertNotNull("Chapter 101L must project Scene 14", scene14At101)
-            val scene14TopAt101 = scene14At101!!.top
-            assertTrue(
-                "Chapter 101L must place Scene 14 across center line $centerY",
-                centerY in scene14TopAt101..scene14At101.bottom,
+    private fun verifyMappedSceneTransitions(screen: GuideFragments) {
+        val mappedPair = screen.pairSceneMap()
+        assertEquals(2, mappedPair.childCount)
+        assertNotSame(ParallaxOptions.DEFAULT, mappedPair.options)
+        val mappedArtwork: GridPatternView<Adapter> = mappedPair.findViewById(R.id.artwork)
+        val mappedChapters: ListView<Adapter> = mappedPair.findViewById(R.id.chapters)
+        mappedArtwork.addGridPatternGroupDefinition(listOf(GridPatternItemDefinition(0, 0, 2, 1)))
+        mappedArtwork.adapter =
+            StableLabeledAdapter(listOf(14L to "Scene 14", 27L to "Scene 27"), 360, 720)
+        mappedChapters.adapter =
+            StableLabeledAdapter(
+                listOf(101L to "Ch 1", 201L to "Ch 2", 301L to "Ch 3"),
+                360,
+                600,
             )
+        val contentRoot = screen.findViewById<ViewGroup>(android.R.id.content)
+        layoutList(contentRoot, 360, 800)
+        val centerY = mappedPair.height / 2
+        val scene14At101 = findLabel(mappedArtwork, "Scene 14")
+        assertNotNull("Chapter 101L must project Scene 14", scene14At101)
+        val scene14TopAt101 = scene14At101!!.top
+        assertTrue(
+            "Chapter 101L must place Scene 14 across center line $centerY",
+            centerY in scene14TopAt101..scene14At101.bottom,
+        )
 
-            // 101L and 201L share Scene 14 as one chapter, so Scene 14 moves upward while staying active at centerY.
-            mappedChapters.smoothScrollToPosition(1)
-            pumpMainLooper(160)
-            val scene14At201 = findLabel(mappedArtwork, "Scene 14")
-            assertNotNull("Chapter 201L must remain mapped to Scene 14", scene14At201)
-            assertTrue(
-                "Chapter 201L must advance Scene 14 upward across the shared chapter (top=${scene14At201!!.top} vs $scene14TopAt101)",
-                scene14At201.top < scene14TopAt101,
-            )
-            assertTrue(
-                "Chapter 201L must keep Scene 14 covering center line $centerY",
-                centerY in scene14At201.top..scene14At201.bottom,
-            )
+        // 101L and 201L share Scene 14 as one chapter, so Scene 14 moves upward while staying active at centerY.
+        mappedChapters.smoothScrollToPosition(1)
+        pumpMainLooper(160)
+        val scene14At201 = findLabel(mappedArtwork, "Scene 14")
+        assertNotNull("Chapter 201L must remain mapped to Scene 14", scene14At201)
+        assertTrue(
+            "Chapter 201L must advance Scene 14 upward across the shared chapter " +
+                "(top=${scene14At201!!.top} vs $scene14TopAt101)",
+            scene14At201.top < scene14TopAt101,
+        )
+        assertTrue(
+            "Chapter 201L must keep Scene 14 covering center line $centerY",
+            centerY in scene14At201.top..scene14At201.bottom,
+        )
 
-            mappedChapters.smoothScrollToPosition(2)
-            pumpMainLooper(160)
-            val scene27At301 = findLabel(mappedArtwork, "Scene 27")
-            assertNotNull("Chapter 301L must switch background projection to Scene 27", scene27At301)
-            assertTrue(
-                "Chapter 301L must place Scene 27 across center line $centerY",
-                centerY in scene27At301!!.top..scene27At301.bottom,
-            )
-            val scene14At301 = findLabel(mappedArtwork, "Scene 14")
-            assertTrue(
-                "Scene 14 must move above center line $centerY once Chapter 301L maps to Scene 27",
-                scene14At301 == null || scene14At301.bottom < centerY,
-            )
+        mappedChapters.smoothScrollToPosition(2)
+        pumpMainLooper(160)
+        val scene27At301 = findLabel(mappedArtwork, "Scene 27")
+        assertNotNull("Chapter 301L must switch background projection to Scene 27", scene27At301)
+        assertTrue(
+            "Chapter 301L must place Scene 27 across center line $centerY",
+            centerY in scene27At301!!.top..scene27At301.bottom,
+        )
+        val scene14At301 = findLabel(mappedArtwork, "Scene 14")
+        assertTrue(
+            "Scene 14 must move above center line $centerY once Chapter 301L maps to Scene 27",
+            scene14At301 == null || scene14At301.bottom < centerY,
+        )
+    }
 
-            // scroll() + smooth(): runs smoothScrollToPosition(42) after layout and exercises ParallaxHeader.
-            val labels = List(50) { index -> "Stop $index" }
-            val scrollAdapter = FixedBoxAdapter(labels, 120, 120)
-            val header = View(screen)
-            val listView = screen.scroll(scrollAdapter, header)
-            layoutList(listView, 360, 120)
-            screen.smooth(listView)
-            pumpMainLooper(240)
-            assertTrue(
-                "smooth() must bring item 42 into view (visible=${listView.firstVisiblePosition}..${listView.lastVisiblePosition})",
-                42 in listView.firstVisiblePosition..listView.lastVisiblePosition,
-            )
-            assertTrue("ParallaxHeader must translate header on scroll", header.translationX != 0f)
-            assertTrue("ParallaxHeader must mark header selected when idle", header.isSelected)
+    private fun verifySmoothScrollHeader(screen: GuideFragments) {
+        val labels = List(50) { index -> "Stop $index" }
+        val scrollAdapter = FixedBoxAdapter(labels, 120, 120)
+        val header = View(screen)
+        val listView = screen.scroll(scrollAdapter, header)
+        layoutList(listView, 360, 120)
+        screen.smooth(listView)
+        pumpMainLooper(240)
+        assertTrue(
+            "smooth() must bring item 42 into view " +
+                "(visible=${listView.firstVisiblePosition}..${listView.lastVisiblePosition})",
+            42 in listView.firstVisiblePosition..listView.lastVisiblePosition,
+        )
+        assertTrue("ParallaxHeader must translate header on scroll", header.translationX != 0f)
+        assertTrue("ParallaxHeader must mark header selected when idle", header.isSelected)
+    }
 
-            // tiles(): runs Java GridPatternView setup and verifies hero + pair layout.
-            val tileAdapter = ArrayAdapter(
+    private fun verifyHeroAndTilePair(screen: GuideFragments) {
+        val tileAdapter =
+            ArrayAdapter(
                 screen,
                 android.R.layout.simple_list_item_1,
                 listOf("Arch", "Bay", "Cove", "Dock", "Elm", "Fort"),
             )
-            val patternView = screen.tiles(tileAdapter)
-            layoutList(patternView, 360, 800)
-            assertTrue(patternView.childCount >= 3)
-            val hero = patternView.getChildAt(0)
-            val lowerLeft = patternView.getChildAt(1)
-            val lowerRight = patternView.getChildAt(2)
-            assertTrue(hero.width > lowerLeft.width)
-            assertEquals(hero.width, lowerLeft.width + lowerRight.width)
-            assertEquals(lowerLeft.top, lowerRight.top)
-            assertTrue(lowerLeft.top >= hero.bottom)
-            assertEquals(lowerLeft.right, lowerRight.left)
+        val patternView = screen.tiles(tileAdapter)
+        layoutList(patternView, 360, 800)
+        assertTrue(patternView.childCount >= 3)
+        val hero = patternView.getChildAt(0)
+        val lowerLeft = patternView.getChildAt(1)
+        val lowerRight = patternView.getChildAt(2)
+        assertTrue(hero.width > lowerLeft.width)
+        assertEquals(hero.width, lowerLeft.width + lowerRight.width)
+        assertEquals(lowerLeft.top, lowerRight.top)
+        assertTrue(lowerLeft.top >= hero.bottom)
+        assertEquals(lowerLeft.right, lowerRight.left)
+    }
 
-            // feed(): inserts two sections and removes section 0.
-            val sectionHeader =
-                ArrayAdapter(screen, android.R.layout.simple_list_item_1, listOf("Title"))
-            val sectionBody =
-                ArrayAdapter(screen, android.R.layout.simple_list_item_1, listOf("Cove", "Arch"))
-            val feedList = ListView<Adapter>(screen)
-            screen.feed(feedList, sectionHeader, sectionBody)
-            assertEquals(2, feedList.count)
-            assertEquals("Cove", feedList.getItemAtPosition(0))
+    private fun verifyFeedRemoval(screen: GuideFragments) {
+        val sectionHeader =
+            ArrayAdapter(screen, android.R.layout.simple_list_item_1, listOf("Title"))
+        val sectionBody =
+            ArrayAdapter(screen, android.R.layout.simple_list_item_1, listOf("Cove", "Arch"))
+        val feedList = ListView<Adapter>(screen)
+        screen.feed(feedList, sectionHeader, sectionBody)
+        assertEquals(2, feedList.count)
+        assertEquals("Cove", feedList.getItemAtPosition(0))
+    }
 
-            // isolated(): keeps colliding stable IDs and view types separate across sections.
-            val firstSection = CollidingIdAdapter(listOf("Header"))
-            val secondSection = CollidingIdAdapter(listOf("Cove", "Arch"))
-            val isolated = screen.isolated(firstSection, secondSection, 2)
-            assertEquals(3, isolated.count)
-            assertNotEquals(
-                "Isolated sections must keep colliding stable IDs distinct",
-                isolated.getItemId(0),
-                isolated.getItemId(1),
-            )
-            assertNotEquals(
-                "Isolated sections must keep colliding view types distinct",
-                isolated.getItemViewType(0),
-                isolated.getItemViewType(1),
-            )
-        }
+    private fun verifySectionIsolation(screen: GuideFragments) {
+        val firstSection = CollidingIdAdapter(listOf("Header"))
+        val secondSection = CollidingIdAdapter(listOf("Cove", "Arch"))
+        val isolated = screen.isolated(firstSection, secondSection, 2)
+        assertEquals(3, isolated.count)
+        assertNotEquals(
+            "Isolated sections must keep colliding stable IDs distinct",
+            isolated.getItemId(0),
+            isolated.getItemId(1),
+        )
+        assertNotEquals(
+            "Isolated sections must keep colliding view types distinct",
+            isolated.getItemViewType(0),
+            isolated.getItemViewType(1),
+        )
     }
 
     @Test
@@ -361,7 +376,11 @@ class GuideTest {
         }
     }
 
-    private fun layoutList(list: ViewGroup, width: Int, height: Int) {
+    private fun layoutList(
+        list: ViewGroup,
+        width: Int,
+        height: Int,
+    ) {
         list.measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
@@ -369,7 +388,11 @@ class GuideTest {
         list.layout(0, 0, width, height)
     }
 
-    private fun labels(activity: Class<out Activity>, id: Int, height: Int): Map<String, Rect> {
+    private fun labels(
+        activity: Class<out Activity>,
+        id: Int,
+        height: Int,
+    ): Map<String, Rect> {
         Robolectric.buildActivity(activity).use { controller ->
             val root = controller.setup().get().findViewById<ViewGroup>(id)
             root.measure(
@@ -414,7 +437,11 @@ class GuideTest {
 
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = items[position]
             view.layoutParams = ViewGroup.LayoutParams(itemWidth, itemHeight)
@@ -426,7 +453,8 @@ class GuideTest {
         private val items: List<Pair<Long, String>>,
         private val itemWidth: Int,
         private val itemHeight: Int,
-    ) : BaseAdapter(), FixedItemExtentProvider {
+    ) : BaseAdapter(),
+        FixedItemExtentProvider {
         override fun getCount(): Int = items.size
 
         override fun getItem(position: Int): String = items[position].second
@@ -435,10 +463,16 @@ class GuideTest {
 
         override fun getItemId(position: Int): Long = items[position].first
 
-        override fun getFixedItemExtent(host: ViewGroup, vertical: Boolean): Int =
-            if (vertical) itemHeight else itemWidth
+        override fun getFixedItemExtent(
+            host: ViewGroup,
+            vertical: Boolean,
+        ): Int = if (vertical) itemHeight else itemWidth
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = items[position].second
             view.layoutParams = ViewGroup.LayoutParams(itemWidth, itemHeight)
@@ -446,7 +480,9 @@ class GuideTest {
         }
     }
 
-    private class CollidingIdAdapter(private val items: List<String>) : BaseAdapter() {
+    private class CollidingIdAdapter(
+        private val items: List<String>,
+    ) : BaseAdapter() {
         override fun getCount(): Int = items.size
 
         override fun getItem(position: Int): String = items[position]
@@ -455,7 +491,11 @@ class GuideTest {
 
         override fun getItemId(position: Int): Long = (position + 1).toLong()
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup,
+        ): View {
             val view = (convertView as? TextView) ?: TextView(parent.context)
             view.text = items[position]
             return view
