@@ -117,7 +117,7 @@ class AndroidGatesTest(unittest.TestCase):
         )
         self.assertEqual(
             [
-                "--console=plain", "-p", "examples/compose", "lintDebug",
+                "--console=plain", "-p", "examples/compose", "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", ":parchment-coroutines:assembleRelease",
             ],
