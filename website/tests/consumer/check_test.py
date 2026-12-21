@@ -204,6 +204,32 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 (clean_root / "app/build.gradle.kts").read_text(encoding="utf-8"),
             )
 
+    def assert_kotlin_fixtures(self, root, *, preview):
+        recipes = check.HERE.parents[1] / "recipes"
+        activities = root / "app/src/main/java/com/example/coast"
+        for source in sorted(recipes.glob("*.kt")):
+            with self.subTest(recipe=source.name, preview=preview):
+                self.assertEqual(source.read_bytes(), (activities / source.name).read_bytes())
+
+        app = {"GuideTest.kt", "MotionTest.kt", "PreviewMotionTest.kt"}
+        bridge = {"BridgeTest.kt", "PreviewBridgeTest.kt"}
+        next_app = {"NextGridTest.kt"}
+        next_bridge = {"NextBridgeTest.kt"}
+        sources = {source.name for source in check.HERE.glob("*.kt")}
+        self.assertEqual(app | bridge | next_app | next_bridge, sources)
+        if preview:
+            app.update(next_app)
+            bridge.update(next_bridge)
+        for module, expected in (("app", app), ("bridge", bridge)):
+            tests = root / module / "src/test"
+            package = tests / "java/com/example/coast"
+            paths = {package / name for name in expected}
+            with self.subTest(module=module, preview=preview):
+                self.assertEqual(paths, set(tests.rglob("*.kt")))
+                for path in sorted(paths):
+                    source = check.HERE / path.name
+                    self.assertEqual(source.read_bytes(), path.read_bytes(), path.name)
+
     def test_motion_examples_stages_stable_and_preview_recipes_and_next_grid_guide(self):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
@@ -211,29 +237,26 @@ class ConsumerGeneratorTest(unittest.TestCase):
             check.project(stable_root)
             check.examples(stable_root)
             check.motion_examples(stable_root, preview=False)
+            self.assert_kotlin_fixtures(stable_root, preview=False)
             stable_pkg = stable_root / "app/src/main/java/com/example/coast"
             stable_layouts = stable_root / "app/src/main/res/layout"
-            stable_tests = stable_root / "app/src/test/java/com/example/coast"
             self.assertTrue((stable_pkg / "DepthActivity.kt").is_file())
             self.assertTrue((stable_pkg / "MosaicJavaActivity.java").is_file())
             self.assertTrue((stable_pkg / "CarouselActivity.kt").is_file())
             self.assertTrue((stable_pkg / "StretchJavaActivity.java").is_file())
             self.assertTrue((stable_pkg / "PinnedActivity.kt").is_file())
             self.assertTrue((stable_layouts / "motion_carousel.xml").is_file())
-            self.assertTrue((stable_tests / "MotionTest.kt").is_file())
-            self.assertTrue((stable_tests / "PreviewMotionTest.kt").is_file())
-            self.assertFalse((stable_tests / "NextGridTest.kt").exists())
             self.assertFalse((stable_pkg / "NextGridActivity.kt").exists())
 
             repo = tmp / "dev-maven"
             repo.mkdir()
             preview_root = tmp / "preview"
             check.project(preview_root, repository=repo, preview=True)
-            check.examples(preview_root)
+            check.examples(preview_root, preview=True)
             check.motion_examples(preview_root, preview=True)
+            self.assert_kotlin_fixtures(preview_root, preview=True)
             preview_pkg = preview_root / "app/src/main/java/com/example/coast"
             preview_layouts = preview_root / "app/src/main/res/layout"
-            preview_tests = preview_root / "app/src/test/java/com/example/coast"
             for name in (
                 "CarouselActivity.kt",
                 "StretchJavaActivity.java",
@@ -249,11 +272,6 @@ class ConsumerGeneratorTest(unittest.TestCase):
             self.assertIn(
                 "R.layout.next_coast_grid",
                 (preview_pkg / "NextGridActivity.kt").read_text(encoding="utf-8"),
-            )
-            self.assertTrue((preview_tests / "PreviewMotionTest.kt").is_file())
-            self.assertTrue((preview_tests / "NextGridTest.kt").is_file())
-            self.assertTrue(
-                (preview_root / "bridge/src/test/java/com/example/coast/NextBridgeTest.kt").is_file()
             )
 
     def test_gradle_command_uses_maven_retry_wrapper_on_posix_and_gradlew_bat_on_windows(self):
