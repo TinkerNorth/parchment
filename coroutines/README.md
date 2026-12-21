@@ -1,10 +1,12 @@
-# Viewport Flow
+# Coroutines for native collections
 
 The internal `:parchment-coroutines` Android library belongs to the standalone
 [example build](../examples/compose/settings.gradle.kts). Add
 `implementation(project(":parchment-coroutines"))` in that build to opt in.
 It supports API 21 and uses Parchment core and Kotlin coroutines. It has no
 Compose dependency or published Maven coordinate.
+
+## Viewport Flow
 
 Collect a native list, grid or patterned collection in a scope owned by its
 screen. Here `showRange` accepts a `ViewportState` and runs on the collector’s
@@ -27,3 +29,110 @@ distinct snapshot when it resumes.
 Cancel the scope when its screen ends, or call `reading.cancel()` to stop one
 reader. Use `reading.cancelAndJoin()` from a coroutine to wait for main-thread
 listener removal. Other collectors and listeners remain registered.
+
+## Observe while a view is started
+
+In a Fragment, start this once in `onViewCreated`. Use the view’s owner
+so replacing the view also ends its subscription. This example uses the
+app’s AndroidX Lifecycle runtime.
+
+```kotlin
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.viewportStates
+
+val owner = viewLifecycleOwner
+val watching = owner.lifecycleScope.launch {
+    owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        gallery.viewportStates().collect(::showRange)
+    }
+}
+```
+
+Stopping the view removes the listener. Restarting reads the current
+viewport. Destroying the view ends the job. If you hand the same gallery
+to another owner while the first is still alive, call
+`watching.cancelAndJoin()` in a coroutine before starting the next reader.
+Import `kotlinx.coroutines.cancelAndJoin` for that handoff.
+
+For media, put `gallery.observeUpcomingMedia(media).use { awaitCancellation() }`
+inside its own `repeatOnLifecycle` block. Each stop closes the subscription
+and cancels outstanding targets.
+
+## Media and working ranges
+
+Use the native listeners directly on the main looper. A buffered Flow can
+drop requests under load. Even an unlimited queue cannot deliver a final
+cancellation to a collector that has stopped.
+
+`media` implements `OnUpcomingMediaListener`. Keep a handle for each load
+started by `onMediaRequested` and clear it in `onMediaCancelled` using the
+same `MediaTarget` instance. See [UpcomingPrints](../sample/src/main/java/mobi/parchment/UpcomingPrints.java).
+Closing the subscription cancels outstanding targets.
+
+```kotlin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+
+val loading = screenScope.launch(Dispatchers.Main.immediate) {
+    gallery.observeUpcomingMedia(media).use { awaitCancellation() }
+}
+```
+
+`ranges` implements `OnWorkingRangeListener`. Closing this subscription
+stops callbacks without sending exits for active entries. Here
+`ranges.cancelPending()` releases any work the listener still owns.
+Handle exits for unknown entries if a callback can change the viewport
+during initial delivery.
+
+```kotlin
+val preparing = screenScope.launch(Dispatchers.Main.immediate) {
+    try {
+        gallery.observeWorkingRange(ranges).use { awaitCancellation() }
+    } finally {
+        ranges.cancelPending()
+    }
+}
+```
+
+Cancel either job independently or cancel the screen scope to close both.
+Keep callbacks short and run expensive loading off the main thread.
+
+## Save a bounded set of shelves
+
+A screen using AndroidX SavedState can register the native
+`ShelfStateStore` directly. This recipe needs no coroutine. On the main
+thread, use the screen’s `SavedStateRegistryOwner` after restoration
+(for example, after `super.onCreate` in a `ComponentActivity`). Register
+once, before binding the first shelf.
+
+```kotlin
+import androidx.savedstate.SavedStateRegistry
+import mobi.parchment.widget.adapterview.ShelfStateStore
+
+val registry = owner.savedStateRegistry
+val key = "dashboard.shelves"
+val shelves = ShelfStateStore()
+val provider = SavedStateRegistry.SavedStateProvider(shelves::saveState)
+registry.registerSavedStateProvider(key, provider)
+shelves.restoreState(registry.consumeRestoredStateForKey(key))
+```
+
+Use a stable, unique registry key per dashboard. Bound the number of
+distinct shelf keys you retain across recreations. For example, a dashboard
+with four shelves can keep four stable IDs. Before replacing a shelf, call
+`shelves.forget(retiredId)` to discard its history. Recycling one holder
+across many IDs does not limit the saved data. See [binding a shelf](../docs/USAGE.md#remember-an-independently-scrolling-shelf).
+
+Keep the provider registered across stops so the owner can save it.
+If the dashboard leaves permanently before its owner, release only its
+own provider. A newer dashboard may already be using the same key.
+
+```kotlin
+if (registry.getSavedStateProvider(key) === provider) {
+    registry.unregisterSavedStateProvider(key)
+}
+```
