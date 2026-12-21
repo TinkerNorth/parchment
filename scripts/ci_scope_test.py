@@ -12,6 +12,7 @@ from ci_scope import (
     check_root_markdown_hygiene,
     classify_scope,
     is_docs_only_path,
+    main,
 )
 
 BASE, HEAD, MERGE = ("a" * 40, "b" * 40, "c" * 40)
@@ -226,6 +227,45 @@ class ChangeScopeTest(unittest.TestCase):
         ):
             with self.subTest(instrumented=bad), self.assertRaises(ValueError):
                 check_instrumented_gate(*bad)
+
+    def test_instrumented_check_requires_distinct_immutable_shard_ids(self):
+        context = dict(
+            GITHUB_EVENT_NAME="pull_request", CLASSIFICATION="success",
+            SCOPE="android", RUN_ANDROID="true", DEVICES="success",
+        )
+        invalid = (
+            ("", "2"), ("1", ""), ("1", "1"), ("0", "2"), ("01", "1"),
+            ("1,2", "3"), ("1", "2x"), ("1", "2\n"),
+        )
+        with patch.dict("os.environ", context, clear=True):
+            with self.assertRaisesRegex(ValueError, "artifact"):
+                main(["check"])
+            for first, second in invalid:
+                with self.subTest(first=first, second=second), patch.dict("os.environ", SHARD_0=first, SHARD_1=second):
+                    with self.assertRaisesRegex(ValueError, "artifact"):
+                        main(["check"])
+            with patch.dict("os.environ", SHARD_0="17457551001", SHARD_1="17456324607"):
+                main(["check"])
+                with patch.dict("os.environ", DEVICES="failure"), self.assertRaisesRegex(ValueError, "emulator"):
+                    main(["check"])
+            with patch.dict("os.environ", SCOPE="docs-only", RUN_ANDROID="false", DEVICES="skipped"):
+                main(["check"])
+
+    def test_workflow_downloads_each_matrix_upload_by_id_even_on_reruns(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("name: device-xml-${{ matrix.shard }}-attempt-${{ github.run_attempt }}", workflow)
+        self.assertIn("ARTIFACT_ID: ${{ steps.reports.outputs.artifact-id }}", workflow)
+        self.assertIn('echo "shard_${SHARD}=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"', workflow)
+        self.assertNotIn("pattern: device-xml-", workflow)
+        for shard in (0, 1):
+            output = "shard_" + str(shard)
+            selected = "${{ needs.devices.outputs." + output + " }}"
+            self.assertIn(output + ": ${{ steps.report_ids.outputs." + output + " }}", workflow)
+            self.assertIn(output.upper() + ": " + selected, workflow)
+            self.assertIn(
+                "artifact-ids: " + selected + "\n          path: ${{ runner.temp }}/reports/device-xml-" + str(shard),
+                workflow,
+            )
 
     def test_root_markdown_hygiene_matches_spotless_misc_rules(self):
         check_root_markdown_hygiene(REPO_ROOT)

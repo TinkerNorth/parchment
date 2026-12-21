@@ -179,6 +179,11 @@ def main(argv=None):
             os.environ["RUN_ANDROID"],
             os.environ["DEVICES"],
         )
+        if os.environ["SCOPE"] == "android":
+            # An empty artifact-ids input would download every artifact in the run.
+            ids = [os.getenv("SHARD_0", ""), os.getenv("SHARD_1", "")]
+            if ids[0] == ids[1] or not all(re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
+                raise ValueError("Expected two distinct shard artifact IDs")
     else:
         sys.exit("Usage: ci_scope.py classify|check-build|check")
 
