@@ -17,13 +17,15 @@ dependencyResolutionManagement {
         exclusiveContent {
             forRepository {
                 maven {
-                    url = uri("../consumer-maven")
+                    url = uri("consumer-maven")
                     metadataSources {
-                        if (providers.gradleProperty("pomOnly").isPresent) {
-                            mavenPom()
-                            ignoreGradleMetadataRedirection()
-                        } else {
-                            gradleMetadata()
+                        when (settingsDir.name) {
+                            "metadata" -> gradleMetadata()
+                            "pom" -> {
+                                mavenPom()
+                                ignoreGradleMetadataRedirection()
+                            }
+                            else -> error("Unknown Compose reader mode in $settingsDir")
                         }
                     }
                 }

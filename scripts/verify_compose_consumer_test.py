@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from verify_compose_consumer import VERSION, verify_inputs, verify_library, verify_reader
+from verify_compose_consumer import VERSION, consume, verify_inputs, verify_library, verify_reader
 
 
 class ComposeInputsTest(unittest.TestCase):
@@ -30,6 +30,45 @@ class ComposeInputsTest(unittest.TestCase):
 
     def test_fresh_inputs_resolve_both_staged_artifacts(self):
         verify_inputs(self.lines, self.staged)
+
+    @patch.dict("os.environ", {"ORG_GRADLE_PROJECT_pomOnly": "false"})
+    @patch("verify_compose_consumer.gradle", side_effect=InterruptedError)
+    def test_readers_receive_only_the_requested_metadata_and_exact_aars(self, gradle):
+        for archive in self.staged.values():
+            for suffix in (".module", ".pom"):
+                archive.with_suffix(suffix).write_bytes((archive.stem + suffix).encode())
+        for mode, suffix in (("metadata", ".module"), ("pom", ".pom")):
+            project = self.root / mode
+            with self.subTest(mode=mode):
+                with self.assertRaises(InterruptedError):
+                    consume(project, self.staged, True, mode)
+                gradle.assert_called_with(project, True, "recordInputs", "assembleRelease")
+                for name, archive in self.staged.items():
+                    directory = project / "consumer-maven/mobi/parchment" / name / VERSION
+                    expected = (archive, archive.with_suffix(suffix))
+                    self.assertEqual(
+                        {p.name: p.read_bytes() for p in directory.glob("*")},
+                        {p.name: p.read_bytes() for p in expected},
+                    )
+
+    @patch("verify_compose_consumer.gradle")
+    def test_missing_metadata_cannot_fall_back_to_the_other_format(self, gradle):
+        for mode, other in (("metadata", ".pom"), ("pom", ".module")):
+            with self.subTest(mode=mode):
+                for archive in self.staged.values():
+                    archive.with_suffix(other).write_bytes(b"available")
+                with self.assertRaisesRegex(FileNotFoundError, "parchment"):
+                    consume(self.root / mode, self.staged, True, mode)
+                for archive in self.staged.values():
+                    archive.with_suffix(other).unlink()
+        gradle.assert_not_called()
+
+    @patch("verify_compose_consumer.gradle")
+    def test_unknown_or_mismatched_reader_mode_cannot_run_gradle(self, gradle):
+        for directory, mode in (("unknown", "unknown"), ("pom", "metadata"), ("metadata", "pom")):
+            with self.subTest(directory=directory, mode=mode), self.assertRaisesRegex(ValueError, "mode"):
+                consume(self.root / directory, self.staged, True, mode)
+        gradle.assert_not_called()
 
     def test_missing_duplicate_wrong_version_and_foreign_inputs_fail(self):
         for index, line in enumerate(self.lines):

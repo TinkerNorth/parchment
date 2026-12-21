@@ -141,6 +141,17 @@ def verify_reader(archive, mode):
 
 
 def consume(project, staged, offline, mode):
+    suffix = {"metadata": ".module", "pom": ".pom"}.get(mode)
+    if suffix is None or project.name != mode:
+        raise ValueError(f"Invalid Compose reader mode {mode!r} for {project}")
+    repository = project / "consumer-maven"
+    repository.mkdir(parents=True)
+    for name, archive in staged.items():
+        destination = repository / "mobi/parchment" / name / VERSION
+        destination.mkdir(parents=True)
+        shutil.copy(archive, destination)
+        shutil.copy(archive.with_suffix(suffix), destination)
+
     fixture = ROOT / "checks/compose"
     shutil.copytree(fixture / "src", project / "src")
     for name in ("settings.gradle.kts", "build.gradle.kts", "gradle.properties"):
@@ -149,8 +160,7 @@ def consume(project, staged, offline, mode):
     catalogs.mkdir()
     shutil.copy(ROOT / "gradle/libs.versions.toml", catalogs)
     shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
-    flags = ["-PpomOnly=true"] if mode == "pom" else []
-    gradle(project, offline, *flags, "recordInputs", "assembleRelease")
+    gradle(project, offline, "recordInputs", "assembleRelease")
     build = project / "build"
     verify_inputs((build / "inputs.tsv").read_text(encoding="utf-8").splitlines(), staged)
     verify_reader(build / "outputs/aar/reader-release.aar", mode)
@@ -163,6 +173,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="parchment-compose-") as directory:
         root = Path(directory)
-        artifacts = stage(root / "consumer-maven", args.offline)
+        artifacts = stage(root / "producer-maven", args.offline)
         for mode in ("metadata", "pom"):
             consume(root / mode, artifacts, args.offline, mode)
