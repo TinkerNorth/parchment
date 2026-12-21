@@ -17,8 +17,7 @@ import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 
 @Composable
-fun rememberShelfStateStore(): ShelfStateStore =
-    rememberSaveable(saver = ShelfSaver, init = ::ShelfStateStore)
+fun rememberShelfStateStore(): ShelfStateStore = rememberSaveable(saver = ShelfSaver, init = ::ShelfStateStore)
 
 @Composable
 fun ParchmentShelf(
