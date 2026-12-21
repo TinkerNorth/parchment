@@ -55,3 +55,5 @@ Parchment can measure a new row before attaching it. Even the list passed to `ge
 Update the content on every bind and key item-specific state with `remember(itemId)`. Keep the default pooling strategy so a composition survives reuse. Removing the child or releasing the row disposes the composition.
 
 The test lays out the shelf before attachment, attaches it and scrolls through six cards. It disables the item cache and prefetch to force reuse, checks the last card’s remembered ID and verifies that removing the adapter disposes every composition.
+
+With prefetch enabled, a card can compose and measure before it appears. Scrolling to that card can attach it without another bind. If the card leaves the bound cache before use, its composition can remain in the pool until the adapter is removed. The [prefetch fixture](src/androidTest/java/mobi/parchment/widget/adapterview/PrefetchShelf.kt) runs the native frame callback with a controlled recycler clock. A busy frame on a real device can skip prefetch.
