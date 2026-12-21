@@ -2,6 +2,8 @@
 
 This version previews Parchment changes in source. For a published dependency, [add Parchment {{stable}} to an app](/guides/start/) or [keep an existing RecyclerView](/guides/bridge/).
 
+Building a Compose screen? [Compare Views, AndroidView and native Compose examples](/next/guides/compose/).
+
 ## Run the matching app
 
 Use the same revision for the sample app and your local dependencies. Install Android SDK 37, use a JDK 17 or newer launcher, and connect an Android device or start an emulator.
