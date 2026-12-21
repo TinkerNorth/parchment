@@ -28,7 +28,8 @@ fun Reader(
     modifier: Modifier = Modifier,
 ) {
     val state: ShelfStateStore = rememberShelfStateStore()
-    ParchmentShelf(id, adapter, state, modifier)
+    ParchmentShelf(id, adapter, state, modifier = modifier)
+    ParchmentShelf(shelfId = id, adapter = adapter, state = rememberShelfStateStore())
 }
 
 @Composable
@@ -37,7 +38,8 @@ fun ListReader(
     adapter: Adapter,
     modifier: Modifier = Modifier,
 ) {
-    ParchmentList(id, adapter, rememberShelfStateStore(), modifier)
+    ParchmentList(id, adapter, rememberShelfStateStore(), modifier = modifier)
+    ParchmentList(listId = id, adapter = adapter, state = rememberShelfStateStore())
 }
 
 @Composable
@@ -47,7 +49,8 @@ fun GridReader(
     columns: Int,
     modifier: Modifier = Modifier,
 ) {
-    ParchmentGrid(id, adapter, columns, rememberShelfStateStore(), modifier)
+    ParchmentGrid(id, adapter, columns, rememberShelfStateStore(), modifier = modifier)
+    ParchmentGrid(gridId = id, adapter = adapter, columns = columns, state = rememberShelfStateStore())
 }
 
 @Composable
@@ -57,7 +60,8 @@ fun PatternGridReader(
     layout: SectionLayout,
     modifier: Modifier = Modifier,
 ) {
-    ParchmentPatternGrid(id, adapter, layout, rememberShelfStateStore(), modifier)
+    ParchmentPatternGrid(id, adapter, layout, rememberShelfStateStore(), modifier = modifier)
+    ParchmentPatternGrid(gridId = id, adapter = adapter, layout = layout, state = rememberShelfStateStore())
 }
 
 @Composable
@@ -67,7 +71,8 @@ fun MasonryGridReader(
     columns: Int,
     modifier: Modifier = Modifier,
 ) {
-    ParchmentMasonryGrid(id, adapter, columns, rememberShelfStateStore(), modifier)
+    ParchmentMasonryGrid(id, adapter, columns, rememberShelfStateStore(), modifier = modifier)
+    ParchmentMasonryGrid(gridId = id, adapter = adapter, columns = columns, state = rememberShelfStateStore())
 }
 
 @Composable
@@ -77,7 +82,13 @@ fun JustifiedGridReader(
     targetRowHeightPx: Int,
     modifier: Modifier = Modifier,
 ) {
-    ParchmentJustifiedGrid(id, adapter, targetRowHeightPx, rememberShelfStateStore(), modifier)
+    ParchmentJustifiedGrid(id, adapter, targetRowHeightPx, rememberShelfStateStore(), modifier = modifier)
+    ParchmentJustifiedGrid(
+        gridId = id,
+        adapter = adapter,
+        targetRowHeightPx = targetRowHeightPx,
+        state = rememberShelfStateStore(),
+    )
 }
 
 @Composable
@@ -87,8 +98,9 @@ fun CarouselReader(
     preferredCardWidthPx: Int,
     modifier: Modifier = Modifier,
 ) {
-    val style = CarouselStyle(Preset.MULTI_BROWSE, preferredCardWidthPx)
-    ParchmentCarousel(id, adapter, style, rememberShelfStateStore(), modifier)
+    val style = CarouselStyle(preset = Preset.MULTI_BROWSE, preferredCardWidthPx = preferredCardWidthPx)
+    ParchmentCarousel(id, adapter, style, rememberShelfStateStore(), modifier = modifier)
+    ParchmentCarousel(carouselId = id, adapter = adapter, style = style, state = rememberShelfStateStore())
 }
 
 @Composable
@@ -98,6 +110,7 @@ fun ParallaxReader(
     foreground: Adapter,
     modifier: Modifier = Modifier,
 ) {
-    val layers = ParallaxLayers(background, foreground)
-    ParchmentParallax(id, layers, rememberShelfStateStore(), modifier)
+    val layers = ParallaxLayers(background = background, foreground = foreground)
+    ParchmentParallax(id, layers, rememberShelfStateStore(), modifier = modifier)
+    ParchmentParallax(pairId = id, layers = layers, state = rememberShelfStateStore())
 }
