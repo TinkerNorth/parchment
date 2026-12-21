@@ -109,7 +109,10 @@ class AndroidGatesTest(unittest.TestCase):
             calls[4],
         )
         self.assertEqual(
-            ["--console=plain", "-p", "examples/compose", "lintDebug", "compileDebugAndroidTestKotlin"],
+            [
+                "--console=plain", "-p", "examples/compose", "lintDebug",
+                "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
+            ],
             calls[5],
         )
         self.assertEqual(

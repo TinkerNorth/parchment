@@ -19,6 +19,8 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "parchment-compose-example"
+include(":parchment-compose")
+project(":parchment-compose").projectDir = file("../../compose")
 includeBuild("../..") {
     dependencySubstitution {
         substitute(module("mobi.parchment:parchment")).using(project(":library"))

@@ -64,7 +64,7 @@ dependencies {
     implementation(libs.parchment.core)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.saveable)
+    implementation(project(":parchment-compose"))
     androidTestImplementation(libs.activity)
     androidTestImplementation(libs.parchment.recyclerview)
     androidTestImplementation(shared.androidx.test.ext.junit)
@@ -74,14 +74,21 @@ dependencies {
 val detekt =
     tasks.register<JavaExec>("detekt") {
         group = "verification"
-        description = "Checks Kotlin in every Compose source set, including instrumentation tests."
+        description = "Checks the Compose library, example and instrumentation tests."
         classpath(detektClasspath)
         mainClass.set("io.gitlab.arturbosch.detekt.cli.Main")
-        inputs.files(fileTree("src") { include("**/*.kt", "**/*.kts") }).withPathSensitivity(PathSensitivity.RELATIVE)
+        val roots =
+            listOf("src", "../../compose/src").map { directory ->
+                val sources = fileTree(directory) { include("**/*.kt", "**/*.kts") }
+                check(!sources.isEmpty) { "No Kotlin sources in $directory" }
+                sources
+            }
+        inputs.files(roots).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.file("detekt.yml").withPathSensitivity(PathSensitivity.NONE)
         val report = layout.buildDirectory.file("reports/detekt/detekt.html")
         outputs.file(report)
-        args("--input", "src", "--config", "detekt.yml", "--build-upon-default-config")
+        val paths = roots.joinToString(",") { it.dir.relativeTo(projectDir).path }
+        args("--input", paths, "--config", "detekt.yml", "--build-upon-default-config")
         args("--report", "html:${report.get().asFile}")
     }
 
