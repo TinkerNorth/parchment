@@ -3,12 +3,9 @@
 
 package mobi.parchment.compose
 
-import android.database.DataSetObserver
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.widget.BaseAdapter
-import android.widget.TextView
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +25,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -37,7 +33,7 @@ class VerticalListTest {
     @get:Rule
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
-    private val prints = Rows(4_294_967_310L)
+    private val prints = CollectionRows(4_294_967_310L)
     private val model = mutableStateOf(Screen(1L, prints, "original"))
 
     @Test
@@ -59,7 +55,7 @@ class VerticalListTest {
         activity.scenario.onActivity(::select)
         val selected = prints.getItemId(22)
         val reading = frame(selected)
-        val replacement = Rows(prints.getItemId(0))
+        val replacement = CollectionRows(prints.getItemId(0))
         val rebound = show(Screen(1L, replacement, "replacement"), selected)
         assertSame(reading.list, rebound.list)
         assertEquals(0, prints.observers)
@@ -75,7 +71,7 @@ class VerticalListTest {
         activity.scenario.onActivity(::select)
         val reading = frame(prints.getItemId(22))
         assertEquals(-17, reading.leadingEdge)
-        val others = Rows(2000L)
+        val others = CollectionRows(2000L)
         val second = show(Screen(2L, others, "second"))
         assertSame(first.list, second.list)
         assertNotEquals(prints.getItemId(22), second.selection)
@@ -124,7 +120,7 @@ class VerticalListTest {
 
     private class Screen(
         val id: Long,
-        val rows: Rows,
+        val rows: CollectionRows,
         val label: String,
         val shift: Int = 0,
     ) {
@@ -132,7 +128,7 @@ class VerticalListTest {
     }
 
     private class Frame(
-        private val rows: Rows,
+        private val rows: CollectionRows,
         private val selected: Long?,
     ) : ActivityAction<ShelfConsumerActivity>,
         ViewTreeObserver.OnPreDrawListener {
@@ -189,44 +185,6 @@ class VerticalListTest {
             activity.setContentView(View(activity))
             assertNull(list.adapter)
             assertEquals(0, rows.observers)
-        }
-    }
-
-    private class Rows(
-        private val start: Long,
-    ) : BaseAdapter() {
-        var binds = 0
-
-        var observers = 0
-
-        override fun registerDataSetObserver(observer: DataSetObserver) {
-            super.registerDataSetObserver(observer)
-            observers++
-        }
-
-        override fun unregisterDataSetObserver(observer: DataSetObserver) {
-            super.unregisterDataSetObserver(observer)
-            observers--
-        }
-
-        override fun getCount() = 40
-
-        override fun hasStableIds() = true
-
-        override fun getItemId(position: Int) = start + position
-
-        override fun getItem(position: Int) = getItemId(position)
-
-        override fun getView(
-            position: Int,
-            convertView: View?,
-            parent: ViewGroup,
-        ): View {
-            binds++
-            val row = convertView as? TextView ?: TextView(parent.context)
-            row.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 80)
-            row.text = String.format(Locale.getDefault(), "%d", getItemId(position))
-            return row
         }
     }
 }

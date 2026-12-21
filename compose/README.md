@@ -31,6 +31,24 @@ selection and reading position when a new adapter replaces it. The
 [vertical list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/VerticalListTest.kt)
 exercise modifier changes, adapter replacement, switching lists and disposal.
 
+## Fixed grids
+
+Use `ParchmentGrid` for a vertical grid with a positive column count. Change the
+count in composition to reflow the visible items. Keep the adapter and grid ID
+stable across size changes. The grid accepts the same store as a list.
+
+```kotlin
+@Composable
+fun PrintGrid(gridId: Long, prints: Adapter, columns: Int, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentGrid(gridId, prints, columns, state, modifier)
+}
+```
+
+The [grid tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/FixedGridTest.kt)
+compare item bounds with accessibility rows and columns, including a partial
+last row. They also verify observer removal after a change of adapter or disposal.
+
 ## Shelf state
 
 Call `rememberShelfStateStore()` once above the shelves that share a screen.

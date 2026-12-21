@@ -19,7 +19,8 @@ public fun ParchmentList(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    AdapterList(listId, adapter, state, modifier, ::createList)
+    val binding = CollectionBinding<ListView<Adapter>>(listId, adapter, state)
+    binding.Content(modifier, ::createList)
 }
 
 private fun createList(context: Context): ListView<Adapter> =

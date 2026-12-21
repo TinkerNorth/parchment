@@ -1,0 +1,8 @@
+<mobi.parchment.widget.adapterview.gridview.GridView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/parchment_compose_grid"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:parchment_orientation="vertical"
+    app:parchment_snapPosition="onScreen" />
