@@ -32,7 +32,11 @@ The [device test](src/androidTest/java/mobi/parchment/compose/MosaicGroupTest.kt
 
 The internal [mosaicGroups](src/main/java/mobi/parchment/compose/LazyMosaic.kt) helper adds one lazy list item per pattern group. Use a vertical pattern inside `LazyColumn` or a horizontal one inside `LazyRow`. The list owns scrolling and spacing between groups. The helper supplies the zero-based tile index to the content block, including the last partial group. Keep the pattern instance stable so Compose can reuse groups with the same content type.
 
-The [device test](src/androidTest/java/mobi/parchment/compose/LazyMosaicTest.kt) places 100,003 tiles between a header and a footer. It checks list offsets, tile coordinates and reuse after scrolling and jumping to distant groups. A visible group measures all its tiles, including any outside the viewport. Keep groups small. This experiment assumes a fixed order and does not restore an individual tile after edits.
+The [device test](src/androidTest/java/mobi/parchment/compose/LazyMosaicTest.kt) places 100,003 tiles between a header and a footer. It checks list offsets, tile coordinates and reuse after scrolling and jumping to distant groups. A visible group measures all its tiles, including any outside the viewport. Keep groups small.
+
+Use `mosaicGroups` for fixed order. For edits, pass a list of unique, stable IDs to `keyedMosaicGroups`. The helper keys siblings where it emits them. An item that changes position within its group retains its local state. Moving into another group creates a fresh composition and resets tile-local `rememberSaveable` state.
+
+Keep edits that must follow a tile above the lazy list. The [identity test](src/androidTest/java/mobi/parchment/compose/MosaicTileIdentityTest.kt) saves one draft with its ID and checks it after insertion, removal and reordering. Avoid sharing a `SaveableStateHolder` across tile slots. During a move, both groups can register the same ID before the old slot leaves composition.
 
 ## Compose content in a recycled row
 
