@@ -66,6 +66,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.saveable)
     androidTestImplementation(libs.activity)
+    androidTestImplementation(libs.parchment.recyclerview)
     androidTestImplementation(shared.androidx.test.ext.junit)
     androidTestImplementation(shared.androidx.test.runner)
 }
