@@ -9,40 +9,43 @@ import androidx.compose.runtime.key
 import mobi.parchment.widget.adapterview.gridpatternview.MosaicGroup
 import mobi.parchment.widget.adapterview.gridpatternview.MosaicPattern
 
+internal class LazyMosaic(
+    val pattern: MosaicPattern,
+    val spacingPx: Int,
+    val ratio: Float,
+)
+
 internal fun LazyListScope.mosaicGroups(
-    pattern: MosaicPattern,
+    layout: LazyMosaic,
     itemCount: Int,
-    spacingPx: Int,
-    ratio: Float,
     tile: @Composable (Int) -> Unit,
 ) {
-    groupSlots(pattern, itemCount, spacingPx, ratio) { first, count ->
+    groupSlots(layout, itemCount) { first, count ->
         repeat(count) { offset -> tile(first + offset) }
     }
 }
 
 private inline fun LazyListScope.groupSlots(
-    pattern: MosaicPattern,
+    layout: LazyMosaic,
     itemCount: Int,
-    spacingPx: Int,
-    ratio: Float,
+    noinline groupKey: ((Int) -> Any)? = null,
     crossinline content: @Composable (Int, Int) -> Unit,
 ) {
-    items(pattern.groupCount(itemCount), contentType = { pattern }) { group ->
+    val pattern = layout.pattern
+    items(pattern.groupCount(itemCount), key = groupKey, contentType = { pattern }) { group ->
         val first = group * pattern.capacity
         val count = minOf(pattern.capacity, itemCount - first)
-        MosaicGroup(pattern, spacingPx, ratio) { content(first, count) }
+        MosaicGroup(pattern, layout.spacingPx, layout.ratio) { content(first, count) }
     }
 }
 
 internal fun <Id : Any> LazyListScope.keyedMosaicGroups(
-    pattern: MosaicPattern,
+    layout: LazyMosaic,
     ids: List<Id>,
-    spacingPx: Int,
-    ratio: Float,
+    groupKey: ((Int) -> Any)? = null,
     tile: @Composable (Id) -> Unit,
 ) {
-    groupSlots(pattern, ids.size, spacingPx, ratio) { first, count ->
+    groupSlots(layout, ids.size, groupKey) { first, count ->
         repeat(count) { offset ->
             val id = ids[first + offset]
             key(id) { tile(id) }
