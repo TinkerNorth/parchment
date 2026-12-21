@@ -85,6 +85,11 @@ compile dependencies on the `core` flavor:
   - Saved-state parcel round-trip across `StableLayoutManagerState` (`hasStableIds() == true`),
     positional `LayoutManagerState` (`hasStableIds() == false`), and `PatternLayoutManager`
     `onSaveInstanceState`/`onRestoreInstanceState`.
+  - [Selection after invalidation](client/src/main/java/test/parchment/upgrade/SelectionInvalidation.kt).
+    A Java adapter empties its data and calls `notifyDataSetInvalidated()`.
+    Inside `onNothingSelected`, a Kotlin listener must already see an invalid
+    position and row ID, a null item and a null view. Refilling the adapter
+    leaves selection empty until the client selects the replacement row.
   - Dedicated Java-caller bytecode coverage for `ListView`, `GridView`, `GridPatternView`,
     `ParallaxView`, `SectionAdapter`, `AsyncListAdapter`, `IncrementalAdapter`,
     `OnItemGestureListener`, `RowLifecycle`, `ItemContentAdapter`, `NestedFlingConnection`,
