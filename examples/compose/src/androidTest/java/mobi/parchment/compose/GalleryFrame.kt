@@ -23,8 +23,11 @@ import java.util.concurrent.TimeUnit
 
 internal class Photos(
     val records: CollectionRows,
+    private val total: Int = records.count,
 ) : Adapter by records,
     MasonryItemAspectRatios {
+    override fun getCount(): Int = total
+
     override fun getItemAspectRatio(position: Int): Float =
         when (position % 4) {
             0 -> 0.5f
