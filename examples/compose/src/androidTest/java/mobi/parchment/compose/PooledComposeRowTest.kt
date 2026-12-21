@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import android.widget.Adapter
 import android.widget.BaseAdapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,6 +18,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mobi.parchment.recyclerview.PooledRowLayout
 import mobi.parchment.widget.adapterview.AdapterViewManager
+import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -29,7 +31,7 @@ import java.util.concurrent.TimeUnit
 
 private const val CARD_SIZE = 160
 private const val FIRST_ID = 101L
-private const val SECOND_ID = 207L
+private const val LAST_ID = 207L
 private const val FRAME_TIMEOUT_SECONDS = 8L
 
 @RunWith(AndroidJUnit4::class)
@@ -38,7 +40,8 @@ class PooledComposeRowTest {
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
     private lateinit var content: ComposeView
-    private val cards = Cards()
+    private lateinit var cards: Cards
+    private lateinit var shelf: ListView<Adapter>
     private val recycler = AdapterViewManager()
     private val size = MeasureSpec.makeMeasureSpec(CARD_SIZE, MeasureSpec.EXACTLY)
 
@@ -53,6 +56,59 @@ class PooledComposeRowTest {
     @Test
     fun removingTheChildReleasesItsCompositionBeforeTheRowIsCleared() {
         activity.scenario.onActivity(::removeChild)
+    }
+
+    @Test
+    fun shelfLaidOutBeforeAttachmentReusesCardsAndReleasesThemOnAdapterRemoval() {
+        activity.scenario.onActivity(::scrollShelf)
+        val committed = cards.rebound.await(FRAME_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        assertTrue("Last item committed", committed)
+        activity.scenario.onActivity(::releaseShelf)
+    }
+
+    private fun scrollShelf(screen: ShelfConsumerActivity) {
+        val parent = screen.findViewById<ViewGroup>(android.R.id.content)
+        shelf = View.inflate(screen, R.layout.compose_shelf, null).findViewById(R.id.compose_shelf)
+        val ids = longArrayOf(FIRST_ID, 113L, 122L, 144L, 156L, LAST_ID)
+        cards = Cards(ComposeViewContext(parent), ids)
+        shelf.setItemViewCacheSize(0)
+        shelf.setItemPrefetchEnabled(false)
+        shelf.adapter = cards
+        layoutShelf()
+        assertFalse(shelf.isAttachedToWindow)
+        val firstRow = shelf.getChildAt(0) as PooledRowLayout
+        val firstCard = firstRow.getChildAt(0) as ComposeView
+        assertEquals(CARD_SIZE, firstCard.measuredWidth)
+        assertEquals(FIRST_ID, firstCard.tag)
+        parent.addView(shelf, CARD_SIZE, CARD_SIZE)
+        layoutShelf()
+        assertTrue(shelf.isLaidOut)
+        for (position in 1 until cards.count) {
+            val consumed = shelf.scrollByPixels(CARD_SIZE)
+            assertEquals("Scroll to card $position", CARD_SIZE, consumed)
+        }
+    }
+
+    private fun layoutShelf() {
+        shelf.measure(size, size)
+        shelf.layout(0, 0, CARD_SIZE, CARD_SIZE)
+    }
+
+    private fun releaseShelf(screen: ShelfConsumerActivity) {
+        val parent = screen.findViewById<ViewGroup>(android.R.id.content)
+        val row = shelf.getChildAt(shelf.childCount - 1) as PooledRowLayout
+        assertEquals(cards.count - 1, shelf.getPositionForView(row))
+        assertEquals(0, row.left)
+        assertEquals(CARD_SIZE, row.right)
+        assertTrue(cards.reused)
+        val card = row.getChildAt(0) as ComposeView
+        assertTrue(card.isAttachedToWindow)
+        assertEquals(LAST_ID, card.tag)
+        assertEquals(0, cards.disposals)
+        shelf.adapter = null
+        cards.assertReleased()
+        parent.removeView(shelf)
+        cards.assertReleased()
     }
 
     private fun bindAndRecycle(screen: ShelfConsumerActivity) {
@@ -72,20 +128,21 @@ class PooledComposeRowTest {
     }
 
     private fun measureDetached(parent: ViewGroup): PooledRowLayout {
+        cards = Cards(ComposeViewContext(parent))
         recycler.setAdapter(cards)
         val row = recycler.getView(parent, 0, size, size) as PooledRowLayout
         content = row.getChildAt(0) as ComposeView
         assertFalse(content.isAttachedToWindow)
         assertEquals(CARD_SIZE, content.measuredWidth)
         assertTrue(content.hasComposition)
-        assertEquals(FIRST_ID, cards.remembered)
+        assertEquals(FIRST_ID, content.tag)
         return row
     }
 
     private fun verifyAndRelease(screen: ShelfConsumerActivity) {
         val parent = screen.findViewById<ViewGroup>(android.R.id.content)
         val row = content.parent as PooledRowLayout
-        assertEquals(SECOND_ID, cards.remembered)
+        assertEquals(LAST_ID, content.tag)
         assertEquals(0, cards.disposals)
         parent.removeView(row)
         recycler.recycle(row)
@@ -107,13 +164,21 @@ class PooledComposeRowTest {
         assertEquals(1, cards.disposals)
     }
 
-    private class Cards : BaseAdapter() {
-        private val ids = longArrayOf(FIRST_ID, SECOND_ID)
+    private class Cards(
+        private val host: ComposeViewContext,
+        private val ids: LongArray = longArrayOf(FIRST_ID, LAST_ID),
+    ) : BaseAdapter() {
         val rebound = CountDownLatch(1)
-        var remembered = 0L
-            private set
         var disposals = 0
             private set
+        private val created = mutableListOf<ComposeView>()
+        var reused = false
+            private set
+
+        fun assertReleased() {
+            assertEquals(created.size, disposals)
+            for (card in created) assertFalse(card.hasComposition)
+        }
 
         override fun getCount() = ids.size
 
@@ -131,33 +196,38 @@ class PooledComposeRowTest {
             val row = convertView as? PooledRowLayout ?: newRow(parent)
             val content = row.getChildAt(0) as ComposeView
             val id = getItemId(position)
-            content.setContent { Card(id) }
-            if (!content.hasComposition) {
-                val host = ComposeViewContext(parent)
-                content.createComposition(host)
-            }
+            if (id == LAST_ID) reused = convertView != null && content.hasComposition
+            content.setContent { Card(content, id) }
+            if (!content.hasComposition) content.createComposition(host)
             return row
         }
 
         private fun newRow(parent: ViewGroup): PooledRowLayout {
             val row = PooledRowLayout(parent.context)
-            row.addView(ComposeView(parent.context))
+            row.layoutParams = ViewGroup.LayoutParams(CARD_SIZE, CARD_SIZE)
+            val card = ComposeView(parent.context)
+            created += card
+            row.addView(card)
             return row
         }
 
         @Composable
-        private fun Card(id: Long) {
+        private fun Card(
+            content: ComposeView,
+            id: Long,
+        ) {
             DisposableEffect(Unit) { onDispose { disposals++ } }
             val initialId = remember(id) { id }
-            SideEffect { record(id, initialId) }
+            SideEffect { record(content, id, initialId) }
         }
 
         private fun record(
+            content: ComposeView,
             id: Long,
             initialId: Long,
         ) {
-            remembered = initialId
-            if (id == SECOND_ID) rebound.countDown()
+            content.tag = initialId
+            if (id == LAST_ID) rebound.countDown()
         }
     }
 }
