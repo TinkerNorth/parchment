@@ -21,6 +21,10 @@ python3 -B website/scripts/check_reference.py
 
 The check downloads the three published AARs (`parchment`, `parchment-recyclerview`, and `parchment-adpf`) and their source archives from Maven Central (with bounded retry/backoff on HTTP 429 and 5xx), verifies the pinned SHA-256 digests, builds the preview AARs from an isolated `git archive` of the exact `next.commit` using `scripts/gradle-with-maven-retry.sh --no-daemon`, and runs `reference.py --check`. It leaves the working tree and local Maven repository untouched. Pass `--write` to refresh `website/src/data/api.json`. With the published files and Gradle dependencies already cached, use `python3 -B website/scripts/check_reference.py --offline --stable "$STABLE_DIR"`.
 
+The reference job keys its cache on [the six published filenames and SHA-256 pins](reference-sha256.json). A successful push check on `main` can create a cache on a miss. Pull requests and manual runs only read it. Each run still builds the preview and checks the reference.
+
+To reuse published files locally, pass `--seed-release-cache DIR` once with a new directory outside the checkout. The script creates it after the check succeeds. On subsequent runs, pass `--release-cache DIR` to recheck each file against the current pins and fetch missing or invalid files from Central without modifying the cache. For a fully offline run, use `--offline --stable DIR`.
+
 ## Inputs for a manual refresh
 
 Use Python 3.11 or later and put a JDK with `javap` on your path. No Python packages are required. The generator reads local artifacts and runs offline.
@@ -47,7 +51,7 @@ Use `--check` on the generator command to detect differences without writing. Us
 
 ## Maintain the catalog
 
-- Update `stable` in [versions.json](../versions.json) and publication checksums in [check_reference.py](check_reference.py) only after all published Maven artifacts ship. Pin `next.commit` in [versions.json](../versions.json) to a full commit hash before generating the next reference. Run `python3 -B scripts/check_version_consistency.py` and `python3 -B website/scripts/samples.py --check` to verify that the site labels, installation examples and both catalogs stay in sync.
+- Update `stable` in [versions.json](../versions.json) and publication checksums in [reference-sha256.json](reference-sha256.json) only after all published Maven artifacts ship. Pin `next.commit` in [versions.json](../versions.json) to a full commit hash before generating the next reference. Run `python3 -B scripts/check_version_consistency.py` and `python3 -B website/scripts/samples.py --check` to verify that the site labels, installation examples and both catalogs stay in sync.
 - Add each intended type to `CATALOG`. Set `stable=True` when it ships. The generator checks the expected types separately in each artifact set and selects only members present in that version.
 - Use a name for a shared public method contract and a short signature for overload-specific guidance. Subclass hooks require the full signature including `protected`, so unrelated implementation hooks stay out of the reference. A selector with `None` includes a self-explanatory declaration without a filler description. For a new contract, check the source, units, threading, callback order, default behavior, failure behavior and a relevant test.
 - Add an example route for every new type in [api.mjs](../src/lib/api.mjs). Keep links on the same release and verify fragment targets exist in the built HTML. Document new custom attributes in `XML_CONTRACTS` and check the value format and shared consumers in the AAR.
