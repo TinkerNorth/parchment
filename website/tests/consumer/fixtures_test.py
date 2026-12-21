@@ -98,8 +98,10 @@ class CasesKindEnforcementTest(unittest.TestCase):
 
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
-        self.assertEqual(62, len(stable.blocks))
-        self.assertEqual(55, len(preview.blocks))
+        viewport = {"viewport_kotlin", "viewport_java"}
+        for cases, count in ((stable, 62), (preview, 55)):
+            self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
+            self.assertEqual(count, len(cases.blocks.keys() - viewport))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
         self.assertEqual(5, len(preview.keys_of_kind("command")))
         self.assertEqual(4, len(stable.keys_of_kind("declaration")))

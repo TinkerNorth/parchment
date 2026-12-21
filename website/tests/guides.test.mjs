@@ -10,9 +10,10 @@ import MarkdownIt from "markdown-it";
 import { guideLink, guides as buildGuides, pages } from "../src/lib/content.mjs";
 import { nextRef, repo, stable } from "../src/lib/paths.mjs";
 import versions from "../versions.json" with { type: "json" };
-import { classify, guides, meta } from "./consumer/guides.mjs";
+import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const checkout = buildGuides(true, "HEAD");
 
 function htmlFilesUnder(prefix) {
     const dir = join(dist, prefix);
@@ -25,8 +26,8 @@ function htmlFilesUnder(prefix) {
 test("consumer inputs are the exact blocks on every rendered guide", () => {
     const inventory = classify(guides);
     const { escapeHtml } = new MarkdownIt().utils;
-    assert.equal(Object.keys(inventory.stable).length, 62);
-    assert.equal(Object.keys(inventory.next).length, 55);
+    assert.equal(Object.keys(inventory.stable).length, 62 + viewportFixtures(stable).length);
+    assert.equal(Object.keys(inventory.next).length, 55 + viewportFixtures(nextRef).length);
 
     const diskGuideHtml = [...htmlFilesUnder("guides"), ...htmlFilesUnder("next/guides")].sort();
     const expectedGuideHtml = [
@@ -144,7 +145,6 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
 });
 
 test("the checkout's Compose shelf guide keeps just its wrapper and test command", () => {
-    const checkout = buildGuides(true, "HEAD");
     const shelf = checkout.find((guide) => guide.id === "compose");
     assert.equal(shelf.title, "A Parchment shelf in Compose");
     assert.deepEqual(
@@ -247,19 +247,21 @@ test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails
     assert.throws(() => guideLink("../missing/README.md", "docs/USAGE.md", stable));
 });
 
-test("viewport recipes are a Kotlin and Java pair when a guide revision includes them", () => {
+test("the selected revision determines whether the viewport guide needs both recipes", () => {
     const original = guides.find(
         (page) => page.path === "next/guides/independent-viewport-observers/",
     );
-    assert.ok(original);
-    const kotlin = { language: "kotlin", source: "fun startObserving() = Unit" };
-    const java = { language: "java", source: "public void startObserving() {}" };
-    const revise = (snippets) =>
-        classify(guides.map((page) => (page === original ? { ...page, snippets } : page)));
-    const updated = revise([kotlin, java]);
+    const { snippets } = checkout.find((guide) => guide.id === original.id);
+    const [kotlin, java] = snippets;
+    const revise = (snippets, ref = "HEAD") =>
+        classify(guides.map((page) => (page === original ? { ...page, ref, snippets } : page)));
+    const updated = revise(snippets);
+    assert.equal(Object.keys(updated.next).length, 57);
     assert.equal(updated.next.viewport_kotlin.source, kotlin.source);
     assert.equal(updated.next.viewport_java.source, java.source);
     assert.deepEqual(updated.stable, classify(guides).stable);
+    assert.throws(() => revise([]), /coverage/);
+    if (!original.snippets.length) assert.throws(() => revise(snippets, original.ref), /coverage/);
     assert.throws(() => revise([kotlin]), /coverage/);
     assert.throws(() => revise([java, kotlin]), /viewport_kotlin/);
     assert.throws(() => revise([kotlin, java, java]), /coverage/);
