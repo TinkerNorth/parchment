@@ -41,7 +41,7 @@ class MosaicTileIdentityTest {
     @get:Rule
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
-    private val pattern = MosaicPattern(true, mosaicPlacements(true))
+    private val layout = LazyMosaic(MosaicPattern(true, mosaicPlacements(true)), 3, 1.5f)
     private val current = mutableStateOf(Frame(original))
     private lateinit var draft: MutableState<Pair<Int, Int>?>
 
@@ -96,7 +96,7 @@ class MosaicTileIdentityTest {
             SideEffect { draft = editor }
             val frame = current.value
             LazyColumn {
-                keyedMosaicGroups(pattern, frame.ids, 3, 1.5f) { id ->
+                keyedMosaicGroups(layout, frame.ids) { id ->
                     Tile(frame, id, editor.value)
                 }
             }

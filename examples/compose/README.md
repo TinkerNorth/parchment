@@ -30,11 +30,13 @@ The [device test](src/androidTest/java/mobi/parchment/compose/MosaicGroupTest.kt
 
 ## Repeating groups in a lazy list
 
-The internal [mosaicGroups](src/main/java/mobi/parchment/compose/LazyMosaic.kt) helper adds one lazy list item per pattern group. Use a vertical pattern inside `LazyColumn` or a horizontal one inside `LazyRow`. The list owns scrolling and spacing between groups. The helper supplies the zero-based tile index to the content block, including the last partial group. Keep the pattern instance stable so Compose can reuse groups with the same content type.
+The internal [mosaicGroups](src/main/java/mobi/parchment/compose/LazyMosaic.kt) helper adds one lazy list item per pattern group. Supply a `LazyMosaic` with the pattern, tile spacing in pixels and aspect ratio. Use a vertical pattern inside `LazyColumn` or a horizontal one inside `LazyRow`. The list owns scrolling and spacing between groups. The helper supplies the zero-based tile index to the content block, including the last partial group. Keep the pattern instance stable so Compose can reuse groups with the same content type.
 
 The [device test](src/androidTest/java/mobi/parchment/compose/LazyMosaicTest.kt) places 100,003 tiles between a header and a footer. It checks list offsets, tile coordinates and reuse after scrolling and jumping to distant groups. A visible group measures all its tiles, including any outside the viewport. Keep groups small.
 
 Use `mosaicGroups` for fixed order. For edits, pass a list of unique, stable IDs to `keyedMosaicGroups`. The helper keys siblings where it emits them. An item that changes position within its group retains its local state. Moving into another group creates a fresh composition and resets tile-local `rememberSaveable` state.
+
+Call `keyedMosaicGroups` once per chapter to restart the pattern after a partial group. For a pinned heading, emit a `stickyHeader` before each chapter. Give each group a stable lazy list key with `groupKey = { group -> "$chapterId/$group" }`. Keep heading and group keys unique across the list and use values Android can save. The [section test](src/androidTest/java/mobi/parchment/compose/MosaicSectionTest.kt) checks heading push-off and keeps an edit in the second chapter when the first grows and shrinks.
 
 Keep edits that must follow a tile above the lazy list. The [identity test](src/androidTest/java/mobi/parchment/compose/MosaicTileIdentityTest.kt) saves one draft with its ID and checks it after insertion, removal and reordering. Avoid sharing a `SaveableStateHolder` across tile slots. During a move, both groups can register the same ID before the old slot leaves composition.
 

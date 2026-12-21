@@ -88,7 +88,7 @@ class LazyMosaicTest {
 private class Feed(
     private val vertical: Boolean,
 ) {
-    private val pattern = MosaicPattern(vertical, mosaicPlacements(vertical))
+    private val layout = LazyMosaic(MosaicPattern(vertical, mosaicPlacements(vertical)), SPACING, 1.5f)
     private val state = LazyListState()
     private lateinit var host: ComposeView
     private val retained = mutableSetOf<Int>()
@@ -119,7 +119,7 @@ private class Feed(
 
     private fun sections(scope: LazyListScope) {
         scope.item(key = "header") { Neighbor(17) }
-        scope.mosaicGroups(pattern, TILE_COUNT, SPACING, 1.5f) { Tile(it) }
+        scope.mosaicGroups(layout, TILE_COUNT) { Tile(it) }
         scope.item(key = "footer") { Neighbor(21) }
     }
 
