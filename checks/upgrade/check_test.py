@@ -107,22 +107,26 @@ class CompileAndRunTest(unittest.TestCase):
             self.assertEqual(mock_project.call_args.kwargs["api_level"], "2.4.0")
 
     def test_310_and_rebuilt_clients_require_surface_specific_kotlin_probes(self):
-        probes = {"core": "AdapterSwapKt", "bridge": "HardwarePlaneKt"}
+        probes = {
+            "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs"),
+            "bridge": ("HardwarePlaneKt",),
+        }
         for api_level in ("3.1.0", "candidate"):
-            for missing, expected in probes.items():
+            for missing in (*probes["core"], *probes["bridge"]):
                 with (
                     self.subTest(api=api_level, missing=missing),
                     tempfile.TemporaryDirectory() as scratch,
                 ):
                     build = Path(scratch) / "build"
                     for surface, classes in check.CLIENT_CLASSES.items():
+                        included = tuple(name for name in probes[surface] if name != missing)
                         self._write_aar(
                             build / f"outputs/aar/client-{surface}-release.aar",
-                            classes if surface == missing else (*classes, probes[surface]),
+                            (*classes, *included),
                         )
                     with (
                         patch("check.project", return_value=build),
-                        self.assertRaisesRegex(KeyError, expected),
+                        self.assertRaisesRegex(KeyError, missing),
                     ):
                         check.compile_clients(Path(scratch), ("trial", {}, None), True, api_level)
 
