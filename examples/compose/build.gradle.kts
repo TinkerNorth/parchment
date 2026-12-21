@@ -151,3 +151,12 @@ val detekt =
 tasks.named("check") {
     dependsOn(detekt)
 }
+
+// Force a fresh run on path changes. ktlint-gradle 14.2.0 skips deletion-only updates.
+allprojects {
+    val directory = projectDir
+    tasks.withType<KtLintCheckTask>().configureEach {
+        val paths = source.elements.map { files -> files.map { it.asFile.relativeTo(directory).path }.sorted() }
+        inputs.property("ktlintSourcePaths", paths)
+    }
+}
