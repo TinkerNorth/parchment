@@ -204,6 +204,7 @@ class UpgradeActivity : Activity() {
         verifySurface(this)
         CandidateProbes.verifyCore(this)
         CandidateSurfaceProbes.verify(this)
+        verify310Surface()
         mJavaProbe.verifyCoreContracts(this)
     }
 

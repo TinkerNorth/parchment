@@ -1,6 +1,6 @@
 # Android consumer upgrade checks
 
-Compile against the published 2.4.0 and 3.0.0 AARs, keep the compiled Java and Kotlin clients,
+Compile Java and Kotlin clients against the published 2.4.0, 3.0.0, and 3.1.0 AARs,
 then replace Parchment under them. Run from the repository root using Python 3.9+,
 JDK 21 and the Android SDK and build tools required by this checkout.
 
@@ -11,7 +11,7 @@ python3 -Bu checks/upgrade/check.py --serial emulator-5554
 
 Use a disposable test emulator. Pass `--serial` once per target. The check installs
 each APK, runs the activity and removes its own fixture. It refuses to replace an
-existing fixture. Omitting `--serial` builds all 20 APKs and runs the host tests only.
+existing fixture. Omitting `--serial` builds all 28 APKs and runs the host tests only.
 `--offline` selects cached Gradle dependencies. Robolectric also needs its three
 Android runtime images available locally when disconnected. Online Gradle invocations
 retry boundedly (up to five attempts with bounded 30 s / 60 s backoff) when Maven Central
@@ -25,19 +25,24 @@ returns HTTP 429.
 | `binary-2.4.0` | Same 2.4.0 client AAR bytes as `control-2.4.0` | Staged candidate |
 | `control-3.0.0` | 3.0.0 (`candidate` source sets) | 3.0.0 |
 | `binary-3.0.0` | Same 3.0.0 client AAR bytes as `control-3.0.0` | Staged candidate |
-| `source` | Staged candidate (`candidate` source sets) | Staged candidate |
+| `control-3.1.0` | 3.1.0 (`candidate` and `v31` source sets) | 3.1.0 |
+| `binary-3.1.0` | Same 3.1.0 client AAR bytes as `control-3.1.0` | Staged candidate |
+| `source` | Staged candidate (`candidate` and `v31` source sets) | Staged candidate |
 
 Each phase covers core alone and the AndroidX bridge with its transitive core
 dependency. The runner has no client sources. It takes a frozen AAR containing the
 adapters, probes, activity and resources. It resolves Parchment independently. For every
 debug and release compile and runtime classpath, the check validates the artifact
 coordinates and the SHA-256 of the resolved files. The published digests in
-[check.py](check.py) pin both Maven Central artifacts across `2.4.0`
+[check.py](check.py) pin both Maven Central artifacts for `2.4.0`
 (`parchment` `3785e72f3e6dfc2f1d878b0f7fe7d4be94cdeda780bd5d0cbdd021b46f166df7`,
-`parchment-recyclerview` `31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9`)
-and `3.0.0`
+`parchment-recyclerview` `31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9`),
+`3.0.0`
 (`parchment` `98a4db2a13d6bf7a89dd4c17b9792b2ac1b00051df8de6bcb9d72a2352a607c9`,
-`parchment-recyclerview` `66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569`).
+`parchment-recyclerview` `66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569`),
+and `3.1.0`
+(`parchment` `90c5c28d38b1a577b757c3ebd8fa29b2b682a8ab565cb72bdec1baa02d7d7dd9`,
+`parchment-recyclerview` `9354ef59e2a0734d07ffb70475b6e50d53cda7611e506b6047ed569b8812441c`).
 Keep these baselines fixed when changing a release version. Add a separate baseline
 intentionally if the supported upgrade policy changes.
 
@@ -50,7 +55,7 @@ Both Java (`-Xlint:all,-options,-classfile -Werror`) and Kotlin
 (`allWarningsAsErrors = true`) compile cleanly across all phases with zero AndroidX
 compile dependencies on the `core` flavor:
 
-- **2.4.0 binary & source compatibility (all 5 phases):**
+- **2.4.0 binary & source compatibility (all 7 phases):**
   - Two-plane `ParallaxView` in RTL (assigned as `FrameLayout`, configured with
     `ParallaxOptions.Builder` and `ParallaxSceneMap`), asserting passive background
     hiding (`IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, `FOCUS_BLOCK_DESCENDANTS`,
@@ -78,7 +83,7 @@ compile dependencies on the `core` flavor:
     `OnItemGestureListener`, `RowLifecycle`, `ItemContentAdapter`, `NestedFlingConnection`,
     `PatternLayoutManager`, `PatternSnapHelper`, `AndroidXNestedFling`, and XML/programmatic
     `PooledRowLayout`.
-- **3.0.0 binary & source compatibility (`control-3.0.0`, `binary-3.0.0`, and `source` phases):**
+- **3.0.0 binary & source compatibility (3.0.0, 3.1.0, and `source` phases):**
   - Multi-selection `CheckedItemsState` (`setMultiSelectEnabled`, `setItemChecked`)
     and `SectionScrubber.SavedState` parcel round-trip under Debug and R8 Release.
   - `ShelfStateStore` 3-arg `bind`, horizontal scroll, `saveState()` `Bundle` parcel
@@ -91,6 +96,12 @@ compile dependencies on the `core` flavor:
   - XML-inflated 3.0.0 views (`MasonryGridView`, `JustifiedGridView`,
     `MaskedCarouselView`, `SectionScrubber`, and `RecyclerParallaxView` on `bridge`) under
     Debug and R8-minified, resource-shrunk Release.
+- **3.1.0 Kotlin clients (`control-3.1.0`, `binary-3.1.0`, and `source` phases)**
+  - The core client binds a horizontal shelf with the four-argument `ShelfStateStore.bind`,
+    calls `swapAdapter` with a compatible adapter, checks the new row width, then clears
+    the adapter and checks that no children remain.
+  - The bridge client toggles `RecyclerParallaxView.isHardwareBackgroundPlaneEnabled`
+    and checks that the plane stays inactive while the stage is detached.
 
 Robolectric runs the debug client and recreation tracker suites on API 24, 35 and 37
 (48 host tests per surface: 6 in `UpgradeTest` and 42 in `RecreationTrackerTest`).
@@ -99,7 +110,7 @@ for recreation tracking so API 21/23 `callActivityOnDestroy` monitor notificatio
 capture the dying activity, and `UiAutomation` for accessibility focus) so API 21 does not
 depend on the minimum SDK of a test framework. Before each probe, `device.py` clears
 device logcat and captures crash/tombstone logcat lines automatically if instrumentation
-fails. Each device runs ten debug and ten R8-minified, resource-shrunk APKs. All APKs
+fails. Each device runs 14 debug and 14 R8-minified, resource-shrunk APKs. All APKs
 are disposable test applications signed with a debug key.
 
 ## Consumer R8 / ProGuard rules

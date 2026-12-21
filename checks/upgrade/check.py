@@ -39,6 +39,14 @@ BASELINES = (
             "parchment-recyclerview": "66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569",
         },
     ),
+    (
+        "3.1.0",
+        "3.1.0",
+        {
+            "parchment": "90c5c28d38b1a577b757c3ebd8fa29b2b682a8ab565cb72bdec1baa02d7d7dd9",
+            "parchment-recyclerview": "9354ef59e2a0734d07ffb70475b6e50d53cda7611e506b6047ed569b8812441c",
+        },
+    ),
 )
 SURFACES = {"core": ["parchment"], "bridge": list(ARTIFACTS)}
 PHASES = (
@@ -46,6 +54,8 @@ PHASES = (
     "binary-2.4.0",
     "control-3.0.0",
     "binary-3.0.0",
+    "control-3.1.0",
+    "binary-3.1.0",
     "source",
 )
 TYPES = ("Debug", "Release")
@@ -57,6 +67,7 @@ MAX_GRADLE_ATTEMPTS = 5
 RETRY_BASE_DELAY_SECONDS = 30
 MAX_RETRY_DELAY_SECONDS = 60
 MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
+PROBES_310 = {"core": "AdapterSwapKt", "bridge": "HardwarePlaneKt"}
 CLIENT_CLASSES = {
     "core": (
         "Rows",
@@ -255,7 +266,10 @@ def compile_clients(work, library, offline, api_level="2.4.0"):
     for surface in SURFACES:
         archive = build / f"outputs/aar/client-{surface}-release.aar"
         with ZipFile(archive) as aar, ZipFile(io.BytesIO(aar.read("classes.jar"))) as jar:
-            for name in CLIENT_CLASSES[surface]:
+            required = CLIENT_CLASSES[surface]
+            if api_level in ("3.1.0", "candidate"):
+                required += (PROBES_310[surface],)
+            for name in required:
                 jar.getinfo("test/parchment/upgrade/" + name + ".class")
         clients[surface] = archive
     return clients
@@ -292,7 +306,7 @@ def main(argv=None):
     parser.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies")
     parser.add_argument("--serial", action="append", default=[],
                         help="Install, exercise and remove each APK on this test device. Repeat for more devices.")
-    parser.add_argument("--output", type=Path, help="Store 20 APKs and a digest manifest in a new directory")
+    parser.add_argument("--output", type=Path, help="Store 28 APKs and a digest manifest in a new directory")
     args = parser.parse_args(argv)
     if args.output:
         args.output.mkdir(parents=True)
@@ -328,7 +342,7 @@ def main(argv=None):
     print(report)
     if not args.serial:
         print("No devices selected. APK installation and minified runtime checks were skipped.")
-    print("Verified 2.4.0 and 3.0.0 published, binary-swap, and recompiled clients.")
+    print("Verified 2.4.0, 3.0.0, and 3.1.0 published, binary-swap, and recompiled clients.")
 
 
 if __name__ == "__main__":

@@ -281,9 +281,10 @@ Build + style:
   `VERSION_NAME` property.
 - `upgrade.yml` runs on pull requests touching `checks/upgrade/**`, `library/**`,
   `recyclerview/**`, or Gradle build files (and as a required job in `release.yml`).
-  It compiles published 2.4.0 and 3.0.0 Java and Kotlin clients, swaps in staged candidate AARs
+  It compiles Java and Kotlin clients against published 2.4.0, 3.0.0, and 3.1.0 AARs,
+  swaps in staged candidate AARs
   without recompiling, recompiles against the staged AARs, runs host Robolectric tests
-  on API 24, 35, and 37, and exercises all 20 debug and R8-minified APKs on API 21, 23,
+  on API 24, 35, and 37, and exercises all 28 debug and R8-minified APKs on API 21, 23,
   35, and 37 emulators. See [consumer upgrade checks](checks/upgrade/README.md).
 - `release.yml` validates a version tag, runs build and security checks,
   verifies the packaged artifacts, and publishes the signed Maven artifacts
@@ -302,7 +303,7 @@ build, emulator, CodeQL, and security checks.
 
 ## Preparing a release
 
-Validate source and binary upgrades from the published 2.4.0 and 3.0.0 artifacts.
+Validate source and binary upgrades from the published 2.4.0, 3.0.0, and 3.1.0 artifacts.
 The [consumer upgrade checks](checks/upgrade/README.md) retain compiled
 Java and Kotlin clients and exercise debug and minified APKs across Android
 versions. A host-only run leaves the device checks outstanding.
