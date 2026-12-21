@@ -404,9 +404,8 @@ def motion_examples(root, preview=False, blocks=None):
             shutil.copy(source / name, package / name)
     for layout in source.glob("*.xml"):
         shutil.copy(layout, app / "main/res/layout" / layout.name)
+    copy_test(root, "app", "MotionTest.kt")
     tests = app / "test/java/com/example/coast"
-    tests.mkdir(parents=True, exist_ok=True)
-    shutil.copy(HERE / "MotionTest.kt", tests)
     shutil.copy(HERE / "PreviewMotionTest.kt", tests)
     copy_test(root, "bridge", "PreviewBridgeTest.kt")
     if preview:
