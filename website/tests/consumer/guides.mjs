@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
+import { execFileSync } from "node:child_process";
 import { pages } from "../../src/lib/content.mjs";
 import {
     adpfArtifactId,
@@ -27,6 +28,17 @@ const snap = fragment("snap", "xml");
 const paging = fragment("paging", "xml");
 
 const viewport = [fragment("viewport_kotlin", "kotlin"), fragment("viewport_java")];
+
+export function viewportFixtures(ref) {
+    // A dropped pair would otherwise look like the prose-only guide in 3.1.0.
+    const usage = execFileSync("git", ["show", `${ref}:docs/USAGE.md`], { encoding: "utf8" });
+    const sections = usage
+        .split(/^## /m)
+        .filter((part) => part.startsWith("Independent viewport observers\n"));
+    if (sections.length !== 1) throw Error("Expected one viewport observer section at " + ref);
+    return /^```/m.test(sections[0]) ? viewport : [];
+}
+
 const common = {
     "independent-viewport-observers": [],
     adaptive: [xml("adaptive")],
@@ -169,10 +181,9 @@ export function classify(guidePages) {
     for (const [track, routes] of Object.entries(cases)) {
         const pending = new Set(Object.keys(routes));
         for (const page of guidePages.filter((page) => page.next === (track === "next"))) {
-            // The 3.1.0 guide describes viewport observers without code examples.
             const fixtures =
-                page.id === "independent-viewport-observers" && page.snippets.length
-                    ? viewport
+                page.id === "independent-viewport-observers"
+                    ? viewportFixtures(page.ref)
                     : (routes[page.id] ?? []);
             if (page.snippets.length !== fixtures.length) {
                 throw Error(
