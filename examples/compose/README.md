@@ -10,9 +10,9 @@ fun PrintShelf(shelfId: Long, prints: Adapter, modifier: Modifier = Modifier) {
 }
 ```
 
-For several shelves on one screen, call `rememberShelfStateStore()` above their lazy list and pass that store to each `ParchmentShelf`. Keep the adapter instance across ordinary recompositions. The native list keeps selection, reading position and focus by shelf ID. The saver includes that history in the Activity's saved state. When AndroidView resets or releases a view, the outgoing adapter detaches and the store captures its state. [Wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt) · [AndroidView lifecycle](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/views-in-compose)
+For several shelves on one screen, call `rememberShelfStateStore()` above their lazy list and pass that store to each `ParchmentShelf`. Keep the adapter instance across ordinary recompositions. The native list keeps selection, reading position and focus by shelf ID. The saver includes that history in the Activity's saved state. When AndroidView resets or releases a view, the outgoing adapter detaches and the store captures its state. [Wrapper](../../compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt) · [AndroidView lifecycle](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/views-in-compose)
 
-The [local Compose library](../../compose/README.md) supplies [the shelf saver](../../compose/src/main/java/mobi/parchment/compose/ShelfState.kt). The example supplies the AndroidView wrapper. The example resolves the core library from this checkout through a Gradle composite build and uses the same JDK 21 daemon as the library. Its Compose UI 1.13.1 dependency requires Android API 37.1 to compile. The consumer runs on API 24 or newer. With an attached device, run the consumer test from the repository root.
+The [local Compose library](../../compose/README.md) supplies the AndroidView wrapper and [the shelf saver](../../compose/src/main/java/mobi/parchment/compose/ShelfState.kt). The example resolves the core library from this checkout through a Gradle composite build and uses the same JDK 21 daemon as the library. Its Compose UI 1.13.1 dependency requires Android API 37.1 to compile. The consumer runs on API 24 or newer. With an attached device, run the consumer test from the repository root.
 
 ```sh
 ./gradlew -p examples/compose connectedDebugAndroidTest
@@ -32,7 +32,17 @@ The [device test](src/androidTest/java/mobi/parchment/compose/MosaicGroupTest.kt
 
 The internal [mosaicGroups](src/main/java/mobi/parchment/compose/LazyMosaic.kt) helper adds one lazy list item per pattern group. Use a vertical pattern inside `LazyColumn` or a horizontal one inside `LazyRow`. The list owns scrolling and spacing between groups. The helper supplies the zero-based tile index to the content block, including the last partial group. Keep the pattern instance stable so Compose can reuse groups with the same content type.
 
-The [device test](src/androidTest/java/mobi/parchment/compose/LazyMosaicTest.kt) places 100,003 tiles between a header and a footer. It checks list offsets, tile coordinates and reuse after scrolling and jumping to distant groups. A visible group measures all its tiles, including any outside the viewport. Keep groups small. This experiment assumes a fixed order and does not restore an individual tile after edits.
+The [device test](src/androidTest/java/mobi/parchment/compose/LazyMosaicTest.kt) places 100,003 tiles between a header and a footer. It checks list offsets, tile coordinates and reuse after scrolling and jumping to distant groups. A visible group measures all its tiles, including any outside the viewport. Keep groups small.
+
+Use `mosaicGroups` for fixed order. For edits, pass a list of unique, stable IDs to `keyedMosaicGroups`. The helper keys siblings where it emits them. An item that changes position within its group retains its local state. Moving into another group creates a fresh composition and resets tile-local `rememberSaveable` state.
+
+Keep edits that must follow a tile above the lazy list. The [identity test](src/androidTest/java/mobi/parchment/compose/MosaicTileIdentityTest.kt) saves one draft with its ID and checks it after insertion, removal and reordering. Avoid sharing a `SaveableStateHolder` across tile slots. During a move, both groups can register the same ID before the old slot leaves composition.
+
+## Restoring a mosaic anchor
+
+The internal [anchor](src/main/java/mobi/parchment/compose/MosaicAnchor.kt) saves a stable tile ID, its previous position and its signed distance from the padded leading edge. A negative distance records a clipped tile. Pass `null` to `positionIn` while data is loading. Once the full data snapshot is ready, provide an ID lookup for that same order. A lookup limited to the visible window can mistake a distant move for a deletion.
+
+If the item was deleted, the anchor keeps the previous position up to the new last item. An empty snapshot returns `-1`. The [device test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicAnchorTest.kt) recreates the Activity and uses the resolved position and edge with the core pixel index. The lazy lists still manage their own scroll positions.
 
 ## Compose content in a recycled row
 

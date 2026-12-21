@@ -799,7 +799,16 @@ The **Justified prints** catalog displays the next print and its target size. It
 
 Register each component with `addOnViewportChangedListener(listener)` on a native collection or a patterned RecyclerView layout manager. Remove that instance with `removeOnViewportChangedListener(listener)` when the component stops observing. Registrations use object identity. Registering the same listener twice delivers one callback.
 
-Each listener receives the current `ViewportState` on the main looper, then receives distinct snapshots after layout or motion. Changes within one looper turn can coalesce. The callback runs outside layout and may change its own registration or issue a scroll request. Read `getViewportState()` for the same immutable value on demand.
+In Kotlin, passing `::showRange` separately to the add and remove methods can create two different listener objects. The original listener can still receive updates. If your screen has a `showRange(host: View, state: ViewportState)` method, store its listener in a property and reuse it when the screen stops observing.
+
+```kotlin
+private val rangeListener = OnViewportChangedListener(::showRange)
+
+fun startObserving() = gallery.addOnViewportChangedListener(rangeListener)
+fun stopObserving() = gallery.removeOnViewportChangedListener(rangeListener)
+```
+
+Each listener receives the current `ViewportState` on the main looper, then receives distinct snapshots after layout or motion. Changes within one looper turn can coalesce. The callback runs outside layout and may change its own registration or issue a scroll request. Read `getViewportState()` (`gallery.viewportState` in Kotlin) for the same immutable value on demand.
 
 - `getWidthPixels()` and `getHeightPixels()` measure the space inside the host padding. A size change can produce a callback while the gallery is at rest.
 - `getFirstVisiblePosition()` and `getLastVisiblePosition()` give layout endpoints. A circular list can wrap from the final position to zero. A patterned group can span several positions, including tiles outside the clipped area.

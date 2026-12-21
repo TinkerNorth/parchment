@@ -211,24 +211,29 @@ class ConsumerGeneratorTest(unittest.TestCase):
             with self.subTest(recipe=source.name, preview=preview):
                 self.assertEqual(source.read_bytes(), (activities / source.name).read_bytes())
 
-        app = {"GuideTest.kt", "MotionTest.kt", "PreviewMotionTest.kt"}
-        bridge = {"BridgeTest.kt", "PreviewBridgeTest.kt"}
-        next_app = {"NextGridTest.kt"}
-        next_bridge = {"NextBridgeTest.kt"}
-        sources = {source.name for source in check.HERE.glob("*.kt")}
-        self.assertEqual(app | bridge | next_app | next_bridge, sources)
+        package = Path("src/test/java/com/example/coast")
+        app = {
+            check.HERE / "app" / package / "GuideTest.kt",
+            check.HERE / "MotionTest.kt",
+            check.HERE / "PreviewMotionTest.kt",
+        }
+        bridge_package = check.HERE / "bridge" / package
+        bridge = {bridge_package / "BridgeTest.kt", bridge_package / "PreviewBridgeTest.kt"}
+        next_app = check.HERE / "NextGridTest.kt"
+        next_bridge = bridge_package / "NextBridgeTest.kt"
+        sources = app | bridge | {next_app, next_bridge}
+        self.assertEqual(sources, set(check.HERE.rglob("*.kt")))
         if preview:
-            app.update(next_app)
-            bridge.update(next_bridge)
-        for module, expected in (("app", app), ("bridge", bridge)):
+            app.add(next_app)
+            bridge.add(next_bridge)
+        for module, originals in (("app", app), ("bridge", bridge)):
             tests = root / module / "src/test"
-            package = tests / "java/com/example/coast"
-            paths = {package / name for name in expected}
+            destination = root / module / package
+            paths = {destination / source.name for source in originals}
             with self.subTest(module=module, preview=preview):
                 self.assertEqual(paths, set(tests.rglob("*.kt")))
-                for path in sorted(paths):
-                    source = check.HERE / path.name
-                    self.assertEqual(source.read_bytes(), path.read_bytes(), path.name)
+                for source in sorted(originals):
+                    self.assertEqual(source.read_bytes(), (destination / source.name).read_bytes(), source.name)
 
     def test_motion_examples_stages_stable_and_preview_recipes_and_next_grid_guide(self):
         with tempfile.TemporaryDirectory() as directory:

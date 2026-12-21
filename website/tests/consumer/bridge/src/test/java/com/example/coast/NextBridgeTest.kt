@@ -53,8 +53,9 @@ class NextBridgeTest {
         assertEquals(hero.height, repeatHero.height)
     }
 
-    private class StableTileAdapter(private val ids: List<Long>) :
-        RecyclerView.Adapter<TileHolder>() {
+    private class StableTileAdapter(
+        private val ids: List<Long>,
+    ) : RecyclerView.Adapter<TileHolder>() {
         init {
             setHasStableIds(true)
         }
@@ -63,13 +64,20 @@ class NextBridgeTest {
 
         override fun getItemId(position: Int): Long = ids[position]
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TileHolder =
-            TileHolder(TextView(parent.context))
+        override fun onCreateViewHolder(
+            parent: ViewGroup,
+            viewType: Int,
+        ): TileHolder = TileHolder(TextView(parent.context))
 
-        override fun onBindViewHolder(holder: TileHolder, position: Int) {
+        override fun onBindViewHolder(
+            holder: TileHolder,
+            position: Int,
+        ) {
             holder.label.text = "Note ${ids[position]}"
         }
     }
 
-    private class TileHolder(val label: TextView) : RecyclerView.ViewHolder(label)
+    private class TileHolder(
+        val label: TextView,
+    ) : RecyclerView.ViewHolder(label)
 }

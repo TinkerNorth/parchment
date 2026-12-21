@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -14,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -309,6 +311,46 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(sink.isActive()).isFalse();
         assertThat(sink.getDispatchedHintCount()).isEqualTo(notifyCount.get());
         assertThat(sink.getAcceptedHintCount()).isEqualTo(notifyCount.get());
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void replacingAndClearingSinks_leavesEachSessionOpenUntilItsOwnerClosesIt() {
+        final FakeOps ops = new FakeOps();
+        AdpfNativeBridge.setOpsForTest(ops);
+        final long firstHandle = 41L;
+        final long nextHandle = 42L;
+        ops.mNextHandle = firstHandle;
+        final AdpfWorkloadHintSink first = AdpfWorkloadHintSink.create();
+        ops.mNextHandle = nextHandle;
+        final AdpfWorkloadHintSink next = AdpfWorkloadHintSink.create();
+        final Context context = ApplicationProvider.getApplicationContext();
+        final ListView<BaseAdapter> list = new ListView<>(context);
+        list.setWorkloadHintSink(first);
+        final WorkloadHintSink retained = list.getWorkloadHintSink();
+        assertThat(retained).isSameAs(first);
+
+        list.setWorkloadHintSink(next);
+        assertThat(first.isActive()).isTrue();
+        assertThat(ops.mClosedHandles).isEmpty();
+        first.close();
+        first.close();
+        retained.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(ops.mDispatches).isEmpty();
+        assertThat(ops.mClosedHandles).containsExactly(firstHandle);
+
+        final WorkloadHintSink current = list.getWorkloadHintSink();
+        assertThat(current).isSameAs(next);
+        current.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(ops.mDispatches).hasSize(1);
+        final DispatchRecord hint = ops.mDispatches.get(0);
+        assertDispatch(hint, nextHandle, true, false, AdpfNativeBridge.REASON_FLING_START);
+
+        list.setWorkloadHintSink(null);
+        assertThat(list.getWorkloadHintSink()).isNull();
+        assertThat(next.isActive()).isTrue();
+        next.close();
+        assertThat(ops.mClosedHandles).containsExactly(firstHandle, nextHandle);
     }
 
     @Test

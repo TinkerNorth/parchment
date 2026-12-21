@@ -107,7 +107,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
-                "-p", "examples/compose", "-PcheckUpgradeFixtures=true", "help", "ktlintCheck", "detekt",
+                "-p", "examples/compose", "-PcheckConsumerFixtures=true", "help", "ktlintCheck", "detekt",
             ],
             calls[4],
         )

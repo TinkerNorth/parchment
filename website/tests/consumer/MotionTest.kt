@@ -13,8 +13,12 @@ import android.widget.TextView
 import java.time.Duration
 import kotlin.math.abs
 import mobi.parchment.widget.adapterview.ParallaxView
+import mobi.parchment.widget.adapterview.ScrollCompletion
+import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
+import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -292,6 +296,28 @@ class MotionTest {
     }
 
     @Test
+    fun replacingThenStoppingAScrollFinishesEachRequestOnce() {
+        for (activity in listOf(SnapActivity::class.java, SnapJavaActivity::class.java)) {
+            render(activity) { screen ->
+                val cards = screen.findViewById<ListView<*>>(R.id.prints)
+                val original = ScrollReceipt()
+                val replacement = ScrollReceipt()
+                assertTrue(cards.smoothScrollToPosition(cards.count - 1, original))
+                assertTrue(cards.smoothScrollToPosition(cards.count / 2, replacement))
+                cards.stopScroll()
+
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(activity.simpleName, listOf(Outcome.REPLACED), original.outcomes)
+                assertEquals(activity.simpleName, listOf(Outcome.INTERRUPTED), replacement.outcomes)
+
+                settle()
+                assertEquals(activity.simpleName, 1, original.outcomes.size)
+                assertEquals(activity.simpleName, 1, replacement.outcomes.size)
+            }
+        }
+    }
+
+    @Test
     fun pagingAdvancesExactlyOneCardPerFling() {
         for (activity in listOf(PagingActivity::class.java, PagingJavaActivity::class.java)) {
             render(activity) { screen ->
@@ -404,6 +430,15 @@ class MotionTest {
                 )
             }
         }
+    }
+}
+
+private class ScrollReceipt : ScrollCompletion {
+    val outcomes = mutableListOf<Outcome>()
+
+    override fun onFinished(outcome: Outcome) {
+        assertSame(Looper.getMainLooper(), Looper.myLooper())
+        outcomes.add(outcome)
     }
 }
 

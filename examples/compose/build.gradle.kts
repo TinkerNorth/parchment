@@ -1,4 +1,5 @@
 import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
+import org.jlleitschuh.gradle.ktlint.tasks.KtLintFormatTask
 
 plugins {
     alias(shared.plugins.android.library)
@@ -43,24 +44,32 @@ android {
     }
 }
 
-// The upgrade harness assembles the consumers in temporary projects. Check their original
-// sources only on request, and keep them off every Compose compilation classpath.
-val upgradeSources =
-    if (providers.gradleProperty("checkUpgradeFixtures").orNull == "true") {
+// Both harnesses copy fixtures into temporary projects. Check the original sources
+// only on request, keeping them off the Compose compilation classpath.
+val consumerSources =
+    if (providers.gradleProperty("checkConsumerFixtures").orNull == "true") {
         val required =
             mapOf(
                 "app" to listOf("main", "test"),
                 "client" to listOf("main", "core", "bridge", "pre31", "v31Core", "v31Bridge"),
             )
-        required.map { (module, sets) ->
-            val sources = fileTree("../../checks/upgrade/$module/src") { include("**/*.kt", "**/*.kts") }
-            for (name in sets) {
-                check(!sources.matching { include("$name/**/*.kt") }.isEmpty) {
-                    "No Kotlin upgrade fixtures in $module/src/$name"
+        val upgrades =
+            required.map { (module, sets) ->
+                val sources = fileTree("../../checks/upgrade/$module/src") { include("**/*.kt", "**/*.kts") }
+                for (name in sets) {
+                    check(!sources.matching { include("$name/**/*.kt") }.isEmpty) {
+                        "No Kotlin upgrade fixtures in $module/src/$name"
+                    }
                 }
+                sources
             }
-            sources
-        }
+        val guides =
+            listOf("app", "bridge").map { module ->
+                val tests = fileTree("../../website/tests/consumer/$module/src/test") { include("**/*.kt") }
+                check(!tests.isEmpty) { "No Kotlin $module tests in the website consumer" }
+                tests
+            }
+        upgrades + guides
     } else {
         emptyList()
     }
@@ -69,13 +78,16 @@ ktlint {
     version.set(libs.versions.ktlint.get())
     android.set(true)
     verbose.set(true)
-    kotlinScriptAdditionalPaths {
-        upgradeSources.forEach { include(it) }
-    }
 }
 
+// kotlinScriptAdditionalPaths adds every *.kts at each source root. Keep both
+// tasks restricted to the fixture files that the harnesses actually copy.
+val scriptCheck = tasks.named<KtLintCheckTask>("runKtlintCheckOverKotlinScripts")
+scriptCheck.configure { source(consumerSources) }
+tasks.named<KtLintFormatTask>("runKtlintFormatOverKotlinScripts") { source(consumerSources) }
+
 // Keep ktlint's saved findings and formatting snapshot separate from standalone runs.
-if (upgradeSources.isNotEmpty()) {
+if (consumerSources.isNotEmpty()) {
     layout.buildDirectory.set(layout.projectDirectory.dir("build/consumer-fixtures"))
 }
 
@@ -116,19 +128,26 @@ val detekt =
                 check(!sources.isEmpty) { "No Kotlin sources in $directory" }
                 sources
             }
-        val roots = composeSources + upgradeSources
-        if (upgradeSources.isNotEmpty()) {
-            val allFixtures = fileTree("../../checks/upgrade") { include("*/src/**/*.kt", "*/src/**/*.kts") }
-            val lintTask = tasks.named<KtLintCheckTask>("runKtlintCheckOverKotlinScripts").get()
-            val covered = files(roots).files.intersect(lintTask.source.files)
+        val sources = files(composeSources, consumerSources)
+        if (consumerSources.isNotEmpty()) {
+            val allFixtures =
+                fileTree("../..") {
+                    include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
+                    include("website/tests/consumer/*/src/test/**/*.kt")
+                }
+            val covered = sources.files.intersect(scriptCheck.get().source.files)
             val missing = allFixtures.files - covered
-            check(missing.isEmpty()) { "Upgrade fixtures missing from ktlint or detekt: $missing" }
+            check(missing.isEmpty()) { "Consumer fixtures missing from ktlint or detekt: $missing" }
         }
-        inputs.files(roots).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.file("detekt.yml").withPathSensitivity(PathSensitivity.NONE)
         val report = layout.buildDirectory.file("reports/detekt/detekt.html")
         outputs.file(report)
-        val paths = roots.joinToString(",") { it.dir.relativeTo(projectDir).path }
+        val paths =
+            sources.files
+                .map { it.relativeTo(projectDir).path }
+                .sorted()
+                .joinToString(",")
         args("--input", paths, "--config", "detekt.yml", "--build-upon-default-config")
         args("--report", "html:${report.get().asFile}")
     }

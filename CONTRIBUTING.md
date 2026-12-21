@@ -30,16 +30,18 @@ The [original Eclipse tutorial](docs/history/eclipse.md) covers the 2014 layout.
 
 ## License headers
 
-Every Java source file starts with:
+Start every Java source file and each `.kt` file under `compose/src` and
+`examples/compose/src` with the project license header.
 
 ```
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 ```
 
-`./gradlew spotlessApply` adds it (the template is
-`config/spotless/license-header.java`). Don't introduce code under a
-different license: the project is Apache-2.0 end-to-end.
+Use `config/spotless/license-header.java` as the template.
+`./gradlew spotlessApply` adds it to Java sources. For Kotlin, Spotless
+checks the header without rewriting copyright or license notices.
+Preserve existing notices and keep all contributed code under Apache-2.0.
 
 ## Style
 
@@ -77,15 +79,16 @@ The shared Android build runs them locally and on CI.
 
 ```sh
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
-  -PcheckUpgradeFixtures=true help ktlintCheck detekt
+  -PcheckConsumerFixtures=true help ktlintCheck detekt
 ./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin :parchment-compose:assembleRelease
 ```
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
-its Kotlin build scripts. Add `-PcheckUpgradeFixtures=true` to check or format
-Kotlin sources in the upgrade app and client alongside the example. The upgrade
-runner compiles these sources in temporary projects. They stay off the example's
-classpath.
+its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
+the upgrade app and client Kotlin sources and the guide tests under
+`website/tests/consumer/app/src/test` and `website/tests/consumer/bridge/src/test`.
+Both runners compile their fixtures in temporary projects. They stay off the
+example's classpath.
 
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run

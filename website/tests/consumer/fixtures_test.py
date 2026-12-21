@@ -25,28 +25,37 @@ class ComposeConsumerTest(unittest.TestCase):
             "composable": {"kind": "fragment", "language": "kotlin", "source": "fun PrintShelf() {}"},
             "core": {"kind": "declaration", "language": "kotlin", "source": "dependencies {}"},
         })
-        for ref, kind in (("single-file", None), ("split", "tree")):
+        package = Path("src/main/java/mobi/parchment/compose")
+        wrapper = package / "ParchmentShelf.kt"
+        state = package / "ShelfState.kt"
+        layout = Path("src/main/res/layout/compose_shelf.xml")
+        for ref in ("single-file", "split", "library"):
             with self.subTest(ref=ref), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                with patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
+                objects = {}
+                if ref != "single-file":
+                    objects[f"{ref}:compose"] = "tree"
+                if ref == "library":
+                    objects[f"{ref}:compose/{wrapper}"] = "blob"
+                with patch.object(fixtures, "git_object_type", side_effect=objects.get):
                     with patch.object(fixtures, "git_show", side_effect=self.source_at):
                         fixtures.compose(root, blocks, ref)
-                package = Path("src/main/java/mobi/parchment/compose")
-                wrapper = package / "ParchmentShelf.kt"
-                state = package / "ShelfState.kt"
+                origin = "compose" if ref == "library" else "examples/compose"
                 module = root / "compose"
-                self.assertEqual(
-                    (module / wrapper).read_text(encoding="utf-8"),
-                    f"{ref}:examples/compose/{wrapper.as_posix()}\n",
-                )
-                if kind:
+                for path in (wrapper, layout):
+                    self.assertEqual(
+                        (module / path).read_text(encoding="utf-8"),
+                        f"{ref}:{origin}/{path}\n",
+                    )
+                namespace = "mobi.parchment.compose.library" if ref == "library" else "mobi.parchment.compose"
+                self.assertIn(f'namespace = "{namespace}"', (module / "build.gradle.kts").read_text(encoding="utf-8"))
+                if ref != "single-file":
                     self.assertEqual(
                         (module / state).read_text(encoding="utf-8"),
                         f"{ref}:compose/{state.as_posix()}\n",
                     )
                 else:
                     self.assertFalse((module / state).exists())
-                lookup.assert_called_once_with(f"{ref}:compose")
 
     @staticmethod
     def source_at(ref, path):

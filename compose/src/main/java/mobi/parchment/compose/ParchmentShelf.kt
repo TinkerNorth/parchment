@@ -9,11 +9,12 @@ import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 
 @Composable
-fun ParchmentShelf(
+public fun ParchmentShelf(
     shelfId: Long,
     adapter: Adapter,
     state: ShelfStateStore,

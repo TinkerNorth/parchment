@@ -14,6 +14,7 @@ import androidx.core.view.ViewConfigurationCompat
 import androidx.test.core.app.ActivityScenario.ActivityAction
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -77,15 +78,49 @@ class StatefulShelfTest {
         assertEquals(reading.left, returned.left)
     }
 
+    @Test fun deactivatedShelfReusesTheViewAndRestoresItsReadingPosition() {
+        val reading = deactivateWhileReading()
+        activity.scenario.onActivity(ShelfConsumerActivity::activateShelf)
+        val resumed = awaitFrame(1000L, 1018L)
+        assertSame(reading.host, resumed.host)
+        assertEquals(reading.leadingId, resumed.leadingId)
+        assertEquals(reading.left, resumed.left)
+    }
+
+    @Test fun releasingADeactivatedShelfNeedsNoInterveningBind() {
+        val reading = deactivateWhileReading()
+        val removal = Removal(reading.host)
+        activity.scenario.onActivity(removal::discard)
+        assertTrue("Compose removed the inactive shelf", removal.hidden.await(8, TimeUnit.SECONDS))
+        activity.scenario.onActivity(removal::verifyReleasedAndShowShelf)
+        val returned = awaitFrame(1000L, 1018L)
+        assertNotSame(reading.host, returned.host)
+        assertEquals(reading.leadingId, returned.leadingId)
+        assertEquals(reading.left, returned.left)
+    }
+
+    private fun deactivateWhileReading(): Reading {
+        val first = awaitFrame(1000L, null)
+        activity.scenario.onActivity(::selectPrint)
+        val reading = awaitFrame(1000L, 1018L)
+        val removal = Removal(first.host, ShelfConsumerActivity::deactivateShelf)
+        activity.scenario.onActivity(removal)
+        assertTrue("Compose detached the inactive shelf", removal.detached.await(8, TimeUnit.SECONDS))
+        activity.scenario.onActivity(removal::verifyReset)
+        return reading
+    }
+
     private class Removal(
         private val shelf: ListView<Adapter>,
+        private val remove: (ShelfConsumerActivity) -> Unit = ShelfConsumerActivity::hideShelf,
     ) : ActivityAction<ShelfConsumerActivity>,
         View.OnAttachStateChangeListener {
         val detached = CountDownLatch(1)
+        lateinit var hidden: CountDownLatch
 
         override fun perform(activity: ShelfConsumerActivity) {
             shelf.addOnAttachStateChangeListener(this)
-            activity.hideShelf()
+            remove(activity)
         }
 
         override fun onViewAttachedToWindow(view: View) = Unit
@@ -95,8 +130,19 @@ class StatefulShelfTest {
             detached.countDown()
         }
 
+        fun verifyReset(activity: ShelfConsumerActivity) {
+            assertNull(activity.findViewById<View>(R.id.compose_shelf))
+            assertNull(shelf.adapter)
+        }
+
+        fun discard(activity: ShelfConsumerActivity) {
+            hidden = activity.hidden
+            activity.hideShelf()
+        }
+
         fun verifyReleasedAndShowShelf(activity: ShelfConsumerActivity) {
             assertNull(shelf.adapter)
+            activity.activateShelf()
             activity.showShelf()
         }
     }
