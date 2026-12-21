@@ -171,28 +171,30 @@ test("AsyncListAdapter, SectionAdapter, and MasonryItemAspectRatios render dynam
     }
 });
 
-test("Next-only ADPF, WorkloadHintSink, and BlurEffects API pages render cleanly with links", async ({
+test("Promoted 3.1.0 ADPF, WorkloadHintSink, and BlurEffects API pages render cleanly on both tracks", async ({
     page,
 }) => {
-    await page.goto("/next/api/AdpfWorkloadHintSink/");
-    await expect(
-        page.getByRole("heading", { level: 1, name: "AdpfWorkloadHintSink" }),
-    ).toBeVisible();
-    await expect(
-        page.locator(".article").getByRole("heading", { name: "Inherited API" }),
-    ).toBeVisible();
-    const supertypeLink = page
-        .locator(".article")
-        .getByRole("link", { name: "WorkloadHintSink", exact: true })
-        .first();
-    await expect(supertypeLink).toHaveAttribute("href", "/next/api/WorkloadHintSink/");
-    await supertypeLink.click();
-    await expect(page).toHaveURL(/\/next\/api\/WorkloadHintSink\/$/);
-    await expect(page.locator(".members")).toContainText("notifyWorkloadIncrease");
+    for (const prefix of ["/", "/next/"]) {
+        await page.goto(prefix + "api/AdpfWorkloadHintSink/");
+        await expect(
+            page.getByRole("heading", { level: 1, name: "AdpfWorkloadHintSink" }),
+        ).toBeVisible();
+        await expect(
+            page.locator(".article").getByRole("heading", { name: "Inherited API" }),
+        ).toBeVisible();
+        const supertypeLink = page
+            .locator(".article")
+            .getByRole("link", { name: "WorkloadHintSink", exact: true })
+            .first();
+        await expect(supertypeLink).toHaveAttribute("href", prefix + "api/WorkloadHintSink/");
+        await supertypeLink.click();
+        await expect(page).toHaveURL(new RegExp(prefix + "api/WorkloadHintSink/$"));
+        await expect(page.locator(".members")).toContainText("notifyWorkloadIncrease");
 
-    await page.goto("/next/api/BlurEffects/");
-    await expect(page.getByRole("heading", { level: 1, name: "BlurEffects" })).toBeVisible();
-    await expect(page.locator(".members")).toContainText("DEFAULT_DOWNSAMPLE_SCALE");
-    await page.getByRole("link", { name: "Open the guide" }).click();
-    await expect(page).toHaveURL(/\/next\/guides\/masked-photo-carousels\/$/);
+        await page.goto(prefix + "api/BlurEffects/");
+        await expect(page.getByRole("heading", { level: 1, name: "BlurEffects" })).toBeVisible();
+        await expect(page.locator(".members")).toContainText("DEFAULT_DOWNSAMPLE_SCALE");
+        await page.getByRole("link", { name: "Open the guide" }).click();
+        await expect(page).toHaveURL(new RegExp(prefix + "guides/masked-photo-carousels/$"));
+    }
 });

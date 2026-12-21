@@ -13,8 +13,10 @@ export const localVersion = versions.next.localVersion;
 export const artifactGroup = versions.artifacts.group;
 export const coreArtifactId = versions.artifacts.core;
 export const bridgeArtifactId = versions.artifacts.bridge;
+export const adpfArtifactId = versions.artifacts.adpf;
 export const coreArtifact = `${artifactGroup}:${coreArtifactId}`;
 export const bridgeArtifact = `${artifactGroup}:${bridgeArtifactId}`;
+export const adpfArtifact = `${artifactGroup}:${adpfArtifactId}`;
 export const trackName = (next) => (next ? versions.next.label : stable);
 export const trackLabel = (next) =>
     next

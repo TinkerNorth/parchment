@@ -48,10 +48,12 @@ Out of scope:
 | 3.x releases of `mobi.parchment:parchment` | Yes. Include the affected version in your report. |
 | `2.x` and `1.6.x` (2014) | No. Upgrade to the current 3.x release. |
 
-For a suspected vulnerability involving `mobi.parchment:parchment-recyclerview`,
-use the same private reporting channel and include the bridge, core and AndroidX
-versions. The support commitment above covers the core artifact. The bridge has
-no separate maintenance commitment in this policy.
+For a suspected vulnerability involving the optional companion artifacts
+(`mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, or
+`mobi.parchment:parchment-layout-compiler`), use the same private reporting
+channel and include the companion, core, and relevant AndroidX, NDK, or Gradle
+versions. The support commitment above covers the core artifact. The optional
+companion artifacts have no separate maintenance commitment in this policy.
 
 ---
 
@@ -77,29 +79,45 @@ dependencies under `/website`.
 
 ## Release verification
 
-Maven Central carries the signed AAR, sources, Javadocs, and POM for
-`mobi.parchment:parchment` (and, starting with 2.4.0, for
-`mobi.parchment:parchment-recyclerview`). On GitHub Releases, releases through
-2.2.0 carry the core AAR; 2.3.0 added the POM, `SHA256SUMS`, SPDX and CycloneDX
-inventories, Sigstore bundles (`.sigstore.json`), and SLSA provenance
-(`parchment.intoto.jsonl`); and 2.4.0 onward attach the AAR, POM, component
-inventory, checksums, and per-file `.sigstore.json` Sigstore bundles for both
-`parchment` and `parchment-recyclerview` alongside the combined SPDX/CycloneDX
-SBOMs and SLSA provenance. Each pull request rehearses the signing process with
-a temporary key. The release workflow signs on the version tag, verifies
-`SHA256SUMS` and the component inventories, and checks the staged AARs and POMs
-byte-for-byte before publishing to Maven Central. Published versions are listed
-in [core Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/maven-metadata.xml)
-and [bridge Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-recyclerview/maven-metadata.xml).
+Maven Central carries the signed primary archive (`.aar`/`.jar`), `-sources.jar`,
+`-javadoc.jar`, and `.pom` for `mobi.parchment:parchment` (starting with 2.4.0,
+also `mobi.parchment:parchment-recyclerview`; and starting with 3.1.0, also
+`mobi.parchment:parchment-adpf` and `mobi.parchment:parchment-layout-compiler`,
+plus the Gradle plugin marker POM
+`mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`).
+On GitHub Releases, releases through 2.2.0 carry the core AAR; 2.3.0 added the
+POM, `SHA256SUMS`, SPDX and CycloneDX inventories, Sigstore bundles
+(`.sigstore.json`), and SLSA provenance (`parchment.intoto.jsonl`); 2.4.0
+attached the AAR, POM, component inventory, checksums, and per-file
+`.sigstore.json` Sigstore bundles for both `parchment` and
+`parchment-recyclerview`; 3.0.0 added `-sources.jar` and `-javadoc.jar` (and
+their `.sigstore.json` bundles) for both modules; and 3.1.0 onward attach the
+primary `.aar`/`.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, component inventory,
+checksums, and per-file `.sigstore.json` Sigstore bundles across all four
+modules (`parchment`, `parchment-recyclerview`, `parchment-adpf`, and
+`parchment-layout-compiler`) plus the
+`mobi.parchment.layout-compiler.gradle.plugin` marker POM (and its
+`.sigstore.json` bundle) alongside the combined SPDX/CycloneDX SBOMs and SLSA
+provenance. Each pull request rehearses
+the signing process with a temporary key. The release workflow signs on the
+version tag, verifies `SHA256SUMS` and the component inventories, and checks
+the staged archives and POMs byte-for-byte before publishing to Maven Central.
+Published versions are listed in
+[core Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/maven-metadata.xml),
+[bridge Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-recyclerview/maven-metadata.xml),
+[ADPF Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-adpf/maven-metadata.xml),
+[layout compiler Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-layout-compiler/maven-metadata.xml),
+and [layout compiler plugin marker metadata](https://repo.maven.apache.org/maven2/mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin/maven-metadata.xml).
 
 For a release that includes Sigstore bundles (2.3.0 and later), download the
 artifact (for example `parchment-${tag}.aar`, `parchment-recyclerview-${tag}.aar`,
-or `SHA256SUMS`) and its matching `.sigstore.json` from the GitHub release. Set
-`tag` to the bare release version and run the following command from their
-directory.
+`parchment-adpf-${tag}.aar`, `parchment-layout-compiler-${tag}.jar`,
+`mobi.parchment.layout-compiler.gradle.plugin-${tag}.pom`, or `SHA256SUMS`) and
+its matching `.sigstore.json` from the GitHub release. Set `tag` to the bare
+release version and run the following command from their directory.
 
 ```sh
-file="parchment-${tag}.aar" # or "parchment-recyclerview-${tag}.aar" or "SHA256SUMS"
+file="parchment-${tag}.aar" # or "parchment-recyclerview-${tag}.aar", "parchment-adpf-${tag}.aar", "parchment-layout-compiler-${tag}.jar", "mobi.parchment.layout-compiler.gradle.plugin-${tag}.pom", or "SHA256SUMS"
 cosign verify-blob \
   --bundle "${file}.sigstore.json" \
   --certificate-identity "https://github.com/TinkerNorth/parchment/.github/workflows/_release_harden.yml@refs/tags/${tag}" \

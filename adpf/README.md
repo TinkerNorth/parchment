@@ -2,7 +2,7 @@
 
 The optional `:adpf` Android library bridges Parchment's pure-Java `WorkloadHintSink` SPI to Android 16 (API 36+) ADPF `APerformanceHint_notifyWorkloadIncrease` using a tiny pure-C11 JNI library (`libparchment_adpf.so`). The core `mobi.parchment:parchment` artifact remains 100% pure Java with zero native libraries and zero runtime dependencies.
 
-Consume `:adpf` via `implementation(project(":adpf"))` in a source build, or stage both artifacts to your local Maven repository until the next release:
+To install the published companion from Maven Central, add `implementation("mobi.parchment:parchment-adpf:3.1.0")` (it brings in the matching core artifact). Consume `:adpf` via `implementation(project(":adpf"))` in a source build, or stage both artifacts to your local Maven repository:
 
 ```sh
 ./gradlew :library:publishToMavenLocal :adpf:publishToMavenLocal

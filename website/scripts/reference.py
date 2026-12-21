@@ -28,10 +28,9 @@ ARTIFACT_GROUP = VERSIONS["artifacts"]["group"]
 MODULES = (
     ("library", VERSIONS["artifacts"]["core"]),
     ("recyclerview", VERSIONS["artifacts"]["bridge"]),
+    ("adpf", VERSIONS["artifacts"]["adpf"]),
 )
-NEXT_ONLY_MODULES = (
-    ("adpf", "parchment-adpf"),
-)
+NEXT_ONLY_MODULES = ()
 CLASS = re.compile(r"^public .*?\b(?:class|interface) ([^<\s]+)([^\n]*)", re.MULTILINE)
 MEMBER = re.compile(
     r"^  ((?:public|protected) [^\n]+;)\n    descriptor: [^\n]+\n    flags: ([^\n]+)", re.MULTILINE

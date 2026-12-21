@@ -15,7 +15,14 @@ import {
     rewriteNextBridge,
     trimDescription,
 } from "../src/lib/guides.mjs";
-import { bridgeArtifact, coreArtifact, funding, stable, trackName } from "../src/lib/paths.mjs";
+import {
+    adpfArtifact,
+    bridgeArtifact,
+    coreArtifact,
+    funding,
+    stable,
+    trackName,
+} from "../src/lib/paths.mjs";
 
 const root = new URL("../../", import.meta.url);
 const rootPath = fileURLToPath(root);
@@ -256,7 +263,7 @@ test("working-tree docs/USAGE.md sections and linked docs yield complete-sentenc
     assert.deepEqual(failures, []);
 });
 
-test("README.md and recyclerview/README.md align with website/versions.json without unguarded version literals", () => {
+test("README.md and module READMEs align with website/versions.json without unguarded version literals", () => {
     const readme = read("README.md");
     const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const [group, coreName] = coreArtifact.split(":");
@@ -292,6 +299,18 @@ test("README.md and recyclerview/README.md align with website/versions.json with
     assert.ok(
         bridgeReadme.includes(`implementation("${bridgeArtifact}:${stable}")`),
         `recyclerview/README.md must reference ${bridgeArtifact}:${stable}`,
+    );
+
+    const adpfReadme = read("adpf/README.md");
+    assert.ok(
+        adpfReadme.includes(`implementation("${adpfArtifact}:${stable}")`),
+        `adpf/README.md must reference ${adpfArtifact}:${stable}`,
+    );
+
+    const compilerReadme = read("layout-compiler/README.md");
+    assert.ok(
+        compilerReadme.includes(`id("mobi.parchment.layout-compiler") version "${stable}"`),
+        `layout-compiler/README.md must reference id("mobi.parchment.layout-compiler") version "${stable}"`,
     );
 });
 
@@ -358,6 +377,9 @@ test("host support, architecture and policy docs avoid known stale claims", () =
     assert.doesNotMatch(security, /third-party host over HTTPS/i);
     assert.doesNotMatch(security, /workflow prepared for 2\.3\.0/i);
     assert.ok(security.includes("parchment-recyclerview"));
+    assert.ok(security.includes("parchment-adpf"));
+    assert.ok(security.includes("parchment-layout-compiler"));
+    assert.ok(security.includes("mobi.parchment.layout-compiler.gradle.plugin"));
 
     const benchmark = read("benchmark/README.md");
     assert.doesNotMatch(benchmark, /Parchment 2\.4\.0 candidate/i);

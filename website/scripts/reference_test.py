@@ -683,13 +683,11 @@ class PublishedDataTest(unittest.TestCase):
                     "MaskedCarouselView",
                 ):
                     self.assertEqual(types[view]["supertypes"], ["AbstractAdapterView"])
-        next_types = {entry["name"]: entry for entry in self.api["next"]}
-        self.assertEqual(next_types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
-        self.assertEqual(next_types["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
+                self.assertEqual(types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
+                self.assertEqual(types["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
 
     def test_attributes_and_shared_attributes_match_the_channel(self):
         all_xml_names = {"parchment_" + key for key in XML_CONTRACTS}
-        next_only_xml_names = {"parchment_cardCornerRadius"}
         for channel, cards in self.api.items():
             types = {entry["name"]: entry for entry in cards}
             attributes = {}
@@ -706,16 +704,11 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertEqual(attributes[name]["owner"], owner)
                     self.assertNotEqual(owner, card_entry["name"])
                     self.assertNotIn(name, card_entry.get("attributes", {}))
-            if channel == "stable":
-                self.assertEqual(len(attributes), 23)
-                self.assertEqual(set(attributes), all_xml_names - next_only_xml_names)
-                self.assertNotIn("parchment_cardCornerRadius", types["MaskedCarouselView"].get("attributes", {}))
-            else:
-                self.assertEqual(len(attributes), 24)
-                self.assertEqual(set(attributes), all_xml_names)
-                corner = types["MaskedCarouselView"]["attributes"]["parchment_cardCornerRadius"]
-                self.assertEqual(corner["owner"], "MaskedCarouselView")
-                self.assertEqual(corner["format"], "dimension")
+            self.assertEqual(len(attributes), 24, channel)
+            self.assertEqual(set(attributes), all_xml_names, channel)
+            corner = types["MaskedCarouselView"]["attributes"]["parchment_cardCornerRadius"]
+            self.assertEqual(corner["owner"], "MaskedCarouselView")
+            self.assertEqual(corner["format"], "dimension")
             self.assertEqual(
                 types["MasonryGridView"]["sharedAttributes"],
                 {
@@ -786,118 +779,102 @@ class PublishedDataTest(unittest.TestCase):
                 ]
                 self.assertIn("IllegalArgumentException", span)
 
-        next_types = {entry["name"]: entry for entry in self.api["next"]}
-        warmer_docs = next_types["AsyncPoolWarmer"]["methodDescriptions"]
-        ctor_theme = warmer_docs["public AsyncPoolWarmer(Context, int, Executor)"]
-        self.assertIn("NullPointerException", ctor_theme)
-        self.assertIn("null for executor", ctor_theme)
-        for signature in (
-            "public void warm(SharedRowPool, TypedViewFactory, int, int)",
-            "public void warm(AbstractAdapterView<?, ?>, TypedViewFactory, int, int)",
-            "public void warm(AbstractAdapterView<?, ?>, int, int)",
-        ):
-            doc = warmer_docs[signature]
-            self.assertIn("Call on the main thread", doc, signature)
-            self.assertIn("off the main thread", doc, signature)
-            self.assertIn("on the main thread", doc, signature)
-            self.assertNotIn("unbound views for viewType on the main thread", doc, signature)
-            self.assertIn("NullPointerException", doc, signature)
-            self.assertIn("IllegalArgumentException", doc, signature)
-        self.assertIn(
-            "IllegalStateException",
-            warmer_docs["public void warm(AbstractAdapterView<?, ?>, int, int)"],
-        )
+                warmer_docs = types["AsyncPoolWarmer"]["methodDescriptions"]
+                ctor_theme = warmer_docs["public AsyncPoolWarmer(Context, int, Executor)"]
+                self.assertIn("NullPointerException", ctor_theme)
+                self.assertIn("null for executor", ctor_theme)
+                for signature in (
+                    "public void warm(SharedRowPool, TypedViewFactory, int, int)",
+                    "public void warm(AbstractAdapterView<?, ?>, TypedViewFactory, int, int)",
+                    "public void warm(AbstractAdapterView<?, ?>, int, int)",
+                ):
+                    doc = warmer_docs[signature]
+                    self.assertIn("Call on the main thread", doc, signature)
+                    self.assertIn("off the main thread", doc, signature)
+                    self.assertIn("on the main thread", doc, signature)
+                    self.assertNotIn("unbound views for viewType on the main thread", doc, signature)
+                    self.assertIn("NullPointerException", doc, signature)
+                    self.assertIn("IllegalArgumentException", doc, signature)
+                self.assertIn(
+                    "IllegalStateException",
+                    warmer_docs["public void warm(AbstractAdapterView<?, ?>, int, int)"],
+                )
 
-        matches_doc = next_types["WorkingRangeSnapshot"]["methodDescriptions"][
-            "public boolean matches(int, int, int, int, int, int, int, int, int, int, int)"
-        ]
-        self.assertIn(
-            "visible, display, preload, trailing and landing ranges followed by scrollDirection",
-            matches_doc,
-        )
+                matches_doc = types["WorkingRangeSnapshot"]["methodDescriptions"][
+                    "public boolean matches(int, int, int, int, int, int, int, int, int, int, int)"
+                ]
+                self.assertIn(
+                    "visible, display, preload, trailing and landing ranges followed by scrollDirection",
+                    matches_doc,
+                )
 
-        # Phase 14 contracts: corner radius, AGSL masking, HWC parallax threading, blur, and ADPF.
-        carousel_docs = next_types["MaskedCarouselView"]["methodDescriptions"]
-        self.assertIn("IllegalArgumentException", carousel_docs["public void setCardCornerRadius(float)"])
-        self.assertIn("API 33+", carousel_docs["public boolean isHardwareShaderMaskingActive()"])
+                # Phase 14 contracts: corner radius, AGSL masking, HWC parallax threading, blur, and ADPF.
+                carousel_docs = types["MaskedCarouselView"]["methodDescriptions"]
+                self.assertIn("IllegalArgumentException", carousel_docs["public void setCardCornerRadius(float)"])
+                self.assertIn("API 33+", carousel_docs["public boolean isHardwareShaderMaskingActive()"])
 
-        recycler_parallax_docs = next_types["RecyclerParallaxView"]["methodDescriptions"]
-        for signature in (
-            "public void setHardwareBackgroundPlaneEnabled(boolean)",
-            "public boolean isHardwareBackgroundPlaneEnabled()",
-            "public boolean isHardwareBackgroundPlaneActive()",
-        ):
-            doc = recycler_parallax_docs[signature]
-            self.assertIn("UI thread", doc, signature)
-            self.assertIn("IllegalStateException", doc, signature)
+                recycler_parallax_docs = types["RecyclerParallaxView"]["methodDescriptions"]
+                for signature in (
+                    "public void setHardwareBackgroundPlaneEnabled(boolean)",
+                    "public boolean isHardwareBackgroundPlaneEnabled()",
+                    "public boolean isHardwareBackgroundPlaneActive()",
+                ):
+                    doc = recycler_parallax_docs[signature]
+                    self.assertIn("UI thread", doc, signature)
+                    self.assertIn("IllegalStateException", doc, signature)
 
-        blur_docs = next_types["BlurEffects"]["methodDescriptions"]
-        self.assertIn("NullPointerException", blur_docs["public static boolean apply(View, float)"])
-        self.assertIn("IllegalArgumentException", blur_docs["public static boolean apply(View, float)"])
-        self.assertIn("NullPointerException", blur_docs["public static void clear(View)"])
+                blur_docs = types["BlurEffects"]["methodDescriptions"]
+                self.assertIn("NullPointerException", blur_docs["public static boolean apply(View, float)"])
+                self.assertIn("IllegalArgumentException", blur_docs["public static boolean apply(View, float)"])
+                self.assertIn("NullPointerException", blur_docs["public static void clear(View)"])
 
-        downsampled_docs = next_types["BlurEffects.DownsampledBlur"]["methodDescriptions"]
-        self.assertIn("IllegalArgumentException", downsampled_docs["public DownsampledBlur(float)"])
-        draw_doc = downsampled_docs["public boolean draw(Canvas, View, float)"]
-        self.assertIn("NullPointerException", draw_doc)
-        self.assertIn("IllegalArgumentException", draw_doc)
-        self.assertIn("RenderThread", draw_doc)
-        self.assertIn("same draw pass", downsampled_docs["public void discard()"])
-        self.assertIn("same draw pass", downsampled_docs["public void close()"])
+                downsampled_docs = types["BlurEffects.DownsampledBlur"]["methodDescriptions"]
+                self.assertIn("IllegalArgumentException", downsampled_docs["public DownsampledBlur(float)"])
+                draw_doc = downsampled_docs["public boolean draw(Canvas, View, float)"]
+                self.assertIn("NullPointerException", draw_doc)
+                self.assertIn("IllegalArgumentException", draw_doc)
+                self.assertIn("RenderThread", draw_doc)
+                self.assertIn("same draw pass", downsampled_docs["public void discard()"])
+                self.assertIn("same draw pass", downsampled_docs["public void close()"])
 
-        adpf = next_types["AdpfWorkloadHintSink"]
-        self.assertEqual(adpf["group"], ADPF)
-        self.assertIn("/adpf/src/main/java/mobi/parchment/adpf/AdpfWorkloadHintSink.java", adpf["source"])
-        adpf_docs = adpf["methodDescriptions"]
-        self.assertIn("API 36", adpf_docs["public static boolean isAvailable()"])
-        self.assertIn("UI thread", adpf_docs["public static AdpfWorkloadHintSink create()"])
-        self.assertIn(
-            "NullPointerException",
-            adpf_docs["public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"],
-        )
-        self.assertEqual(
-            adpf["memberTypes"]["public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"],
-            ["WorkloadHintSink.Reason"],
-        )
-        self.assertEqual(
-            next_types["AbstractAdapterView"]["memberTypes"]["public void setWorkloadHintSink(WorkloadHintSink)"],
-            ["WorkloadHintSink"],
-        )
-        self.assertEqual(
-            next_types["AbstractAdapterView"]["memberTypes"]["public WorkloadHintSink getWorkloadHintSink()"],
-            ["WorkloadHintSink"],
-        )
+                adpf = types["AdpfWorkloadHintSink"]
+                self.assertEqual(adpf["group"], ADPF)
+                self.assertIn("/adpf/src/main/java/mobi/parchment/adpf/AdpfWorkloadHintSink.java", adpf["source"])
+                adpf_docs = adpf["methodDescriptions"]
+                self.assertIn("API 36", adpf_docs["public static boolean isAvailable()"])
+                self.assertIn("UI thread", adpf_docs["public static AdpfWorkloadHintSink create()"])
+                self.assertIn(
+                    "NullPointerException",
+                    adpf_docs["public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"],
+                )
+                self.assertEqual(
+                    adpf["memberTypes"]["public void notifyWorkloadIncrease(boolean, boolean, WorkloadHintSink.Reason)"],
+                    ["WorkloadHintSink.Reason"],
+                )
+                self.assertEqual(
+                    types["AbstractAdapterView"]["memberTypes"]["public void setWorkloadHintSink(WorkloadHintSink)"],
+                    ["WorkloadHintSink"],
+                )
+                self.assertEqual(
+                    types["AbstractAdapterView"]["memberTypes"]["public WorkloadHintSink getWorkloadHintSink()"],
+                    ["WorkloadHintSink"],
+                )
 
-    def test_shipped_3_0_0_features_and_unreleased_channel_boundary(self):
+    def test_shipped_3_1_0_features_and_unreleased_channel_boundary(self):
         def index(channel):
             return {item["name"]: item for item in self.api[channel]}
 
         stable, candidate = index("stable"), index("next")
         self.assertRegex(NEXT, r"^[a-f0-9]{40}$")
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
-        self.assertEqual(len(self.api["stable"]), 70)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 340)
+        self.assertEqual(len(self.api["stable"]), 84)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 457)
         self.assertEqual(len(self.api["next"]), 84)
         self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 457)
-        for types in (stable, candidate):
-            self.assertIn("ParallaxView", types)
-            self.assertIn("RecyclerParallaxView", types)
-            adaptive = "public void setMinLaneSize(int)"
-            self.assertIn(adaptive, types["GridView"]["members"])
-            self.assertIn("pixel", types["GridView"]["methodDescriptions"][adaptive])
-            self.assertIn(
-                "public boolean isCheckedItemRestoreRequired()",
-                types["AbstractAdapterView"]["members"],
-            )
-            self.assertIn(
-                "public void restoreCheckedItemIds(long[])",
-                types["AbstractAdapterView"]["members"],
-            )
-            self.assertNotIn("LayoutManager", types)
-            self.assertNotIn("PatternLayoutManager.CommittedScenes", types)
+        self.assertEqual(set(candidate) - set(stable), set())
+        self.assertEqual(set(stable) - set(candidate), set())
 
-        # Next-only types and members must stay absent from published 3.0.0 stable docs.
-        next_only_types = {
+        promoted_3_1_0_types = {
             "TypedViewFactory",
             "StagedAdapter",
             "AsyncPoolWarmer",
@@ -913,12 +890,7 @@ class PublishedDataTest(unittest.TestCase):
             "BlurEffects.DownsampledBlur",
             "AdpfWorkloadHintSink",
         }
-        self.assertEqual(set(candidate) - set(stable), next_only_types)
-        self.assertEqual(set(stable) - set(candidate), set())
-        self.assertEqual(candidate["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
-        self.assertEqual(candidate["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
-
-        next_only_members = (
+        promoted_3_1_0_members = (
             ("AbstractAdapterView", "public void swapAdapter(ADAPTER, boolean)"),
             ("AbstractAdapterView", "public void setWorkingRangeSpec(WorkingRangeSpec)"),
             ("AbstractAdapterView", "public WorkingRangeSpec getWorkingRangeSpec()"),
@@ -944,19 +916,38 @@ class PublishedDataTest(unittest.TestCase):
             ("RecyclerParallaxView", "public boolean isHardwareBackgroundPlaneActive()"),
             ("ShelfStateStore", "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A, boolean)"),
         )
-        for owner, member in next_only_members:
-            self.assertNotIn(member, stable[owner]["members"], (owner, member))
-            self.assertIn(member, candidate[owner]["members"], (owner, member))
-            self.assertTrue(candidate[owner]["methodDescriptions"][member].strip(), (owner, member))
-
         bind_three = "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A)"
         bind_four = "public <A extends Adapter> void bind(long, AbstractAdapterView<A, ?>, A, boolean)"
-        self.assertIn(bind_three, stable["ShelfStateStore"]["members"])
-        self.assertIn(bind_three, candidate["ShelfStateStore"]["members"])
-        self.assertNotEqual(
-            candidate["ShelfStateStore"]["methodDescriptions"][bind_three],
-            candidate["ShelfStateStore"]["methodDescriptions"][bind_four],
-        )
+
+        for channel, types in (("stable", stable), ("next", candidate)):
+            with self.subTest(channel=channel):
+                self.assertIn("ParallaxView", types)
+                self.assertIn("RecyclerParallaxView", types)
+                adaptive = "public void setMinLaneSize(int)"
+                self.assertIn(adaptive, types["GridView"]["members"])
+                self.assertIn("pixel", types["GridView"]["methodDescriptions"][adaptive])
+                self.assertIn(
+                    "public boolean isCheckedItemRestoreRequired()",
+                    types["AbstractAdapterView"]["members"],
+                )
+                self.assertIn(
+                    "public void restoreCheckedItemIds(long[])",
+                    types["AbstractAdapterView"]["members"],
+                )
+                self.assertNotIn("LayoutManager", types)
+                self.assertNotIn("PatternLayoutManager.CommittedScenes", types)
+
+                self.assertTrue(promoted_3_1_0_types <= set(types))
+                self.assertEqual(types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
+                self.assertEqual(types["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
+                for owner, member in promoted_3_1_0_members:
+                    self.assertIn(member, types[owner]["members"], (channel, owner, member))
+                    self.assertTrue(types[owner]["methodDescriptions"][member].strip(), (channel, owner, member))
+                self.assertIn(bind_three, types["ShelfStateStore"]["members"])
+                self.assertNotEqual(
+                    types["ShelfStateStore"]["methodDescriptions"][bind_three],
+                    types["ShelfStateStore"]["methodDescriptions"][bind_four],
+                )
 
         # Regression boundary: a feature added with stable=False is only expected on Next.
         preview_catalog = {
@@ -981,9 +972,13 @@ class PublishedDataTest(unittest.TestCase):
         self.assertEqual(NEXT, manifest["next"]["commit"])
         self.assertEqual(
             MODULES,
-            (("library", manifest["artifacts"]["core"]), ("recyclerview", manifest["artifacts"]["bridge"])),
+            (
+                ("library", manifest["artifacts"]["core"]),
+                ("recyclerview", manifest["artifacts"]["bridge"]),
+                ("adpf", manifest["artifacts"]["adpf"]),
+            ),
         )
-        self.assertEqual(NEXT_ONLY_MODULES, (("adpf", "parchment-adpf"),))
+        self.assertEqual(NEXT_ONLY_MODULES, ())
 
 
 if __name__ == "__main__":

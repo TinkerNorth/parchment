@@ -7,6 +7,8 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
+import { guideLink } from "../src/lib/content.mjs";
+import { nextRef, repo, stable } from "../src/lib/paths.mjs";
 import versions from "../versions.json" with { type: "json" };
 import { classify, guides, meta } from "./consumer/guides.mjs";
 
@@ -139,4 +141,52 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
+});
+
+test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {
+    assert.equal(
+        guideLink("../layout-compiler/README.md", "docs/USAGE.md", stable),
+        `${repo}/tree/${stable}/layout-compiler`,
+    );
+    assert.equal(
+        guideLink("../adpf/README.md", "docs/USAGE.md", stable),
+        `${repo}/tree/${stable}/adpf`,
+    );
+    assert.equal(
+        guideLink("benchmark/results/phase-14-ab/README.md", "CHANGELOG.md", stable),
+        `${repo}/tree/${stable}/benchmark/results/phase-14-ab`,
+    );
+    assert.equal(
+        guideLink("../layout-compiler/README.md#usage", "docs/USAGE.md", nextRef),
+        `${repo}/tree/${nextRef}/layout-compiler#usage`,
+    );
+    assert.equal(
+        guideLink("benchmark/README.md#running", "CHANGELOG.md", stable),
+        `${repo}/tree/${stable}/benchmark#running`,
+    );
+
+    // Site-rendered documentGuides take precedence over the GitHub tree fallback.
+    assert.equal(
+        guideLink(
+            "../recyclerview/README.md#page-remote-data-with-placeholders",
+            "docs/USAGE.md",
+            stable,
+        ),
+        "/guides/bridge/#page-remote-data-with-placeholders",
+    );
+    assert.equal(
+        guideLink("../examples/compose/README.md", "docs/USAGE.md", nextRef),
+        "/next/guides/compose/",
+    );
+
+    // Root README stays a verified blob URL (not rewritten to a directory tree).
+    assert.equal(
+        guideLink("../README.md", "docs/USAGE.md", stable),
+        `${repo}/blob/${stable}/README.md`,
+    );
+
+    // Missing README in an existing directory, malformed double slashes, and missing directories must throw.
+    assert.throws(() => guideLink("../library/README.md", "docs/USAGE.md", stable));
+    assert.throws(() => guideLink("../adpf//README.md", "docs/USAGE.md", stable));
+    assert.throws(() => guideLink("../missing/README.md", "docs/USAGE.md", stable));
 });

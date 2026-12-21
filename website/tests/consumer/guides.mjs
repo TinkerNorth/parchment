@@ -3,6 +3,7 @@
 
 import { pages } from "../../src/lib/content.mjs";
 import {
+    adpfArtifactId,
     artifactGroup,
     bridgeArtifactId,
     coreArtifactId,
@@ -118,6 +119,7 @@ export const meta = {
         group: artifactGroup,
         core: coreArtifactId,
         bridge: bridgeArtifactId,
+        adpf: adpfArtifactId,
     },
     stable: { ref: stable, version: stable },
     next: { ref: nextRef, version: localVersion },
