@@ -13,10 +13,21 @@ class StretchActivity : Activity() {
         super.onCreate(state)
         setContentView(R.layout.motion_stretch)
         val prints = findViewById<GridView<ArrayAdapter<String>>>(R.id.prints)
-        val places = arrayOf(
-            "Cove", "Fog Arch", "Haven", "Moss Bay", "Ledge", "Pier",
-            "Inlet", "Shoal", "Estuary", "Point", "Kelp", "Sound",
-        )
+        val places =
+            arrayOf(
+                "Cove",
+                "Fog Arch",
+                "Haven",
+                "Moss Bay",
+                "Ledge",
+                "Pier",
+                "Inlet",
+                "Shoal",
+                "Estuary",
+                "Point",
+                "Kelp",
+                "Sound",
+            )
         prints.adapter = ArrayAdapter(this, R.layout.motion_tile, places)
     }
 }

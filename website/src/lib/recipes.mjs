@@ -243,7 +243,10 @@ export function pairedSourcesFor(sampleId, ref) {
     });
 }
 
-const read = (file) => readFileSync("recipes/" + file, "utf8").trimEnd();
+const read = (file) => {
+    const directory = file.endsWith(".kt") ? "recipes/com/example/coast" : "recipes";
+    return readFileSync(`${directory}/${file}`, "utf8").trimEnd();
+};
 
 export function recipeFor(id, sampleId, ref, next) {
     const study = studies[id];

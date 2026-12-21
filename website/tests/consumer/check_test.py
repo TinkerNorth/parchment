@@ -240,8 +240,15 @@ class ConsumerGeneratorTest(unittest.TestCase):
 
     def assert_kotlin_fixtures(self, root, *, preview):
         recipes = check.HERE.parents[1] / "recipes"
+        kotlin = recipes / "com/example/coast"
+        pairs = {
+            kotlin / java.name.replace("JavaActivity.java", "Activity.kt")
+            for java in recipes.glob("*JavaActivity.java")
+        }
+        self.assertTrue(pairs)
+        self.assertEqual(pairs, set(recipes.rglob("*.kt")))
         activities = root / "app/src/main/java/com/example/coast"
-        for source in sorted(recipes.glob("*.kt")):
+        for source in sorted(pairs):
             with self.subTest(recipe=source.name, preview=preview):
                 self.assertEqual(source.read_bytes(), (activities / source.name).read_bytes())
 

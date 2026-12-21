@@ -13,10 +13,21 @@ class PagingActivity : Activity() {
         super.onCreate(state)
         setContentView(R.layout.motion_paging)
         val prints = findViewById<ListView<ArrayAdapter<String>>>(R.id.prints)
-        val places = arrayOf(
-            "Cove", "Fog Arch", "Haven", "Moss Bay", "Ledge", "Pier",
-            "Inlet", "Shoal", "Estuary", "Point", "Kelp", "Sound",
-        )
+        val places =
+            arrayOf(
+                "Cove",
+                "Fog Arch",
+                "Haven",
+                "Moss Bay",
+                "Ledge",
+                "Pier",
+                "Inlet",
+                "Shoal",
+                "Estuary",
+                "Point",
+                "Kelp",
+                "Sound",
+            )
         prints.adapter = ArrayAdapter(this, R.layout.motion_page, places)
     }
 }

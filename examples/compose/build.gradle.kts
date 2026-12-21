@@ -64,6 +64,8 @@ val consumerSources =
                 }
                 sources
             }
+        val recipes = fileTree("../../website/recipes/com/example/coast") { include("*.kt") }
+        check(!recipes.isEmpty) { "No Kotlin activities in the website recipes" }
         val guides =
             listOf("app", "bridge").map { module ->
                 val tests = fileTree("../../website/tests/consumer/$module/src/test") { include("**/*.kt") }
@@ -75,7 +77,7 @@ val consumerSources =
             check(reader.dir.resolve(name).isFile) { "Missing Compose consumer fixture $name" }
             reader.include(name)
         }
-        upgrades + guides + listOf(reader)
+        upgrades + listOf(recipes) + guides + listOf(reader)
     } else {
         emptyList()
     }
@@ -144,6 +146,7 @@ val detekt =
             val allFixtures =
                 fileTree("../..") {
                     include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
+                    include("website/recipes/**/*.kt")
                     include("website/tests/consumer/*/src/test/**/*.kt")
                     include("checks/compose/src/**/*.kt", "checks/compose/build.gradle.kts", "checks/compose/settings.gradle.kts")
                 }
