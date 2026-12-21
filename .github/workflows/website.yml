@@ -138,10 +138,34 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: website/.nvmrc
+      - name: Restore published reference files
+        id: release
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/parchment-reference
+          key: parchment-reference-v1-${{ hashFiles('website/scripts/reference-sha256.json') }}
       - name: Reproduce the API and XML reference from published and preview artifacts
+        env:
+          CACHE_HIT: ${{ steps.release.outputs.cache-hit }}
+          CACHE_MISS: ${{ steps.release.outputs.cache-primary-key != '' && steps.release.outputs.cache-matched-key == '' }}
         run: |
           node website/scripts/sources.mjs
-          python3 -B website/scripts/check_reference.py
+          set --
+          if [[ "$CACHE_HIT" == true ]]; then
+            set -- --release-cache "$RUNNER_TEMP/parchment-reference"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$CACHE_MISS" == true ]]; then
+            set -- --seed-release-cache "$RUNNER_TEMP/parchment-reference"
+          fi
+          python3 -B website/scripts/check_reference.py "$@"
+      - name: Save verified published reference files
+        if: >-
+          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.release.outputs.cache-hit != 'true' && steps.release.outputs.cache-matched-key == '' &&
+          steps.release.outputs.cache-primary-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/parchment-reference
+          key: ${{ steps.release.outputs.cache-primary-key }}
 
   examples:
     name: Run the Android setup guides
