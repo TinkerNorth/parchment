@@ -111,15 +111,17 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
-                "-p", "examples/compose", "-PcheckConsumerFixtures=true", "help", "ktlintCheck", "detekt",
+                "-p", "examples/compose", "-PcheckConsumerFixtures=true", "-PcheckPaging=true",
+                "help", "ktlintCheck", "detekt",
             ],
             calls[4],
         )
         self.assertEqual(
             [
-                "--console=plain", "-p", "examples/compose", "checkMosaicInputs", "lintDebug",
+                "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", ":parchment-coroutines:assembleRelease",
+                ":paging-check:testDebugUnitTest",
             ],
             calls[5],
         )
