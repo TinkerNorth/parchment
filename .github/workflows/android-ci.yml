@@ -132,6 +132,8 @@ jobs:
             sample/build/reports/lint-results-*.html
             recyclerview/build/reports/lint-results-*.html
             adpf/build/reports/lint-results-*.html
+            compose/build/reports/lint-results-*.html
+            compose/build/reports/ktlint/
             examples/compose/build/reports/lint-results-*.html
             examples/compose/build/reports/ktlint/
             examples/compose/build/reports/detekt/

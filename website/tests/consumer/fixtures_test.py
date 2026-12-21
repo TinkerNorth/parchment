@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
@@ -16,6 +17,40 @@ if _SCRIPT_DIR not in sys.path:
 
 import check
 import fixtures
+
+
+class ComposeConsumerTest(unittest.TestCase):
+    def test_compose_reads_state_from_the_same_revision_as_the_wrapper(self):
+        blocks = fixtures.Cases({
+            "composable": {"kind": "fragment", "language": "kotlin", "source": "fun PrintShelf() {}"},
+            "core": {"kind": "declaration", "language": "kotlin", "source": "dependencies {}"},
+        })
+        for ref, kind in (("single-file", None), ("split", "tree")):
+            with self.subTest(ref=ref), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                with patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
+                    with patch.object(fixtures, "git_show", side_effect=self.source_at):
+                        fixtures.compose(root, blocks, ref)
+                package = Path("src/main/java/mobi/parchment/compose")
+                wrapper = package / "ParchmentShelf.kt"
+                state = package / "ShelfState.kt"
+                module = root / "compose"
+                self.assertEqual(
+                    (module / wrapper).read_text(encoding="utf-8"),
+                    f"{ref}:examples/compose/{wrapper.as_posix()}\n",
+                )
+                if kind:
+                    self.assertEqual(
+                        (module / state).read_text(encoding="utf-8"),
+                        f"{ref}:compose/{state.as_posix()}\n",
+                    )
+                else:
+                    self.assertFalse((module / state).exists())
+                lookup.assert_called_once_with(f"{ref}:compose")
+
+    @staticmethod
+    def source_at(ref, path):
+        return f"{ref}:{path}"
 
 
 class CasesKindEnforcementTest(unittest.TestCase):

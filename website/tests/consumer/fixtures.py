@@ -435,6 +435,9 @@ def compose(root, blocks, ref):
     layout = "src/main/res/layout/compose_shelf.xml"
     for path in (share, layout):
         put(module / path, git_show(ref, source + path))
+    if git_object_type(f"{ref}:compose") == "tree":
+        state = "src/main/java/mobi/parchment/compose/ShelfState.kt"
+        put(module / state, git_show(ref, "compose/" + state))
     put(module / "src/main/AndroidManifest.xml", "<manifest/>")
     put(
         module / "src/main/java/mobi/parchment/compose/PrintShelf.kt",

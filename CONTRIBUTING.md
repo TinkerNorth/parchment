@@ -68,14 +68,16 @@ different license: the project is Apache-2.0 end-to-end.
   Some engine classes have public visibility for historical reasons. Check published
   consumers and subclass hooks before removing or narrowing a declaration.
 
-### Kotlin in the Compose example
+### Kotlin in the Compose example and library
 
-The example has its own Gradle build. Run both checks from the repository root.
+The standalone build includes the example and the internal Android library
+in [compose](compose/README.md). The library uses explicit Kotlin API mode.
+Run both checks from the repository root.
 The shared Android build runs them locally and on CI.
 
 ```sh
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose help ktlintCheck detekt
-./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin
+./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin :parchment-compose:assembleRelease
 ```
 
 Run `./gradlew -p examples/compose ktlintFormat` to apply formatting. The formatter
