@@ -81,7 +81,7 @@ class AndroidGatesTest(unittest.TestCase):
         )
         self.assertEqual(0, status)
         self.assertEqual(["30", "30"], delays)
-        self.assertEqual(4, len(calls))
+        self.assertEqual(6, len(calls))
         self.assertEqual(
             ["--console=plain", "--no-configuration-cache", "resolveRuntimeDependencies"],
             calls[0],
@@ -103,6 +103,17 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertNotIn("--refresh-dependencies", calls[3])
         self.assertEqual(
             [
+                "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
+                "-p", "examples/compose", "help", "ktlintCheck", "detekt",
+            ],
+            calls[4],
+        )
+        self.assertEqual(
+            ["--console=plain", "-p", "examples/compose", "lintDebug", "compileDebugAndroidTestKotlin"],
+            calls[5],
+        )
+        self.assertEqual(
+            [
                 "check_version_consistency",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
@@ -111,6 +122,18 @@ class AndroidGatesTest(unittest.TestCase):
             ],
             python_calls,
         )
+
+    def test_compose_verification_failure_stops_the_host_build(self):
+        for index, task in enumerate(("detekt", "lintDebug"), start=2):
+            with self.subTest(task=task):
+                status, calls, python_calls, delays = self.run_gate(
+                    "build",
+                    outcomes=[(0, "ok")] * index + [(1, "Kotlin check failed")],
+                )
+                self.assertEqual(1, status)
+                self.assertIn(task, calls[-1])
+                self.assertEqual(["check_version_consistency"], python_calls)
+                self.assertEqual([], delays)
 
     def test_local_and_release_gates_still_run_both_complete_suites_with_retry(self):
         status, calls, _, delays = self.run_gate(

@@ -16,6 +16,11 @@ case "${1:-}" in
       :adpf:lintDebug :adpf:testDebugUnitTest :adpf:assembleRelease \
       :library:releaseJavadocJar :recyclerview:releaseJavadocJar :adpf:releaseJavadocJar \
       :layout-compiler:jar :layout-compiler:sourcesJar :layout-compiler:javadocJar
+    # Check the standalone Compose build before compilation loads the included Java project's
+    # bundled Kotlin plugin, which still calls Gradle's deprecated Configuration.setVisible.
+    scripts/gradle-with-maven-retry.sh --console=plain --warning-mode=fail --no-configuration-cache \
+      -p examples/compose help ktlintCheck detekt
+    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose lintDebug compileDebugAndroidTestKotlin
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf

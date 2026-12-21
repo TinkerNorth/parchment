@@ -68,6 +68,28 @@ different license: the project is Apache-2.0 end-to-end.
   Some engine classes have public visibility for historical reasons. Check published
   consumers and subclass hooks before removing or narrowing a declaration.
 
+### Kotlin in the Compose example
+
+The example has its own Gradle build. Run both checks from the repository root.
+The shared Android build runs them locally and on CI.
+
+```sh
+./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose help ktlintCheck detekt
+./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin
+```
+
+Run `./gradlew -p examples/compose ktlintFormat` to apply formatting. The formatter
+also checks the Kotlin build scripts. Detekt checks the source sets, including
+instrumentation tests. Composable names follow Compose conventions. Kotlin
+compilation enables extra warnings and return value checks. Compiler and
+Android lint warnings fail the build. Keep these checks free of baselines.
+
+Prefer immutable values, named steps and one flow per function. Give stored
+callbacks a name and use function references. Keep Compose content blocks
+small enough to see which state drives them. Apply the same rules to tests.
+Reproduce a failure before fixing it and verify observable behavior on a device
+when measurement, attachment or composition lifetime matters.
+
 ### Shape of the code
 
 These rules are older than the tooling and are enforced in review, not by
@@ -281,9 +303,10 @@ Build + style:
   `VERSION_NAME` property.
 - `upgrade.yml` runs on pull requests touching `checks/upgrade/**`, `library/**`,
   `recyclerview/**`, or Gradle build files (and as a required job in `release.yml`).
-  It compiles published 2.4.0 and 3.0.0 Java and Kotlin clients, swaps in staged candidate AARs
+  It compiles Java and Kotlin clients against published 2.4.0, 3.0.0, and 3.1.0 AARs,
+  swaps in staged candidate AARs
   without recompiling, recompiles against the staged AARs, runs host Robolectric tests
-  on API 24, 35, and 37, and exercises all 20 debug and R8-minified APKs on API 21, 23,
+  on API 24, 35, and 37, and exercises all 28 debug and R8-minified APKs on API 21, 23,
   35, and 37 emulators. See [consumer upgrade checks](checks/upgrade/README.md).
 - `release.yml` validates a version tag, runs build and security checks,
   verifies the packaged artifacts, and publishes the signed Maven artifacts
@@ -302,7 +325,7 @@ build, emulator, CodeQL, and security checks.
 
 ## Preparing a release
 
-Validate source and binary upgrades from the published 2.4.0 and 3.0.0 artifacts.
+Validate source and binary upgrades from the published 2.4.0, 3.0.0, and 3.1.0 artifacts.
 The [consumer upgrade checks](checks/upgrade/README.md) retain compiled
 Java and Kotlin clients and exercise debug and minified APKs across Android
 versions. A host-only run leaves the device checks outstanding.

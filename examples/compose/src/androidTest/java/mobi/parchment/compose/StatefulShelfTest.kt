@@ -14,17 +14,17 @@ import androidx.core.view.ViewConfigurationCompat
 import androidx.test.core.app.ActivityScenario.ActivityAction
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class StatefulShelfTest {
@@ -77,8 +77,10 @@ class StatefulShelfTest {
         assertEquals(reading.left, returned.left)
     }
 
-    private class Removal(private val shelf: ListView<Adapter>) :
-        ActivityAction<ShelfConsumerActivity>, View.OnAttachStateChangeListener {
+    private class Removal(
+        private val shelf: ListView<Adapter>,
+    ) : ActivityAction<ShelfConsumerActivity>,
+        View.OnAttachStateChangeListener {
         val detached = CountDownLatch(1)
 
         override fun perform(activity: ShelfConsumerActivity) {
@@ -100,22 +102,44 @@ class StatefulShelfTest {
     }
 
     private fun selectPrint(screen: ShelfConsumerActivity) = readCard(screen, 18, 24)
+
     private fun selectDifferentPrint(screen: ShelfConsumerActivity) = readCard(screen, 27, 41)
 
-    private fun readCard(screen: ShelfConsumerActivity, position: Int, inset: Int) {
+    private fun readCard(
+        screen: ShelfConsumerActivity,
+        position: Int,
+        inset: Int,
+    ) {
         val shelf = screen.shelf()
         val distance = (position - 1) * shelf.getChildAt(0).width + inset
-        val factor = ViewConfigurationCompat.getScaledHorizontalScrollFactor(
-            ViewConfiguration.get(screen), screen,
-        )
+        val factor =
+            ViewConfigurationCompat.getScaledHorizontalScrollFactor(
+                ViewConfiguration.get(screen),
+                screen,
+            )
         val properties = MotionEvent.PointerProperties()
         properties.id = 0
         properties.toolType = MotionEvent.TOOL_TYPE_MOUSE
         val coords = MotionEvent.PointerCoords()
         coords.setAxisValue(MotionEvent.AXIS_HSCROLL, (distance + 0.5f) / factor)
         val time = SystemClock.uptimeMillis()
-        val event = MotionEvent.obtain(time, time, MotionEvent.ACTION_SCROLL, 1,
-            arrayOf(properties), arrayOf(coords), 0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+        val event =
+            MotionEvent.obtain(
+                time,
+                time,
+                MotionEvent.ACTION_SCROLL,
+                1,
+                arrayOf(properties),
+                arrayOf(coords),
+                0,
+                0,
+                1f,
+                1f,
+                1,
+                0,
+                InputDevice.SOURCE_MOUSE,
+                0,
+            )
         try {
             assertTrue(shelf.dispatchGenericMotionEvent(event))
             shelf.setSelection(position)
@@ -124,7 +148,10 @@ class StatefulShelfTest {
         }
     }
 
-    private fun awaitFrame(firstId: Long, selection: Long?): Reading {
+    private fun awaitFrame(
+        firstId: Long,
+        selection: Long?,
+    ): Reading {
         val frame = Frame(firstId, selection)
         activity.scenario.onActivity(frame)
         val placed = frame.drawn.await(8, TimeUnit.SECONDS)
@@ -132,12 +159,20 @@ class StatefulShelfTest {
         return requireNotNull(frame.reading)
     }
 
-    private data class Reading(val host: ListView<Adapter>, val leadingId: Long, val left: Int)
+    private data class Reading(
+        val host: ListView<Adapter>,
+        val leadingId: Long,
+        val left: Int,
+    )
 
-    private class Frame(private val firstId: Long, private val selection: Long?) :
-        ActivityAction<ShelfConsumerActivity>, ViewTreeObserver.OnPreDrawListener {
+    private class Frame(
+        private val firstId: Long,
+        private val selection: Long?,
+    ) : ActivityAction<ShelfConsumerActivity>,
+        ViewTreeObserver.OnPreDrawListener {
         val drawn = CountDownLatch(1)
         var reading: Reading? = null
+
         @Volatile var observed: String = "none"
         private lateinit var root: View
 
@@ -149,20 +184,27 @@ class StatefulShelfTest {
 
         override fun onPreDraw(): Boolean {
             val shelf = root.findViewById<ListView<Adapter>>(R.id.compose_shelf) ?: return true
-            observed = "shelf=${shelf.adapter?.getItemId(0)} selected=${shelf.selectedItemId} " +
+            val shelfId = shelf.adapter?.getItemId(0)
+            val selectedId = shelf.selectedItemId
+            observed = "shelf=$shelfId selected=$selectedId " +
                 "children=${shelf.childCount} size=${shelf.width}x${shelf.height}"
-            if (shelf.adapter?.getItemId(0) != firstId) return true
-            if (selection != null && shelf.selectedItemId != selection) return true
+            val expectedShelf = shelfId == firstId
+            val expectedSelection = selection == null || selectedId == selection
+            if (expectedShelf && expectedSelection) recordFirstVisibleCard(shelf)
+            return true
+        }
+
+        private fun recordFirstVisibleCard(shelf: ListView<Adapter>) {
             for (index in 0 until shelf.childCount) {
                 val card = shelf.getChildAt(index)
-                if (card.right <= 0 || card.left >= shelf.width) continue
-                val position = shelf.getPositionForView(card)
-                reading = Reading(shelf, shelf.getItemIdAtPosition(position), card.left)
-                root.viewTreeObserver.removeOnPreDrawListener(this)
-                drawn.countDown()
-                break
+                if (card.right > 0 && card.left < shelf.width) {
+                    val position = shelf.getPositionForView(card)
+                    reading = Reading(shelf, shelf.getItemIdAtPosition(position), card.left)
+                    root.viewTreeObserver.removeOnPreDrawListener(this)
+                    drawn.countDown()
+                    return
+                }
             }
-            return true
         }
     }
 }

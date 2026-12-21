@@ -22,5 +22,6 @@ rootProject.name = "parchment-compose-example"
 includeBuild("../..") {
     dependencySubstitution {
         substitute(module("mobi.parchment:parchment")).using(project(":library"))
+        substitute(module("mobi.parchment:parchment-recyclerview")).using(project(":recyclerview"))
     }
 }

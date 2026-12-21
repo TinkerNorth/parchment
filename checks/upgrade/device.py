@@ -16,6 +16,8 @@ PHASES = (
     "binary-2.4.0",
     "control-3.0.0",
     "binary-3.0.0",
+    "control-3.1.0",
+    "binary-3.1.0",
     "source",
 )
 

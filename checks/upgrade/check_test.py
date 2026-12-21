@@ -106,6 +106,26 @@ class CompileAndRunTest(unittest.TestCase):
             self.assertEqual(set(clients), set(check.SURFACES))
             self.assertEqual(mock_project.call_args.kwargs["api_level"], "2.4.0")
 
+    def test_310_and_rebuilt_clients_require_surface_specific_kotlin_probes(self):
+        probes = {"core": "AdapterSwapKt", "bridge": "HardwarePlaneKt"}
+        for api_level in ("3.1.0", "candidate"):
+            for missing, expected in probes.items():
+                with (
+                    self.subTest(api=api_level, missing=missing),
+                    tempfile.TemporaryDirectory() as scratch,
+                ):
+                    build = Path(scratch) / "build"
+                    for surface, classes in check.CLIENT_CLASSES.items():
+                        self._write_aar(
+                            build / f"outputs/aar/client-{surface}-release.aar",
+                            classes if surface == missing else (*classes, probes[surface]),
+                        )
+                    with (
+                        patch("check.project", return_value=build),
+                        self.assertRaisesRegex(KeyError, expected),
+                    ):
+                        check.compile_clients(Path(scratch), ("trial", {}, None), True, api_level)
+
     def test_compile_clients_rejects_missing_class(self):
         with tempfile.TemporaryDirectory() as scratch:
             build = Path(scratch) / "build"
@@ -241,10 +261,15 @@ class MainOrchestrationTest(unittest.TestCase):
     def test_phases_and_baselines_align_between_check_and_device(self):
         self.assertEqual(
             check.PHASES,
-            ("control-2.4.0", "binary-2.4.0", "control-3.0.0", "binary-3.0.0", "source"),
+            (
+                "control-2.4.0", "binary-2.4.0",
+                "control-3.0.0", "binary-3.0.0",
+                "control-3.1.0", "binary-3.1.0",
+                "source",
+            ),
         )
         self.assertEqual(check.PHASES, device.PHASES)
-        self.assertEqual([version for version, _, _ in check.BASELINES], ["2.4.0", "3.0.0"])
+        self.assertEqual([version for version, _, _ in check.BASELINES], ["2.4.0", "3.0.0", "3.1.0"])
         for version, api_level, digests in check.BASELINES:
             self.assertEqual(api_level, version)
             self.assertEqual(set(digests), set(check.ARTIFACTS))
@@ -252,7 +277,7 @@ class MainOrchestrationTest(unittest.TestCase):
                 self.assertEqual(len(sha), 64)
                 int(sha, 16)
 
-    def test_main_runs_five_phases_in_order_and_writes_manifest(self):
+    def test_main_runs_seven_phases_in_order_and_writes_manifest(self):
         candidate = (
             "0.0.0-upgrade",
             {"parchment": "cand-core", "parchment-recyclerview": "cand-bridge"},
@@ -297,23 +322,31 @@ class MainOrchestrationTest(unittest.TestCase):
                 [
                     ("published-clients-2.4.0", "2.4.0", True, "2.4.0"),
                     ("published-clients-3.0.0", "3.0.0", True, "3.0.0"),
+                    ("published-clients-3.1.0", "3.1.0", True, "3.1.0"),
                     ("rebuilt-clients", "0.0.0-upgrade", True, "candidate"),
                 ],
             )
             self.assertEqual([name for name, _, _ in run_calls], list(check.PHASES))
             self.assertEqual(
                 [lib[0] for _, lib, _ in run_calls],
-                ["2.4.0", "0.0.0-upgrade", "3.0.0", "0.0.0-upgrade", "0.0.0-upgrade"],
+                [
+                    "2.4.0", "0.0.0-upgrade",
+                    "3.0.0", "0.0.0-upgrade",
+                    "3.1.0", "0.0.0-upgrade",
+                    "0.0.0-upgrade",
+                ],
             )
             self.assertEqual(run_calls[0][2], run_calls[1][2])
             self.assertEqual(run_calls[2][2], run_calls[3][2])
+            self.assertEqual(run_calls[4][2], run_calls[5][2])
             self.assertNotEqual(run_calls[0][2], run_calls[2][2])
             self.assertNotEqual(run_calls[2][2], run_calls[4][2])
+            self.assertNotEqual(run_calls[4][2], run_calls[6][2])
 
             manifest = json.loads((output / "results.json").read_text(encoding="utf-8"))
             self.assertEqual(set(manifest.keys()), set(device.PHASES))
             self.assertIn(
-                "Verified 2.4.0 and 3.0.0 published, binary-swap, and recompiled clients.",
+                "Verified 2.4.0, 3.0.0, and 3.1.0 published, binary-swap, and recompiled clients.",
                 stdout.getvalue(),
             )
 
@@ -323,7 +356,7 @@ class MainOrchestrationTest(unittest.TestCase):
             {"parchment": "cand-core", "parchment-recyclerview": "cand-bridge"},
             Path("/tmp/staged"),
         )
-        for bad_version in ("2.4.0", "3.0.0"):
+        for bad_version in ("2.4.0", "3.0.0", "3.1.0"):
             with self.subTest(bad_version=bad_version):
 
                 def fake_compile(work, library, offline, api_level="2.4.0"):
@@ -796,13 +829,13 @@ class DeviceTest(unittest.TestCase):
 
     @patch("device.prepare_device")
     @patch("device.verify")
-    def test_check_bundle_verifies_all_twenty_apks(self, verify, prepare_device):
+    def test_check_bundle_verifies_all_apks(self, verify, prepare_device):
         with tempfile.TemporaryDirectory() as scratch:
             bundle = Path(scratch)
             self._write_bundle(bundle)
             device.check_bundle(bundle, "emulator-5554", 35)
             prepare_device.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 20)
+            self.assertEqual(verify.call_count, 28)
             verified = [(call.args[1].name, call.args[2], call.args[3]) for call in verify.call_args_list]
             expected = [
                 (f"{phase}-{surface}{variant}.apk", surface, 35)
@@ -818,11 +851,11 @@ class DeviceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             bundle = Path(scratch)
             self._write_bundle(bundle)
-            (bundle / "binary-3.0.0-bridgeRelease.apk").write_bytes(b"tampered")
+            (bundle / "binary-3.1.0-bridgeRelease.apk").write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "Unexpected digest"):
                 device.check_bundle(bundle, "emulator-5554", 35)
             prepare_device.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 15)
+            self.assertEqual(verify.call_count, 23)
 
     @patch("device.prepare_device")
     @patch("device.verify")

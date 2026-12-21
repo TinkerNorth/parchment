@@ -23,7 +23,7 @@ android {
             "2.4.0", "baseline" -> {
                 getByName("main").java.directories.add("src/baseline/java")
             }
-            "3.0.0", "candidate" -> {
+            "3.0.0", "3.1.0", "candidate" -> {
                 getByName("main").java.directories.add("src/candidateMain/java")
                 getByName("main").res.directories.add("src/candidateMain/res")
                 getByName("core").java.directories.add("src/candidateCore/java")
@@ -31,6 +31,12 @@ android {
                 getByName("bridge").res.directories.add("src/candidateBridge/res")
             }
             else -> throw GradleException("Unsupported parchmentApi: $apiLevel")
+        }
+        if (apiLevel == "3.1.0" || apiLevel == "candidate") {
+            getByName("core").kotlin.directories.add("src/v31Core/kotlin")
+            getByName("bridge").kotlin.directories.add("src/v31Bridge/kotlin")
+        } else {
+            getByName("main").kotlin.directories.add("src/pre31/kotlin")
         }
     }
 }
