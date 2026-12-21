@@ -26,6 +26,7 @@ case "${1:-}" in
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf
     python3 scripts/check_maven_archives.py --built layout-compiler
+    python3 -B scripts/verify_compose_consumer.py
     ;;
   instrumented)
     scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest

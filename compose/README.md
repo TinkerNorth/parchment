@@ -27,3 +27,20 @@ detaches it when Compose resets or releases the view.
 The library requires API 24. It exposes core Parchment, Compose runtime and UI types.
 The RecyclerView pooling tests live in the example.
 The Java core keeps its own API level and runtime dependency graph.
+
+## Verify the private Android consumer
+
+Run `python3 -B scripts/verify_compose_consumer.py` from the repository root.
+Add `--offline` to use cached dependencies. The Android host checks run this
+verification automatically.
+
+The check creates a temporary Maven repository for core and the Compose
+library at version `0.0.0-compose-test`. It compiles the same Kotlin caller in
+two fresh Android projects. One reads Gradle module metadata and the other
+reads Maven POMs with metadata redirection disabled. Neither includes this
+checkout as a Gradle build. Both declare just the Compose library.
+
+The verifier checks the wrapper and saver sources, shelf layout, Kotlin metadata,
+compiled caller and exact core and companion AAR bytes on both classpaths.
+The verification publication exists only when a scratch directory is supplied.
+It has a local file destination and stays outside the signed release inventory.

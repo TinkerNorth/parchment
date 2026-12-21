@@ -1,4 +1,5 @@
 plugins {
+    `maven-publish`
     alias(shared.plugins.android.library)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.ktlint)
@@ -17,6 +18,9 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig { minSdk = 24 }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
+    }
     buildFeatures { compose = true }
     lint {
         abortOnError = true
@@ -44,10 +48,33 @@ ktlint {
     verbose.set(true)
 }
 
+val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
+val verificationVersion = "0.0.0-compose-test"
+
 dependencies {
-    api(libs.parchment.core)
+    api(libs.parchment.core) {
+        if (verificationDirectory.isPresent) {
+            version { require(verificationVersion) }
+        }
+    }
     api(platform(libs.compose.bom))
     api(libs.compose.runtime)
     api(libs.compose.ui)
     implementation(libs.compose.saveable)
+}
+
+if (verificationDirectory.isPresent) {
+    publishing.repositories.maven {
+        name = "scratch"
+        url = file(verificationDirectory.get()).toURI()
+    }
+    tasks.withType<PublishToMavenLocal>().configureEach { enabled = false }
+    afterEvaluate {
+        publishing.publications.create<MavenPublication>("verification") {
+            groupId = "mobi.parchment"
+            artifactId = "parchment-compose"
+            version = verificationVersion
+            from(components["release"])
+        }
+    }
 }

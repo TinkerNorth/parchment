@@ -44,7 +44,7 @@ android {
     }
 }
 
-// Both harnesses copy fixtures into temporary projects. Check the original sources
+// The harnesses copy fixtures into temporary projects. Check the original sources
 // only on request, keeping them off the Compose compilation classpath.
 val consumerSources =
     if (providers.gradleProperty("checkConsumerFixtures").orNull == "true") {
@@ -69,7 +69,12 @@ val consumerSources =
                 check(!tests.isEmpty) { "No Kotlin $module tests in the website consumer" }
                 tests
             }
-        upgrades + guides
+        val reader = fileTree("../../checks/compose") { include("src/**/*.kt") }
+        for (name in listOf("build.gradle.kts", "settings.gradle.kts", "src/main/java/probe/shelf/Reader.kt")) {
+            check(reader.dir.resolve(name).isFile) { "Missing Compose consumer fixture $name" }
+            reader.include(name)
+        }
+        upgrades + guides + listOf(reader)
     } else {
         emptyList()
     }
@@ -134,6 +139,7 @@ val detekt =
                 fileTree("../..") {
                     include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
                     include("website/tests/consumer/*/src/test/**/*.kt")
+                    include("checks/compose/src/**/*.kt", "checks/compose/build.gradle.kts", "checks/compose/settings.gradle.kts")
                 }
             val covered = sources.files.intersect(scriptCheck.get().source.files)
             val missing = allFixtures.files - covered

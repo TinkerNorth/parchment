@@ -30,6 +30,10 @@ class AndroidGatesTest(unittest.TestCase):
                 "import sys\nwith open('python_calls', 'a') as log: print('check_maven_archives ' + ' '.join(sys.argv[1:]), file=log)\n",
                 encoding="utf-8",
             )
+            (scripts / "verify_compose_consumer.py").write_text(
+                "with open('python_calls', 'a') as log: print('verify_compose_consumer', file=log)\n",
+                encoding="utf-8",
+            )
             (scripts / "stub_test.py").write_text(
                 "import unittest\nclass StubTest(unittest.TestCase):\n    def test_ok(self): pass\n",
                 encoding="utf-8",
@@ -125,6 +129,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
                 "check_maven_archives --built layout-compiler",
+                "verify_compose_consumer",
             ],
             python_calls,
         )
