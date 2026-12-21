@@ -142,6 +142,13 @@ a blank row can keep scrolling with no tiles placed. The
 cross a blank row, clamp after a resize and move one pixel at a time beyond
 the 32-bit pixel range.
 
+The [semantics tests](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicSemanticsTest.kt)
+check the grid dimensions, vertical scroll range and viewport length.
+Use a stable key to look up its current index and scroll to the tile.
+Tile content supplies its own label and focus target. Left and right move
+between visible physical columns in both layout directions. Moving focus
+to an unplaced tile still requires scrolling it into view first.
+
 The [sparse comparison](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/SparseMosaicTest.kt)
 gives the View, AndroidView wrapper, grouped list and item-level layout the
 same 262,144 tiles. Each group has 64 tiles separated by empty rows. Only
