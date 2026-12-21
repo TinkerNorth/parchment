@@ -17,6 +17,9 @@ internal class MosaicPattern(
 ) {
     private val group: GridPatternGroupDefinition
 
+    val capacity: Int
+        get() = group.numberOfItems
+
     init {
         val source = GridPatternGroupDefinition(vertical, tiles)
         group = GridPatternGroupDefinition(source, vertical)
@@ -29,7 +32,7 @@ internal class MosaicPattern(
         childCount: Int,
     ): PatternGeometry {
         require(breadth != Constraints.Infinity) { "A mosaic needs a bounded cross axis" }
-        require(childCount <= group.numberOfItems) { "Each child needs a tile" }
+        require(childCount <= capacity) { "Each child needs a tile" }
         return group.geometry(breadth, spacingPx, ratio)
     }
 }
