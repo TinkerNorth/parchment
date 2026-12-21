@@ -24,6 +24,7 @@ from check_version_consistency import (
 class VersionConsistencyTest(unittest.TestCase):
     properties = "GROUP=mobi.parchment\nVERSION_NAME=2.3.0\nPOM_ARTIFACT_ID=parchment\n"
     recyclerview_build = 'mavenPublishing {\n    coordinates(artifactId = "parchment-recyclerview")\n}\n'
+    adpf_build = 'mavenPublishing {\n    coordinates(artifactId = "parchment-adpf")\n}\n'
     layout_compiler_build = (
         'val rootProps = Properties().apply {\n'
         '    providers.fileContents(layout.projectDirectory.file("../gradle.properties")).asText.get().reader().use(::load)\n'
@@ -65,28 +66,61 @@ class VersionConsistencyTest(unittest.TestCase):
     def bridge_readme(self, version):
         return f'implementation("mobi.parchment:parchment-recyclerview:{version}")\n'
 
+    def adpf_readme(self, version):
+        return f'implementation("mobi.parchment:parchment-adpf:{version}")\n'
+
+    def layout_compiler_readme(self, version):
+        return f'id("mobi.parchment.layout-compiler") version "{version}"\n'
+
     def test_candidate_build_and_published_install_can_have_different_versions(self):
         readme = self.snippets("2.2.0", "2.2.0")
         published, release_date, artifacts = check_versions(
-            self.properties, self.candidate, readme, self.recyclerview_build, self.bridge_readme("2.2.0"), "2.3.0"
+            self.properties,
+            self.candidate,
+            readme,
+            self.recyclerview_build,
+            self.bridge_readme("2.2.0"),
+            self.adpf_build,
+            "2.3.0",
+            adpf_readme=self.adpf_readme("2.2.0"),
+            layout_compiler_readme=self.layout_compiler_readme("2.2.0"),
         )
         self.assertEqual((published, release_date), ("2.2.0", "2026-09-17"))
         self.assertEqual(
             artifacts,
-            {"group": "mobi.parchment", "core": "parchment", "bridge": "parchment-recyclerview"},
+            {
+                "group": "mobi.parchment",
+                "core": "parchment",
+                "bridge": "parchment-recyclerview",
+                "adpf": "parchment-adpf",
+            },
         )
 
     def test_dated_release_supplies_both_install_versions(self):
         readme = self.snippets("2.3.0", "2.3.0")
         published, release_date, _ = check_versions(
-            self.properties, self.released, readme, self.recyclerview_build, self.bridge_readme("2.3.0")
+            self.properties,
+            self.released,
+            readme,
+            self.recyclerview_build,
+            self.bridge_readme("2.3.0"),
+            self.adpf_build,
+            adpf_readme=self.adpf_readme("2.3.0"),
+            layout_compiler_readme=self.layout_compiler_readme("2.3.0"),
         )
         self.assertEqual((published, release_date), ("2.3.0", "2026-12-01"))
 
     def test_unreleased_notes_may_precede_the_latest_version(self):
         log = "## [Unreleased]\n" + self.released
         check_versions(
-            self.properties, log, self.snippets("2.3.0", "2.3.0"), self.recyclerview_build, self.bridge_readme("2.3.0")
+            self.properties,
+            log,
+            self.snippets("2.3.0", "2.3.0"),
+            self.recyclerview_build,
+            self.bridge_readme("2.3.0"),
+            self.adpf_build,
+            adpf_readme=self.adpf_readme("2.3.0"),
+            layout_compiler_readme=self.layout_compiler_readme("2.3.0"),
         )
 
     def test_rejects_a_tag_other_than_the_build_version(self):
@@ -97,6 +131,7 @@ class VersionConsistencyTest(unittest.TestCase):
                 self.snippets("2.2.0", "2.2.0"),
                 self.recyclerview_build,
                 self.bridge_readme("2.2.0"),
+                self.adpf_build,
                 "2.2.0",
             )
 
@@ -116,18 +151,29 @@ class VersionConsistencyTest(unittest.TestCase):
                     self.snippets(*versions),
                     self.recyclerview_build,
                     self.bridge_readme("2.2.0"),
+                    self.adpf_build,
                 )
 
     def test_rejects_stale_or_missing_published_release_prose_in_readme(self):
         stale = self.snippets("2.2.0", "2.2.0", prose_version="2.1.0")
         with self.assertRaisesRegex(ValueError, "published 2.2.0 release"):
             check_versions(
-                self.properties, self.candidate, stale, self.recyclerview_build, self.bridge_readme("2.2.0")
+                self.properties,
+                self.candidate,
+                stale,
+                self.recyclerview_build,
+                self.bridge_readme("2.2.0"),
+                self.adpf_build,
             )
         missing = "\n".join(self.snippets("2.2.0", "2.2.0").splitlines()[1:])
         with self.assertRaisesRegex(ValueError, "published 2.2.0 release"):
             check_versions(
-                self.properties, self.candidate, missing, self.recyclerview_build, self.bridge_readme("2.2.0")
+                self.properties,
+                self.candidate,
+                missing,
+                self.recyclerview_build,
+                self.bridge_readme("2.2.0"),
+                self.adpf_build,
             )
 
     def test_rejects_mismatched_or_missing_bridge_readme_coordinate(self):
@@ -139,6 +185,40 @@ class VersionConsistencyTest(unittest.TestCase):
                     self.snippets("2.2.0", "2.2.0"),
                     self.recyclerview_build,
                     bridge_doc,
+                    self.adpf_build,
+                )
+
+    def test_rejects_mismatched_or_missing_adpf_and_layout_compiler_readme_coordinates(self):
+        for adpf_doc in ("", self.adpf_readme("2.3.0"), self.adpf_readme("2.2.0") + self.adpf_readme("2.2.0")):
+            with self.subTest(adpf_doc=adpf_doc), self.assertRaisesRegex(ValueError, "adpf/README.md"):
+                check_versions(
+                    self.properties,
+                    self.candidate,
+                    self.snippets("2.2.0", "2.2.0"),
+                    self.recyclerview_build,
+                    self.bridge_readme("2.2.0"),
+                    self.adpf_build,
+                    adpf_readme=adpf_doc,
+                )
+        for compiler_doc in (
+            "",
+            self.layout_compiler_readme("2.3.0"),
+            self.layout_compiler_readme("2.2.0") + self.layout_compiler_readme("2.2.0"),
+            self.layout_compiler_readme("2.2.0") + "\nOld: mobi.parchment:parchment-layout-compiler:2.1.0\n",
+            self.layout_compiler_readme("2.2.0")
+            + "\nOld: mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin:2.1.0\n",
+        ):
+            with self.subTest(compiler_doc=compiler_doc), self.assertRaisesRegex(
+                ValueError, "layout-compiler/README.md"
+            ):
+                check_versions(
+                    self.properties,
+                    self.candidate,
+                    self.snippets("2.2.0", "2.2.0"),
+                    self.recyclerview_build,
+                    self.bridge_readme("2.2.0"),
+                    self.adpf_build,
+                    layout_compiler_readme=compiler_doc,
                 )
 
     def test_prose_coordinate_punctuation_is_trimmed_while_stale_prose_versions_fail(self):
@@ -148,6 +228,12 @@ class VersionConsistencyTest(unittest.TestCase):
             self.snippets("2.2.0", "2.2.0") + "\n(see mobi.parchment:parchment-recyclerview:2.2.0).\n",
             self.recyclerview_build,
             self.bridge_readme("2.2.0") + "\nUse mobi.parchment:parchment:2.2.0.\n",
+            self.adpf_build,
+            adpf_readme=self.adpf_readme("2.2.0") + "\nUse mobi.parchment:parchment:2.2.0.\n",
+            layout_compiler_readme=(
+                self.layout_compiler_readme("2.2.0")
+                + "\nMarker: mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin:2.2.0.\n"
+            ),
         )
         with self.assertRaisesRegex(ValueError, "README"):
             check_versions(
@@ -156,6 +242,7 @@ class VersionConsistencyTest(unittest.TestCase):
                 self.snippets("2.2.0", "2.2.0") + "\n(see mobi.parchment:parchment-recyclerview:2.1.0).\n",
                 self.recyclerview_build,
                 self.bridge_readme("2.2.0"),
+                self.adpf_build,
             )
         with self.assertRaisesRegex(ValueError, "recyclerview/README.md"):
             check_versions(
@@ -164,6 +251,17 @@ class VersionConsistencyTest(unittest.TestCase):
                 self.snippets("2.2.0", "2.2.0"),
                 self.recyclerview_build,
                 self.bridge_readme("2.2.0") + "\nOld: mobi.parchment:parchment:2.1.0.\n",
+                self.adpf_build,
+            )
+        with self.assertRaisesRegex(ValueError, "adpf/README.md"):
+            check_versions(
+                self.properties,
+                self.candidate,
+                self.snippets("2.2.0", "2.2.0"),
+                self.recyclerview_build,
+                self.bridge_readme("2.2.0"),
+                self.adpf_build,
+                adpf_readme=self.adpf_readme("2.2.0") + "\nOld: mobi.parchment:parchment:2.1.0.\n",
             )
 
     def test_missing_install_examples_are_detected(self):
@@ -172,7 +270,12 @@ class VersionConsistencyTest(unittest.TestCase):
             partial = "\n".join(line for idx, line in enumerate(lines) if idx != omitted)
             with self.subTest(omitted=lines[omitted]), self.assertRaisesRegex(ValueError, "README"):
                 check_versions(
-                    self.properties, self.candidate, partial, self.recyclerview_build, self.bridge_readme("2.2.0")
+                    self.properties,
+                    self.candidate,
+                    partial,
+                    self.recyclerview_build,
+                    self.bridge_readme("2.2.0"),
+                    self.adpf_build,
                 )
 
     def test_requires_one_valid_build_version_and_a_matching_top_entry(self):
@@ -190,6 +293,7 @@ class VersionConsistencyTest(unittest.TestCase):
                     self.snippets("2.2.0", "2.2.0"),
                     self.recyclerview_build,
                     self.bridge_readme("2.2.0"),
+                    self.adpf_build,
                 )
 
     def test_parse_artifacts_derives_coordinates_dynamically_from_gradle_files(self):
@@ -199,17 +303,27 @@ class VersionConsistencyTest(unittest.TestCase):
             'val scm = "https://github.com/TinkerNorth/parchment"; '
             'coordinates(groupId = providers.gradleProperty("GROUP").get(), artifactId = "scroll-bridge")\n'
         )
+        adpf_script = (
+            '// coordinates(artifactId = "ignored-adpf")\n'
+            'coordinates(artifactId = "scroll-adpf")\n'
+        )
         artifacts = parse_artifacts(
             "GROUP=com.example.ui\nPOM_ARTIFACT_ID=scroll-core\nVERSION_NAME=1.0.0\n",
             build_script,
+            adpf_script,
         )
-        self.assertEqual(artifacts, {"group": "com.example.ui", "core": "scroll-core", "bridge": "scroll-bridge"})
+        self.assertEqual(
+            artifacts,
+            {"group": "com.example.ui", "core": "scroll-core", "bridge": "scroll-bridge", "adpf": "scroll-adpf"},
+        )
         for bad_props in ("POM_ARTIFACT_ID=parchment\n", "GROUP=mobi.parchment\n"):
             with self.subTest(bad_props=bad_props), self.assertRaises(ValueError):
-                parse_artifacts(bad_props, self.recyclerview_build)
+                parse_artifacts(bad_props, self.recyclerview_build, self.adpf_build)
         for bad_build in ("", 'coordinates(artifactId = "a")\ncoordinates(artifactId = "b")\n'):
             with self.subTest(bad_build=bad_build), self.assertRaises(ValueError):
-                parse_artifacts(self.properties, bad_build)
+                parse_artifacts(self.properties, bad_build, self.adpf_build)
+            with self.subTest(bad_adpf_build=bad_build), self.assertRaises(ValueError):
+                parse_artifacts(self.properties, self.recyclerview_build, bad_build)
 
     def test_candidate_needs_a_published_predecessor(self):
         with self.assertRaisesRegex(ValueError, "published"):
@@ -219,6 +333,7 @@ class VersionConsistencyTest(unittest.TestCase):
                 "",
                 self.recyclerview_build,
                 "",
+                self.adpf_build,
             )
 
     def test_rejects_malformed_or_out_of_order_changelog_entries(self):
@@ -237,6 +352,7 @@ class VersionConsistencyTest(unittest.TestCase):
                     self.snippets("2.2.0", "2.2.0"),
                     self.recyclerview_build,
                     self.bridge_readme("2.2.0"),
+                    self.adpf_build,
                 )
 
     def test_impossible_release_dates_cannot_mark_a_version_as_published(self):
@@ -248,6 +364,7 @@ class VersionConsistencyTest(unittest.TestCase):
                     self.snippets("2.3.0", "2.3.0"),
                     self.recyclerview_build,
                     self.bridge_readme("2.3.0"),
+                    self.adpf_build,
                 )
 
     def test_real_leap_day_can_mark_a_published_version(self):
@@ -257,6 +374,7 @@ class VersionConsistencyTest(unittest.TestCase):
             self.snippets("2.3.0", "2.3.0"),
             self.recyclerview_build,
             self.bridge_readme("2.3.0"),
+            self.adpf_build,
         )
 
     def test_cli_refuses_a_sample_with_a_missing_or_independent_version(self):
@@ -264,9 +382,8 @@ class VersionConsistencyTest(unittest.TestCase):
         binding = 'versionName = providers.gradleProperty("VERSION_NAME").get()'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "scripts").mkdir()
-            (root / "sample").mkdir()
-            (root / "recyclerview").mkdir()
+            for subdir in ("scripts", "sample", "recyclerview", "adpf", "layout-compiler"):
+                (root / subdir).mkdir()
             script = root / "scripts/check_version_consistency.py"
             shutil.copyfile(source, script)
             (root / "gradle.properties").write_text(self.properties, encoding="utf-8")
@@ -274,6 +391,9 @@ class VersionConsistencyTest(unittest.TestCase):
             (root / "README.md").write_text(self.snippets("2.2.0", "2.2.0"), encoding="utf-8")
             (root / "recyclerview/build.gradle.kts").write_text(self.recyclerview_build, encoding="utf-8")
             (root / "recyclerview/README.md").write_text(self.bridge_readme("2.2.0"), encoding="utf-8")
+            (root / "adpf/build.gradle.kts").write_text(self.adpf_build, encoding="utf-8")
+            (root / "adpf/README.md").write_text(self.adpf_readme("2.2.0"), encoding="utf-8")
+            (root / "layout-compiler/README.md").write_text(self.layout_compiler_readme("2.2.0"), encoding="utf-8")
             for sample in (
                 "",
                 'versionName = "2.3.0"',
@@ -409,7 +529,7 @@ class VersionConsistencyTest(unittest.TestCase):
         source = Path(__file__).with_name("check_version_consistency.py")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for subdir in ("scripts", "sample", "recyclerview", "layout-compiler"):
+            for subdir in ("scripts", "sample", "recyclerview", "adpf", "layout-compiler"):
                 (root / subdir).mkdir()
             script = root / "scripts/check_version_consistency.py"
             shutil.copyfile(source, script)
@@ -418,6 +538,9 @@ class VersionConsistencyTest(unittest.TestCase):
             (root / "README.md").write_text(self.snippets("2.2.0", "2.2.0"), encoding="utf-8")
             (root / "recyclerview/build.gradle.kts").write_text(self.recyclerview_build, encoding="utf-8")
             (root / "recyclerview/README.md").write_text(self.bridge_readme("2.2.0"), encoding="utf-8")
+            (root / "adpf/build.gradle.kts").write_text(self.adpf_build, encoding="utf-8")
+            (root / "adpf/README.md").write_text(self.adpf_readme("2.2.0"), encoding="utf-8")
+            (root / "layout-compiler/README.md").write_text(self.layout_compiler_readme("2.2.0"), encoding="utf-8")
             (root / "sample/build.gradle.kts").write_text(
                 'versionName = providers.gradleProperty("VERSION_NAME").get()\n', encoding="utf-8"
             )
@@ -444,6 +567,9 @@ class VersionConsistencyTest(unittest.TestCase):
             (root / "README.md").read_text(encoding="utf-8"),
             (root / "recyclerview/build.gradle.kts").read_text(encoding="utf-8"),
             (root / "recyclerview/README.md").read_text(encoding="utf-8"),
+            (root / "adpf/build.gradle.kts").read_text(encoding="utf-8"),
+            adpf_readme=(root / "adpf/README.md").read_text(encoding="utf-8"),
+            layout_compiler_readme=(root / "layout-compiler/README.md").read_text(encoding="utf-8"),
         )
         check_website(root, (published, release_date), artifacts)
 
@@ -455,6 +581,7 @@ class DocumentationVersionTest(unittest.TestCase):
         self.artifacts = parse_artifacts(
             (root / "gradle.properties").read_text(encoding="utf-8"),
             (root / "recyclerview/build.gradle.kts").read_text(encoding="utf-8"),
+            (root / "adpf/build.gradle.kts").read_text(encoding="utf-8"),
         )
         stable = self.manifest["stable"]
         self.release = stable["version"], stable["published"]
@@ -469,7 +596,7 @@ class DocumentationVersionTest(unittest.TestCase):
                 check_documentation(self.manifest, release, [self.catalog], self.artifacts)
 
     def test_rejects_drift_in_any_artifact_coordinate_against_gradle_sources(self):
-        for field in ("group", "core", "bridge"):
+        for field in ("group", "core", "bridge", "adpf"):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "coordinates"):
                 manifest = {**self.manifest, "artifacts": {**self.manifest["artifacts"], field: "other"}}
                 check_documentation(manifest, self.release, [self.catalog], self.artifacts)

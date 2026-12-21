@@ -43,12 +43,15 @@ function gitType(ref, path) {
     if (!gitTypes.has(key)) {
         gitTypes.set(
             key,
-            execFileSync("git", ["cat-file", "-t", key], { encoding: "utf8" }).trim(),
+            execFileSync("git", ["cat-file", "-t", key], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "pipe"],
+            }).trim(),
         );
     }
     return gitTypes.get(key);
 }
-function guideLink(url, file, ref) {
+export function guideLink(url, file, ref) {
     if (url.startsWith("/")) return to(url);
     if (url.startsWith("#") && !file) return url;
     const rootUrl = new URL(repo + "/blob/" + ref + "/");
@@ -62,8 +65,17 @@ function guideLink(url, file, ref) {
     const topic = documentGuides.get(path);
     if (topic) return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
     if (path === "CHANGELOG.md") return to(prefix + "releases/");
-    if (path === "benchmark/README.md")
-        return repo + "/tree/" + ref + "/benchmark" + (anchor ? "#" + anchor : "");
+    if (path.endsWith("/README.md")) {
+        const dir = path.slice(0, -"/README.md".length);
+        if (
+            dir &&
+            !dir.endsWith("/") &&
+            gitType(ref, path) === "blob" &&
+            gitType(ref, dir) === "tree"
+        ) {
+            return repo + "/tree/" + ref + "/" + dir + (anchor ? "#" + anchor : "");
+        }
+    }
     if (gitType(ref, path) === "tree") return repo + "/tree/" + ref + "/" + path.replace(/\/$/, "");
     return target.href;
 }
@@ -247,7 +259,15 @@ function guides(next, ref) {
         body = body
             .replaceAll("All three views", "The collection views")
             .replaceAll("on all three views", "on the collection views")
-            .replace("The three views extend", "The collection views extend");
+            .replace("The three views extend", "The collection views extend")
+            .replace(
+                'either from a source checkout via `includeBuild("layout-compiler")` or, once published, from Maven Central via `id("mobi.parchment.layout-compiler")` with `mavenCentral()` in `pluginManagement.repositories` (publishing `mobi.parchment:parchment-layout-compiler` and Gradle plugin marker `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`; see the [layout-compiler README](../layout-compiler/README.md))',
+                'either from Maven Central via `id("mobi.parchment.layout-compiler")` with `mavenCentral()` in `pluginManagement.repositories` (published as `mobi.parchment:parchment-layout-compiler` and Gradle plugin marker `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`; see the [layout-compiler README](../layout-compiler/README.md)) or from a source checkout via `includeBuild("layout-compiler")`',
+            )
+            .replace(
+                "opt into the upcoming `mobi.parchment:parchment-adpf` companion artifact (available from `main` via local staging until the next release)",
+                "opt into the published `mobi.parchment:parchment-adpf` companion artifact (see the [ADPF companion README](../adpf/README.md))",
+            );
         put(key, topicNames[key] || textOf(text), group, body, file, "#" + key);
     });
     full("update-data", "Data and interaction", "docs/ADAPTER_UPDATES.md");

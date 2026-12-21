@@ -1,4 +1,4 @@
-"""Regression checks for the versioned sample catalog and Next-only showcase gating."""
+"""Regression checks for the versioned sample catalog and promoted 3.1.0 showcase terms."""
 import json
 from pathlib import Path
 import sys
@@ -10,11 +10,13 @@ if _SCRIPT_DIR not in sys.path:
 
 import samples
 from samples import (
+    ACTIVITY_TERMS,
     NEXT,
     NEXT_ACTIVITY_TERMS,
     NEXT_PRESET_TERMS,
     NEXT_WALK_TERMS,
     OUTPUT,
+    PRESET_TERMS,
     STABLE,
     WALK_TERMS,
 )
@@ -36,8 +38,8 @@ class SamplesCatalogTest(unittest.TestCase):
         for row in self.data["next"]:
             self.assertIn(f"/blob/{NEXT}/", row["source"])
 
-    def test_phase_14_showcase_terms_are_strictly_gated_on_next(self):
-        next_only_cases = {
+    def test_phase_14_and_15_showcase_terms_ship_on_both_tracks(self):
+        shipped_cases = {
             "Coastal carousel": (
                 "parchment_cardCornerRadius",
                 "setCardCornerRadius",
@@ -107,17 +109,21 @@ class SamplesCatalogTest(unittest.TestCase):
                 "TypedViewFactory",
             ),
         }
-        for title, terms in next_only_cases.items():
+        for title, terms in shipped_cases.items():
             with self.subTest(title=title):
                 for term in terms:
-                    self.assertIn(term, self.next[title]["terms"], (title, term))
-                    self.assertNotIn(term, self.stable[title]["terms"], (title, term))
+                    self.assertIn(term, self.stable[title]["terms"], ("stable", title, term))
+                    self.assertIn(term, self.next[title]["terms"], ("next", title, term))
 
-    def test_next_only_term_maps_cover_all_five_walks_and_target_showcases(self):
-        self.assertEqual(set(NEXT_WALK_TERMS), set(WALK_TERMS))
-        self.assertIn("coastalCarousel", NEXT_PRESET_TERMS)
+    def test_promoted_term_maps_cover_all_showcases_and_leave_next_maps_empty(self):
+        self.assertEqual(NEXT_PRESET_TERMS, {})
+        self.assertEqual(NEXT_WALK_TERMS, {})
+        self.assertEqual(NEXT_ACTIVITY_TERMS, {})
+        self.assertIn("parchment_cardCornerRadius", PRESET_TERMS["coastalCarousel"])
+        for walk_key, walk_terms in WALK_TERMS.items():
+            self.assertIn("setHardwareBackgroundPlaneEnabled", walk_terms, walk_key)
         self.assertEqual(
-            set(NEXT_ACTIVITY_TERMS),
+            set(ACTIVITY_TERMS),
             {
                 "MotionActivity",
                 "RecyclingActivity",

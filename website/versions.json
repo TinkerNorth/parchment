@@ -1,19 +1,20 @@
 {
     "stable": {
-        "version": "3.0.0",
-        "commit": "12225a26e31d9e9d173d31b35dc10d63b5105fa9",
-        "published": "2026-12-14",
+        "version": "3.1.0",
+        "commit": "f842349943b6ce4b4088216b34ca6d5db335c99f",
+        "published": "2026-12-21",
         "label": "Stable"
     },
     "next": {
-        "commit": "21a05f00b40daad3f5b88e3f872b597fa528ae02",
-        "localVersion": "3.1.0-local",
+        "commit": "f842349943b6ce4b4088216b34ca6d5db335c99f",
+        "localVersion": "3.2.0-local",
         "label": "Next",
         "status": "Source preview"
     },
     "artifacts": {
         "group": "mobi.parchment",
         "core": "parchment",
-        "bridge": "parchment-recyclerview"
+        "bridge": "parchment-recyclerview",
+        "adpf": "parchment-adpf"
     }
 }

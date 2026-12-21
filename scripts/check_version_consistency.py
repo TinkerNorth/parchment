@@ -181,18 +181,24 @@ def parse_property(properties, name):
     return values[0]
 
 
-def parse_artifacts(properties, recyclerview_build):
-    group = parse_property(properties, "GROUP")
-    core = parse_property(properties, "POM_ARTIFACT_ID")
-    uncommented = strip_kotlin_comments(recyclerview_build)
-    bridges = [
+def parse_module_artifact_id(build_script, label):
+    uncommented = strip_kotlin_comments(build_script)
+    ids = [
         artifact_id
         for call_args in extract_coordinates_calls(uncommented)
         for artifact_id in ARTIFACT_ID_ARG.findall(call_args)
     ]
-    if len(bridges) != 1 or not re.fullmatch(COORDINATE_PART, bridges[0]):
-        raise ValueError('recyclerview/build.gradle.kts needs one coordinates(artifactId = "...") declaration')
-    return {"group": group, "core": core, "bridge": bridges[0]}
+    if len(ids) != 1 or not re.fullmatch(COORDINATE_PART, ids[0]):
+        raise ValueError(f'{label} needs one coordinates(artifactId = "...") declaration')
+    return ids[0]
+
+
+def parse_artifacts(properties, recyclerview_build, adpf_build):
+    group = parse_property(properties, "GROUP")
+    core = parse_property(properties, "POM_ARTIFACT_ID")
+    bridge = parse_module_artifact_id(recyclerview_build, "recyclerview/build.gradle.kts")
+    adpf = parse_module_artifact_id(adpf_build, "adpf/build.gradle.kts")
+    return {"group": group, "core": core, "bridge": bridge, "adpf": adpf}
 
 
 def check_sample_version(build_script):
@@ -258,10 +264,13 @@ def check_layout_compiler_build(layout_compiler_build):
         )
 
 
-def check_readme_coordinates(readme, recyclerview_readme, published, artifacts):
+def check_readme_coordinates(
+    readme, recyclerview_readme, published, artifacts, adpf_readme=None, layout_compiler_readme=None
+):
     group = re.escape(artifacts["group"])
     core = re.escape(artifacts["core"])
     bridge = re.escape(artifacts["bridge"])
+    adpf = re.escape(artifacts["adpf"])
     direct_core = re.compile(rf'implementation\("{group}:{core}:([^"]+)"\)')
     catalog_core = re.compile(
         rf'\b{core}\s*=\s*\{{\s*group\s*=\s*"{group}",\s*name\s*=\s*"{core}",\s*version\s*=\s*"([^"]+)"\s*\}}'
@@ -270,8 +279,12 @@ def check_readme_coordinates(readme, recyclerview_readme, published, artifacts):
     catalog_bridge = re.compile(
         rf'\b{bridge}\s*=\s*\{{\s*group\s*=\s*"{group}",\s*name\s*=\s*"{bridge}",\s*version\s*=\s*"([^"]+)"\s*\}}'
     )
+    direct_adpf = re.compile(rf'implementation\("{group}:{adpf}:([^"]+)"\)')
+    plugin_decl = re.compile(r'id\("mobi\.parchment\.layout-compiler"\)\s+version\s+"([^"]+)"')
     any_coordinate = re.compile(
-        rf"{group}:(?:{core}|{bridge}):([A-Za-z0-9][A-Za-z0-9._+-]*[A-Za-z0-9]|[A-Za-z0-9])"
+        rf"(?:{group}:(?:{core}|{bridge}|{adpf}|parchment-layout-compiler)|"
+        r"mobi\.parchment\.layout-compiler:mobi\.parchment\.layout-compiler\.gradle\.plugin):"
+        r"([A-Za-z0-9][A-Za-z0-9._+-]*[A-Za-z0-9]|[A-Za-z0-9])"
     )
 
     for example in (direct_core, catalog_core, direct_bridge, catalog_bridge):
@@ -293,9 +306,37 @@ def check_readme_coordinates(readme, recyclerview_readme, published, artifacts):
     if any(version != published for version in any_coordinate.findall(recyclerview_readme)):
         raise ValueError(f"All recyclerview/README.md Maven coordinates must reference {published}")
 
+    if adpf_readme is not None:
+        if direct_adpf.findall(adpf_readme) != [published]:
+            raise ValueError(
+                f"adpf/README.md installation example must reference "
+                f"{artifacts['group']}:{artifacts['adpf']}:{published} once"
+            )
+        if any(version != published for version in any_coordinate.findall(adpf_readme)):
+            raise ValueError(f"All adpf/README.md Maven coordinates must reference {published}")
 
-def check_versions(properties, changelog, readme, recyclerview_build, recyclerview_readme, tag=None):
-    artifacts = parse_artifacts(properties, recyclerview_build)
+    if layout_compiler_readme is not None:
+        if plugin_decl.findall(layout_compiler_readme) != [published]:
+            raise ValueError(
+                f'layout-compiler/README.md plugin example must reference '
+                f'id("mobi.parchment.layout-compiler") version "{published}" once'
+            )
+        if any(version != published for version in any_coordinate.findall(layout_compiler_readme)):
+            raise ValueError(f"All layout-compiler/README.md Maven coordinates must reference {published}")
+
+
+def check_versions(
+    properties,
+    changelog,
+    readme,
+    recyclerview_build,
+    recyclerview_readme,
+    adpf_build,
+    tag=None,
+    adpf_readme=None,
+    layout_compiler_readme=None,
+):
+    artifacts = parse_artifacts(properties, recyclerview_build, adpf_build)
     versions = [value.rstrip("\r") for value in re.findall(r"^VERSION_NAME=(.*)$", properties, re.MULTILINE)]
     if len(versions) != 1 or not re.fullmatch(VERSION, versions[0]):
         raise ValueError("gradle.properties needs one X.Y.Z VERSION_NAME")
@@ -326,7 +367,14 @@ def check_versions(properties, changelog, readme, recyclerview_build, recyclervi
     if published_heading is None:
         raise ValueError("The installation guide needs a published version")
     published, release_date = published_heading[1], published_heading[2]
-    check_readme_coordinates(readme, recyclerview_readme, published, artifacts)
+    check_readme_coordinates(
+        readme,
+        recyclerview_readme,
+        published,
+        artifacts,
+        adpf_readme=adpf_readme,
+        layout_compiler_readme=layout_compiler_readme,
+    )
     return published, release_date, artifacts
 
 
@@ -354,7 +402,8 @@ def check_documentation(manifest, release, catalogs, artifacts, tag_commit=None)
         raise ValueError("The stable documentation version and publication date must match CHANGELOG")
     if manifest["artifacts"] != artifacts:
         raise ValueError(
-            "Check website/versions.json artifacts against gradle.properties and recyclerview/build.gradle.kts coordinates"
+            "Check website/versions.json artifacts against gradle.properties, "
+            "recyclerview/build.gradle.kts, and adpf/build.gradle.kts coordinates"
         )
     if not isinstance(stable.get("label"), str) or not stable["label"].strip():
         raise ValueError("website/versions.json stable.label must be a non-empty string")
@@ -404,7 +453,10 @@ if __name__ == "__main__":
             (root / "README.md").read_text(encoding="utf-8"),
             (root / "recyclerview/build.gradle.kts").read_text(encoding="utf-8"),
             (root / "recyclerview/README.md").read_text(encoding="utf-8"),
+            (root / "adpf/build.gradle.kts").read_text(encoding="utf-8"),
             parser.parse_args().tag,
+            adpf_readme=(root / "adpf/README.md").read_text(encoding="utf-8"),
+            layout_compiler_readme=(root / "layout-compiler/README.md").read_text(encoding="utf-8"),
         )
         check_sample_version((root / "sample/build.gradle.kts").read_text(encoding="utf-8"))
         check_layout_compiler_build((root / "layout-compiler/build.gradle.kts").read_text(encoding="utf-8"))

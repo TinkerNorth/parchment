@@ -1678,28 +1678,62 @@ test("interactive motion lab builds cleanly on both tracks without bloating home
     }
 });
 
-test("Next-only Phase 14 APIs and cardCornerRadius XML attr render on Next only", () => {
-    for (const [type, guide] of [
-        ["WorkloadHintSink", "finite-edges-and-fling-friction/"],
-        ["WorkloadHintSink.Reason", "finite-edges-and-fling-friction/"],
-        ["AdpfWorkloadHintSink", "finite-edges-and-fling-friction/"],
-        ["BlurEffects", "masked-photo-carousels/"],
-        ["BlurEffects.DownsampledBlur", "masked-photo-carousels/"],
-    ]) {
-        assert.ok(!pages.has(`api/${type}/`), `Stable must not expose Next-only /api/${type}/`);
-        const nextPage = pages.get(`next/api/${type}/`);
-        assert.ok(nextPage, `Missing /next/api/${type}/`);
+test("Promoted 3.1.0 Phase 14 APIs and cardCornerRadius XML attr render on both stable and Next", () => {
+    for (const prefix of ["", "next/"]) {
+        for (const [type, guide] of [
+            ["WorkloadHintSink", "finite-edges-and-fling-friction/"],
+            ["WorkloadHintSink.Reason", "finite-edges-and-fling-friction/"],
+            ["AdpfWorkloadHintSink", "finite-edges-and-fling-friction/"],
+            ["BlurEffects", "masked-photo-carousels/"],
+            ["BlurEffects.DownsampledBlur", "masked-photo-carousels/"],
+        ]) {
+            const page = pages.get(`${prefix}api/${type}/`);
+            assert.ok(page, `Missing /${prefix}api/${type}/`);
+            assert.ok(
+                page.links.has(`${site.pathname}${prefix}guides/${guide}`),
+                `/${prefix}api/${type}/ must link to /${prefix}guides/${guide}`,
+            );
+        }
+
+        const adpfPage = pages.get(`${prefix}api/AdpfWorkloadHintSink/`);
+        assert.ok(adpfPage.html.includes("Inherited API"), `/${prefix}api/AdpfWorkloadHintSink/`);
+        assert.ok(adpfPage.links.has(`${site.pathname}${prefix}api/WorkloadHintSink/`));
+        assert.ok(adpfPage.links.has(`${site.pathname}${prefix}api/WorkloadHintSink.Reason/`));
+
         assert.ok(
-            nextPage.links.has(site.pathname + "next/guides/" + guide),
-            `/next/api/${type}/ must link to /next/guides/${guide}`,
+            pages
+                .get(`${prefix}api/MaskedCarouselView/`)
+                .ids.has("attr-parchment_cardCornerRadius"),
+            `/${prefix}api/MaskedCarouselView/ must declare #attr-parchment_cardCornerRadius`,
+        );
+
+        const expectedRef = prefix ? nextRef : stable;
+        assert.ok(
+            pages
+                .get(`${prefix}guides/adapter-updates-and-reuse/`)
+                .links.has(
+                    `https://github.com/TinkerNorth/parchment/tree/${expectedRef}/layout-compiler`,
+                ),
+            `/${prefix}guides/adapter-updates-and-reuse/ must link to layout-compiler tree`,
+        );
+        assert.ok(
+            pages
+                .get(`${prefix}guides/finite-edges-and-fling-friction/`)
+                .links.has(`https://github.com/TinkerNorth/parchment/tree/${expectedRef}/adpf`),
+            `/${prefix}guides/finite-edges-and-fling-friction/ must link to adpf tree`,
         );
     }
 
-    const adpfPage = pages.get("next/api/AdpfWorkloadHintSink/");
-    assert.ok(adpfPage.html.includes("Inherited API"));
-    assert.ok(adpfPage.links.has(site.pathname + "next/api/WorkloadHintSink/"));
-    assert.ok(adpfPage.links.has(site.pathname + "next/api/WorkloadHintSink.Reason/"));
-
-    assert.ok(!pages.get("api/MaskedCarouselView/").ids.has("attr-parchment_cardCornerRadius"));
-    assert.ok(pages.get("next/api/MaskedCarouselView/").ids.has("attr-parchment_cardCornerRadius"));
+    for (const [route, page] of pages) {
+        assert.doesNotMatch(
+            page.html,
+            /\bonce published\b|\buntil the next release\b/i,
+            `/${route} must not retain pre-publication phrasing`,
+        );
+    }
+    assert.doesNotMatch(
+        read("search.json"),
+        /\bonce published\b|\buntil the next release\b/i,
+        "search.json must not retain pre-publication phrasing",
+    );
 });

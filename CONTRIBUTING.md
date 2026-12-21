@@ -275,7 +275,8 @@ Build + style:
   isolated `/demos/` Motion Lab. Verify edits to repository Markdown locally with
   `cd website && node scripts/check-drift.mjs && npm run check`.
 - `version-consistency.yml` checks the build version, release notes, and the
-  `README.md` and `recyclerview/README.md` published installation examples. It
+  `README.md`, `recyclerview/README.md`, `adpf/README.md`, and
+  `layout-compiler/README.md` published installation examples. It
   also checks that the sample takes its version from the library’s
   `VERSION_NAME` property.
 - `upgrade.yml` runs on pull requests touching `checks/upgrade/**`, `library/**`,
@@ -308,8 +309,9 @@ versions. A host-only run leaves the device checks outstanding.
 
 Set `VERSION_NAME` in `gradle.properties` and put the candidate first in
 `CHANGELOG.md` with the heading `## [X.Y.Z] - In preparation`. The sample
-uses the same Gradle property. Keep the `README.md` and `recyclerview/README.md`
-installation examples on the latest published Maven coordinate while the next
+uses the same Gradle property. Keep the `README.md`, `recyclerview/README.md`,
+`adpf/README.md`, and `layout-compiler/README.md` installation examples on the
+latest published Maven coordinate while the next
 version is in preparation. Run `python3 scripts/check_version_consistency.py`
 before opening the PR.
 
@@ -342,8 +344,9 @@ After Maven Central serves all four published modules (`mobi.parchment:parchment
 `mobi.parchment:parchment-layout-compiler` with Gradle plugin marker
 `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`),
 verify them in a clean Gradle app,
-then record the publication date in `CHANGELOG.md`, update the `README.md` and
-`recyclerview/README.md` installation examples, and update the documentation
+then record the publication date in `CHANGELOG.md`, update the `README.md`,
+`recyclerview/README.md`, `adpf/README.md`, and `layout-compiler/README.md`
+installation examples, and update the documentation
 site’s release version, publication date, and pinned revisions in
 [`website/versions.json`](website/versions.json) in one PR. Run `cd website && npm run sources` to fetch both revisions and
 verify the release tag commit, refresh the sample catalog
@@ -360,8 +363,9 @@ verify the release tag commit, refresh the sample catalog
 ### Rollback, abort, and promotion boundary
 
 - **Promotion boundary.** Keep the current published Maven Central release
-  (`3.0.0`) live and default on the documentation site and in `README.md` and
-  `recyclerview/README.md` until explicit maintainer promotion approval and all
+  (`3.1.0`) live and default on the documentation site and in `README.md`,
+  `recyclerview/README.md`, `adpf/README.md`, and `layout-compiler/README.md`
+  until explicit maintainer promotion approval and all
   four published module coordinates (`mobi.parchment:parchment`,
   `mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, and
   `mobi.parchment:parchment-layout-compiler` plus Gradle plugin marker
@@ -385,8 +389,9 @@ verify the release tag commit, refresh the sample catalog
   site on the unaffected version (if reverting a promotion PR back to the prior
   published version while preparing a forward patch release, keep the newest
   dated `CHANGELOG.md` heading aligned with `README.md`,
-  `recyclerview/README.md`, and `website/versions.json` for
-  `scripts/check_version_consistency.py`, and record the regression in the
+  `recyclerview/README.md`, `adpf/README.md`, `layout-compiler/README.md`,
+  and `website/versions.json` for `scripts/check_version_consistency.py`,
+  and record the regression in the
   GitHub release notes and under `## [Unreleased]` or the incoming patch
   heading), and ship a forward patch release (`X.Y.(Z+1)`) through the full
   verified release pipeline.

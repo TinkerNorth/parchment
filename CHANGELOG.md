@@ -5,7 +5,11 @@ All notable changes to Parchment, newest first. The format follows
 
 ---
 
-## [3.1.0] - In preparation
+## [Unreleased]
+
+- No unreleased library changes yet since `3.1.0`.
+
+## [3.1.0] - 2026-12-21
 
 Parchment `3.1.0` is a drop-in, binary- and source-compatible minor release over `3.0.0` (`:library` remains pure Java with zero runtime dependencies). Alongside `mobi.parchment:parchment` and `mobi.parchment:parchment-recyclerview`, this release publishes two new optional Maven Central modules: `mobi.parchment:parchment-adpf` (Android 16+ ADPF workload hints) and `mobi.parchment:parchment-layout-compiler` (with Gradle plugin marker `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`).
 

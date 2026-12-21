@@ -553,7 +553,7 @@ CATALOG = {
                 "Construct a new unbound child view for the view type. "
                 "When invoked by AsyncPoolWarmer, runs off the main thread and parent may be null.",
         },
-        stable=False,
+        stable=True,
     ),
     "StagedAdapter": Entry(
         ADAPTERS,
@@ -570,7 +570,7 @@ CATALOG = {
             "supportsAsyncPreparation":
                 "Return true to invoke prepareItem off the main thread before binding predicted items. Defaults to false.",
         },
-        stable=False,
+        stable=True,
     ),
     "AsyncPoolWarmer": Entry(
         ADAPTERS,
@@ -605,7 +605,7 @@ CATALOG = {
                 "Shut down the warmer on the main thread, cancel active requests and release undelivered views. "
                 "Subsequent warm calls are ignored.",
         },
-        stable=False,
+        stable=True,
     ),
     "RowLifecycle": Entry(
         ADAPTERS, "Release row resources when the view is unbound or leaves the recycler.",
@@ -762,7 +762,7 @@ CATALOG = {
                 "triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints subject to cooldown, "
                 "visibility and thermal guards.",
         },
-        stable=False,
+        stable=True,
     ),
     "WorkloadHintSink.Reason": Entry(
         MOTION,
@@ -772,7 +772,7 @@ CATALOG = {
             "FLING_START": "User launched a fast fling meeting or exceeding the burst velocity threshold.",
             "PROGRAMMATIC_JUMP": "Application initiated a programmatic scroll, jump or selection seek.",
         },
-        stable=False,
+        stable=True,
     ),
     "OnTileExposureListener": Entry(
         MEDIA, "Handle tiles entering and leaving the configured visibility and dwell conditions.",
@@ -828,7 +828,7 @@ CATALOG = {
             "TRAILING":
                 "Trailing hysteresis tier behind the viewport that briefly retains recent resources to absorb scroll reversals.",
         },
-        stable=False,
+        stable=True,
     ),
     "WorkingRangeSpec": Entry(
         MEDIA,
@@ -854,7 +854,7 @@ CATALOG = {
             "getMaxConcurrentPreparations": "Read the maximum number of concurrent speculative item preparations, within [2, 16].",
             "toBuilder": "Create a mutable Builder pre-populated with this specification’s values.",
         },
-        stable=False,
+        stable=True,
     ),
     "WorkingRangeSpec.Builder": Entry(
         MEDIA,
@@ -879,7 +879,7 @@ CATALOG = {
                 "Set the concurrent speculative preparation cap. Values outside [2, 16] throw IllegalArgumentException.",
             "build": "Return an immutable snapshot of the configured working-range specification.",
         },
-        stable=False,
+        stable=True,
     ),
     "WorkingRangeSnapshot": Entry(
         MEDIA,
@@ -906,7 +906,7 @@ CATALOG = {
                 "Compare normalized inclusive first/last endpoints for visible, display, preload, trailing and landing ranges "
                 "followed by scrollDirection without allocating another snapshot.",
         },
-        stable=False,
+        stable=True,
     ),
     "OnWorkingRangeListener": Entry(
         MEDIA,
@@ -919,7 +919,7 @@ CATALOG = {
             "onItemExitedRange":
                 "Called on the main thread when an adapter position exits a speculative WorkingRangeTier. Default is a no-op.",
         },
-        stable=False,
+        stable=True,
     ),
     "WorkingRangeSubscription": Entry(
         MEDIA,
@@ -930,7 +930,7 @@ CATALOG = {
                 "Stop observing working-range transitions and release the listener reference. "
                 "Safe to call repeatedly or re-entrantly from a callback.",
         },
-        stable=False,
+        stable=True,
     ),
     "BlurEffects": Entry(
         MEDIA,
@@ -948,7 +948,7 @@ CATALOG = {
                 "Clear any RenderEffect attached to target on API 31+; safe no-op on earlier Android releases. "
                 "Passing a null target throws NullPointerException.",
         },
-        stable=False,
+        stable=True,
     ),
     "BlurEffects.DownsampledBlur": Entry(
         MEDIA,
@@ -973,7 +973,7 @@ CATALOG = {
                 "Release cached offscreen display-list and blur resources when tearing down or hiding the blurred layer. "
                 "Never call in the same draw pass after draw() returns true.",
         },
-        stable=False,
+        stable=True,
     ),
     "PatternLayoutManager": Entry(
         BRIDGE, "Arrange AndroidX RecyclerView holders in repeating tile groups.",
@@ -1076,7 +1076,7 @@ CATALOG = {
                 "Close the underlying native ADPF performance-hint session if active. "
                 "Subsequent close() and notifyWorkloadIncrease() calls are safe no-ops.",
         },
-        stable=False,
+        stable=True,
     ),
 }
 

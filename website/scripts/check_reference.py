@@ -18,10 +18,12 @@ from reference import ARTIFACT_GROUP, MODULES, NEXT, SITE, STABLE
 
 
 CHECKSUMS = {
-    "parchment-3.0.0.aar": "98a4db2a13d6bf7a89dd4c17b9792b2ac1b00051df8de6bcb9d72a2352a607c9",
-    "parchment-recyclerview-3.0.0.aar": "66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569",
-    "parchment-3.0.0-sources.jar": "1310d18f46fa2c4b4b5bbb2310f3ab8ca043fdef709baa5cf3f42443410047b9",
-    "parchment-recyclerview-3.0.0-sources.jar": "bce2386f31103d26b041aeae6e36d649a6b13d1904706af4b1d563a4aa553940",
+    "parchment-3.1.0.aar": "90c5c28d38b1a577b757c3ebd8fa29b2b682a8ab565cb72bdec1baa02d7d7dd9",
+    "parchment-recyclerview-3.1.0.aar": "9354ef59e2a0734d07ffb70475b6e50d53cda7611e506b6047ed569b8812441c",
+    "parchment-adpf-3.1.0.aar": "1f9eaa9aeb26de457d54385c3d0bd5d1c161b4674c5e57951af8348ec75e9a25",
+    "parchment-3.1.0-sources.jar": "9461b64d2365dda8b3f1124f8dcc98c739587dd0ded864af6a2bf504b4cb27bc",
+    "parchment-recyclerview-3.1.0-sources.jar": "e7a1a078ba03390d4d2d0b49cc5c5e839a1f469851f5c35ceff12e1820db35a9",
+    "parchment-adpf-3.1.0-sources.jar": "71afdbfa15308a01c85d2094b304faef8547377290410609dba105405ae7ac15",
 }
 GRADLE_RETRY = SITE.parent / "scripts" / "gradle-with-maven-retry.sh"
 MAX_DOWNLOAD_ATTEMPTS = 6

@@ -31,7 +31,11 @@ PRESET_TERMS = {
     "featuredPrints": "setSpanSizeLookup featured tiles heading",
     "masonryPrints": "MasonryGridView MasonryItemAspectRatios TileExposure observeTileExposure",
     "justifiedPrints": "JustifiedGridView ItemAspectRatios observeUpcomingMedia MediaTarget",
-    "coastalCarousel": "MaskedCarouselView multiBrowse preview",
+    "coastalCarousel": (
+        "MaskedCarouselView multiBrowse preview "
+        "parchment_cardCornerRadius setCardCornerRadius "
+        "setHardwareShaderMaskingEnabled AGSL SDF mask"
+    ),
     "gallerySections": "runtime SectionLayout contact sheet",
     "chapterMosaics": "setPatternChapterStarts stable key winter",
     "pinnedGalleryTitles": "withPinnedHeader section header previous next accessibility",
@@ -45,12 +49,7 @@ PRESET_TERMS = {
     "selection": "selectWhileScrolling selectOnSnap",
     "dividers": "divider color spacing border",
 }
-NEXT_PRESET_TERMS = {
-    "coastalCarousel": (
-        "parchment_cardCornerRadius setCardCornerRadius "
-        "setHardwareShaderMaskingEnabled AGSL SDF mask"
-    ),
-}
+NEXT_PRESET_TERMS = {}
 DEMO_FILES = {
     "featuredPrints": "FeaturedPrints",
     "masonryPrints": "ViewedPrints",
@@ -72,18 +71,16 @@ SETUP_TERMS = {
     "DIRECTION": "RTL LTR reverse stackFromEnd setUseLogicalDirection",
     "SELECTION": "select while scrolling snap",
 }
+HWC_WALK_TERMS = "setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane"
 WALK_TERMS = {
-    "PASSAGE": "continuous strip center horizontal unequal widths",
-    "FIELD_CARDS": "vertical start align ends pattern",
-    "CONTACT_SHEETS": "snap one scene collage cut",
-    "SOUNDINGS": "oversized pan single scene depth",
-    "FIELD_LOG": "RecyclerParallaxView RecyclerView scene mapping AndroidX bridge",
+    "PASSAGE": f"continuous strip center horizontal unequal widths {HWC_WALK_TERMS}",
+    "FIELD_CARDS": f"vertical start align ends pattern {HWC_WALK_TERMS}",
+    "CONTACT_SHEETS": f"snap one scene collage cut {HWC_WALK_TERMS}",
+    "SOUNDINGS": f"oversized pan single scene depth {HWC_WALK_TERMS}",
+    "FIELD_LOG": f"RecyclerParallaxView RecyclerView scene mapping AndroidX bridge {HWC_WALK_TERMS}",
 }
-NEXT_WALK_TERMS = {
-    key: "setHardwareBackgroundPlaneEnabled HWC DPU hardware background plane"
-    for key in WALK_TERMS
-}
-NEXT_ACTIVITY_TERMS = {
+NEXT_WALK_TERMS = {}
+ACTIVITY_TERMS = {
     "MotionActivity": (
         "setTouchPredictionEnabled 240Hz drag prediction "
         "WorkloadHintSink AdpfWorkloadHintSink ADPF API 36"
@@ -99,6 +96,7 @@ NEXT_ACTIVITY_TERMS = {
         "PrintSelectionTileFactory layout compiler codegen TypedViewFactory"
     ),
 }
+NEXT_ACTIVITY_TERMS = {}
 WALK_DETAIL = {
     "PASSAGE": "Swipe sideways and compare the speed of the captions and the prints.",
     "FIELD_CARDS": "Swipe up through the patterned notes and watch the background reach the same end.",
@@ -282,10 +280,13 @@ class Gallery:
                 else:
                     title, detail = re.findall(r"R\.string\.(\w+)", spec)[:2]
                     activity = argument(spec, r"(\w+Activity)(?:\.intentFor|\.class)")
-                    extra = NEXT_ACTIVITY_TERMS.get(activity, "") if self.ref == NEXT else ""
-                    terms = self.terms(spec[spec.index(activity):])
-                    if extra:
-                        terms = f"{terms} {extra}"
+                    base_extra = ACTIVITY_TERMS.get(activity, "")
+                    next_extra = NEXT_ACTIVITY_TERMS.get(activity, "") if self.ref == NEXT else ""
+                    terms = " ".join(
+                        part
+                        for part in (self.terms(spec[spec.index(activity):]), base_extra, next_extra)
+                        if part
+                    )
                     self.add(topic, title, self.labels[detail], terms, java(activity))
         return self.checked([12, 5, 6, 8, 5, 4, 5])
 

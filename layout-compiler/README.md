@@ -30,7 +30,7 @@ Apply and configure the plugin in an Android application or library module (`bui
 ```kotlin
 plugins {
     id("com.android.application") // or "com.android.library"
-    id("mobi.parchment.layout-compiler") version "<version>"
+    id("mobi.parchment.layout-compiler") version "3.1.0"
 }
 
 parchmentLayoutCompiler {

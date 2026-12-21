@@ -21,7 +21,7 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 | Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
 | Adaptive columns, masonry, justified rows or a masked carousel | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
 
-The documentation opens on the published 3.0.0 release — including
+The documentation opens on the published 3.1.0 release — including
 [adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
 [masonry photo grids](docs/USAGE.md#masonry-photo-grids),
 [justified photo rows](docs/USAGE.md#justified-photo-rows), and
@@ -48,7 +48,7 @@ matching core artifact).
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("mobi.parchment:parchment:3.0.0")
+    implementation("mobi.parchment:parchment:3.1.0")
 }
 ```
 
@@ -57,7 +57,7 @@ For AndroidX `RecyclerView`:
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("mobi.parchment:parchment-recyclerview:3.0.0")
+    implementation("mobi.parchment:parchment-recyclerview:3.1.0")
 }
 ```
 
@@ -65,8 +65,8 @@ Or in a version catalog:
 
 ```toml
 [libraries]
-parchment = { group = "mobi.parchment", name = "parchment", version = "3.0.0" }
-parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "3.0.0" }
+parchment = { group = "mobi.parchment", name = "parchment", version = "3.1.0" }
+parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "3.1.0" }
 ```
 
 Both the core library and the optional RecyclerView bridge support devices
