@@ -38,6 +38,12 @@ Use `mosaicGroups` for fixed order. For edits, pass a list of unique, stable IDs
 
 Keep edits that must follow a tile above the lazy list. The [identity test](src/androidTest/java/mobi/parchment/compose/MosaicTileIdentityTest.kt) saves one draft with its ID and checks it after insertion, removal and reordering. Avoid sharing a `SaveableStateHolder` across tile slots. During a move, both groups can register the same ID before the old slot leaves composition.
 
+## Restoring a mosaic anchor
+
+The internal [anchor](src/main/java/mobi/parchment/compose/MosaicAnchor.kt) saves a stable tile ID, its previous position and its signed distance from the padded leading edge. A negative distance records a clipped tile. Pass `null` to `positionIn` while data is loading. Once the full data snapshot is ready, provide an ID lookup for that same order. A lookup limited to the visible window can mistake a distant move for a deletion.
+
+If the item was deleted, the anchor keeps the previous position up to the new last item. An empty snapshot returns `-1`. The [device test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicAnchorTest.kt) recreates the Activity and uses the resolved position and edge with the core pixel index. The lazy lists still manage their own scroll positions.
+
 ## Compose content in a recycled row
 
 The [pooled row test](src/androidTest/java/mobi/parchment/compose/PooledComposeRowTest.kt) uses the optional `parchment-recyclerview` bridge. Only the example’s device tests depend on it.
