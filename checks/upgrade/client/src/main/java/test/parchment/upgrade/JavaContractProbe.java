@@ -488,7 +488,8 @@ final class JavaContractProbe {
         list.setAdapter(lifecycleAdapter);
         host.addView(list);
         measureAndLayout(list, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
-        final View firstRow = list.getChildAt(0);
+        final LifecycleRow firstRow = (LifecycleRow) list.getChildAt(0);
+        verifyPayloadBindings(list, lifecycleAdapter, firstRow);
         final AccessibilityNodeInfo rowNode = firstRow.createAccessibilityNodeInfo();
         check(rowNode != null, "Expected row AccessibilityNodeInfo for gesture description");
         final int dragCalls = gestures.canDragCalls();
@@ -503,10 +504,38 @@ final class JavaContractProbe {
             list.performAccessibilityAction(scrollForward, null);
         }
         list.setAdapter(null);
-        final int unbound = lifecycleAdapter.unboundCount();
-        final int released = lifecycleAdapter.releasedCount();
+        final int unbound = firstRow.mUnbound;
+        final int released = firstRow.mReleased;
         check(unbound > 0, "Expected RowLifecycle.onRowUnbound to fire");
         check(released > 0, "Expected RowLifecycle.onRowReleased to fire");
+    }
+
+    private static void verifyPayloadBindings(
+            final ListView<LifecycleAdapter> list,
+            final LifecycleAdapter adapter,
+            final LifecycleRow row) {
+        final int unbound = row.mUnbound;
+        final int released = row.mReleased;
+        final PayloadChanges<Object> changes = PayloadChanges.forAdapter(adapter);
+        adapter.mFirstLabel = PAYLOAD_BADGE;
+        changes.change(0, PAYLOAD_BADGE);
+        final int partialBinds = adapter.mPartialBinds;
+        check(partialBinds == 1, "Expected the badge to use the payload binder");
+        final CharSequence badge = row.getText();
+        check(PAYLOAD_BADGE.contentEquals(badge), "Expected the badge on the attached row");
+
+        final String refreshed = "refreshed";
+        adapter.mFirstLabel = refreshed;
+        PayloadChanges.refresh(adapter, 0);
+        measureAndLayout(list, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        final CharSequence label = row.getText();
+        check(refreshed.contentEquals(label), "Expected a full bind to read the updated label");
+        final int afterRefresh = adapter.mPartialBinds;
+        check(afterRefresh == partialBinds, "Null payload reached the partial binder");
+        final View rebound = list.getChildAt(0);
+        check(rebound == row, "Expected both updates to retain the same row");
+        check(row.mUnbound == unbound, "Expected no unbind during an in-place update");
+        check(row.mReleased == released, "Expected no release during an in-place update");
     }
 
     private void startLiveFlingAndAsyncProbes(final Activity activity) {
@@ -868,40 +897,35 @@ final class JavaContractProbe {
         }
     }
 
-    private static final class LifecycleCounters {
+    private static final class LifecycleRow extends TextView implements RowLifecycle {
         private int mUnbound;
         private int mReleased;
-    }
 
-    private static final class LifecycleRow extends TextView implements RowLifecycle {
-        private final LifecycleCounters mCounters;
-
-        LifecycleRow(final Context context, final LifecycleCounters counters) {
+        LifecycleRow(final Context context) {
             super(context);
-            mCounters = counters;
         }
 
         @Override
         public void onRowUnbound() {
-            mCounters.mUnbound += 1;
+            mUnbound += 1;
         }
 
         @Override
         public void onRowReleased() {
-            mCounters.mReleased += 1;
+            mReleased += 1;
         }
     }
 
-    private static final class LifecycleAdapter extends BaseAdapter {
+    private static final class LifecycleAdapter extends IncrementalAdapter {
         private static final int ITEM_COUNT = 80;
         private static final int MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT;
 
         private final int mHeight;
-        private final LifecycleCounters mCounters;
+        private String mFirstLabel = "0";
+        private int mPartialBinds;
 
         LifecycleAdapter(final int height) {
             mHeight = height;
-            mCounters = new LifecycleCounters();
         }
 
         @Override
@@ -924,7 +948,17 @@ final class JavaContractProbe {
             final LifecycleRow row = obtainLifecycleRow(recycled, parent);
             final ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(MATCH_PARENT, mHeight);
             row.setLayoutParams(params);
-            final String label = Integer.toString(position);
+            final String label = position == 0 ? mFirstLabel : Integer.toString(position);
+            row.setText(label);
+            return row;
+        }
+
+        @Override
+        public View getView(
+                final int position, final View view, final ViewGroup parent, final Object payload) {
+            mPartialBinds += 1;
+            final LifecycleRow row = (LifecycleRow) view;
+            final String label = (String) payload;
             row.setText(label);
             return row;
         }
@@ -934,15 +968,7 @@ final class JavaContractProbe {
                 return (LifecycleRow) recycled;
             }
             final Context context = parent.getContext();
-            return new LifecycleRow(context, mCounters);
-        }
-
-        int unboundCount() {
-            return mCounters.mUnbound;
-        }
-
-        int releasedCount() {
-            return mCounters.mReleased;
+            return new LifecycleRow(context);
         }
     }
 
