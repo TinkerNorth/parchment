@@ -80,11 +80,15 @@ The shared Android build runs them locally and on CI.
 
 ```sh
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
-  -PcheckConsumerFixtures=true help ktlintCheck detekt
-./gradlew -p examples/compose lintDebug compileDebugAndroidTestKotlin \
+  -PcheckConsumerFixtures=true -PcheckPaging=true help ktlintCheck detekt
+./gradlew -p examples/compose -PcheckPaging=true checkMosaicInputs lintDebug \
+  compileDebugAndroidTestKotlin \
   :parchment-compose:assembleRelease :parchment-coroutines:testDebugUnitTest \
-  :parchment-coroutines:assembleRelease
+  :parchment-coroutines:assembleRelease :paging-check:testDebugUnitTest
 ```
+
+The shared checks opt into the [Paging test](checks/paging/README.md) with
+`-PcheckPaging=true`. The regular example build leaves that project out.
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
 its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format

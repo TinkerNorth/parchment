@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package test.parchment.paging
+
+import android.graphics.Canvas
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import mobi.parchment.compose.library.R
+import mobi.parchment.widget.adapterview.listview.ListView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
+@LooperMode(LooperMode.Mode.PAUSED)
+internal class GalleryTest {
+    private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+    private val view = ComposeView(controller.get())
+    private val surface = Canvas()
+    private val gallery = Gallery()
+    private val visible = mutableStateOf(true)
+    private val list: ListView<*>? get() = view.findViewById(R.id.parchment_compose_list)
+
+    @After
+    fun close() {
+        view.disposeComposition()
+        controller.close()
+    }
+
+    @Test
+    fun retryFillsThePlaceholderAndRefreshChangesWhichPhotoOpensThere() {
+        controller.get().setContentView(view)
+        view.setContent { if (visible.value) GalleryScreen(gallery) }
+        await(Action.LOADING) { gallery.started.isCompleted && list != null }
+        val attached = requireNotNull(list)
+        assertSame(gallery.rows, attached.adapter)
+        assertFalse(gallery.rows.hasStableIds())
+        val control = top(attached) / 2f
+
+        gallery.allowFailure.complete(Unit)
+        await(Action.RETRY_REFRESH)
+        assertEquals(0, attached.count)
+        tap(control)
+        await(Action.RETRY_APPEND) { fourthPhoto() != null }
+        assertEquals(6, attached.count)
+        val placeholder = requireNotNull(fourthPhoto())
+        val slot = top(placeholder) + placeholder.height / 2f
+        assertNull(placeholder.photo)
+        assertFalse(placeholder.isEnabled || placeholder.isClickable || placeholder.isFocusable)
+        tap(slot)
+        assertNull(placeholder.opened)
+        assertFalse(placeholder.performClick())
+
+        tap(control)
+        await(Action.REFRESH) { fourthPhoto()?.photo == 3L }
+        assertEquals(1, gallery.generations.get())
+        tap(slot)
+        await(Action.REFRESH) { fourthPhoto()?.opened == 3L }
+
+        tap(control)
+        await(Action.RETRY_REFRESH) { gallery.generations.get() == 2 }
+        assertEquals(3L, fourthPhoto()?.photo)
+        tap(control)
+        await(Action.REFRESH) { fourthPhoto()?.photo == 99L }
+        assertSame(attached, list)
+        assertEquals(3L, (attached.getChildAt(0) as PhotoButton).photo)
+        tap(slot)
+        await(Action.REFRESH) { fourthPhoto()?.opened == 99L }
+
+        tap(control)
+        await(Action.LOADING) { gallery.blocked.isCompleted }
+        visible.value = false
+        await(Action.LOADING) { gallery.cancelled.isCompleted && attached.adapter == null }
+    }
+
+    private fun fourthPhoto(): PhotoButton? = list?.getChildAt(3) as? PhotoButton
+
+    private fun top(target: View): Int {
+        val location = IntArray(2)
+        view.getLocationInWindow(location)
+        val origin = location[1]
+        target.getLocationInWindow(location)
+        return location[1] - origin
+    }
+
+    private fun frame() {
+        shadowOf(Looper.getMainLooper()).idleFor(20L, TimeUnit.MILLISECONDS)
+        // Compose measures pending AndroidView layout requests during dispatchDraw.
+        view.draw(surface)
+    }
+
+    private fun await(
+        action: Action,
+        condition: () -> Boolean = { true },
+    ) {
+        val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+        while (System.nanoTime() < limit) {
+            frame()
+            if (gallery.rendered == action && condition()) return
+            Thread.sleep(8L)
+        }
+        fail("Waiting for $action. Rendered " + gallery.rendered + ", states " + gallery.rows.pages.loadStateFlow.value)
+    }
+
+    private fun tap(y: Float) {
+        val now = SystemClock.uptimeMillis()
+        val x = view.width / 2f
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(now, now + 10L, MotionEvent.ACTION_UP, x, y, 0)
+        try {
+            view.dispatchTouchEvent(down)
+            view.dispatchTouchEvent(up)
+            frame()
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+    }
+}
