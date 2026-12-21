@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ComposeView
@@ -62,7 +61,7 @@ class MosaicItemWindowTest {
         val moved = listOf(90) + initialIds
         val position = moved.indexOfFirst { it.toLong() == anchor.itemId }
         assertEquals(4, position)
-        val viewport = MosaicViewport(true, TAIL + moved.size)
+        val viewport = testViewport(true, TAIL + moved.size)
         val offset = viewport.pixels.scrollForTile(position, anchor.edgeFromPadding, HEIGHT)
         assertEquals(284L, offset)
         val after = show(moved, offset)
@@ -143,7 +142,7 @@ private class Window(
 ) : LazyLayoutItemProvider,
     LazyLayoutMeasurePolicy {
     override val itemCount = TAIL + ids.size
-    private val visible = MosaicViewport(true, itemCount).visible(offset, HEIGHT)
+    private val visible = testViewport(true, itemCount).visible(offset, HEIGHT)
     private val ready = CountDownLatch(visible.size)
     private val seen = mutableMapOf<Int, Tile>()
     private var reads = 0
@@ -185,22 +184,5 @@ private class Window(
             if (id != SELECTED) assertEquals(id, tile.draft.intValue)
         }
         return seen
-    }
-}
-
-internal fun LazyLayoutMeasureScope.measureTiles(
-    visible: List<VisibleTile>,
-    constraints: Constraints,
-): MeasureResult {
-    val children =
-        visible.map { slot ->
-            val tile = slot.tile
-            compose(slot.position).single().measure(Constraints.fixed(tile.mWidth, tile.mHeight))
-        }
-    return layout(constraints.maxWidth, constraints.maxHeight) {
-        children.forEachIndexed { index, child ->
-            val slot = visible[index]
-            child.place(slot.tile.mLeft, slot.edge)
-        }
     }
 }

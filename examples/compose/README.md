@@ -64,6 +64,13 @@ If the item was deleted, the anchor keeps the previous position up to the new la
 
 The [item-level test](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicItemWindowTest.kt) selects the first visible tile in adapter order. A sibling can start closer to the top of the screen. A viewport entirely inside a gap has no anchor. This test uses a fixed-size `LazyLayout` and moves between prescribed pixel offsets.
 
+The internal [VerticalMosaic](src/main/java/mobi/parchment/widget/adapterview/gridpatternview/VerticalMosaic.kt)
+measures only tiles that intersect its bounded viewport. Supply one fixed
+`LazyLayoutItemProvider` snapshot and a nonempty vertical pattern. Keep the
+same instance for one host, and create a new one when the snapshot changes.
+After measurement, `jump(position, edgeFromPadding)` places a tile at the
+requested signed edge within the content bounds.
+
 The [sparse comparison](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/SparseMosaicTest.kt)
 gives the View, AndroidView wrapper, grouped list and item-level layout the
 same 262,144 tiles. Each group has 64 tiles separated by empty rows. Only

@@ -30,7 +30,7 @@ class MosaicAnchorTest {
 
     @Test
     fun recreationKeepsTheLongIdAndClippedEdgeWhileDataLoads() {
-        val visible = MosaicViewport(true, 9, intArrayOf(3)).visible(180, VIEWPORT)
+        val visible = testViewport(true, 9, intArrayOf(3)).visible(180, VIEWPORT)
         seed = checkNotNull(visible.firstAnchor(Rows(9, 3)::idAt))
         ActivityScenario.launch(ShelfConsumerActivity::class.java).use { activity ->
             activity.onActivity(::attach)
@@ -52,7 +52,7 @@ class MosaicAnchorTest {
         // Pixel intervals in adapter order. Each range includes the last occupied pixel.
         val slots = listOf(52..100, 0..100, 0..48, 156..204, 104..204, 104..152, 260..308, 364..412)
         for (vertical in listOf(true, false)) {
-            val viewport = MosaicViewport(vertical, slots.size, intArrayOf(3))
+            val viewport = testViewport(vertical, slots.size, intArrayOf(3))
             for (extent in listOf(0, 1, 3, VIEWPORT)) {
                 checkIntersections(viewport, slots, extent)
             }
@@ -61,9 +61,9 @@ class MosaicAnchorTest {
 
     @Test
     fun anEmptyOrDistantViewportLooksUpOnlyTheChosenId() {
-        val empty = MosaicViewport(true, 0)
+        val empty = testViewport(true, 0)
         assertNull(empty.visible(0, VIEWPORT).firstAnchor { error("Empty viewport") })
-        val viewport = MosaicViewport(true, 200_000_008)
+        val viewport = testViewport(true, 200_000_008)
         val reads = mutableListOf<Int>()
         val visible = viewport.visible(10_400_000_180L, VIEWPORT)
         val anchor =
@@ -134,7 +134,7 @@ class MosaicAnchorTest {
         rows: Rows,
         vertical: Boolean,
     ): Long {
-        val pixels = MosaicViewport(vertical, rows.itemCount, intArrayOf(3)).pixels
+        val pixels = testViewport(vertical, rows.itemCount, intArrayOf(3)).pixels
         val position = checkNotNull(anchor.positionIn(rows))
         return pixels.scrollForTile(position, anchor.edgeFromPadding, VIEWPORT)
     }
