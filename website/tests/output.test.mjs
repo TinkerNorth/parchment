@@ -1393,7 +1393,13 @@ test("every sample route links Read the guide before Open the code to an explici
             `/${route} "Open the code" must target code, not Markdown: ${codeLink.href}`,
         );
         if (codeGuideSources[sampleSlug]) {
-            const { file, symbol } = codeGuideSources[sampleSlug];
+            const { file: original, symbol } = codeGuideSources[sampleSlug];
+            const library = original.replace(/^examples\//, "");
+            const file =
+                sampleSlug === "compose-shelves" &&
+                spawnSync("git", ["cat-file", "-e", `${ref}:${library}`]).status === 0
+                    ? library
+                    : original;
             const expectedBase = `${repo}/blob/${ref}/${file}`;
             if (symbol) {
                 assert.ok(

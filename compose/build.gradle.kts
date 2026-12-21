@@ -48,5 +48,6 @@ dependencies {
     api(libs.parchment.core)
     api(platform(libs.compose.bom))
     api(libs.compose.runtime)
+    api(libs.compose.ui)
     implementation(libs.compose.saveable)
 }

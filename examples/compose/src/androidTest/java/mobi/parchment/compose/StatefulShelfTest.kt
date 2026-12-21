@@ -14,6 +14,7 @@ import androidx.core.view.ViewConfigurationCompat
 import androidx.test.core.app.ActivityScenario.ActivityAction
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ComposeViewContext
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import mobi.parchment.compose.library.R
 import mobi.parchment.recyclerview.PooledRowLayout
 import mobi.parchment.widget.adapterview.AdapterViewManager
 import mobi.parchment.widget.adapterview.listview.ListView

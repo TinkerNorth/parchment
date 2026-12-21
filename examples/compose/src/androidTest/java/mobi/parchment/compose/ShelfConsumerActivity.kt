@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.AbstractComposeView
+import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.listview.ListView
 import java.util.Locale
 
