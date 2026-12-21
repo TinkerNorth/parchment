@@ -14,11 +14,13 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.NestedScrollingChildHelper
 import androidx.core.view.ViewCompat
+import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,6 +46,8 @@ class NestedVerticalListTest {
 
     private val column = LazyListState()
     private val rows = CollectionRows(1L)
+    private val model = mutableStateOf(rows)
+    private val expanded = mutableStateOf(false)
     private lateinit var host: ComposeView
     private lateinit var child: ListView<*>
 
@@ -63,17 +67,124 @@ class NestedVerticalListTest {
             fling(start, 184)
         }
 
-    private fun drag(remaining: Int) =
-        exercise(remaining) { start ->
-            val down = SystemClock.uptimeMillis() - 64L
-            for (step in 0..4) {
-                send(down, step, fling = false)
-                awaitFrame()
-                val travel = 48 * step.coerceAtMost(3)
-                assertEquals(start + minOf(remaining, travel), reading())
-                assertEquals((travel - remaining).coerceAtLeast(0), column.firstVisibleItemScrollOffset)
-            }
+    @Test
+    fun draggingTowardTheStartGivesTheColumnOnlyTheRemainder() = drag(40, reverse = true)
+
+    @Test
+    fun aNewDragInterruptsSharedSettling() =
+        exercise(184) { start ->
+            AndroidXNestedFling.install(child)
+            val down = SystemClock.uptimeMillis() - 128L
+            for (step in 0..4) send(down, step, fling = true)
+            assertEquals(ScrollState.settling, child.scrollItemState.scrollState)
+            for (step in 0..4) send(down + 64L, step, fling = false, reverse = true)
+            awaitFrame()
+            awaitFrame()
+            assertEquals(ScrollState.idle, child.scrollItemState.scrollState)
+            assertEquals(start, reading())
+            assertEquals(0, column.firstVisibleItemScrollOffset)
         }
+
+    @Test
+    fun sharingSettlingRequiresTheFlingConnection() =
+        exercise(184) { start ->
+            val down = SystemClock.uptimeMillis() - 64L
+            for (step in 0..4) send(down, step, fling = true)
+            assertEquals(start + 144, reading())
+            while (child.scrollItemState.scrollState != ScrollState.idle) awaitFrame()
+            awaitFrame()
+            assertEquals(start + 184, reading())
+            assertEquals(0, column.firstVisibleItemScrollOffset)
+        }
+
+    @Test
+    fun disablingNestedScrollLeavesTheGestureAvailableToTheColumn() =
+        exercise(900) {
+            child.isNestedScrollingEnabled = false
+            val down = SystemClock.uptimeMillis() - 64L
+            for (step in 0..4) send(down, step, fling = false)
+            while (column.firstVisibleItemScrollOffset == 0) awaitFrame()
+            assertFalse(child.hasNestedScrollingParent())
+            child.isNestedScrollingEnabled = true
+            val before = reading()
+            val parent = column.firstVisibleItemScrollOffset
+            for (step in 0..4) send(down + 64L, step, fling = false)
+            awaitFrame()
+            assertEquals(before + 144, reading())
+            assertEquals(parent, column.firstVisibleItemScrollOffset)
+        }
+
+    @Test
+    fun replacingTheAdapterEndsTheOutgoingTouch() =
+        exercise(900) {
+            val down = SystemClock.uptimeMillis() - 64L
+            for (step in 0..1) send(down, step, fling = false)
+            assertTrue(child.hasNestedScrollingParent())
+            val next = CollectionRows(50L)
+            model.value = next
+            while (child.adapter !== next || child.isLayoutRequested || child.isEmpty()) awaitFrame()
+            assertFalse(child.hasNestedScrollingParent())
+            assertEquals(0, rows.observers)
+            val before = reading()
+            for (step in 2..4) send(down, step, fling = false)
+            awaitFrame()
+            assertEquals(before, reading())
+            for (step in 0..4) send(down + 64L, step, fling = false)
+            awaitFrame()
+            assertEquals(before + 144, reading())
+        }
+
+    @Test
+    fun evictionAndDisposalLeaveNoTouchParentOrObserver() =
+        exercise(900) {
+            val down = SystemClock.uptimeMillis() - 64L
+            for (step in 0..1) send(down, step, fling = false)
+            assertTrue(child.hasNestedScrollingParent())
+            assertTrue(rows.observers > 0)
+            expanded.value = true
+            while (column.layoutInfo.totalItemsCount < 8) awaitFrame()
+            column.scrollToItem(6)
+            while (child.isAttachedToWindow || rows.observers != 0) awaitFrame()
+            assertFalse(child.hasNestedScrollingParent())
+            send(down, 4, fling = false)
+            column.scrollToItem(0)
+            awaitHost()
+            assertTrue(rows.observers > 0)
+            (host.parent as ViewGroup).removeView(host)
+            while (rows.observers != 0 || child.isAttachedToWindow) awaitFrame()
+        }
+
+    @Test
+    fun theListIsTheOnlyTargetAllowedToClaimVerticalTouch() =
+        exercise(900) {
+            val row = child.getChildAt(0)
+            row.isNestedScrollingEnabled = true
+            assertFalse(row.startNestedScroll(View.SCROLL_AXIS_VERTICAL))
+            assertFalse(child.startNestedScroll(View.SCROLL_AXIS_HORIZONTAL))
+            assertTrue(child.startNestedScroll(View.SCROLL_AXIS_VERTICAL))
+            child.stopNestedScroll()
+        }
+
+    private fun drag(
+        remaining: Int,
+        reverse: Boolean = false,
+    ) = exercise(remaining, fromStart = reverse) { start ->
+        val direction = if (reverse) -1 else 1
+        val parent = if (reverse) 120 else 0
+        if (reverse) {
+            column.scrollToItem(0, parent)
+            awaitFrame()
+        }
+        val down = SystemClock.uptimeMillis() - 64L
+        for (step in 0..4) {
+            send(down, step, fling = false, reverse = reverse)
+            awaitFrame()
+            val travel = 48 * step.coerceAtMost(3)
+            assertEquals(start + direction * minOf(remaining, travel), reading())
+            val remainder = (travel - remaining).coerceAtLeast(0)
+            assertEquals(parent + direction * remainder, column.firstVisibleItemScrollOffset)
+        }
+    }
 
     private suspend fun fling(
         start: Int,
@@ -92,6 +203,7 @@ class NestedVerticalListTest {
 
     private fun exercise(
         remaining: Int,
+        fromStart: Boolean = false,
         check: suspend (Int) -> Unit,
     ) {
         activity.scenario.onActivity { screen ->
@@ -99,9 +211,16 @@ class NestedVerticalListTest {
             host.setContent {
                 LazyColumn(state = column) {
                     item {
-                        AndroidView(factory = { TouchHost(it, rows) }, modifier = Modifier.fillParentMaxSize())
+                        AndroidView(
+                            factory = ::TouchHost,
+                            modifier = Modifier.fillParentMaxSize(),
+                            onReset = TouchHost::clear,
+                            onRelease = TouchHost::clear,
+                            update = { it.bind(model.value) },
+                        )
                     }
                     item { Spacer(Modifier.fillParentMaxSize(0.75f)) }
+                    if (expanded.value) items(8) { Spacer(Modifier.fillParentMaxSize()) }
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(640, 480))
@@ -110,7 +229,7 @@ class NestedVerticalListTest {
             withTimeout(12_000) {
                 awaitHost()
                 val end = rows.count * child.getChildAt(0).height - child.height
-                val start = end - remaining
+                val start = if (fromStart) remaining else end - remaining
                 assertEquals(start, child.scrollByPixels(start))
                 assertEquals(start, reading())
                 check(start)
@@ -143,6 +262,7 @@ class NestedVerticalListTest {
         down: Long,
         step: Int,
         fling: Boolean,
+        reverse: Boolean = false,
     ) {
         val action =
             when (step) {
@@ -150,7 +270,8 @@ class NestedVerticalListTest {
                 4 -> if (fling) MotionEvent.ACTION_UP else MotionEvent.ACTION_CANCEL
                 else -> MotionEvent.ACTION_MOVE
             }
-        val y = 320f - 48f * step.coerceAtMost(3)
+        val travel = 48f * step.coerceAtMost(3)
+        val y = if (reverse) 120f + travel else 320f - travel
         val event = MotionEvent.obtain(down, down + step * 16L, action, 240f, y, 0)
         try {
             event.source = InputDevice.SOURCE_TOUCHSCREEN
@@ -163,8 +284,8 @@ class NestedVerticalListTest {
 
     private class TouchHost(
         context: Context,
-        rows: CollectionRows,
     ) : FrameLayout(context) {
+        private val list: ListView<Adapter>
         private val helper = NestedScrollingChildHelper(this)
         private val location = IntArray(2)
         private var previousTop = 0
@@ -174,7 +295,28 @@ class NestedVerticalListTest {
             isNestedScrollingEnabled = true
             helper.isNestedScrollingEnabled = true
             View.inflate(context, R.layout.parchment_compose_list, this)
-            findViewById<ListView<Adapter>>(R.id.parchment_compose_list).adapter = rows
+            list = findViewById(R.id.parchment_compose_list)
+        }
+
+        fun clear() {
+            bind(null)
+            list.setNestedFlingConnection(null)
+        }
+
+        fun bind(rows: CollectionRows?) {
+            if (list.adapter === rows) return
+            if (list.hasNestedScrollingParent()) cancelTouch()
+            list.adapter = rows
+        }
+
+        private fun cancelTouch() {
+            val time = SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(time, time, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            try {
+                super.dispatchTouchEvent(cancel)
+            } finally {
+                cancel.recycle()
+            }
         }
 
         // NestedDrag already adjusts movement during dispatch. Compose can move the host between events too.
@@ -200,7 +342,10 @@ class NestedVerticalListTest {
             child: View,
             target: View,
             axes: Int,
-        ): Boolean = helper.startNestedScroll(axes, ViewCompat.TYPE_TOUCH)
+        ): Boolean {
+            if (target !== list || axes != View.SCROLL_AXIS_VERTICAL) return false
+            return helper.startNestedScroll(axes, ViewCompat.TYPE_TOUCH)
+        }
 
         override fun onNestedScrollAccepted(
             child: View,
