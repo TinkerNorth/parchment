@@ -49,6 +49,26 @@ The [grid tests](../examples/compose/src/androidTest/java/mobi/parchment/compose
 compare item bounds with accessibility rows and columns, including a partial
 last row. They also verify observer removal after a change of adapter or disposal.
 
+## Pattern grids
+
+Use `ParchmentPatternGrid` with a vertical `SectionLayout`. The layout applies to
+the whole adapter or repeats from the start of each immediate section in a
+sectioned adapter. A pinned heading occupies the first real item of each
+nonempty section. The heading extent is in pixels.
+
+```kotlin
+@Composable
+fun PrintMosaic(gridId: Long, prints: Adapter, layout: SectionLayout, modifier: Modifier = Modifier) {
+    val state = rememberShelfStateStore()
+    ParchmentPatternGrid(gridId, prints, layout, state, modifier)
+}
+```
+
+Keep the same layout instance until the policy changes. For example, pass
+`layout.withPinnedHeader(36)` to reserve a 36 pixel heading. Create that
+derived policy once per change. The [pattern tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/PatternGridTest.kt)
+check tile bounds, heading changes, repeated groups and adapter replacement.
+
 ## Shelf state
 
 Call `rememberShelfStateStore()` once above the shelves that share a screen.
