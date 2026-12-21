@@ -246,9 +246,10 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 self.assertEqual(source.read_bytes(), (activities / source.name).read_bytes())
 
         package = Path("src/test/java/com/example/coast")
+        app_package = check.HERE / "app" / package
         app = {
-            check.HERE / "app" / package / "GuideTest.kt",
-            check.HERE / "MotionTest.kt",
+            app_package / "GuideTest.kt",
+            app_package / "MotionTest.kt",
             check.HERE / "PreviewMotionTest.kt",
         }
         bridge_package = check.HERE / "bridge" / package

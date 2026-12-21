@@ -10,8 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.TextView
-import java.time.Duration
-import kotlin.math.abs
 import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
@@ -26,6 +24,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.time.Duration
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
@@ -120,28 +120,7 @@ class MotionTest {
                     bgDelta < fgDelta,
                 )
 
-                // Keep dragging until Old Wharf sits on the horizontal center line and assert East meets it there.
-                val viewportCenter = gallery.width / 2
-                dragUntilLabelCenteredHorizontally(foreground, "Old Wharf", viewportCenter)
-                val eastPrint = findLabel(background, "East")
-                val oldWharfCaption = findLabel(foreground, "Old Wharf")
-                assertNotNull("${activity.simpleName}: East print must be visible at mid-strip", eastPrint)
-                assertNotNull("${activity.simpleName}: Old Wharf caption must remain visible", oldWharfCaption)
-                val eastCenter = (eastPrint!!.left + eastPrint.right) / 2
-                val oldWharfCenter = (oldWharfCaption!!.left + oldWharfCaption.right) / 2
-                assertTrue(
-                    "${activity.simpleName}: Old Wharf ($oldWharfCenter) must sit at viewport center ($viewportCenter)",
-                    abs(oldWharfCenter - viewportCenter) <= 1,
-                )
-                assertTrue(
-                    "${activity.simpleName}: Alignment.CENTER must meet East ($eastCenter) and Old Wharf ($oldWharfCenter) at center",
-                    abs(eastCenter - oldWharfCenter) <= 1,
-                )
-                val prematureLast = findLabel(foreground, "Tidal Reach")
-                assertTrue(
-                    "${activity.simpleName}: trailing end must not yet be reached at mid-strip",
-                    prematureLast == null || prematureLast.right > gallery.width,
-                )
+                verifyParallaxCenter(activity.simpleName, gallery, background, foreground)
 
                 repeat(5) {
                     drag(foreground, dx = -260f, dy = 0f, steps = 10, durationMs = 600L)
@@ -161,44 +140,83 @@ class MotionTest {
                     lastPrint!!.right,
                 )
 
-                // Resize viewport from 360dp to 480dp and assert tracks stay synchronized across resize.
-                val root = screen.findViewById<ViewGroup>(android.R.id.content)
-                root.measure(
-                    View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
-                )
-                root.layout(0, 0, 480, 800)
-                assertEquals(480, gallery.width)
-
-                repeat(2) {
-                    drag(foreground, dx = -200f, dy = 0f, steps = 10, durationMs = 500L)
-                }
-                val resizedLastPrint = findLabel(background, "Estuary")
-                val resizedLastCaption = findLabel(foreground, "Tidal Reach")
-                assertNotNull("${activity.simpleName}: Estuary must stay aligned after resize", resizedLastPrint)
-                assertNotNull("${activity.simpleName}: Tidal Reach must stay aligned after resize", resizedLastCaption)
-                assertEquals(480, resizedLastCaption!!.right)
-                assertEquals(480, resizedLastPrint!!.right)
-
-                // Scroll back to Old Wharf on the resized center line (240px) and assert East still meets it.
-                val resizedCenter = gallery.width / 2
-                dragUntilLabelCenteredHorizontally(foreground, "Old Wharf", resizedCenter, searchDirection = 1f)
-                val resizedEast = findLabel(background, "East")
-                val resizedOldWharf = findLabel(foreground, "Old Wharf")
-                assertNotNull("${activity.simpleName}: East must be visible after resize", resizedEast)
-                assertNotNull("${activity.simpleName}: Old Wharf must be visible after resize", resizedOldWharf)
-                val resizedEastCenter = (resizedEast!!.left + resizedEast.right) / 2
-                val resizedOldWharfCenter = (resizedOldWharf!!.left + resizedOldWharf.right) / 2
-                assertTrue(
-                    "${activity.simpleName}: Old Wharf ($resizedOldWharfCenter) must sit at resized center ($resizedCenter)",
-                    abs(resizedOldWharfCenter - resizedCenter) <= 1,
-                )
-                assertTrue(
-                    "${activity.simpleName}: tracks must stay synchronized at center after resize ($resizedEastCenter vs $resizedOldWharfCenter)",
-                    abs(resizedEastCenter - resizedOldWharfCenter) <= 1,
-                )
+                verifyParallaxAfterResize(activity.simpleName, screen, gallery, background, foreground)
             }
         }
+    }
+
+    private fun verifyParallaxCenter(
+        name: String,
+        gallery: ParallaxView,
+        background: AdapterView<*>,
+        foreground: AdapterView<*>,
+    ) {
+        val viewportCenter = gallery.width / 2
+        dragUntilLabelCenteredHorizontally(foreground, "Old Wharf", viewportCenter)
+        val eastPrint = findLabel(background, "East")
+        val oldWharfCaption = findLabel(foreground, "Old Wharf")
+        assertNotNull("$name: East print must be visible at mid-strip", eastPrint)
+        assertNotNull("$name: Old Wharf caption must remain visible", oldWharfCaption)
+        val eastCenter = (eastPrint!!.left + eastPrint.right) / 2
+        val oldWharfCenter = (oldWharfCaption!!.left + oldWharfCaption.right) / 2
+        assertTrue(
+            "$name: Old Wharf ($oldWharfCenter) must sit at viewport center ($viewportCenter)",
+            abs(oldWharfCenter - viewportCenter) <= 1,
+        )
+        assertTrue(
+            "$name: Alignment.CENTER must meet East ($eastCenter) and Old Wharf ($oldWharfCenter) at center",
+            abs(eastCenter - oldWharfCenter) <= 1,
+        )
+        val prematureLast = findLabel(foreground, "Tidal Reach")
+        assertTrue(
+            "$name: trailing end must not yet be reached at mid-strip",
+            prematureLast == null || prematureLast.right > gallery.width,
+        )
+    }
+
+    private fun verifyParallaxAfterResize(
+        name: String,
+        screen: Activity,
+        gallery: ParallaxView,
+        background: AdapterView<*>,
+        foreground: AdapterView<*>,
+    ) {
+        val root = screen.findViewById<ViewGroup>(android.R.id.content)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 480, 800)
+        assertEquals(480, gallery.width)
+
+        repeat(2) {
+            drag(foreground, dx = -200f, dy = 0f, steps = 10, durationMs = 500L)
+        }
+        val resizedLastPrint = findLabel(background, "Estuary")
+        val resizedLastCaption = findLabel(foreground, "Tidal Reach")
+        assertNotNull("$name: Estuary must stay aligned after resize", resizedLastPrint)
+        assertNotNull("$name: Tidal Reach must stay aligned after resize", resizedLastCaption)
+        assertEquals(480, resizedLastCaption!!.right)
+        assertEquals(480, resizedLastPrint!!.right)
+
+        // Scroll back to Old Wharf on the resized center line (240px) and assert East still meets it.
+        val resizedCenter = gallery.width / 2
+        dragUntilLabelCenteredHorizontally(foreground, "Old Wharf", resizedCenter, searchDirection = 1f)
+        val resizedEast = findLabel(background, "East")
+        val resizedOldWharf = findLabel(foreground, "Old Wharf")
+        assertNotNull("$name: East must be visible after resize", resizedEast)
+        assertNotNull("$name: Old Wharf must be visible after resize", resizedOldWharf)
+        val resizedEastCenter = (resizedEast!!.left + resizedEast.right) / 2
+        val resizedOldWharfCenter = (resizedOldWharf!!.left + resizedOldWharf.right) / 2
+        assertTrue(
+            "$name: Old Wharf ($resizedOldWharfCenter) must sit at resized center ($resizedCenter)",
+            abs(resizedOldWharfCenter - resizedCenter) <= 1,
+        )
+        assertTrue(
+            "$name: tracks must stay synchronized at center after resize " +
+                "($resizedEastCenter vs $resizedOldWharfCenter)",
+            abs(resizedEastCenter - resizedOldWharfCenter) <= 1,
+        )
     }
 
     @Test
@@ -290,7 +308,10 @@ class MotionTest {
                     abs(settledCenter - viewportCenter) <= 1,
                 )
                 assertNotNull("${activity.simpleName}: leading neighbor Cove stays visible", findLabel(cards, "Cove"))
-                assertNotNull("${activity.simpleName}: trailing neighbor Haven stays visible", findLabel(cards, "Haven"))
+                assertNotNull(
+                    "${activity.simpleName}: trailing neighbor Haven stays visible",
+                    findLabel(cards, "Haven"),
+                )
             }
         }
     }
@@ -412,24 +433,32 @@ class MotionTest {
                     ledge.top,
                 )
 
-                // Scroll further into Group 3 repeat (Pier hero).
-                repeat(2) {
-                    drag(tiles, dx = -200f, dy = 0f, steps = 10, durationMs = 600L)
-                }
-                val pier = findLabel(tiles, "Pier")
-                assertNotNull("${activity.simpleName}: Group 3 hero Pier must repeat into view", pier)
-                assertEquals(
-                    "${activity.simpleName}: Group 3 hero must repeat Group 1 hero width",
-                    heroWidth,
-                    pier!!.width,
-                )
-                assertEquals(
-                    "${activity.simpleName}: Group 3 hero must repeat Group 1 hero height",
-                    heroHeight,
-                    pier.height,
-                )
+                verifyRepeatedHero(activity.simpleName, tiles, heroWidth, heroHeight)
             }
         }
+    }
+
+    private fun verifyRepeatedHero(
+        name: String,
+        tiles: AdapterView<*>,
+        heroWidth: Int,
+        heroHeight: Int,
+    ) {
+        repeat(2) {
+            drag(tiles, dx = -200f, dy = 0f, steps = 10, durationMs = 600L)
+        }
+        val pier = findLabel(tiles, "Pier")
+        assertNotNull("$name: Group 3 hero Pier must repeat into view", pier)
+        assertEquals(
+            "$name: Group 3 hero must repeat Group 1 hero width",
+            heroWidth,
+            pier!!.width,
+        )
+        assertEquals(
+            "$name: Group 3 hero must repeat Group 1 hero height",
+            heroHeight,
+            pier.height,
+        )
     }
 }
 
@@ -446,7 +475,10 @@ private var nextEventTimeMs = 1000L
 
 internal fun prints(activity: Activity): AdapterView<*> = activity.findViewById(R.id.prints)
 
-internal fun findLabel(group: ViewGroup, label: String): TextView? {
+internal fun findLabel(
+    group: ViewGroup,
+    label: String,
+): TextView? {
     for (i in 0 until group.childCount) {
         val child = group.getChildAt(i)
         if (child is TextView && child.text.toString() == label) return child
@@ -465,28 +497,28 @@ internal fun dragUntilLabelCenteredHorizontally(
     val downTime = nextEventTimeMs
     var currentX = startX
     var currentTime = downTime
-    dispatch(view, downTime, currentTime, MotionEvent.ACTION_DOWN, startX, startY)
+    view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_DOWN, startX, startY)
     for (step in 1..600) {
         val target = findLabel(view, label)
         if (target != null) {
             val center = (target.left + target.right) / 2
             val delta = targetCenter - center
             if (abs(delta) <= 1) break
-            val move = if (abs(delta) > 16) (if (delta < 0) -16f else 16f) else delta.toFloat()
+            val move = delta.coerceIn(-16, 16).toFloat()
             currentX += move
         } else {
             currentX += 16f * searchDirection
         }
         currentTime += 16L
-        dispatch(view, downTime, currentTime, MotionEvent.ACTION_MOVE, currentX, startY)
+        view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_MOVE, currentX, startY)
     }
     // Hold stationary across the velocity tracker window so release does not fling.
     repeat(5) {
         currentTime += 50L
-        dispatch(view, downTime, currentTime, MotionEvent.ACTION_MOVE, currentX, startY)
+        view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_MOVE, currentX, startY)
     }
     currentTime += 16L
-    dispatch(view, downTime, currentTime, MotionEvent.ACTION_UP, currentX, startY)
+    view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_UP, currentX, startY)
     nextEventTimeMs = currentTime + 100L
     Shadows.shadowOf(Looper.getMainLooper()).idle()
 }
@@ -503,13 +535,12 @@ internal fun drag(
     val downTime = nextEventTimeMs
     val stepMs = (durationMs / steps).coerceAtLeast(16L)
 
-    dispatch(view, downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY)
+    view.dispatchTouch(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY)
     var currentTime = downTime
     for (step in 1..steps) {
         currentTime += stepMs
         val fraction = step.toFloat() / steps
-        dispatch(
-            view,
+        view.dispatchTouch(
             downTime,
             currentTime,
             MotionEvent.ACTION_MOVE,
@@ -520,27 +551,31 @@ internal fun drag(
     // Hold stationary across the velocity tracker window so drag does not fling on release.
     repeat(5) {
         currentTime += 50L
-        dispatch(view, downTime, currentTime, MotionEvent.ACTION_MOVE, startX + dx, startY + dy)
+        view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_MOVE, startX + dx, startY + dy)
     }
     currentTime += 16L
-    dispatch(view, downTime, currentTime, MotionEvent.ACTION_UP, startX + dx, startY + dy)
+    view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_UP, startX + dx, startY + dy)
     nextEventTimeMs = currentTime + 100L
     Shadows.shadowOf(Looper.getMainLooper()).idle()
 }
 
-internal fun fling(view: View, dx: Float, dy: Float, durationMs: Long = 40L) {
+internal fun fling(
+    view: View,
+    dx: Float,
+    dy: Float,
+    durationMs: Long = 40L,
+) {
     val startX = view.width / 2f
     val startY = view.height / 2f
     val downTime = nextEventTimeMs
     val steps = 4
     val stepMs = (durationMs / steps).coerceAtLeast(8L)
-    dispatch(view, downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY)
+    view.dispatchTouch(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY)
     var currentTime = downTime
     for (step in 1..steps) {
         currentTime += stepMs
         val fraction = step.toFloat() / steps
-        dispatch(
-            view,
+        view.dispatchTouch(
             downTime,
             currentTime,
             MotionEvent.ACTION_MOVE,
@@ -548,28 +583,40 @@ internal fun fling(view: View, dx: Float, dy: Float, durationMs: Long = 40L) {
             startY + dy * fraction,
         )
     }
-    dispatch(view, downTime, currentTime, MotionEvent.ACTION_UP, startX + dx, startY + dy)
+    view.dispatchTouch(downTime, currentTime, MotionEvent.ACTION_UP, startX + dx, startY + dy)
     nextEventTimeMs = currentTime + 100L
     Shadows.shadowOf(Looper.getMainLooper()).idle()
 }
 
-internal fun settle(frames: Int = 80, frameMs: Long = 16L) {
+internal fun settle(
+    frames: Int = 80,
+    frameMs: Long = 16L,
+) {
     val looper = Shadows.shadowOf(Looper.getMainLooper())
     repeat(frames) {
         looper.idleFor(Duration.ofMillis(frameMs))
     }
 }
 
-private fun dispatch(view: View, downTime: Long, eventTime: Long, action: Int, x: Float, y: Float) {
+private fun View.dispatchTouch(
+    downTime: Long,
+    eventTime: Long,
+    action: Int,
+    x: Float,
+    y: Float,
+) {
     val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
     try {
-        view.dispatchTouchEvent(event)
+        dispatchTouchEvent(event)
     } finally {
         event.recycle()
     }
 }
 
-internal fun render(activity: Class<out Activity>, check: (Activity) -> Unit) {
+internal fun render(
+    activity: Class<out Activity>,
+    check: (Activity) -> Unit,
+) {
     Robolectric.buildActivity(activity).use { controller ->
         val screen = controller.setup().get()
         val root = screen.findViewById<ViewGroup>(android.R.id.content)
