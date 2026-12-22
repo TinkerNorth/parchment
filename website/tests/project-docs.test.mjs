@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
@@ -20,6 +21,7 @@ import {
     bridgeArtifact,
     coreArtifact,
     funding,
+    nextRef,
     stable,
     trackName,
 } from "../src/lib/paths.mjs";
@@ -44,6 +46,14 @@ function walkMarkdown(relativeDir) {
     return found.sort();
 }
 
+const jetpackGuides = [
+    "examples/compose/README.md",
+    "compose/README.md",
+    "coroutines/README.md",
+    "checks/paging/README.md",
+    "checks/mosaic-trial/README.md",
+];
+
 const docs = [
     "README.md",
     "CHANGELOG.md",
@@ -56,14 +66,14 @@ const docs = [
     "adpf/README.md",
     "layout-compiler/README.md",
     "benchmark/README.md",
-    "examples/compose/README.md",
+    ...jetpackGuides,
     "website/README.md",
     "website/scripts/reference.md",
     ...walkMarkdown(".github"),
 ];
 
-function headings(file) {
-    const tokens = md.parse(readFileSync(file, "utf8"), {});
+function headings(markdown) {
+    const tokens = md.parse(markdown, {});
     const ids = new Set();
     tokens.forEach(({ type }, index) => {
         if (type !== "heading_open") return;
@@ -110,23 +120,24 @@ function collectDist() {
     return { files, pages };
 }
 
-test("repository guides, images and local headings are reachable", () => {
+function checkLocalLinks(files, readText, exists) {
     const broken = [];
     const anchors = new Map();
     let checked = 0;
-    for (const file of docs) {
-        const html = md.render(read(file));
+    for (const file of files) {
+        const source = new URL(file, root);
+        const html = md.render(readText(source));
         for (const [, encoded] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
             const raw = unescapeAll(encoded);
-            const url = new URL(raw, new URL(file, root));
+            const url = new URL(raw, source);
             if (url.protocol !== "file:") continue;
             checked++;
             const fragment = decodeURIComponent(url.hash.slice(1));
             url.hash = "";
-            if (!url.href.startsWith(root.href) || !existsSync(url)) {
+            if (!url.href.startsWith(root.href) || !exists(url)) {
                 broken.push(file + " → " + raw);
             } else if (fragment && url.pathname.endsWith(".md")) {
-                if (!anchors.has(url.href)) anchors.set(url.href, headings(url));
+                if (!anchors.has(url.href)) anchors.set(url.href, headings(readText(url)));
                 if (!anchors.get(url.href).has(fragment)) broken.push(file + " → " + raw);
             }
         }
@@ -134,6 +145,29 @@ test("repository guides, images and local headings are reachable", () => {
     assert.ok(checked > 0, "Expected repository docs to contain local links or images");
     assert.ok(anchors.size > 0, "Expected repository docs to contain local heading anchors");
     assert.deepEqual(broken, []);
+}
+
+test("repository guides, images and local headings are reachable", () => {
+    checkLocalLinks(docs, read, existsSync);
+});
+
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+
+test("Next includes the compact window instructions and the gallery control tests they describe", () => {
+    const gallery = git("show", `${nextRef}:examples/compose/README.md`);
+    assert.match(gallery, /On narrow screens, \*\*5 prints\*\* sits below the renderer choices/);
+    assert.match(gallery, /scroll the controls above the prints/);
+    assert.match(gallery, /\[window tests\]\(src\/androidTest\/[^)]+\/GalleryControlsTest\.kt\)/);
+});
+
+test("Jetpack guide links and headings resolve at the pinned Next revision", () => {
+    const paths = new Set(git("ls-tree", "-rzt", "--name-only", nextRef).split("\0"));
+    const path = (url) => fileURLToPath(url).slice(rootPath.length).split(sep).join("/");
+    checkLocalLinks(
+        jetpackGuides,
+        (url) => git("show", `${nextRef}:${path(url)}`),
+        (url) => paths.has(path(url).replace(/\/$/, "")),
+    );
 });
 
 test("documentation site URLs and fragments in repository docs resolve against the built site", () => {

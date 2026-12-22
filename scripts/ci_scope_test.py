@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr
+from fnmatch import fnmatchcase
 from io import StringIO
 from pathlib import Path
 import subprocess
@@ -292,6 +293,25 @@ class ChangeScopeTest(unittest.TestCase):
             (root / "README.md").write_text("# Missing newline", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "end with a newline"):
                 check_root_markdown_hygiene(root)
+
+    def test_website_checks_kotlin_source_changes_without_deploying_them(self):
+        workflow = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
+        triggers = workflow.split("\npermissions:", 1)[0]
+        pull_request, push = triggers.split("\n  push:\n")
+
+        def paths(event):
+            marker = "      - "
+            entries = event.split("\n    paths:\n")[1].splitlines()
+            return tuple(line.removeprefix(marker).strip("\"'") for line in entries if line.startswith(marker))
+
+        review_paths = paths(pull_request.split("\n  pull_request:\n")[1])
+        deploy_paths = paths(push)
+        self.assertIn("website/**", deploy_paths)
+        for directory in ("compose", "coroutines", "checks/paging", "checks/mosaic-trial"):
+            with self.subTest(directory=directory):
+                self.assertIn(f"{directory}/**", review_paths)
+                guide = f"{directory}/README.md"
+                self.assertFalse(any(fnmatchcase(guide, pattern) for pattern in deploy_paths))
 
     def test_website_workflow_covers_docs_only_path_families(self):
         website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
