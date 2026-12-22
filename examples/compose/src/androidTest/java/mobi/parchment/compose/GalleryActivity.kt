@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,13 +164,16 @@ private fun PatternPrints(
 }
 
 @Composable
-private fun MasonryPrints(
+internal fun MasonryPrints(
     cards: GalleryCards,
     compose: Boolean,
+    onReady: ((AdaptiveMasonry) -> Unit)? = null,
 ) {
     val minimum = with(LocalDensity.current) { 160.dp.roundToPx() }
     if (compose) {
-        remember(cards, minimum) { AdaptiveMasonry(minimum, 0, cards) }.Content()
+        val grid = remember(cards, minimum) { AdaptiveMasonry(minimum, 0, cards) }
+        grid.Content()
+        if (onReady != null) SideEffect { onReady(grid) }
     } else {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = (constraints.maxWidth / minimum).coerceAtLeast(1)

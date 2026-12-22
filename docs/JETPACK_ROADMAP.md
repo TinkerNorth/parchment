@@ -51,9 +51,11 @@ Verify clock alignment, capture continuity and display modes before
 comparing results. Device installation, shrinker and binary upgrade
 checks remain in the compatibility stage.
 
-Next, compare scrolled masonry in the gallery at the same offsets and
-lane thresholds. Check which edge gets the first print in RTL in both
-renderers. Keep the separate test for a reset when switching renderers.
+The [scrolled masonry check](../examples/compose/README.md#compare-scrolled-masonry)
+compares prints after scrolling, reversing and jumping in a left-to-right
+grid, including a one-pixel change in width at the second column.
+Next, verify which edge gets the first print in RTL in both renderers.
+Keep the separate test for a reset when switching renderers.
 
 ## Order of work
 

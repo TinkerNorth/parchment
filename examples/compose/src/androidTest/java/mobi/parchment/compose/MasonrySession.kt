@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose
+
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.allViews
+import androidx.core.view.isNotEmpty
+import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.withTimeout
+import mobi.parchment.widget.adapterview.AdaptiveMasonry
+import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
+import org.junit.Assert.assertEquals
+
+internal suspend fun mountMasonry(
+    screen: ShelfConsumerActivity,
+    width: Int,
+    height: Int,
+    compose: Boolean,
+): MasonrySession {
+    val host = ComposeView(screen)
+    host.layoutDirection = View.LAYOUT_DIRECTION_LTR
+    val session = MasonrySession(host, compose)
+    val cards = GalleryCards(GalleryLayout.MASONRY, itemCount = 48)
+    host.setContent {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            MasonryPrints(cards, compose, session::onReady)
+        }
+    }
+    screen.setContentView(host, ViewGroup.LayoutParams(width, height))
+    session.awaitLayout()
+    assertEquals(width, host.width)
+    assertEquals(height, host.height)
+    return session
+}
+
+internal class MasonrySession(
+    val host: ComposeView,
+    private val compose: Boolean,
+) {
+    private lateinit var native: AdaptiveMasonry
+    private val views get() = host.allViews.filterIsInstance<MasonryGridView<*>>()
+    val offset: Long get() = if (compose) native.scroll.offset else views.single().scrollOffsetPixels
+
+    fun onReady(grid: AdaptiveMasonry) {
+        native = grid
+    }
+
+    suspend fun awaitLayout() {
+        withTimeout(8_000) {
+            do {
+                awaitFrame()
+            } while (!host.isLaidOut || host.isLayoutRequested || !ready())
+        }
+        if (compose) {
+            Snapshot.sendApplyNotifications()
+            (host.getChildAt(0) as RootForTest).measureAndLayoutForTest()
+        }
+    }
+
+    private fun ready(): Boolean =
+        if (compose) {
+            ::native.isInitialized && native.scroll.host != null
+        } else {
+            val grid = views.singleOrNull()
+            grid != null && grid.isNotEmpty() && !grid.isLayoutRequested
+        }
+
+    suspend fun move(delta: Int) {
+        if (compose) {
+            assertEquals(delta.toFloat(), native.scroll.state.scrollBy(delta.toFloat()), 0f)
+        } else {
+            assertEquals(delta, views.single().scrollByPixels(delta))
+        }
+        awaitLayout()
+    }
+
+    suspend fun jump(
+        index: Int,
+        edge: Int,
+    ) {
+        if (compose) native.jump(index, edge) else views.single().scrollToPositionWithOffset(index, edge)
+        awaitLayout()
+    }
+
+    fun prints(): Map<Long, MasonryPrint> = if (compose) masonryCompose(host) else masonryViews(host, views.single())
+}
