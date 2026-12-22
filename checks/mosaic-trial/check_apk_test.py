@@ -15,6 +15,7 @@ class TrialApkTest(unittest.TestCase):
     </manifest>"""
     classes = {
         "mobi.parchment.measurement.mosaic.MosaicTrialActivity",
+        "mobi.parchment.measurement.mosaic.MosaicTelemetry",
         "mobi.parchment.widget.adapterview.gridpatternview.GridPatternView",
         "mobi.parchment.widget.adapterview.gridpatternview.VerticalMosaic",
         "mobi.parchment.widget.adapterview.gridpatternview.SparseWorkload",
