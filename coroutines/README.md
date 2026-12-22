@@ -159,3 +159,26 @@ if (registry.getSavedStateProvider(key) === provider) {
     registry.unregisterSavedStateProvider(key)
 }
 ```
+
+## Verify the staged archives
+
+Use Python 3.11 or later. From the repository root, run
+`python3 -B scripts/verify_compose_consumer.py`.
+Add `--offline` to use cached dependencies. The Android host checks run this
+script automatically.
+
+The script stages core, Compose and coroutines in a temporary Maven repository
+at version `0.0.0-compose-test`. It compares the staged coroutines AAR with the
+local release AAR byte for byte. It checks the sources JAR against the Kotlin
+files in the checkout and looks for Kotlin metadata in the AAR. It also
+checks for `ViewportFlowKt` and `ScrollAwaitKt`, the classes that provide
+`viewportStates` and `awaitSmoothScrollToPosition`.
+
+The POM and Gradle module metadata must agree on the test version and
+dependency scopes. Core, the Kotlin standard library and coroutines core
+are available when compiling. The Android dispatcher is a runtime dependency.
+The Gradle metadata must identify the exact AAR and sources JAR.
+
+The [isolated consumer checks](../compose/README.md#verify-the-private-android-consumer)
+currently cover Compose only. The temporary artifacts stay outside the signed
+release inventory.

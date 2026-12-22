@@ -194,16 +194,20 @@ decorative accessibility, reduced-motion fallback and release of both adapters.
 
 ## Verify the private Android consumer
 
-Run `python3 -B scripts/verify_compose_consumer.py` from the repository root.
+Use Python 3.11 or later. From the repository root, run
+`python3 -B scripts/verify_compose_consumer.py`.
 Add `--offline` to use cached dependencies. The Android host checks run this
 verification automatically.
 
-The check creates a temporary Maven repository for core and the Compose
-library at version `0.0.0-compose-test`. It compiles the same Kotlin callers in
-two fresh Android projects. Each gets a separate repository with the two
-AARs and exactly one metadata format. One uses Gradle module metadata. The
-other uses Maven POMs with metadata redirection disabled. Both projects
-declare only the Compose library and run outside the checkout.
+The script stages core, Compose and [coroutines](../coroutines/README.md#verify-the-staged-archives)
+in a temporary Maven repository at version `0.0.0-compose-test`.
+
+Two fresh Android projects outside the checkout compile the same Kotlin
+callers. Each declares only the Compose library. The script copies just
+the core and Compose AARs into each project’s private repository, leaving
+`parchment-coroutines` out of both. One project receives only Gradle
+module metadata. The other receives only Maven POMs and disables metadata
+redirection.
 
 The verifier compares every Kotlin release source with the checkout and
 checks the core and companion AAR bytes on both classpaths. It looks for
