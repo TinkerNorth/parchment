@@ -31,6 +31,15 @@ def verify(rows):
 
 
 class MosaicTelemetryTest(unittest.TestCase):
+    def test_one_planned_renderer_requires_exactly_its_own_complete_run(self):
+        rows = run_rows("View")
+        self.assertEqual((1, 1), check_telemetry(map(json.dumps, rows), only_renderer="View"))
+        with self.assertRaises(ValueError):
+            verify(rows)
+        for damaged in ([], rows[:-1], run_rows("items"), rows + rows, capture()):
+            with self.subTest(records=len(damaged)), self.assertRaises(ValueError):
+                check_telemetry(map(json.dumps, damaged), only_renderer="View")
+
     def test_whole_runs_can_rotate_and_post_restore_traversal_is_optional(self):
         for order in itertools.permutations(("View", "AndroidView", "groups", "items")):
             rows = [row for renderer in order for row in run_rows(renderer, (10, 20, 30))]

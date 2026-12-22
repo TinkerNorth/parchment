@@ -155,8 +155,9 @@ python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both 
 ```
 
 The checker regenerates each planned row, matches the tagged launches and
-checks all work and frame records. It validates primers separately and
-requires the next measurement to reuse the primer's PID and start time.
+checks each launch's work and frame records under its own ID. It validates
+primers separately and requires the next measurement to reuse the primer's
+PID and start time.
 Only `phase=measure` rows count toward a comparison. A failed primer
 invalidates the session. Keep failed sessions and diagnose them before
 starting a new plan. Agreement with the schedule alone cannot prove the

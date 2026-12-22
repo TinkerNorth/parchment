@@ -78,7 +78,6 @@ def check_schedule(session, squares, hz, plan, expectations, capture):
     lines = enumerate(capture, 1)
     processes = set()
     previous = uid = None
-    blocks = {"primer": [], "measure": []}
     for slot, frozen, observed in zip(expected, plan, expectations, strict=True):
         try:
             actual = match_launch(slot, frozen, observed)
@@ -94,11 +93,7 @@ def check_schedule(session, squares, hz, plan, expectations, capture):
                 raise ValueError("expected the preceding primer's process")
             previous = process
 
-            rows = blocks[slot["phase"]]
-            rows.extend(payload(lines, actual))
-            if slot["period"] == len(RENDERERS):
-                check_telemetry(rows)
-                rows.clear()
+            check_telemetry(payload(lines, actual), only_renderer=slot["renderer"])
         except ValueError as error:
             raise ValueError(f"{slot['id']}: {error}") from error
     if next(lines, None) is not None:

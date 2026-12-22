@@ -80,9 +80,10 @@ def check_frames(frames, summary):
         raise ValueError("incomplete frame data")
 
 
-def check_telemetry(lines):
+def check_telemetry(lines, *, only_renderer=None):
     """Require complete frame coverage and count available process memory readings."""
     observations = []
+    limit = len(STOPS) if only_renderer is not None else len(RENDERERS) * len(STOPS)
     run = []
     deltas = pss = 0
     for number, line in enumerate(lines, 1):
@@ -93,7 +94,7 @@ def check_telemetry(lines):
             if run and row["renderer"] != run[0]["renderer"]:
                 raise ValueError("renderer changed before the summary")
             if len(run) < len(STOPS):
-                if row.keys() != FIELDS or len(observations) >= len(RENDERERS) * len(STOPS):
+                if row.keys() != FIELDS or len(observations) >= limit:
                     raise ValueError("unexpected work observation")
                 observations.append(line)
             elif row.keys() == SUMMARY:
@@ -111,7 +112,7 @@ def check_telemetry(lines):
     if run:
         raise ValueError("missing final summary")
     try:
-        check_trial(observations)
+        check_trial(observations, only_renderer=only_renderer)
     except ValueError as error:
         raise ValueError(f"work observations only, {error}") from error
     return deltas, pss

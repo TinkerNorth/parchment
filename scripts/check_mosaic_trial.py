@@ -49,10 +49,11 @@ def check_tile(row, expected):
         raise ValueError("no initial Compose tile applied")
 
 
-def check_trial(lines):
+def check_trial(lines, *, only_renderer=None):
     """Accept complete renderer runs in any order, preserving each stop sequence."""
+    renderers = RENDERERS if only_renderer is None else (only_renderer,)
     seen = set()
-    expected = len(RENDERERS) * len(STOPS)
+    expected = len(renderers) * len(STOPS)
     count = 0
     renderer = None
     for count, line in enumerate(lines, start=1):
@@ -63,7 +64,7 @@ def check_trial(lines):
             phase = (count - 1) % len(STOPS)
             if phase == 0:
                 renderer = row["renderer"]
-                if renderer not in RENDERERS or renderer in seen:
+                if renderer not in RENDERERS or renderer not in renderers or renderer in seen:
                     raise ValueError(f"unexpected renderer {renderer!r}")
                 seen.add(renderer)
             stop, tile = STOPS[phase]

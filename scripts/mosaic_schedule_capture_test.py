@@ -123,6 +123,18 @@ class MosaicScheduleCaptureTest(unittest.TestCase):
             with self.subTest(change=change):
                 self.reject(expected=encode(rows), lines=capture(rows))
 
+    def test_payload_diagnostics_name_the_damaged_slot_for_every_phase_and_period(self):
+        for index, row in enumerate(self.rows):
+            before, after = capture(self.rows[:index]), capture(self.rows[index + 1:])
+            missing_restore = run_rows(row["renderer"], (9, 10, 20, 40, 50))
+            wrong_tile = run_rows(row["renderer"])
+            wrong_tile[1]["id"] = 1
+            for damage, reason in ((missing_restore, "missing coverage"), (wrong_tile, "expected tile")):
+                lines = before + launch(row, damage) + after
+                with self.subTest(slot=row["runId"], reason=reason):
+                    with self.assertRaisesRegex(ValueError, f"^{row['runId']}: .*{reason}"):
+                        check_schedule("test", 1, "60", self.plan, self.expected, lines)
+
     def test_cold_measurement_cannot_reuse_an_earlier_process(self):
         rows = self.rows.copy()
         cold = [i for i, slot in enumerate(self.slots) if slot["process"] == "cold"]
