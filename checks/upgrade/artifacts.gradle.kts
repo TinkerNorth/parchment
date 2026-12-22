@@ -17,7 +17,10 @@ tasks.register("recordInputs") {
             for (variant in listOf("Debug", "Release")) {
                 for (scope in listOf("Compile", "Runtime")) {
                     val name = "$surface$variant${scope}Classpath"
-                    val artifacts = configurations.getByName(name).incoming.artifacts.artifacts
+                    val artifacts =
+                        configurations
+                            .getByName(name)
+                            .incoming.artifacts.artifacts
                     for (artifact in artifacts) {
                         val module = artifact.id.componentIdentifier as? ModuleComponentIdentifier
                         if (module?.group == "mobi.parchment") {
@@ -29,7 +32,10 @@ tasks.register("recordInputs") {
                 }
             }
         }
-        destination.get().asFile.parentFile.mkdirs()
+        destination
+            .get()
+            .asFile.parentFile
+            .mkdirs()
         destination.get().asFile.writeText(records.sorted().joinToString("\n", postfix = "\n"))
     }
 }

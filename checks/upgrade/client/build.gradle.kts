@@ -7,7 +7,10 @@ val apiLevel = providers.gradleProperty("parchmentApi").orElse("2.4.0").get()
 
 android {
     namespace = "test.parchment.upgrade"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk =
+        libs.versions.compileSdk
+            .get()
+            .toInt()
     defaultConfig { minSdk = 21 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

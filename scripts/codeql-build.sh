@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Clean on every attempt so CodeQL traces javac even after a partially completed build.
+# Clean on every attempt so CodeQL traces both compilers after a partial build.
 "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
     --no-build-cache -p layout-compiler clean compileJava
-exec "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
     --no-build-cache clean :recyclerview:resolveRuntimeDependencies \
     :library:assembleDebug :recyclerview:assembleDebug :adpf:assembleDebug :sample:assembleDebug
+exec "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+    --no-build-cache -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
+    clean :checkAnalysisSources

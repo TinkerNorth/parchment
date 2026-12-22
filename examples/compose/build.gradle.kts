@@ -81,13 +81,21 @@ val consumerSources =
             }
         val readerFiles =
             mapOf(
+                "upgrade" to listOf("settings.gradle.kts", "artifacts.gradle.kts", "app/build.gradle.kts", "client/build.gradle.kts"),
                 "compose" to listOf("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
                 "coroutines" to listOf("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
                 "consumers" to listOf("record-inputs.gradle.kts", "settings.gradle.kts"),
             )
         val readers =
             readerFiles.map { (module, names) ->
-                val sources = fileTree("../../checks/$module") { include("**/*.kt", "**/*.kts") }
+                val sources =
+                    fileTree("../../checks/$module") {
+                        if (module == "upgrade") {
+                            include("*.kts", "*/*.kts")
+                        } else {
+                            include("**/*.kt", "**/*.kts")
+                        }
+                    }
                 for (name in names) {
                     check(sources.dir.resolve(name).isFile) { "Missing consumer fixture checks/$module/$name" }
                 }
@@ -161,6 +169,7 @@ val detekt =
         if (consumerSources.isNotEmpty()) {
             val allFixtures =
                 fileTree("../..") {
+                    include("checks/upgrade/*.kts", "checks/upgrade/*/*.kts")
                     include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
                     include("checks/upgrade/contracts/**/*.kt")
                     include("website/recipes/**/*.kt")
@@ -185,6 +194,45 @@ val detekt =
         args("--input", paths, "--config", "detekt.yml", "--build-upon-default-config")
         args("--report", "html:${report.get().asFile}")
     }
+
+if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null) {
+    tasks.register("checkAnalysisSources") {
+        group = "verification"
+        description = "Checks that a clean CodeQL build compiles every standalone Android Kotlin source."
+        notCompatibleWithConfigurationCache("Inspects compiler task results and inputs after execution.")
+        val variants =
+            mapOf(
+                ":" to listOf("Debug", "DebugAndroidTest"),
+                ":parchment-compose" to listOf("Debug"),
+                ":parchment-coroutines" to listOf("Debug", "DebugUnitTest"),
+                ":paging-check" to listOf("DebugUnitTest"),
+                ":mosaic-trial" to listOf("Debug", "DebugUnitTest"),
+            )
+        val modules = rootProject.allprojects.associateBy { it.path }
+        check(modules.keys == variants.keys) { "Expected CodeQL variants for ${modules.keys}" }
+        for ((path, module) in modules) {
+            val sources = module.fileTree("src") { include("**/*.kt") }
+            val compilers = variants.getValue(path).map { module.tasks.named("compile${it}Kotlin") }
+            dependsOn(compilers)
+            doLast {
+                val expected = sources.files
+                val covered =
+                    compilers.flatMap { provider ->
+                        val compiler = provider.get()
+                        check(compiler.state.didWork && !compiler.state.skipped) { "CodeQL needs a fresh ${compiler.path}" }
+                        val inputs =
+                            compiler.inputs.files.files
+                                .intersect(expected)
+                        check(inputs.isNotEmpty()) { "No Kotlin sources for ${compiler.path}" }
+                        inputs
+                    }
+                val missing = expected - covered.toSet()
+                check(missing.isEmpty()) { "Kotlin sources missing from CodeQL in $path: $missing" }
+                logger.lifecycle("Verified ${expected.size} Kotlin sources for CodeQL in $path")
+            }
+        }
+    }
+}
 
 val checkMosaicInputs =
     tasks.register("checkMosaicInputs") {

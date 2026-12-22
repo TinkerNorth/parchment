@@ -95,8 +95,9 @@ JUnit declaration under `src/test`. Keep each test class in its own file.
 Use the original annotation names and declare Robolectric SDKs as an
 ascending list on the class. For `@Config(sdk = [35, 36])`, the XML must
 contain both `method[35]` and `method`. A filtered run, ignored method,
-skipped case, duplicate or stale test name fails verification. Device shard
-reports have a separate check.
+skipped case, duplicate or stale test name fails verification. Android CI
+keeps the three JVM suites' XML alongside the HTML in `test-results` for
+seven days. Device shard reports have a separate check.
 
 The shared checks opt into the [Paging test](checks/paging/README.md) and
 [private mosaic trial](checks/mosaic-trial/README.md). The regular example
@@ -107,7 +108,7 @@ and inspects the trial's packaged manifest and classes. It looks for
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
 its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
-the upgrade app and client Kotlin sources, the activities under
+the upgrade app and client Kotlin sources and Gradle scripts, the activities under
 `website/recipes/com/example/coast`, the guide tests under
 `website/tests/consumer/app/src/test` and `website/tests/consumer/bridge/src/test`,
 the Compose and coroutines readers in `checks/compose` and `checks/coroutines`,
@@ -342,7 +343,8 @@ Build + style:
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
   `recyclerview/**`, `adpf/**`, `layout-compiler/**`, `examples/**`, `compose/**`,
-  `coroutines/**`, `checks/coroutines/**`, `checks/paging/**`, `checks/mosaic-trial/**`,
+  `coroutines/**`, `checks/compose/**`, `checks/coroutines/**`, `checks/consumers/**`,
+  `checks/paging/**`, `checks/mosaic-trial/**`,
   `sample/src/main/**`,
   `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
   `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
@@ -382,8 +384,13 @@ Security checks run on pull requests.
 
 - `security.yml`: action-pin lint, vulnerability allowlist expiry,
   OSV-Scanner, gitleaks secret scan, and GitHub `dependency-review-action`.
-- `codeql.yml`: CodeQL `java-kotlin` analysis (security-extended +
-  security-and-quality query packs).
+- `codeql.yml` runs the CodeQL `java-kotlin` security-extended and
+  security-and-quality query packs. Run `bash scripts/codeql-build.sh`
+  to reproduce the clean compilation steps. The standalone build includes
+  Paging, the mosaic trial, JVM tests and Android tests. Its
+  `checkAnalysisSources` task requires fresh compiler runs and checks
+  every Kotlin source against the compiler inputs of its own module.
+  The six isolated consumer builds run separately in Android CI.
 
 Wait for every PR check to pass before merging, including the release rehearsal,
 inventory verification, and version consistency. Branch protection requires the

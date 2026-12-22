@@ -37,7 +37,7 @@ spotless {
             "compose/src/**/*.kt",
             "coroutines/src/**/*.kt",
             "examples/compose/src/**/*.kt",
-            "checks/paging/src/test/**/*.kt",
+            "checks/paging/src/**/*.kt",
             "checks/mosaic-trial/src/**/*.kt",
         )
         // Check the prefix without rewriting other authors' notices.
