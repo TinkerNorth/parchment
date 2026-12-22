@@ -4,10 +4,14 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -18,6 +22,7 @@ import androidx.test.annotation.UiThreadTest;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.SdkSuppress;
 import mobi.parchment.harness.HarnessActivity;
 import org.junit.Before;
 import org.junit.Rule;
@@ -32,6 +37,7 @@ public final class CarouselDirectionInstrumentedTest implements ActivityAction<H
     private static final int END = 19;
     private static final int BUTTON = 32;
     private static final int JUMP = 12;
+    private static final int PREFETCH_POSITION = 2;
 
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mRule =
@@ -81,7 +87,19 @@ public final class CarouselDirectionInstrumentedTest implements ActivityAction<H
     @Test
     @UiThreadTest
     public void replacementDuringAttachedMeasureDiscardsTheStaleWindow() {
-        final Cards first = new Cards(false);
+        checkReplacement(new Cards(false));
+    }
+
+    @Test
+    @UiThreadTest
+    public void replacementDuringMeasurementCanTransferTheCardToAnotherHost() {
+        try (final SharedRowPool pool = new SharedRowPool(1)) {
+            checkReplacement(new SharedCards(pool));
+            assertTrue(pool.hasDonorFor(mActivity));
+        }
+    }
+
+    private void checkReplacement(final Cards first) {
         final Cards next = new Cards(true);
         first.mReplacement = next;
         final MaskedCarouselView<Cards> carousel = mount(first);
@@ -118,6 +136,142 @@ public final class CarouselDirectionInstrumentedTest implements ActivityAction<H
         assertSame(original, layout.getViewForPosition(0));
         assertEquals(binds, cards.mBinds);
         assertPair(carousel, 0, end);
+    }
+
+    @Test
+    @UiThreadTest
+    public void cachedPreviewReturnsWithoutRebindingInEitherDirection() {
+        checkCachedPreview(View.LAYOUT_DIRECTION_LTR);
+        checkCachedPreview(View.LAYOUT_DIRECTION_RTL);
+    }
+
+    private void checkCachedPreview(final int direction) {
+        final Cards cards = new Cards(false);
+        final MaskedCarouselView<Cards> carousel = mount(cards, direction);
+        carousel.setItemViewCacheSize(4);
+        final int step = assertPair(carousel, 0, direction);
+        final LayoutManager<?> layout = carousel.sceneLayout();
+        final View preview = layout.getViewForPosition(1);
+        final View original = CarouselWindow.contentOf(preview);
+        final int distance = direction == View.LAYOUT_DIRECTION_RTL ? -2 * step : 2 * step;
+        assertEquals(distance, carousel.scrollByPixels(distance));
+        assertSame(preview, layout.getAdapterViewManager().peekBoundView(1));
+        assertFalse(original.isLayoutRequested());
+        final int binds = cards.mBinds;
+        assertEquals(-distance, carousel.scrollByPixels(-distance));
+        assertEquals(binds, cards.mBinds);
+        assertSame(original, CarouselWindow.contentOf(layout.getViewForPosition(1)));
+        assertPair(carousel, 0, direction);
+    }
+
+    @Test
+    @UiThreadTest
+    public void leftToRightPrefetchedPreviewOpensWithTheSameControls() {
+        checkPrefetchedPreview(new Cards(false), View.LAYOUT_DIRECTION_LTR, false);
+    }
+
+    @Test
+    @UiThreadTest
+    public void rightToLeftPrefetchedPreviewOpensWithTheSameControls() {
+        checkPrefetchedPreview(new Cards(false), View.LAYOUT_DIRECTION_RTL, false);
+    }
+
+    @Test
+    @UiThreadTest
+    @SdkSuppress(minSdkVersion = 29)
+    public void controlsStayLeftToRightAfterDetachedDisplayListWarmup() {
+        checkPrefetchedPreview(new Cards(false), View.LAYOUT_DIRECTION_LTR, true);
+    }
+
+    @Test
+    @UiThreadTest
+    @SdkSuppress(minSdkVersion = 29)
+    public void controlsFollowTheRtlHostAfterDetachedDisplayListWarmup() {
+        checkPrefetchedPreview(new Cards(false), View.LAYOUT_DIRECTION_RTL, true);
+    }
+
+    @Test
+    @UiThreadTest
+    public void stagedBindingReceivesTheCardThatOpensFromTheRightToLeftPreview() {
+        final StagedCards cards = new StagedCards();
+        final Card opened = checkPrefetchedPreview(cards, View.LAYOUT_DIRECTION_RTL, false);
+        assertSame(cards.mTarget, opened);
+    }
+
+    @Test
+    @UiThreadTest
+    @SdkSuppress(minSdkVersion = 29)
+    public void plainWarmCardOnlyRemeasuresWhenItsDirectionChanges() {
+        checkPlainCard(View.LAYOUT_DIRECTION_LTR, 0);
+        checkPlainCard(View.LAYOUT_DIRECTION_RTL, 1);
+    }
+
+    private void checkPlainCard(final int direction, final int extraMeasures) {
+        final MaskedCarouselView<Cards> carousel = mount(new PlainCards(), direction);
+        final int step = assertPair(carousel, 0, direction);
+        final PlainCard card = (PlainCard) prefetch(carousel, step, true);
+        assertFalse(card.isLayoutRequested());
+        assertEquals(1, card.mDetachedDraws);
+        final int measures = card.mMeasures;
+        final int distance = direction == View.LAYOUT_DIRECTION_RTL ? -step : step;
+        assertEquals(distance, carousel.scrollByPixels(distance));
+        final View preview = carousel.sceneLayout().getViewForPosition(PREFETCH_POSITION);
+        assertTrue(preview instanceof CarouselWindow);
+        assertSame(card, CarouselWindow.contentOf(preview));
+        assertEquals(direction, card.mMeasuredDirection);
+        assertEquals(direction, card.getLayoutDirection());
+        assertEquals(measures + extraMeasures, card.mMeasures);
+    }
+
+    private static View prefetch(
+            final MaskedCarouselView<Cards> carousel, final int step, final boolean warm) {
+        final LayoutManager<?> layout = carousel.sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+        recycler.setItemPrefetchEnabled(true);
+        final int target = PREFETCH_POSITION;
+        final int width = layout.prefetchWidthMeasureSpec(target);
+        final int height = layout.prefetchHeightMeasureSpec(target);
+        assertNull(layout.getViewForPosition(target));
+        assertNull(recycler.peekBoundView(target));
+        final long deadline = Long.MAX_VALUE;
+        assertTrue(recycler.prefetchStep(carousel, target, width, height, deadline, warm));
+        final View cached = recycler.peekBoundView(target);
+        assertNotNull(cached);
+        assertFalse(cached.isAttachedToWindow());
+        final View original = CarouselWindow.contentOf(cached);
+        assertEquals(step, original.getMeasuredWidth());
+        if (warm) {
+            assertTrue("Expected a detached layout", original.isLaidOut());
+            assertTrue(recycler.prefetchStep(carousel, target, width, height, deadline, true));
+            assertSame(cached, recycler.peekBoundView(target));
+        }
+        return original;
+    }
+
+    private Card checkPrefetchedPreview(
+            final Cards cards, final int direction, final boolean warm) {
+        final MaskedCarouselView<Cards> carousel = mount(cards, direction);
+        final int step = assertPair(carousel, 0, direction);
+        final LayoutManager<?> layout = carousel.sceneLayout();
+        final int target = PREFETCH_POSITION;
+        final Card original = (Card) prefetch(carousel, step, warm);
+        final int binds = cards.mBinds;
+        final int distance = direction == View.LAYOUT_DIRECTION_RTL ? -step : step;
+        assertEquals(distance, carousel.scrollByPixels(distance));
+        assertEquals(binds, cards.mBinds);
+        final View preview = layout.getViewForPosition(target);
+        assertTrue("Expected a mask around the prefetched card", preview instanceof CarouselWindow);
+        assertSame(original, CarouselWindow.contentOf(preview));
+        assertEquals(-(step - preview.getWidth()) / 2, original.getLeft());
+        assertPair(carousel, 1, direction);
+
+        final int measures = original.mMeasures;
+        assertEquals(distance, carousel.scrollByPixels(distance));
+        assertEquals(measures, original.mMeasures);
+        assertSame(original, CarouselWindow.contentOf(layout.getViewForPosition(target)));
+        assertEquals(0, original.getLeft());
+        assertPair(carousel, target, direction);
+        return original;
     }
 
     @Test
@@ -188,6 +342,7 @@ public final class CarouselDirectionInstrumentedTest implements ActivityAction<H
     private static final class Card extends LinearLayout {
         private final Cards mCards;
         private int mMeasuredDirection = LAYOUT_DIRECTION_INHERIT;
+        private int mMeasures;
 
         Card(final Context context, final Cards cards) {
             super(context);
@@ -201,6 +356,7 @@ public final class CarouselDirectionInstrumentedTest implements ActivityAction<H
 
         @Override
         protected void onMeasure(final int width, final int height) {
+            mMeasures++;
             mMeasuredDirection = getLayoutDirection();
             super.onMeasure(width, height);
             if (mCards.mReplacement != null && isAttachedToWindow()) {
@@ -211,7 +367,79 @@ public final class CarouselDirectionInstrumentedTest implements ActivityAction<H
         }
     }
 
-    private static final class Cards extends BaseAdapter {
+    private static final class PlainCard extends View {
+        private int mMeasures;
+        private int mDetachedDraws;
+        private int mMeasuredDirection = LAYOUT_DIRECTION_INHERIT;
+
+        PlainCard(final Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onDraw(final Canvas canvas) {
+            if (!isAttachedToWindow()) mDetachedDraws++;
+            super.onDraw(canvas);
+        }
+
+        @Override
+        protected void onMeasure(final int width, final int height) {
+            mMeasures++;
+            mMeasuredDirection = getLayoutDirection();
+            super.onMeasure(width, height);
+        }
+    }
+
+    private static final class PlainCards extends Cards {
+        PlainCards() {
+            super(false);
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            if (position == PREFETCH_POSITION) {
+                assertNull(recycled);
+                return new PlainCard(parent.getContext());
+            }
+            return super.getView(position, recycled, parent);
+        }
+    }
+
+    private static final class SharedCards extends Cards implements SharedRowPoolProvider {
+        private final SharedRowPool mPool;
+
+        SharedCards(final SharedRowPool pool) {
+            super(false);
+            mPool = pool;
+        }
+
+        @Override
+        public SharedRowPool getSharedRowPool(final int type) {
+            return mPool;
+        }
+    }
+
+    private static final class StagedCards extends Cards implements StagedAdapter {
+        private View mTarget;
+
+        StagedCards() {
+            super(false);
+        }
+
+        @Override
+        public View createView(final Context context, final ViewGroup parent, final int type) {
+            return new Card(context, this);
+        }
+
+        @Override
+        public void bindView(final int position, final View view, final ViewGroup parent) {
+            assertTrue(view instanceof Card);
+            assertSame(view, super.getView(position, view, parent));
+            if (position == PREFETCH_POSITION) mTarget = view;
+        }
+    }
+
+    private static class Cards extends BaseAdapter {
         private final boolean mExplicitLtr;
         private int mReuses;
         private int mBinds;

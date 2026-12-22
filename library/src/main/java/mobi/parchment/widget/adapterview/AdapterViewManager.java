@@ -2344,14 +2344,14 @@ public class AdapterViewManager {
         final View boundView;
         try {
             boundView =
-                    bindStagedView(
+                    bindView(
                             position,
                             convert,
                             parent,
                             widthSpec,
                             heightSpec,
                             generation,
-                            hasStagedPrepared,
+                            BindingMode.staged(hasStagedPrepared),
                             stagedPrepared);
         } catch (final RuntimeException | Error failure) {
             finalizeDetached(convert);
@@ -2361,10 +2361,7 @@ public class AdapterViewManager {
         }
         final long afterBind = nanoTime();
 
-        if (boundView != convert) {
-            finalizeDetached(convert);
-            release(convert);
-        }
+        final boolean reusedDonor = finishBinding(boundView, convert);
         if (boundView == null
                 || !canPrefetch(generation)
                 || !isAdapterSwapCurrent(swapGeneration)) {
@@ -2373,7 +2370,7 @@ public class AdapterViewManager {
             return false;
         }
 
-        final boolean reused = boundView == convert && !usingS1Entry;
+        final boolean reused = reusedDonor && !usingS1Entry;
         final boolean reuseEntryObj = boundView == convert && donorEntry != null;
         final Entry boundEntry = reuseEntryObj ? donorEntry : new Entry(boundView, type);
         boundEntry.mSharedPool = shared;
@@ -2681,14 +2678,24 @@ public class AdapterViewManager {
         return null;
     }
 
-    private View bindStagedView(
+    enum BindingMode {
+        LEGACY,
+        STAGED,
+        PREPARED;
+
+        static BindingMode staged(final boolean prepared) {
+            return prepared ? PREPARED : STAGED;
+        }
+    }
+
+    View bindView(
             final int position,
             final View convert,
             final ViewGroup parent,
             final int width,
             final int height,
             final BindingGeneration generation,
-            final boolean hasStagedPrepared,
+            final BindingMode mode,
             final Object stagedPrepared) {
         if (mPreparations != null) {
             final View prepared =
@@ -2696,11 +2703,12 @@ public class AdapterViewManager {
             if (prepared != null) return prepared;
             if (!generation.mCurrent) return null;
         }
-        if (mAdapter instanceof SectionAdapter) {
+        final boolean hasStagedPrepared = mode == BindingMode.PREPARED;
+        if (mode != BindingMode.LEGACY && mAdapter instanceof SectionAdapter) {
             return ((SectionAdapter) mAdapter)
                     .bindSectionView(position, convert, parent, hasStagedPrepared, stagedPrepared);
         }
-        if (mAdapter instanceof StagedAdapter) {
+        if (mode != BindingMode.LEGACY && mAdapter instanceof StagedAdapter) {
             final StagedAdapter staged = (StagedAdapter) mAdapter;
             if (hasStagedPrepared) {
                 staged.bindView(position, convert, parent, stagedPrepared);
@@ -3333,14 +3341,14 @@ public class AdapterViewManager {
                 final View view;
                 try {
                     view =
-                            bindStagedView(
+                            bindView(
                                     position,
                                     target,
                                     viewGroup,
                                     widthMeasureSpec,
                                     heightMeasureSpec,
                                     generation,
-                                    hasStagedPrepared,
+                                    BindingMode.staged(hasStagedPrepared),
                                     stagedPrepared);
                 } catch (final RuntimeException | Error failure) {
                     finalizeDetached(target);
@@ -3348,10 +3356,7 @@ public class AdapterViewManager {
                     throw failure;
                 }
                 final long afterBind = pool != null ? nanoTime() : 0L;
-                if (view != target) {
-                    finalizeDetached(target);
-                    release(target);
-                }
+                finishBinding(view, target);
                 if (view == null) return null;
                 if (!generation.mCurrent) {
                     releaseBound(view);
@@ -3396,19 +3401,16 @@ public class AdapterViewManager {
                             viewGroup,
                             widthMeasureSpec,
                             heightMeasureSpec,
-                            generation);
+                            generation,
+                            BindingMode.LEGACY,
+                            null);
         } catch (final RuntimeException | Error failure) {
             finalizeDetached(convert);
             release(convert);
             throw failure;
         }
         final boolean sameRow = view == convert;
-        final boolean reused =
-                sameRow || (convert != null && view != null && adapterContent(view) == convert);
-        if (!reused) {
-            finalizeDetached(convert);
-            release(convert);
-        }
+        final boolean reused = finishBinding(view, convert);
         if (view == null) return null;
         if (!generation.mCurrent) {
             releaseBound(view);
@@ -3439,20 +3441,12 @@ public class AdapterViewManager {
         return view;
     }
 
-    View bindView(
-            final int position,
-            final View convert,
-            final ViewGroup parent,
-            final int width,
-            final int height,
-            final BindingGeneration generation) {
-        if (mPreparations != null) {
-            final View prepared =
-                    mPreparations.bindIfReady(position, width, height, convert, parent);
-            if (prepared != null) return prepared;
-            if (!generation.mCurrent) return null;
-        }
-        return Objects.requireNonNull(mAdapter.getView(position, convert, parent));
+    private boolean finishBinding(final View view, final View convert) {
+        if (convert == null) return false;
+        if (view == convert || (view != null && adapterContent(view) == convert)) return true;
+        finalizeDetached(convert);
+        release(convert);
+        return false;
     }
 
     void cancelPreparedContent() {

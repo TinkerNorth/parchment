@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- `MaskedCarouselView` keeps its center crop when cards are prefetched or supplied by typed factories, staged adapters or sections. Rebinding a prefetched preview gives the adapter its own card and preserves the card until final release.
 - Fixed crashes when lists and masked carousels share compatible cards through `SharedRowPool` or a carousel takes a card from `AsyncPoolWarmer` for ordinary on-demand binding. Reused previews follow the new selection. A detached card with transient state stays out of reuse.
 - `MaskedCarouselView` now measures ordinary adapter cards in the carousel’s right-to-left direction when they enter the viewport. Controls and relative padding follow that direction inside both the full card and the clipped preview. Explicit card directions still apply.
 - Cards in `MasonryGridView` and `JustifiedGridView` now inherit right-to-left layout when first shown and after recycling. Captions and relative padding follow the grid unless the card sets its own direction. Column and row order stay the same.

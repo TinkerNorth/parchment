@@ -34,6 +34,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import mobi.parchment.test.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -48,6 +49,9 @@ import org.robolectric.annotation.GraphicsMode;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public final class MaskedCarouselTest {
     private static final int SOURCE = 0x19007;
+    private static final int FULL_WIDTH = 242;
+    private static final int PREVIEW_WIDTH = 48;
+    private static final int STEP = 252;
     private final Cards mCards = new Cards();
     private MaskedCarouselView<Cards> mCarousel;
     private FrameLayout mScreen;
@@ -235,6 +239,220 @@ public final class MaskedCarouselTest {
     private static void assertDirection(final Stripe card, final int expected) {
         assertEquals(expected, card.mMeasuredDirection);
         assertEquals(expected, card.getLayoutDirection());
+    }
+
+    @Test
+    public void prefetchedLegacyPreviewInLtr() {
+        mount(false);
+        prefetchNextPreview(mCards, false);
+    }
+
+    @Test
+    public void prefetchedLegacyPreviewInRtl() {
+        mount(true);
+        prefetchNextPreview(mCards, true);
+    }
+
+    private Stripe prefetchNextPreview(final Cards cards, final boolean rtl) {
+        mCarousel.setItemViewCacheSize(3);
+        mCarousel.setItemPrefetchEnabled(true);
+        final LayoutManager<?> layout = host().sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+        final int displacement = rtl ? STEP : -STEP;
+        final int position = 2;
+        assertNull(layout.getViewForPosition(position));
+        assertEquals(position, layout.adjacentPosition(displacement));
+        assertNull(recycler.peekBoundView(position));
+        final int binds = cards.mBinds;
+        layout.prefetchAdjacent(displacement, Long.MAX_VALUE);
+        final View cached = recycler.peekBoundView(position);
+        assertNotNull(cached);
+        assertNull(cached.getParent());
+        final View content = CarouselWindow.contentOf(cached);
+        assertEquals(binds + 1, cards.mBinds);
+        assertEquals(FULL_WIDTH, content.getMeasuredWidth());
+        assertEquals(displacement, host().scrollForInput(displacement));
+        assertNull(recycler.peekBoundView(position));
+        assertSame(cached, tile(position));
+        assertSame(content, source(position));
+        assertEquals(binds + 1, cards.mBinds);
+        return openPreview(position, rtl);
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void plainCardInheritsRtlAfterLayoutForDisplayListWarmup() {
+        checkWarmCard(true);
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void warmCardKeepsItsMeasurementWhenTheDirectionMatches() {
+        checkWarmCard(false);
+    }
+
+    private void checkWarmCard(final boolean rtl) {
+        mount(rtl);
+        mCarousel.setItemViewCacheSize(3);
+        mCarousel.setItemPrefetchEnabled(true);
+        final LayoutManager<?> layout = host().sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+        final int position = 2;
+        final int width = layout.prefetchWidthMeasureSpec(position);
+        final int height = layout.prefetchHeightMeasureSpec(position);
+        assertTrue(recycler.prefetchStep(mCarousel, position, width, height, Long.MAX_VALUE, true));
+        final View cached = recycler.peekBoundView(position);
+        assertTrue(cached instanceof CarouselWindow);
+        final Stripe card = (Stripe) CarouselWindow.contentOf(cached);
+        assertTrue(card.isLaidOut());
+        assertFalse(card.isLayoutRequested());
+        final int measures = card.mMeasures;
+        final int displacement = rtl ? STEP : -STEP;
+        assertEquals(displacement, host().scrollForInput(displacement));
+        assertSame(card, source(position));
+        openPreview(position, rtl);
+        assertEquals(rtl ? measures + 1 : measures, card.mMeasures);
+    }
+
+    @Test
+    public void ignoredTypesStayOnTheOrdinaryBindingPath() {
+        final Cards cards = new IgnoredCards();
+        mount(true, cards);
+        assertPreview(1, true);
+        mCarousel.setItemPrefetchEnabled(true);
+        final LayoutManager<?> layout = host().sceneLayout();
+        final int binds = cards.mBinds;
+        layout.prefetchAdjacent(STEP, Long.MAX_VALUE);
+        assertEquals(binds, cards.mBinds);
+        assertNull(layout.getAdapterViewManager().peekBoundView(2));
+    }
+
+    @Test
+    public void stagedFirstPreviewInLtr() {
+        assertFirstPreview(new StagedCards(), false);
+    }
+
+    @Test
+    public void stagedFirstPreviewInRtl() {
+        assertFirstPreview(new StagedCards(), true);
+    }
+
+    @Test
+    public void typedFirstPreviewInLtr() {
+        assertFirstPreview(new FactoryCards(), false);
+    }
+
+    @Test
+    public void typedFirstPreviewInRtl() {
+        assertFirstPreview(new FactoryCards(), true);
+    }
+
+    private void assertFirstPreview(final FactoryCards cards, final boolean rtl) {
+        mount(rtl, cards);
+        final Stripe preview = openPreview(1, rtl);
+        assertTrue(preview instanceof TrackedStripe);
+        assertEquals(1, preview.mBinds);
+        if (cards instanceof StagedCards) {
+            assertEquals(Arrays.asList("bind 1"), ((TrackedStripe) preview).mEvents);
+        } else {
+            assertTrue(((TrackedStripe) preview).mEvents.isEmpty());
+        }
+    }
+
+    private Stripe openPreview(final int position, final boolean rtl) {
+        assertPreview(position, rtl);
+        final View window = tile(position);
+        final Stripe card = source(position);
+        final int binds = card.mBinds;
+        final int measures = card.mMeasures;
+        final int layouts = card.mLayouts;
+        final int drag = rtl ? STEP / 2 : -STEP / 2;
+        assertEquals(drag, host().scrollForInput(drag));
+        assertSame(window, tile(position));
+        assertSame(card, source(position));
+        assertEquals(145, window.getWidth());
+        assertEquals(FULL_WIDTH, card.getWidth());
+        assertEquals(binds, card.mBinds);
+        assertEquals(measures, card.mMeasures);
+        assertEquals(layouts, card.mLayouts);
+        assertPixel(position, 1);
+        return card;
+    }
+
+    private void assertPreview(final int position, final boolean rtl) {
+        final View window = tile(position);
+        assertTrue("Preview was " + window.getClass().getName(), window instanceof CarouselWindow);
+        final Stripe card = source(position);
+        assertNotNull(card);
+        assertSame(mCarousel, window.getParent());
+        assertSame(card, CarouselWindow.contentOf(window));
+        assertSame(window, card.getParent());
+        assertEquals(position, card.mPosition);
+        assertEquals(FULL_WIDTH, window.getMeasuredWidth());
+        assertEquals(FULL_WIDTH, card.getMeasuredWidth());
+        assertEquals(FULL_WIDTH, card.getWidth());
+        assertEquals(PREVIEW_WIDTH, window.getWidth());
+        assertEquals(rtl ? 7 : 259, window.getLeft());
+        assertEquals((PREVIEW_WIDTH - FULL_WIDTH) / 2, card.getLeft());
+        assertDirection(card, rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        assertPixel(position, 1);
+        assertPixel(position, PREVIEW_WIDTH - 3);
+    }
+
+    @Test
+    public void prefetchedLegacyPreviewReusesTheDonorContent() {
+        mount(false);
+        final Stripe donor = recycleDonor();
+        assertSame(donor, prefetchNextPreview(mCards, false));
+    }
+
+    @Test
+    public void stagedPrefetchRebindsDetachedContentAndReleasesItExactlyOnce() {
+        final StagedCards cards = new StagedCards();
+        mount(true, cards);
+        final TrackedStripe donor = (TrackedStripe) recycleDonor();
+        assertEquals(Arrays.asList("bind 6", "unbind"), donor.mEvents);
+        assertSame(donor, prefetchNextPreview(cards, true));
+        assertEquals(Arrays.asList("bind 6", "unbind", "bind 2"), donor.mEvents);
+        mCarousel.setAdapter(null);
+        assertNull(donor.getParent());
+        assertEquals(
+                Arrays.asList("bind 6", "unbind", "bind 2", "unbind", "release"), donor.mEvents);
+    }
+
+    private Stripe recycleDonor() {
+        final LayoutManager<?> layout = host().sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+        final int width = layout.prefetchWidthMeasureSpec(6);
+        final int height = layout.prefetchHeightMeasureSpec(6);
+        final View donor = recycler.getView(mCarousel, 6, width, height);
+        final Stripe content = (Stripe) CarouselWindow.contentOf(donor);
+        recycler.recycle(donor);
+        assertNull(content.getParent());
+        return content;
+    }
+
+    @Test
+    public void invalidatedPrefetchNeverPublishesTheOldPreview() {
+        final RefreshingCards cards = new RefreshingCards();
+        mount(false, cards);
+        mCarousel.setItemViewCacheSize(3);
+        mCarousel.setItemPrefetchEnabled(true);
+        final LayoutManager<?> layout = host().sceneLayout();
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+        final int generation = recycler.bindingGeneration();
+        cards.mRefresh = true;
+        layout.prefetchAdjacent(-STEP, Long.MAX_VALUE);
+        assertFalse(cards.mRefresh);
+        assertTrue(generation != recycler.bindingGeneration());
+        assertNull(recycler.peekBoundView(2));
+        assertNotNull(cards.mRetired);
+        assertNull(cards.mRetired.getParent());
+        assertEquals(Arrays.asList("bind 2", "unbind", "release"), cards.mRetired.mEvents);
+        layout(320);
+        assertEquals(-STEP, host().scrollForInput(-STEP));
+        assertPreview(2, false);
+        assertEquals(cards.getItemId(2), recycler.recordedId(tile(2)).longValue());
     }
 
     @Test
@@ -473,6 +691,10 @@ public final class MaskedCarouselTest {
     }
 
     private void mount(final boolean rtl) {
+        mount(rtl, mCards);
+    }
+
+    private void mount(final boolean rtl, final Cards cards) {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
         mScreen = new FrameLayout(activity);
@@ -484,7 +706,7 @@ public final class MaskedCarouselTest {
         mCarousel.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         mCarousel.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         mScreen.addView(mCarousel, new FrameLayout.LayoutParams(320, 88));
-        mCarousel.setAdapter(mCards);
+        mCarousel.setAdapter(cards);
         shadowOf(Looper.getMainLooper()).idle();
         layout(320);
     }
@@ -520,7 +742,7 @@ public final class MaskedCarouselTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
     }
 
-    private static final class Cards extends IncrementalAdapter {
+    private static class Cards extends IncrementalAdapter {
         int mCount = 80, mBase = 100, mBinds, mClicked = -1, mReused;
         int mDirection = View.LAYOUT_DIRECTION_INHERIT;
         boolean mTouchFocusable, mControls;
@@ -555,8 +777,71 @@ public final class MaskedCarouselTest {
             if (mControls) return convert == null ? new Controls(parent.getContext()) : convert;
             final Stripe row =
                     convert == null ? new Stripe(parent.getContext(), this) : (Stripe) convert;
+            row.mBinds++;
             row.mPosition = pos;
             return row;
+        }
+    }
+
+    private static class FactoryCards extends Cards implements TypedViewFactory {
+        @Override
+        public View createView(final Context context, final ViewGroup parent, final int type) {
+            return new TrackedStripe(context, this);
+        }
+    }
+
+    private static final class IgnoredCards extends FactoryCards implements StagedAdapter {
+        @Override
+        public int getItemViewType(final int position) {
+            return IGNORE_ITEM_VIEW_TYPE;
+        }
+
+        @Override
+        public void bindView(final int position, final View view, final ViewGroup parent) {
+            throw new AssertionError("Ignored view type reached the staged binder");
+        }
+    }
+
+    private static final class StagedCards extends FactoryCards implements StagedAdapter {
+        @Override
+        public void bindView(final int position, final View view, final ViewGroup parent) {
+            assertSame(view, super.getView(position, view, parent));
+            ((TrackedStripe) view).mEvents.add("bind " + position);
+        }
+    }
+
+    private static final class RefreshingCards extends Cards {
+        private boolean mRefresh;
+        private TrackedStripe mRetired;
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            if (!mRefresh || position != 2) return super.getView(position, convert, parent);
+            mRefresh = false;
+            mRetired = new TrackedStripe(parent.getContext(), this);
+            final View card = super.getView(position, mRetired, parent);
+            mRetired.mEvents.add("bind " + position);
+            mBase += mCount;
+            notifyDataSetChanged();
+            return card;
+        }
+    }
+
+    private static final class TrackedStripe extends Stripe implements RowLifecycle {
+        private final ArrayList<String> mEvents = new ArrayList<>();
+
+        private TrackedStripe(final Context context, final Cards cards) {
+            super(context, cards);
+        }
+
+        @Override
+        public void onRowUnbound() {
+            mEvents.add("unbind");
+        }
+
+        @Override
+        public void onRowReleased() {
+            mEvents.add("release");
         }
     }
 
@@ -580,9 +865,10 @@ public final class MaskedCarouselTest {
         }
     }
 
-    private static final class Stripe extends View implements View.OnClickListener {
+    private static class Stripe extends View implements View.OnClickListener {
         private final Cards mCards;
         private final Paint mPaint = new Paint();
+        private int mBinds;
         int mPosition, mMeasures, mLayouts;
         int mMeasuredDirection = LAYOUT_DIRECTION_INHERIT;
 

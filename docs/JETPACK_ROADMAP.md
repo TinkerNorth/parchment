@@ -63,23 +63,23 @@ Foundation comparison starts on the right in RTL. Switching renderers
 in the gallery still resets the album. [Run the three masonry checks](https://parchment.tinkernorth.com/next/guides/compose/#compare-masonry-after-scrolling)
 from the pinned checkout.
 
-On the development branch, the [masked carousel](USAGE.md#horizontal-reading-direction)
-also measures ordinary cards created on demand in the host direction.
-An API 35 test checks both controls and their padding in the full card
-and the preview, including a cached card returning after a direction change.
-The vertical list and native pattern grid still lay out these controls
-left to right in RTL.
+The [masked carousel](USAGE.md#horizontal-reading-direction) keeps the
+full layout of a prefetched card behind the preview on the development
+branch. Tests check the crop against source pixels, pause preparation
+after creation and binding, and open a preview without another card
+measurement. Android tests cover both reading directions with and
+without display-list warmup.
+
+An Android test also moves the same [shared card](USAGE.md#row-resources)
+from a right-to-left preview into a list and back, checks its selection
+and padding, and verifies a single release when the pool closes.
 
 ## Order of work
 
-On the development branch, [shared and warmed cards](USAGE.md#row-resources)
-work with ordinary on-demand binding. An Android test moves the same
-card from a right-to-left preview into a list and back, checks its
-selection and padding, and verifies a single release when the pool closes.
-
-Fix prefetch and staged binding next. A preview can still lose its crop.
-Verify the crop, child identity and release callbacks after preparation
-and display-list warmup before moving to pattern and list direction.
+Fix inherited layout direction inside the native pattern grid and the
+vertical list next. Both still lay out two controls left to right on
+API 35 in RTL. Verify their padding and order separately from tile
+placement, focus and scroll offsets.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

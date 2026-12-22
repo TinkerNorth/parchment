@@ -48,6 +48,8 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
 
     private final Rect mVisible = new Rect();
     private View mContent;
+    private boolean mHasMeasuredContent;
+    private boolean mMeasuredContentRtl;
 
     private float mCornerRadiusPx;
     private boolean mHardwareShaderAllowed = true;
@@ -124,10 +126,23 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     @Override
     protected void onMeasure(final int width, final int height) {
         final int w = MeasureSpec.getSize(width), h = MeasureSpec.getSize(height);
-        if (mContent != null
-                && (mContent.isLayoutRequested()
-                        || mContent.getMeasuredWidth() != w
-                        || mContent.getMeasuredHeight() != h)) mContent.measure(width, height);
+        final View content = mContent;
+        if (content != null) {
+            final boolean requested = content.isLayoutRequested();
+            final boolean rtl = content.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            final boolean changed = !mHasMeasuredContent || mMeasuredContentRtl != rtl;
+            if (changed && !requested) content.forceLayout();
+            if (requested
+                    || changed
+                    || content.getMeasuredWidth() != w
+                    || content.getMeasuredHeight() != h) {
+                content.measure(width, height);
+                if (content == mContent) {
+                    mHasMeasuredContent = true;
+                    mMeasuredContentRtl = content.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+                }
+            }
+        }
         setMeasuredDimension(w, h);
     }
 
@@ -672,12 +687,15 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                 final ViewGroup host,
                 final int width,
                 final int height,
-                final BindingGeneration generation) {
+                final BindingGeneration generation,
+                final BindingMode mode,
+                final Object prepared) {
             final CarouselWindow old =
                     convert instanceof CarouselWindow ? (CarouselWindow) convert : null;
             final View raw = old == null ? convert : old.mContent;
             if (old != null) old.releaseContent();
-            final View bound = super.bindView(position, raw, host, width, height, generation);
+            final View bound =
+                    super.bindView(position, raw, host, width, height, generation, mode, prepared);
             if (bound == null) return null;
             final CarouselWindow window;
             if (old != null && bound == raw) {
