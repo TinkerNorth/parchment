@@ -53,6 +53,14 @@ class MosaicTelemetryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(rows)
 
+    def test_complete_frames_cannot_hide_impossible_work_counts(self):
+        self.reject(2, measures=2**31)
+        rows = capture()
+        jump = next(row for row in rows if row["renderer"] == "View" and row.get("stop") == "jump")
+        jump["idReads"] = 0
+        with self.assertRaises(ValueError):
+            verify(rows)
+
     def test_exact_fields_and_unique_keys_including_nested_markers(self):
         for index in (0, 4, 10):
             for key in capture()[index]:

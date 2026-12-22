@@ -84,6 +84,43 @@ any `MosaicTrialError`. Validate the intervening payloads separately.
 An end record confirms emission even if `frameDataComplete` is false.
 Omitting `runId` leaves the original logs unchanged.
 
+## Check four tagged launches
+
+Use a separate block for each mode. Plan one launch per renderer, each
+with a unique ID. Keep the order, including when a warm launch reuses a
+process. Record the actual UID, PID and process start time independently
+of the app's log. Put one JSON object per launch in `expected.jsonl`.
+This example shows the six required fields for one of the four rows.
+
+```json
+{"runId":"pilot-00001","renderer":"items","mode":"work","uid":10209,"pid":4151,"processStartElapsedMs":61834}
+```
+
+Keep the original logs intact. Use independent start and finish markers
+from the host to delimit the interval of each launch. The `-T 1` option
+can include an earlier record. For `capture.log`, concatenate the four
+intervals in order, excluding the host markers and logcat buffer banners.
+Keep every intervening trial record with its numeric UID and threadtime
+prefix. Never select a subset by searching for the expected app ID.
+From the repository root run
+
+```sh
+python3 -B scripts/check_mosaic_launches.py expected.jsonl capture.log
+```
+
+The checker requires a matching begin and end around each payload. It
+checks the main thread, UID, PID, tags and renderer throughout. A pixel
+launch must report one four-stop confirmation, a work launch four
+observations, and a telemetry launch those observations plus all frame
+records and the summary. The work checks reject impossible counter values
+while allowing tile reuse without a new draw.
+
+A stale launch can have identical work, PID and process start time.
+Reusing its ID in both markers still fails against the planned ID.
+This check cannot establish where an expectation came from, prove that a
+new Activity started or establish device performance. Keep the independent
+process and device evidence for those checks.
+
 ## Capture a scripted navigation pass
 
 After a separate window check, add `--ez telemetry true` to the launch

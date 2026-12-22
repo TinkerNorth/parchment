@@ -97,6 +97,34 @@ class MosaicTrialTest(unittest.TestCase):
         self.reject(4, activeEffects=0)
         self.reject(5, placements=0)
 
+    def test_work_counters_fit_a_nonnegative_kotlin_int(self):
+        rows = trial()
+        for index, names in (
+            (0, ("idReads", "viewBinds", "viewCreates", "measures", "placements", "draws")),
+            (4, ("tileApplies", "activeEffects")),
+        ):
+            rows[index].update(dict.fromkeys(names, 2**31 - 1))
+            for name in names:
+                with self.subTest(counter=name):
+                    changed = [*rows[:index], rows[index] | {name: 2**31}, *rows[index + 1:]]
+                    with self.assertRaisesRegex(ValueError, f"invalid counter {name}"):
+                        check_trial(map(json.dumps, changed))
+        check_trial(map(json.dumps, rows))
+
+    def test_adapter_creations_cannot_exceed_binds_or_binds_exceed_reads_at_any_stop(self):
+        for index, row in enumerate(trial()):
+            if row["renderer"] in ("View", "AndroidView"):
+                for changes in ({"viewCreates": 2}, {"viewBinds": 3}):
+                    with self.subTest(renderer=row["renderer"], stop=row["stop"], changes=changes):
+                        self.reject(index, **changes)
+
+    def test_reuse_can_skip_measure_and_draw_without_new_adapter_work(self):
+        rows = trial()
+        for row in rows:
+            if row["stop"] != "start":
+                row.update(idReads=0, viewBinds=0, viewCreates=0, measures=0, draws=0)
+        check_trial(map(json.dumps, rows))
+
     def test_reject_empty_and_surplus_runs_with_specific_diagnostics(self):
         with self.assertRaisesRegex(ValueError, "expected 16 observations, got 0"):
             check_trial([])
