@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
+import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 
 /** Coordinates adapter observation, child view binding, caching, prefetching, and recycling. */
 public class AdapterViewManager {
@@ -65,6 +66,7 @@ public class AdapterViewManager {
     private int mPassiveLayoutPassDepth;
     private final boolean mExactItemDimensions;
     private AbstractAdapterView<?, ?> mDetachedHost;
+    private ListRowMeasurement mListRows;
     private PreparedRowJob[] mPreparedJobs;
     private int mPreparedJobLimit = DEFAULT_PREPARED_JOB_LIMIT;
     private int mPreparationCapacity = DEFAULT_PREPARATION_CAPACITY;
@@ -94,7 +96,11 @@ public class AdapterViewManager {
     }
 
     boolean tracksLayoutDirection() {
-        return mExactItemDimensions;
+        return mExactItemDimensions || mListRows != null;
+    }
+
+    final ListRowMeasurement listRows() {
+        return mListRows;
     }
 
     static final class BindingGeneration {
@@ -122,6 +128,7 @@ public class AdapterViewManager {
         if (mLayoutPassDepth > 0) {
             mLayoutPassDepth--;
         }
+        if (mLayoutPassDepth == 0 && mListRows != null) mListRows.finishPass();
     }
 
     void beginPassiveLayoutPass() {
@@ -294,6 +301,8 @@ public class AdapterViewManager {
         private boolean mHasId;
         private boolean mMeasured;
         private boolean mMeasuredRtl;
+        private boolean mMeasuringRow;
+        private boolean mRetireAfterMeasurement;
         private long mDeferredLegacyNanos;
         private boolean mDeferredReuse;
         private boolean mPrefetchMeasured;
@@ -686,6 +695,13 @@ public class AdapterViewManager {
 
     void setDetachedHost(final AbstractAdapterView<?, ?> detachedHost) {
         mDetachedHost = detachedHost;
+        final LayoutManager<?> layout = detachedHost.sceneLayout();
+        mListRows =
+                getClass() == AdapterViewManager.class
+                                && layout.getClass() == ListLayoutManager.class
+                                && layout.getAdapterViewManager() == this
+                        ? new ListRowMeasurement(detachedHost)
+                        : null;
     }
 
     private void finalizeDetached(final View view) {
@@ -742,7 +758,14 @@ public class AdapterViewManager {
     }
 
     private void retireBoundEntry(final Entry entry) {
+        if (entry.mMeasuringRow) {
+            entry.mRetireAfterMeasurement = true;
+            return;
+        }
         final View view = entry.mView;
+        if (mListRows != null && view.getParent() == mDetachedHost && !isAttached(view)) {
+            mDetachedHost.removeViewInAdapterView(view);
+        }
         teardownParentBoundCache(view);
         finalizeDetached(view);
         unbind(view);
@@ -3111,6 +3134,11 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
+        if (mListRows != null
+                && viewGroup == mDetachedHost
+                && !mDetachedHost.sceneLayout().isPassive()) {
+            return mListRows.obtain(position, widthMeasureSpec, heightMeasureSpec);
+        }
         return getView(viewGroup, position, widthMeasureSpec, heightMeasureSpec, false);
     }
 
@@ -3490,11 +3518,18 @@ public class AdapterViewManager {
             }
         }
         mAttached.put(view, entry);
-        final boolean deferred = measureOnAttach && !view.canResolveLayoutDirection();
+        final boolean deferred =
+                measureOnAttach
+                        && (mListRows == null
+                                ? !view.canResolveLayoutDirection()
+                                : mListRows.needsDirection(view));
         if (deferred
                 && !fresh
                 && view.isAttachedToWindow()
                 && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                && (mListRows == null
+                        || (view.isLayoutDirectionResolved()
+                                && mDetachedHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL))
                 && entry.mMeasuredRtl
                 && isMeasuredFor(view, width, height)) {
             return false;
@@ -3509,6 +3544,18 @@ public class AdapterViewManager {
             return false;
         }
         return measureEntry(entry, width, height);
+    }
+
+    Entry beginRowMeasurement(final View row) {
+        final Entry entry = mAttached.get(row);
+        if (entry == null) throw new StaleSceneBinding();
+        entry.mMeasuringRow = true;
+        return entry;
+    }
+
+    void endRowMeasurement(final Entry entry) {
+        entry.mMeasuringRow = false;
+        if (entry.mRetireAfterMeasurement) retireBoundEntry(entry);
     }
 
     void measureAfterAttachment(final View view, final int width, final int height) {

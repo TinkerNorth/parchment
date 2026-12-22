@@ -749,7 +749,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean isLayoutRequested() {
-        return mDeferredLayoutRequested || super.isLayoutRequested();
+        if (mDeferredLayoutRequested || super.isLayoutRequested()) return true;
+        final ListRowMeasurement rows =
+                mAdapterViewInitializer == null
+                        ? null
+                        : mAdapterViewInitializer.getAdapterViewManager().listRows();
+        return rows != null && rows.coalesceLayoutRequest();
     }
 
     /**
@@ -2909,7 +2914,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
 
         final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
-        if (mSceneHost == null && !mPassive) {
+        if (mSceneHost == null && !mPassive && recycler.listRows() == null) {
             measureCollection(layoutManager, widthMeasureSpec, heightMeasureSpec);
             return;
         }
@@ -3999,10 +4004,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         layoutManager.setDragAdmissionMargins(leadMargin, trailMargin);
 
-        if (mSceneHost == null) {
+        final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
+        if (mSceneHost == null && recycler.listRows() == null) {
             layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
         } else {
-            final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
             recycler.beginSceneBindings();
             try {
                 layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);

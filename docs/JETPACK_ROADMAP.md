@@ -97,14 +97,24 @@ direction. Center and end jumps reuse the same target after measuring
 it for the snap position. If a callback replaces the adapter during
 binding, measurement or selection, the old group stops drawing.
 
+Foreground [Android lists](USAGE.md#horizontal-reading-direction) now
+measure wrapping rows in the inherited direction on both axes. The
+[device tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ListDirectionInstrumentedTest.java)
+use a row that needs 96 px in LTR and 120 px in RTL. In a 240 px
+viewport the centered RTL row begins at 60 px. The tests also cover
+cached returns, a focused button and a clipped physical left edge.
+[Adapter replacement tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ListDirectionReentryInstrumentedTest.java)
+check that a shorter replacement can take over during a jump.
+
 ## Order of work
 
-Address lists and ordinary grids separately. Both still place two
-controls left to right inside an RTL row on API 35. We reproduced
-this on both scroll axes at normal and double text size. Test rows
-whose measured size changes with direction before using it for jumps
-and offsets. For grids, check the tallest or widest member of a band,
-spans, changes in column count and partially filled final bands.
+Check the background list in a paired parallax scene separately. On
+API 35 its controls can still lay out left to right when the scene is
+first shown or scrolled into view in RTL. Verify both layers at the
+same scroll position. Ordinary grids also reproduce the fault on both
+axes at normal and double text size. For those grids, check the tallest
+or widest member of a band, spans, changes in column count and
+partially filled final bands.
 Then build a launchable Kotlin shelf example and verify state restoration.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure

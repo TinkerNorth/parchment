@@ -1631,7 +1631,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private void recycleViews(final Cell cell) {
         for (int viewIndex = getCellViewCount(cell) - 1; viewIndex >= 0; viewIndex--) {
             final View view = getCellView(cell, viewIndex);
-            mAdapterViewManager.recycle(view);
+            if (mAdapterViewManager.listRows() != null && view.getParent() == mViewGroup) {
+                releaseSupersededViewportView(view);
+            } else {
+                mAdapterViewManager.recycle(view);
+            }
         }
         retireCell(cell);
     }
@@ -4148,6 +4152,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getCellCount();
     }
 
+    private Cell enteringCell(final int first, final boolean append, final long minimumSize) {
+        final ListRowMeasurement rows = mAdapterViewManager.listRows();
+        if (rows == null) return getLayoutCell(first);
+        rows.admit(append ? nextChildIndex() : 0, minimumSize);
+        try {
+            return getLayoutCell(first);
+        } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            return null;
+        } finally {
+            rows.endAdmission();
+        }
+    }
+
     private void appendCells(final int viewportEnd, final int breadth, final int spacing) {
         final int trailingLimit =
                 viewportEnd > Integer.MAX_VALUE - mTrailingAdmissionMargin
@@ -4163,7 +4180,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int firstPosition = getFirstAdapterPositionInCell(cellPosition);
             if (firstPosition >= getAdapterCount()) break;
             final int generation = bindingGeneration();
-            final Cell cell = getLayoutCell(firstPosition);
+            final Cell cell =
+                    enteringCell(firstPosition, true, (long) leadingFloor - mNextCellOffset);
+            if (cell == null) return;
             if (mCellHost == null || generation != bindingGeneration()) {
                 recycleViews(cell);
                 return;
@@ -5147,7 +5166,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 break;
             }
             final int generation = bindingGeneration();
-            final Cell cell = getLayoutCell(firstPosition);
+            final Cell cell =
+                    enteringCell(firstPosition, false, (long) mOffset - spacing - trailingLimit);
+            if (cell == null) return;
             if (mCellHost == null || generation != bindingGeneration()) {
                 recycleViews(cell);
                 return;
@@ -5196,6 +5217,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int focused = getFocusPositionToRestore();
         final boolean restoringFocus =
                 focused >= first && (long) focused - first < getCellViewCount(cell);
+        if (mAdapterViewManager.listRows() != null
+                && getCellView(cell, 0).getParent() == mViewGroup) {
+            layoutCell(cell, start, end, first, breadth, spacing);
+            if (hasActiveHost(generation)) return end - start;
+            recycleSupersededCell(host, cell, generation);
+            return -1;
+        }
         final int nestedReattach = prepareNestedCollectionsForReattach(cell);
         final boolean overlappingTiles =
                 spacing < 0
@@ -5251,7 +5279,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mode;
     }
 
-    private static int prepareNestedCollectionViewForReattach(final View view) {
+    static int prepareNestedCollectionViewForReattach(final View view) {
         if (view instanceof AbstractAdapterView) {
             return ((AbstractAdapterView<?, ?>) view).prepareForParentReattach();
         }
@@ -6589,7 +6617,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
                 return;
             }
-            jumpToPosition(jumpHost, position, bindingsAreCurrent, insideLayout);
+            if (!insideLayout && mAdapterViewManager.listRows() != null) {
+                mAdapterViewManager.beginSceneBindings();
+                try {
+                    jumpToPosition(jumpHost, position, bindingsAreCurrent, false);
+                } catch (final AdapterViewManager.StaleSceneBinding changed) {
+                    return;
+                } finally {
+                    mAdapterViewManager.endSceneBindings();
+                }
+            } else {
+                jumpToPosition(jumpHost, position, bindingsAreCurrent, insideLayout);
+            }
             mAStopIsOwedToAJump = true;
         } finally {
             syncPendingLandingZone();
