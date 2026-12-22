@@ -60,7 +60,8 @@ cover relative padding, explicit overrides and cards returning from cache.
 Both gallery renderers start masonry on the left and keep a cropped
 print in its column when the reading direction changes. The separate
 Foundation comparison starts on the right in RTL. Switching renderers
-in the gallery still resets the album.
+in the gallery still resets the album. [Run the three masonry checks](https://parchment.tinkernorth.com/next/guides/compose/#compare-masonry-after-scrolling)
+from the pinned checkout.
 
 An API 35 check with two controls in a row also found inherited RTL
 content laid out left to right in a vertical list, a native pattern

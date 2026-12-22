@@ -22,6 +22,15 @@ ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
 DEV_MAVEN_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
 COMPANION_VERIFIER = "scripts/verify_compose_consumer.py"
 VERIFY_COMPANIONS = f"python3 -B {COMPANION_VERIFIER}"
+SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
+PINNED_COMMANDS = {
+    "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
+    "scrolled_masonry": (
+        SCROLLED_MASONRY,
+        "examples/compose/src/androidTest/java/mobi/parchment/compose/ScrolledMasonryTest.kt",
+    ),
+}
 
 
 def git_env():
@@ -268,10 +277,11 @@ def validate_shell_command(key, script, ref, expected_commands=None):
     if expected_commands is not None:
         if parsed != [shlex.split(command) for command in expected_commands]:
             raise ValueError(f"Review the shell commands for {key}")
-    if key == "verify_companions":
-        if script != VERIFY_COMPANIONS:
+    if key in PINNED_COMMANDS:
+        command, source = PINNED_COMMANDS[key]
+        if script != command:
             raise ValueError(f"Review the shell commands for {key}")
-        require_git_object(f"{ref}:{COMPANION_VERIFIER}", "blob", key)
+        require_git_object(f"{ref}:{source}", "blob", key)
 
     for tokens in parsed:
         if not tokens:
@@ -324,6 +334,7 @@ def shell_commands(blocks, preview, meta):
         expected.update(
             {
                 "verify_companions": [VERIFY_COMPANIONS],
+                "scrolled_masonry": [SCROLLED_MASONRY.replace("\\\n", " ")],
                 "checkout": [
                     f"git clone {repo}.git",
                     "cd parchment",

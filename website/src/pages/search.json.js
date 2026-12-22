@@ -38,6 +38,7 @@ const aliases = {
         "d-pad",
         "dpad",
         "ScrollToIndex",
+        "ScrolledMasonryTest",
     ],
     "guides/update-data/": ["rows"],
     "guides/scroll-listener/": ["observe"],

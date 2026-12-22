@@ -18,6 +18,9 @@ if _SCRIPT_DIR not in sys.path:
 import check
 import fixtures
 
+SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
+
 
 class ComposeConsumerTest(unittest.TestCase):
     def test_compose_reads_state_from_the_same_revision_as_the_wrapper(self):
@@ -99,20 +102,59 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 56)):
+        for cases, count in ((stable, 62), (preview, 57)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(58, len(preview.blocks))
+        self.assertEqual(59, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(6, len(preview.keys_of_kind("command")))
+        self.assertEqual(7, len(preview.keys_of_kind("command")))
         self.assertNotIn("verify_companions", stable.blocks)
         self.assertEqual("python3 -B scripts/verify_compose_consumer.py", preview.command("verify_companions"))
+        self.assertNotIn("scrolled_masonry", stable.blocks)
+        self.assertEqual(SCROLLED_MASONRY, preview.command("scrolled_masonry"))
         self.assertEqual(4, len(stable.keys_of_kind("declaration")))
         self.assertEqual(3, len(preview.keys_of_kind("declaration")))
         manifest = check.load_manifest()
         self.assertEqual(manifest["stable"]["version"], meta["stable"]["version"])
         self.assertEqual(manifest["next"]["localVersion"], meta["next"]["version"])
         self.assertEqual(manifest["artifacts"], meta["artifacts"])
+
+
+class ScrolledMasonryCommandTest(unittest.TestCase):
+    source = "src/androidTest/java/mobi/parchment/compose/ScrolledMasonryTest.kt"
+
+    def test_pinned_class_selects_three_active_device_tests(self):
+        with patch.object(sys, "path", [str(fixtures.ROOT / "scripts"), *sys.path]):
+            from android_reports import expected_tests
+
+        ref = fixtures.load_manifest()["next"]["commit"]
+        with tempfile.TemporaryDirectory() as directory:
+            source = fixtures.git_show(ref, "examples/compose/" + self.source)
+            fixtures.put(Path(directory) / self.source, source)
+            names = expected_tests(Path(directory))
+        self.assertEqual(3, len(names), names)
+        self.assertTrue(all(name.startswith("mobi.parchment.compose.ScrolledMasonryTest#") for name in names), names)
+
+    def test_requires_pinned_android_test_source(self):
+        for kind in (None, "tree"):
+            with self.subTest(kind=kind), patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
+                with self.assertRaisesRegex(ValueError, "expected git blob"):
+                    fixtures.validate_shell_command("scrolled_masonry", SCROLLED_MASONRY, "pinned")
+                lookup.assert_called_once_with(f"pinned:examples/compose/{self.source}")
+
+    def test_rejects_changed_class_runner_flags_continuation_and_extra_commands(self):
+        for script in (
+            SCROLLED_MASONRY.replace("ScrolledMasonryTest", "GalleryComparisonTest"),
+            SCROLLED_MASONRY.replace("compose.test/", "compose/"),
+            SCROLLED_MASONRY.replace("AndroidJUnitRunner", "OtherRunner"),
+            SCROLLED_MASONRY.replace("-w ", ""),
+            SCROLLED_MASONRY.replace("\\\n  ", ""),
+            SCROLLED_MASONRY + "\n",
+            SCROLLED_MASONRY + " && echo done",
+            SCROLLED_MASONRY + "\nadb shell echo done",
+        ):
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "scrolled_masonry"):
+                fixtures.validate_shell_command("scrolled_masonry", script, "pinned")
 
 
 class ShellCommandValidationTest(unittest.TestCase):

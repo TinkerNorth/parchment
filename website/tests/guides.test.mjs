@@ -16,6 +16,7 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
+const nextBlocksWithoutViewport = 57;
 
 function htmlFilesUnder(prefix) {
     const dir = join(dist, prefix);
@@ -29,7 +30,10 @@ test("consumer inputs are the exact blocks on every rendered guide", () => {
     const inventory = classify(guides);
     const { escapeHtml } = new MarkdownIt().utils;
     assert.equal(Object.keys(inventory.stable).length, 62 + viewportFixtures(stable).length);
-    assert.equal(Object.keys(inventory.next).length, 56 + viewportFixtures(nextRef).length);
+    assert.equal(
+        Object.keys(inventory.next).length,
+        nextBlocksWithoutViewport + viewportFixtures(nextRef).length,
+    );
 
     const diskGuideHtml = [...htmlFilesUnder("guides"), ...htmlFilesUnder("next/guides")].sort();
     const expectedGuideHtml = [
@@ -146,15 +150,21 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.equal(next.compose_test.kind, "command");
 });
 
-test("the checkout adds the verification command before the original shelf and device test", () => {
+test("the checkout keeps both preview commands separate from the original shelf and device test", () => {
     const shelf = checkout.find((guide) => guide.id === "compose");
     assert.equal(shelf.title, "Use Kotlin and Compose");
     assert.deepEqual(shelf.snippets[0], {
         language: "sh",
         source: "python3 -B scripts/verify_compose_consumer.py",
     });
+    assert.deepEqual(shelf.snippets[1], {
+        language: "sh",
+        source:
+            "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\\n" +
+            "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
+    });
     assert.deepEqual(
-        shelf.snippets.slice(1),
+        shelf.snippets.slice(2),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(shelf.html, /Run the gallery|Repeating groups in a lazy list|adb install/);
@@ -285,6 +295,17 @@ test("Next locates the gallery controls in narrow and short windows", () => {
     assert.doesNotMatch(published, /#compare-the-same-prints|5 prints|scroll the controls/);
 });
 
+function assertGalleryScreen(section, screen, digest) {
+    const image = section.match(/<img [^>]+>/g);
+    assert.equal(image?.length, 1);
+    assert.ok(image[0].includes(`src="/${screen}"`));
+    for (const attr of ['width="904"', 'height="1400"', 'loading="lazy"']) {
+        assert.ok(image[0].includes(attr), attr);
+    }
+    const bytes = readFileSync(join(dist, screen));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
+}
+
 test("Next pairs the carousel keyboard exercise with the captured fifth print", () => {
     const preview = guides.find((page) => page.path === "next/guides/compose/").html;
     const published = guides.find((page) => page.path === "guides/compose/").html;
@@ -296,21 +317,37 @@ test("Next pairs the carousel keyboard exercise with the captured fifth print", 
     assert.match(text, /Masked carousel.*Compose.*5 prints.*Tab.*Print 01/);
     assert.match(text, /Right four times.*Print 05.*Left four times.*right-to-left/);
     assert.match(text, /ScrollToIndex.*4.*Print 05.*0.*Print 01/);
-    const screen = "screens/compose-carousel-focus.png";
-    const image = section.match(/<img [^>]+>/g);
-    assert.equal(image?.length, 1);
-    assert.ok(image[0].includes(`src="/${screen}"`));
-    for (const attr of ['width="904"', 'height="1400"', 'loading="lazy"']) {
-        assert.ok(image[0].includes(attr), attr);
-    }
-    const bytes = readFileSync(join(dist, screen));
-    assert.equal(
-        createHash("sha256").update(bytes).digest("hex"),
+    assertGalleryScreen(
+        section,
+        "screens/compose-carousel-focus.png",
         "89b3701e0fdc594a5f2f22c0f7d8bb66da4c1ff5f464a172ed372d7b17e7af73",
     );
     assert.doesNotMatch(
         published,
         /try-the-carousel-with-a-keyboard|compose-carousel-focus|ScrollToIndex/,
+    );
+});
+
+test("Next compares masonry at a fixed column and a signed edge in both directions", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const anchor = "compare-masonry-after-scrolling";
+    const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
+    assert.ok(section, anchor);
+    const target = `${repo}/tree/${nextRef}/examples/compose#compare-scrolled-masonry`;
+    assert.ok(section.includes(`href="${target}"`), target);
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /Masonry grid.*Print 01.*left.*RTL/);
+    assert.match(text, /17 pixels.*Print 33.*13 pixels/);
+    assert.match(text, /OK \(3 tests\)/);
+    assertGalleryScreen(
+        section,
+        "screens/compose-masonry.png",
+        "ecc969bbd9deebae72686dddd8ce0b572fb2952e30b448f23f0f88fe62038ab0",
+    );
+    assert.doesNotMatch(
+        published,
+        /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest/,
     );
 });
 
@@ -371,7 +408,7 @@ test("the selected revision determines whether the viewport guide needs both rec
     const revise = (snippets, ref = "HEAD") =>
         classify(guides.map((page) => (page === original ? { ...page, ref, snippets } : page)));
     const updated = revise(snippets);
-    assert.equal(Object.keys(updated.next).length, 58);
+    assert.equal(Object.keys(updated.next).length, nextBlocksWithoutViewport + 2);
     assert.equal(updated.next.viewport_kotlin.source, kotlin.source);
     assert.equal(updated.next.viewport_java.source, java.source);
     assert.deepEqual(updated.stable, classify(guides).stable);

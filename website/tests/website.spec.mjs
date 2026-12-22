@@ -183,6 +183,30 @@ async function enableClipboard(page, context, browserName) {
     }
 }
 
+async function expectComposeCapture(image, prints) {
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute("alt", prints);
+    await expect(image).toHaveAccessibleName(prints);
+    const size = await image.evaluate(async (img) => {
+        img.scrollIntoView({ block: "center", behavior: "instant" });
+        await img.decode();
+        return [img.naturalWidth, img.naturalHeight];
+    });
+    expect(size).toEqual([904, 1400]);
+    await expect(image).toBeInViewport({ ratio: 0.999 });
+    const box = await image.boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(image.page().viewportSize().height);
+    expect(Math.abs(box.height - (box.width * 1400) / 904)).toBeLessThan(2);
+}
+
+async function expectCommandCopy(page, command) {
+    const block = page.locator(".prose .block").filter({ hasText: command });
+    await block.getByRole("button", { name: "Copy", exact: true }).press("Enter");
+    await expect(page.getByRole("status")).toHaveText("Code copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+}
+
 test("Next Compose keyboard exercise shows the full Android focus capture", async ({ page }) => {
     const anchor = "#try-the-carousel-with-a-keyboard";
     const image = page.locator('img[src$="/screens/compose-carousel-focus.png"]');
@@ -192,22 +216,39 @@ test("Next Compose keyboard exercise shows the full Android focus capture", asyn
         await page.goto("/next/guides/compose/" + anchor);
         await page.evaluate(() => document.fonts.ready);
         await expect(page.locator(anchor)).toBeInViewport();
-        await expect(image).toBeVisible();
-        await expect(image).toHaveAttribute("alt", prints);
-        await expect(image).toHaveAccessibleName(prints);
-        await image.scrollIntoViewIfNeeded();
-        const size = await image.evaluate(async (img) => {
-            await img.decode();
-            return [img.naturalWidth, img.naturalHeight];
-        });
-        expect(size).toEqual([904, 1400]);
-        await expect(image).toBeInViewport({ ratio: 0.999 });
-        const box = await image.boundingBox();
-        expect(Math.abs(box.height - (box.width * 1400) / 904)).toBeLessThan(2);
+        await expectComposeCapture(image, prints);
         await page.goto("/guides/compose/");
         await expect(page.locator(anchor)).toHaveCount(0);
         await expect(image).toHaveCount(0);
     }
+});
+
+test("Next Compose masonry shows the Android capture and copies the scroll test at 320px", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    const anchor = "#compare-masonry-after-scrolling";
+    const image = page.locator('img[src$="/screens/compose-masonry.png"]');
+    const command = [
+        "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\",
+        "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
+    ].join("\n");
+    await enableClipboard(page, context, browserName);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await page.goto("/next/guides/compose/" + anchor);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator(anchor)).toBeInViewport();
+    await expectComposeCapture(image, /(?=.*Print 01)(?=.*Print 02)/);
+    await expectCommandCopy(page, command);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+
+    await page.goto("/guides/compose/");
+    await expect(page.locator(anchor)).toHaveCount(0);
+    await expect(image).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText("ScrolledMasonryTest");
 });
 
 test("Next Compose compatibility table scrolls by keyboard and copies the verification command at 320px", async ({
@@ -224,17 +265,18 @@ test("Next Compose compatibility table scrolls by keyboard and copies the verifi
     await expect(wrapper).toHaveAttribute("tabindex", "0");
     await wrapper.focus();
     await expect(wrapper).toBeFocused();
-    await page.keyboard.press("ArrowRight");
-    await expect.poll(() => wrapper.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    const offset = () => wrapper.evaluate((el) => el.scrollLeft);
+    await page.keyboard.press("ArrowRight", { delay: 100 });
+    await expect.poll(offset).toBeGreaterThan(0);
+    const moved = await offset();
+    await page.keyboard.press("ArrowLeft", { delay: 100 });
+    await expect.poll(offset).toBeLessThan(moved);
+    await expect(wrapper).toBeFocused();
     expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThan(2);
 
-    const command = "python3 -B scripts/verify_compose_consumer.py";
-    const block = page.locator(".prose .block").filter({ hasText: command });
-    await block.getByRole("button", { name: "Copy", exact: true }).press("Enter");
-    await expect(page.getByRole("status")).toHaveText("Code copied");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    await expectCommandCopy(page, "python3 -B scripts/verify_compose_consumer.py");
 });
 
 test("copy puts only the Gradle block on the clipboard and announces success", async ({
