@@ -89,6 +89,10 @@ public class AdapterViewManager {
         return new AdapterViewManager(true);
     }
 
+    final boolean usesExactItemDimensions() {
+        return mExactItemDimensions;
+    }
+
     static final class BindingGeneration {
         private final int mNumber;
         private boolean mCurrent = true;
@@ -285,6 +289,9 @@ public class AdapterViewManager {
         private long mId;
         private boolean mHasId;
         private boolean mMeasured;
+        private boolean mMeasuredRtl;
+        private long mDeferredLegacyNanos;
+        private boolean mDeferredReuse;
         private boolean mPrefetchMeasured;
         private boolean mDisplayListWarmed;
         private int mWidthSpec;
@@ -3087,6 +3094,15 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
+        return getView(viewGroup, position, widthMeasureSpec, heightMeasureSpec, false);
+    }
+
+    View getView(
+            final ViewGroup viewGroup,
+            final int position,
+            final int widthMeasureSpec,
+            final int heightMeasureSpec,
+            final boolean measureOnAttach) {
         final BindingGeneration generation = mBindings;
         View view =
                 obtainView(
@@ -3094,6 +3110,7 @@ public class AdapterViewManager {
                         position,
                         widthMeasureSpec,
                         heightMeasureSpec,
+                        measureOnAttach,
                         mBindings,
                         mAdapter.getItemViewType(position));
         while (view == null) {
@@ -3107,6 +3124,7 @@ public class AdapterViewManager {
                             position,
                             widthMeasureSpec,
                             heightMeasureSpec,
+                            measureOnAttach,
                             mBindings,
                             mAdapter.getItemViewType(position));
         }
@@ -3122,6 +3140,7 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec,
+            final boolean measureOnAttach,
             final BindingGeneration generation,
             final int type) {
         if (!generation.mCurrent) return null;
@@ -3132,7 +3151,12 @@ public class AdapterViewManager {
                 mUpdateScrap.removeAt(slot);
                 if (entry.mType == type && canKeepBinding(entry)) {
                     final View retained =
-                            takeView(entry, widthMeasureSpec, heightMeasureSpec, false);
+                            takeView(
+                                    entry,
+                                    widthMeasureSpec,
+                                    heightMeasureSpec,
+                                    false,
+                                    measureOnAttach);
                     entry.mFromUpdateScrap = true;
                     return retained;
                 }
@@ -3146,7 +3170,7 @@ public class AdapterViewManager {
                 && !mJumpTarget.mView.hasTransientState()) {
             final Entry prepared = mJumpTarget;
             mJumpTarget = null;
-            return takeView(prepared, widthMeasureSpec, heightMeasureSpec, false);
+            return takeView(prepared, widthMeasureSpec, heightMeasureSpec, false, measureOnAttach);
         }
         final int index = cachedIndex(position, type, generation);
         if (!generation.mCurrent) return null;
@@ -3158,7 +3182,7 @@ public class AdapterViewManager {
                 mFillBoundHeadroom--;
             }
             mBoundCache.onCacheHit(bound);
-            return takeView(bound, widthMeasureSpec, heightMeasureSpec, false);
+            return takeView(bound, widthMeasureSpec, heightMeasureSpec, false, measureOnAttach);
         }
 
         final Pool pool = type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.get(type);
@@ -3186,7 +3210,11 @@ public class AdapterViewManager {
                     final long measureStart = pool != null ? nanoTime() : 0L;
                     final boolean didMeasure =
                             takeViewMeasured(
-                                    boundEntry, widthMeasureSpec, heightMeasureSpec, false);
+                                    boundEntry,
+                                    widthMeasureSpec,
+                                    heightMeasureSpec,
+                                    false,
+                                    measureOnAttach);
                     if (didMeasure && pool != null) {
                         pool.recordMeasure(nanoTime() - measureStart);
                     }
@@ -3344,7 +3372,8 @@ public class AdapterViewManager {
                                 entry,
                                 widthMeasureSpec,
                                 heightMeasureSpec,
-                                !(reuseEntry && donorFromLocalScrap));
+                                !(reuseEntry && donorFromLocalScrap),
+                                measureOnAttach);
                 if (didMeasure && pool != null) {
                     pool.recordMeasure(nanoTime() - afterBind);
                 }
@@ -3390,8 +3419,16 @@ public class AdapterViewManager {
         final boolean hasStableId = hasStableIdAt(position);
         entry.mHasId = hasStableId;
         entry.mId = hasStableId ? mAdapter.getItemId(position) : 0L;
-        takeView(entry, widthMeasureSpec, heightMeasureSpec, !localDonor);
-        if (pool != null) pool.recordLegacy(reused, nanoTime() - start);
+        takeView(entry, widthMeasureSpec, heightMeasureSpec, !localDonor, measureOnAttach);
+        if (pool != null) {
+            final long elapsed = nanoTime() - start;
+            if (entry.mMeasured) {
+                pool.recordLegacy(reused, elapsed);
+            } else {
+                entry.mDeferredLegacyNanos = elapsed;
+                entry.mDeferredReuse = reused;
+            }
+        }
         return view;
     }
 
@@ -3424,13 +3461,21 @@ public class AdapterViewManager {
     }
 
     private View takeView(
-            final Entry entry, final int width, final int height, final boolean fresh) {
-        takeViewMeasured(entry, width, height, fresh);
+            final Entry entry,
+            final int width,
+            final int height,
+            final boolean fresh,
+            final boolean measureOnAttach) {
+        takeViewMeasured(entry, width, height, fresh, measureOnAttach);
         return entry.mView;
     }
 
     private boolean takeViewMeasured(
-            final Entry entry, final int width, final int height, final boolean fresh) {
+            final Entry entry,
+            final int width,
+            final int height,
+            final boolean fresh,
+            final boolean measureOnAttach) {
         entry.mFromUpdateScrap = false;
         final View view = entry.mView;
         if (mHasOrphanViewportEntries) {
@@ -3440,16 +3485,53 @@ public class AdapterViewManager {
             }
         }
         mAttached.put(view, entry);
-        if (fresh) {
+        final boolean deferred = measureOnAttach && !view.canResolveLayoutDirection();
+        if (deferred
+                && !fresh
+                && view.isAttachedToWindow()
+                && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                && entry.mMeasuredRtl
+                && isMeasuredFor(view, width, height)) {
+            return false;
+        }
+        if (fresh || deferred) {
             entry.mMeasured = false;
             entry.mPrefetchMeasured = false;
+        }
+        if (deferred) {
+            entry.mDeferredLegacyNanos = -1L;
+            ensureLayoutParams(view, width, height);
+            return false;
         }
         return measureEntry(entry, width, height);
     }
 
-    private boolean measureEntry(
-            final Entry entry, final int widthMeasureSpec, final int heightMeasureSpec) {
-        final View view = entry.mView;
+    void measureAfterAttachment(final View view, final int width, final int height) {
+        final Entry entry = mAttached.get(view);
+        if (entry == null) return;
+        if (entry.mMeasured) {
+            if (entry.mMeasuredRtl && view.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL) {
+                measureEntry(entry, width, height);
+            }
+            return;
+        }
+        final Pool pool = entry.mType < 0 ? null : mScrap.get(entry.mType);
+        final long bindCost = entry.mDeferredLegacyNanos;
+        final boolean reused = entry.mDeferredReuse;
+        final long start = pool != null ? nanoTime() : 0L;
+        view.forceLayout();
+        measureEntry(entry, width, height);
+        if (pool == null) return;
+        final long cost = nanoTime() - start;
+        if (bindCost < 0L) {
+            pool.recordMeasure(cost);
+        } else {
+            pool.recordLegacy(reused, bindCost + cost);
+        }
+    }
+
+    private static LayoutParams ensureLayoutParams(
+            final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
         LayoutParams layoutParams = view.getLayoutParams();
 
         if (layoutParams == null) {
@@ -3459,10 +3541,25 @@ public class AdapterViewManager {
                             defaultLayoutDimension(heightMeasureSpec));
             view.setLayoutParams(layoutParams);
         }
+        return layoutParams;
+    }
+
+    private boolean measureEntry(
+            final Entry entry, final int widthMeasureSpec, final int heightMeasureSpec) {
+        final View view = entry.mView;
+        final LayoutParams layoutParams =
+                ensureLayoutParams(view, widthMeasureSpec, heightMeasureSpec);
 
         final int childWidthMeasureSpec = childMeasureSpec(widthMeasureSpec, layoutParams.width);
         final int childHeightMeasureSpec = childMeasureSpec(heightMeasureSpec, layoutParams.height);
 
+        if (mExactItemDimensions && entry.mMeasured) {
+            final boolean rtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            if (rtl != entry.mMeasuredRtl) {
+                entry.mMeasured = false;
+                view.forceLayout();
+            }
+        }
         final boolean alreadyMeasured =
                 entry.mMeasured
                         && (!view.isLayoutRequested() || entry.mPrefetchMeasured)
@@ -3478,6 +3575,8 @@ public class AdapterViewManager {
         view.measure(childWidthMeasureSpec, childHeightMeasureSpec);
 
         entry.mMeasured = true;
+        entry.mMeasuredRtl =
+                mExactItemDimensions && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         entry.mPrefetchMeasured = false;
         entry.mWidthSpec = childWidthMeasureSpec;
         entry.mHeightSpec = childHeightMeasureSpec;
@@ -3529,15 +3628,8 @@ public class AdapterViewManager {
             measureEntry(entry, widthMeasureSpec, heightMeasureSpec);
             return view.getLayoutParams();
         }
-        LayoutParams layoutParams = view.getLayoutParams();
-
-        if (layoutParams == null) {
-            layoutParams =
-                    new LayoutParams(
-                            defaultLayoutDimension(widthMeasureSpec),
-                            defaultLayoutDimension(heightMeasureSpec));
-            view.setLayoutParams(layoutParams);
-        }
+        final LayoutParams layoutParams =
+                ensureLayoutParams(view, widthMeasureSpec, heightMeasureSpec);
 
         final int childWidthMeasureSpec = childMeasureSpec(widthMeasureSpec, layoutParams.width);
         final int childHeightMeasureSpec = childMeasureSpec(heightMeasureSpec, layoutParams.height);

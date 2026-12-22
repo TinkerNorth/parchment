@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Canvas;
 import android.os.CancellationSignal;
 import android.view.View;
@@ -15,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.Adapter;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import android.widget.HeaderViewListAdapter;
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayDeque;
@@ -28,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
@@ -37,9 +41,111 @@ public final class StagedAdapterAndPreparedRowJobTest {
             View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY);
     private static final int SPEC_H =
             View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY);
+    private static final long CREATE_NS = 500_000L;
+    private static final long BIND_NS = 300_000L;
+    private static final long MEASURE_NS = 200_000L;
+    private static final long ATTACH_DELAY_NS = 5_000_000L;
 
     private final Context mContext = ApplicationProvider.getApplicationContext();
     private final FrameLayout mParent = new FrameLayout(mContext);
+
+    @Test
+    @Config(sdk = 35)
+    public void stagedDemandChargesTheSameWorkWhenMeasuredAfterAttachment() {
+        compareDemandCosts(true);
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void legacyDemandIncludesTheDeferredMeasureInItsCombinedCost() {
+        compareDemandCosts(false);
+    }
+
+    private static void compareDemandCosts(final boolean staged) {
+        final FrameLayout parent = rtlParent();
+        final ClockRecycler eager = timedRecycler(new StagedRows(3, false), staged);
+        final TrackedRow first = (TrackedRow) eager.getView(parent, 0, SPEC_W, SPEC_H);
+        assertThat(first.mMeasures).isEqualTo(1);
+        final long cost = eager.estimateUiPrepNanos(1);
+        assertThat(cost).isEqualTo(CREATE_NS + BIND_NS + MEASURE_NS);
+
+        final ClockRecycler deferred = timedRecycler(new StagedRows(3, false), staged);
+        attachAndMeasure(parent, deferred, 0);
+        assertThat(deferred.estimateUiPrepNanos(1)).isEqualTo(cost);
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void demandPickupOfBoundS2RowCalibratesItsRemainingMeasureAfterAttachment() {
+        final FrameLayout parent = rtlParent();
+        final StagedRows rows = new StagedRows(3, false);
+        final ClockRecycler recycler = timedRecycler(rows, true);
+        recycler.getView(parent, 0, SPEC_W, SPEC_H);
+        recycler.setItemViewCacheSize(2);
+        recycler.setItemPrefetchEnabled(true);
+        final long initial = recycler.estimateUiPrepNanos(2);
+        rows.mOnMeasure = new Charge(recycler, 2 * MEASURE_NS);
+        final long deadline = recycler.mNow + CREATE_NS + BIND_NS + MEASURE_NS / 2;
+        assertThat(recycler.prefetchStep(parent, 1, SPEC_W, SPEC_H, deadline, false)).isTrue();
+        assertThat(recycler.estimateUiPrepNanos(1)).isEqualTo(MEASURE_NS);
+        final TrackedRow bound = rows.mLastCreated;
+        assertThat(attachAndMeasure(parent, recycler, 1)).isSameAs(bound);
+        assertThat(rows.mCreates).isEqualTo(2);
+        assertThat(rows.mBinds).isEqualTo(2);
+        assertThat(recycler.estimateUiPrepNanos(2)).isEqualTo(initial + MEASURE_NS / 4);
+    }
+
+    private static FrameLayout rtlParent() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        final FrameLayout parent = new FrameLayout(activity);
+        parent.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        activity.setContentView(parent);
+        return parent;
+    }
+
+    private static ClockRecycler timedRecycler(final StagedRows rows, final boolean staged) {
+        final ClockRecycler recycler = new ClockRecycler();
+        recycler.mAutoStep = 0L;
+        rows.mOnCreate = new Charge(recycler, CREATE_NS);
+        rows.mOnBind = new Charge(recycler, BIND_NS);
+        rows.mOnMeasure = new Charge(recycler, MEASURE_NS);
+        final Adapter adapter =
+                staged
+                        ? rows
+                        : new HeaderViewListAdapter(new ArrayList<>(), new ArrayList<>(), rows);
+        recycler.setAdapter(adapter);
+        return recycler;
+    }
+
+    private static TrackedRow attachAndMeasure(
+            final FrameLayout parent, final ClockRecycler recycler, final int position) {
+        final TrackedRow row =
+                (TrackedRow) recycler.getView(parent, position, SPEC_W, SPEC_H, true);
+        assertThat(row.mMeasures).isZero();
+        parent.addView(row);
+        assertThat(row.isAttachedToWindow()).isTrue();
+        recycler.mNow += ATTACH_DELAY_NS;
+        recycler.measureAfterAttachment(row, SPEC_W, SPEC_H);
+        assertThat(row.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        assertThat(row.mMeasures).isEqualTo(1);
+        return row;
+    }
+
+    private static final class Charge implements Runnable {
+        private final ClockRecycler mRecycler;
+        private final long mNanos;
+
+        Charge(final ClockRecycler recycler, final long nanos) {
+            mRecycler = recycler;
+            mNanos = nanos;
+        }
+
+        @Override
+        public void run() {
+            mRecycler.mNow += mNanos;
+        }
+    }
 
     @Test
     public void coldStartPrefetchSucceedsOnFrameOneWithoutDeadlockAndCalibratesBeforeEnable() {

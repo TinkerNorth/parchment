@@ -6,7 +6,10 @@ package mobi.parchment.widget.adapterview;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.os.Parcelable;
+import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -43,6 +46,29 @@ public final class MasonryLayoutManagerTest {
         mView = new MasonryGridView<>(mRoot.getContext());
         mRoot.addView(mView);
         mView.setPadding(8, 6, 12, 14);
+    }
+
+    @Test
+    public void inheritedDirectionDoesNotMirrorPhysicalLanesOrChangeExactSizes() {
+        mRoot.getContext().getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        resize(120, 135);
+        bounds(0, 8, 6, 50, 200);
+        bounds(1, 58, 6, 50, 50);
+        assertThat(row(0).getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        assertThat(row(1).getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+    }
+
+    @Test
+    public void customRecyclerStillObtainsEachChildInRightToLeftLayouts() {
+        mRoot.getContext().getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        final CustomGrid grid = new CustomGrid(mRoot.getContext());
+        mRoot.addView(grid);
+        mView = grid;
+        grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        grid.setAdapter(mPhotos);
+        resize(120, 135);
+        assertThat(grid.mRecycler.mObtained).isNotEmpty().containsExactlyElementsOf(mPhotos.mBinds);
     }
 
     @Test
@@ -452,6 +478,34 @@ public final class MasonryLayoutManagerTest {
 
     private View row(final int position) {
         return host().sceneLayout().getViewForPosition(position);
+    }
+
+    private static final class CustomGrid extends MasonryGridView<Rows> {
+        private CustomRecycler mRecycler;
+
+        CustomGrid(final Context context) {
+            super(context);
+        }
+
+        @Override
+        protected AdapterViewInitializer<View> getAdapterViewInitializer(
+                final Context context, final AttributeSet attributes) {
+            mRecycler = new CustomRecycler();
+            final MasonryLayoutManager manager =
+                    new MasonryLayoutManager(this, this, mRecycler, 2, 0);
+            return createAdapterViewInitializer(context, false, mRecycler, manager, true, null, 0);
+        }
+    }
+
+    private static final class CustomRecycler extends AdapterViewManager {
+        private final List<Integer> mObtained = new ArrayList<>();
+
+        @Override
+        public View getView(
+                final ViewGroup host, final int position, final int width, final int height) {
+            mObtained.add(position);
+            return super.getView(host, position, width, height);
+        }
     }
 
     private static class Rows extends IncrementalAdapter {

@@ -242,10 +242,7 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
             if (child < mCells.size() && getPosition(mCells.get(child)) == position) {
                 view = mCells.get(child);
             } else {
-                view = getCell(position);
-                mCells.add(child, view);
-                attachViewportView(view, position, child);
-                checkBindingGeneration(generation);
+                view = attachItem(position, child, generation);
             }
             final int top = (int) (index.top(position) - mScrollY + getStartSizePadding());
             final int left = getStartBreadthPadding() + physicalLeft(index, position);
@@ -253,6 +250,26 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
             view.setSelected(isViewSelected(position));
             checkBindingGeneration(generation);
         }
+    }
+
+    private View attachItem(final int position, final int child, final int generation) {
+        final int width = getChildWidthMeasureSpec(position);
+        final int height = getChildHeightMeasureSpec(position);
+        final boolean exact = mAdapterViewManager.usesExactItemDimensions();
+        final View view;
+        if (exact && mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+            view = mAdapterViewManager.getView(mHost, position, width, height, true);
+        } else {
+            view = mAdapterViewManager.getView(mHost, position, width, height);
+        }
+        mCells.add(child, view);
+        attachViewportView(view, position, child);
+        checkBindingGeneration(generation);
+        if (exact) {
+            mAdapterViewManager.measureAfterAttachment(view, width, height);
+            checkBindingGeneration(generation);
+        }
+        return view;
     }
 
     int physicalLeft(final SpatialIndex index, final int position) {

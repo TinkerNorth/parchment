@@ -7,7 +7,9 @@ All notable changes to Parchment, newest first. The format follows
 
 ## [Unreleased]
 
-- No unreleased library changes yet since `3.1.0`.
+### Fixed
+
+- Cards in `MasonryGridView` and `JustifiedGridView` now inherit right-to-left layout when first shown and after recycling. Captions and relative padding follow the grid unless the card sets its own direction. Column and row order stay the same.
 
 ## [3.1.0] - 2026-12-21
 
