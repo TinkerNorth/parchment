@@ -415,6 +415,15 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     }
 
     @Override
+    public boolean hasTransientState() {
+        if (super.hasTransientState()) return true;
+        return getParent() == null
+                && mContent != null
+                && mContent.getParent() == null
+                && mContent.hasTransientState();
+    }
+
+    @Override
     public void onRowUnbound() {
         clearActiveRenderEffect();
         mCornerRadiusPx = 0f;
@@ -646,6 +655,17 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         }
 
         @Override
+        View takePoolContent(final View row) {
+            if (!(row instanceof CarouselWindow)) return row;
+            final CarouselWindow window = (CarouselWindow) row;
+            window.releaseMask();
+            window.releaseContent();
+            final View content = window.mContent;
+            window.mContent = null;
+            return content;
+        }
+
+        @Override
         View bindView(
                 final int position,
                 final View convert,
@@ -653,21 +673,20 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                 final int width,
                 final int height,
                 final BindingGeneration generation) {
-            final CarouselWindow old = (CarouselWindow) convert;
-            final View raw = old == null ? null : old.mContent;
+            final CarouselWindow old =
+                    convert instanceof CarouselWindow ? (CarouselWindow) convert : null;
+            final View raw = old == null ? convert : old.mContent;
             if (old != null) old.releaseContent();
             final View bound = super.bindView(position, raw, host, width, height, generation);
             if (bound == null) return null;
             final CarouselWindow window;
-            if (bound == raw) {
+            if (old != null && bound == raw) {
                 window = old;
             } else {
-                if (old != null) {
-                    old.releaseMask();
-                }
                 window = new CarouselWindow(host.getContext());
             }
             window.mContent = bound;
+            window.setSelected(bound.isSelected());
             window.addView(bound);
             return window;
         }

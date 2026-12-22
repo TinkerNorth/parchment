@@ -720,7 +720,7 @@ public class AdapterViewManager {
         release(row);
     }
 
-    private static boolean offerToSharedPool(final Entry entry) {
+    private boolean offerToSharedPool(final Entry entry) {
         final SharedRowPool sharedPool = entry.mSharedPool;
         if (sharedPool == null
                 || entry.mView.getParent() != null
@@ -728,8 +728,13 @@ public class AdapterViewManager {
                 || entry.mView.hasTransientState()) {
             return false;
         }
-        sharedPool.offer(entry.mHostContext, entry.mView);
+        final View row = takePoolContent(entry.mView);
+        sharedPool.offer(entry.mHostContext, row);
         return true;
+    }
+
+    View takePoolContent(final View row) {
+        return row;
     }
 
     private void retireBoundEntry(final Entry entry) {
@@ -3397,7 +3402,10 @@ public class AdapterViewManager {
             release(convert);
             throw failure;
         }
-        if (view != convert) {
+        final boolean sameRow = view == convert;
+        final boolean reused =
+                sameRow || (convert != null && view != null && adapterContent(view) == convert);
+        if (!reused) {
             finalizeDetached(convert);
             release(convert);
         }
@@ -3406,9 +3414,8 @@ public class AdapterViewManager {
             releaseBound(view);
             return null;
         }
-        final boolean reused = view == convert;
-        final boolean localDonor = reused && scrap != null && donorFromLocalScrap;
-        final Entry entry = reused && scrap != null ? scrap : new Entry(view, type);
+        final boolean localDonor = sameRow && scrap != null && donorFromLocalScrap;
+        final Entry entry = sameRow && scrap != null ? scrap : new Entry(view, type);
         entry.mSharedPool = shared;
         entry.mHostContext = shared == null ? null : viewGroup.getContext();
         entry.mPosition = position;
