@@ -1476,9 +1476,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (specsUnchanged && pendingJumpReplacesCells()) {
             return;
         }
-        final int cellCount = mCells.size();
-        for (int index = 0; index < cellCount; index++) {
+        final int generation = bindingGeneration();
+        final int clearCount = passiveClearCount();
+        for (int index = 0; index < mCells.size(); index++) {
             measure(mCells.get(index), viewGroup);
+            if (generation != bindingGeneration() || clearCount != passiveClearCount()) return;
         }
     }
 
