@@ -64,6 +64,10 @@ val consumerSources =
                 }
                 sources
             }
+        val contracts = fileTree("../../checks/upgrade/contracts") { include("**/*.kt") }
+        check(contracts.dir.resolve("test/parchment/upgrade/InvalidNulls.kt").isFile) {
+            "Missing Kotlin nullability probe"
+        }
         val recipes = fileTree("../../website/recipes/com/example/coast") { include("*.kt") }
         check(!recipes.isEmpty) { "No Kotlin activities in the website recipes" }
         val guides =
@@ -77,7 +81,7 @@ val consumerSources =
             check(reader.dir.resolve(name).isFile) { "Missing Compose consumer fixture $name" }
             reader.include(name)
         }
-        upgrades + listOf(recipes) + guides + listOf(reader)
+        upgrades + listOf(contracts, recipes) + guides + listOf(reader)
     } else {
         emptyList()
     }
@@ -146,6 +150,7 @@ val detekt =
             val allFixtures =
                 fileTree("../..") {
                     include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
+                    include("checks/upgrade/contracts/**/*.kt")
                     include("website/recipes/**/*.kt")
                     include("website/tests/consumer/*/src/test/**/*.kt")
                     include("checks/compose/src/**/*.kt", "checks/compose/build.gradle.kts", "checks/compose/settings.gradle.kts")
