@@ -1,0 +1,8 @@
+api	mobi.parchment:parchment-coroutines:0.0.0-compose-test	parchment-coroutines-0.0.0-compose-test.aar
+api	mobi.parchment:parchment:0.0.0-compose-test	parchment-0.0.0-compose-test.aar
+api	org.jetbrains.kotlin:kotlin-stdlib:{stdlib}	kotlin-stdlib-{stdlib}.jar
+api	org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0	-
+api	org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0	kotlinx-coroutines-core-jvm-1.9.0.jar
+api	org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0	-
+api	org.jetbrains:annotations:23.0.0	annotations-23.0.0.jar
+runtime	org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0	kotlinx-coroutines-android-1.9.0.jar
