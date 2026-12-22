@@ -101,7 +101,8 @@ val checkMosaicTrialInputs =
                 "$fixtures/SparseWorkload.kt",
             ).map { rootProject.file(it) }
         val activity = file("src/main/java/mobi/parchment/measurement/mosaic/MosaicTrialActivity.kt")
-        val selected = expected + listOf(activity)
+        val pixels = activity.resolveSibling("TilePixels.kt")
+        val selected = expected + listOf(activity, pixels)
         inputs.files(selected)
         doLast {
             val checked = main.get().source.files

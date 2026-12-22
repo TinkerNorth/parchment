@@ -11,6 +11,7 @@ import androidx.core.graphics.createBitmap
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,6 +69,22 @@ internal class MosaicTrialActivityTest {
                 }
                 assertTrue(activity.isFinishing)
             }
+        }
+    }
+
+    @Test
+    fun missingWindowCommitTimesOutWithoutReportingPixelsOrWork() {
+        val intent = Intent().putExtra("renderer", "items").putExtra("verifyPixels", true)
+        Robolectric.buildActivity(MosaicTrialActivity::class.java, intent).use { controller ->
+            val activity = controller.setup().get()
+            drawFrames(activity)
+            assertFalse(activity.isFinishing)
+            shadowOf(Looper.getMainLooper()).idleFor(11, TimeUnit.SECONDS)
+            assertTrue(activity.isFinishing)
+            assertTrue(ShadowLog.getLogsForTag("MosaicTrial").isEmpty())
+            assertTrue(ShadowLog.getLogsForTag("MosaicPixels").isEmpty())
+            val error = ShadowLog.getLogsForTag("MosaicTrialError").single()
+            assertEquals("Incomplete items trial", error.msg)
         }
     }
 

@@ -1,0 +1,5 @@
+<resources>
+    <style name="MosaicTrialTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+</resources>

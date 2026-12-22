@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
+import android.view.View
+import android.view.Window
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
@@ -39,14 +41,32 @@ internal class MosaicTrialActivity : ComponentActivity() {
         workload.host.layoutParams = FrameLayout.LayoutParams(size.width, size.height, Gravity.CENTER)
         trial =
             lifecycleScope.launch {
-                val rows = withTimeoutOrNull(WATCHDOG_MS) { workload.observeStops() }
-                if (rows == null) {
-                    Log.e("MosaicTrialError", "Incomplete ${renderer.label} trial")
-                } else {
-                    for (row in rows) Log.i("MosaicTrial", row)
-                }
+                val verify = intent.getBooleanExtra("verifyPixels", false)
+                report(workload, verify)
                 finish()
             }
+    }
+
+    private suspend fun report(
+        workload: SparseWorkload,
+        verify: Boolean,
+    ) {
+        val label = workload.renderer.label
+        val rows =
+            withTimeoutOrNull(WATCHDOG_MS) {
+                if (verify) {
+                    workload.host.awaitLayout()
+                    if (!workload.host.isHardwareAccelerated) return@withTimeoutOrNull null
+                }
+                workload.observeStops(if (verify) window else null)
+            }
+        when {
+            verify && !workload.host.isHardwareAccelerated ->
+                Log.e("MosaicTrialError", "Pixel check needs a hardware window")
+            rows == null -> Log.e("MosaicTrialError", "Incomplete $label trial")
+            verify -> Log.i("MosaicPixels", "Verified $label at four stops")
+            else -> for (row in rows) Log.i("MosaicTrial", row)
+        }
     }
 
     override fun onStop() {
@@ -56,7 +76,8 @@ internal class MosaicTrialActivity : ComponentActivity() {
     }
 }
 
-private suspend fun SparseWorkload.observeStops(): List<String> {
+private suspend fun SparseWorkload.observeStops(checkWindow: Window?): List<String>? {
+    var valid = true
     val rows = mutableListOf<String>()
     run { stop ->
         // Wait for traversal without measuring, invalidating or drawing the host ourselves.
@@ -66,10 +87,19 @@ private suspend fun SparseWorkload.observeStops(): List<String> {
             awaitFrame()
         } while (trace.work.placements == 0 || (requireDraw && trace.work.draws == 0))
         val (id, rect) = visible().entries.single()
-        rows += trace.work.report(renderer.label, stop, id, rect, trace.active)
+        if (checkWindow == null) {
+            rows += trace.work.report(renderer.label, stop, id, rect, trace.active)
+        } else if (!checkWindow.checkTile(host, stop)) {
+            valid = false
+            Log.e("MosaicTrialError", "Pixel mismatch for ${renderer.label} at $stop")
+        }
         MosaicAnchor(id, Math.toIntExact(id - SPARSE_BASE), rect.top)
     }
-    return rows
+    return rows.takeIf { valid }
+}
+
+private suspend fun View.awaitLayout() {
+    while (!isAttachedToWindow || !isLaidOut) awaitFrame()
 }
 
 private suspend fun awaitFrame() {
