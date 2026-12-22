@@ -5,7 +5,7 @@ import itertools
 import json
 import unittest
 
-from check_mosaic_telemetry import check_telemetry
+from check_mosaic_telemetry import check_telemetry, telemetry_runs
 from check_mosaic_trial_test import sequence
 
 
@@ -31,6 +31,20 @@ def verify(rows):
 
 
 class MosaicTelemetryTest(unittest.TestCase):
+    def test_per_run_bounds_include_setup_and_drain_without_losing_memory_availability(self):
+        first = run_rows("items", (5, 10, 20, 30, 70))
+        first[-1].update(artBytesAfter=10, artBytesDelta=0, pssAfterDrainKiB=None)
+        second = run_rows("View", (11, 21, 31))
+        second[-1].update(artBytesBefore=None, artBytesDelta=None)
+        rows = first + second + run_rows("groups") + run_rows("AndroidView")
+        runs = telemetry_runs(map(json.dumps, rows))
+        self.assertEqual(
+            (("items", 5, 70, 0, None), ("View", 10, 50, None, 128),
+             ("groups", 9, 50, 17, 128), ("AndroidView", 9, 50, 17, 128)),
+            tuple((r.renderer, r.first_ns, r.last_ns, r.art_bytes_delta, r.pss_after_drain_kib) for r in runs),
+        )
+        self.assertEqual((3, 3), verify(rows))
+
     def test_one_planned_renderer_requires_exactly_its_own_complete_run(self):
         rows = run_rows("View")
         self.assertEqual((1, 1), check_telemetry(map(json.dumps, rows), only_renderer="View"))

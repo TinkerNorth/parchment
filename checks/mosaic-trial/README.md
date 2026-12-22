@@ -158,6 +158,22 @@ The checker regenerates each planned row, matches the tagged launches and
 checks each launch's work and frame records under its own ID. It validates
 primers separately and requires the next measurement to reuse the primer's
 PID and start time.
+
+Keep a schedule on one device and one boot. Every navigation marker
+and adjusted frame timestamp (`vsyncNs`) must come after all such
+timestamps in the preceding launch. Include setup and drain frames,
+even outside the navigation window. Compare integer nanoseconds across
+primers, process restarts and refresh rate changes. Equal timestamps at
+a boundary invalidate the session. An intended vsync can precede the
+adjusted timestamp. Neither logcat wall time nor frame duration defines
+these boundaries.
+
+For example, copying a primer's frames into the following warm launch
+can preserve its renderer, process and work counts. Even with both
+correct run IDs in the log, the repeated interval fails. Inspect the
+two IDs in the diagnostic and preserve both original captures. Ordered
+timestamps alone cannot prove that the payload came from this Activity.
+
 Only `phase=measure` rows count toward a comparison. A failed primer
 invalidates the session. Keep failed sessions and diagnose them before
 starting a new plan. Agreement with the schedule alone cannot prove the
