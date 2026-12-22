@@ -14,6 +14,7 @@ import tempfile
 import tomllib
 import xml.etree.ElementTree as ET
 
+from check_companion_payloads import HOST_LAYOUTS, verify_payload
 from check_maven_archives import _open_verified_zip, _pom_text
 
 
@@ -23,16 +24,6 @@ CORE = "parchment"
 COMPANION = "parchment-compose"
 COROUTINES = "parchment-coroutines"
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
-HOST_LAYOUTS = {
-    "ParchmentShelf": "compose_shelf",
-    "ParchmentList": "parchment_compose_list",
-    "ParchmentGrid": "parchment_compose_grid",
-    "ParchmentPatternGrid": "parchment_compose_pattern_grid",
-    "ParchmentMasonryGrid": None,
-    "ParchmentJustifiedGrid": None,
-    "ParchmentCarousel": None,
-    "ParchmentParallax": "parchment_compose_pair",
-}
 
 
 def digest(archive):
@@ -96,13 +87,15 @@ def stage(repository, offline):
            ":parchment-coroutines:publishVerificationPublicationToScratchRepository")
     base = repository / "mobi/parchment"
     staged = {name: base / name / VERSION / f"{name}-{VERSION}.aar" for name in (CORE, COMPANION, COROUTINES)}
+    for name, module in ((COMPANION, "compose"), (COROUTINES, "coroutines")):
+        release = ROOT / module / "build/outputs/aar" / f"{name}-release.aar"
+        if digest(staged[name]) != digest(release):
+            raise ValueError(f"Staged {module} AAR differs from the local release")
+        verify_payload(staged[name], module)
     verify_library(staged[COMPANION])
-    library = staged[COROUTINES]
-    if digest(library) != digest(ROOT / "coroutines/build/outputs/aar/parchment-coroutines-release.aar"):
-        raise ValueError("Staged coroutines AAR differs from the local release")
-    verify_coroutines(library)
-    verify_coroutines_metadata(library)
-    print("Verified staged coroutines AAR, sources and metadata", flush=True)
+    verify_coroutines(staged[COROUTINES])
+    verify_coroutines_metadata(staged[COROUTINES])
+    print("Verified Compose and coroutines AARs, sources and coroutines metadata", flush=True)
     return staged
 
 
@@ -221,7 +214,21 @@ def verify_sources(archive, module="compose"):
                 raise ValueError(f"Duplicate Kotlin source path: {name}")
             expected[name] = source
     with _open_verified_zip(archive) as jar:
-        archived = {name for name in jar.namelist() if name.endswith(".kt")}
+        archived = set()
+        for entry in jar.infolist():
+            name = entry.filename
+            if name != entry.orig_filename:
+                raise ValueError(f"Invalid source archive path: {entry.orig_filename!r}")
+            if entry.is_dir():
+                parts = name[:-1].split("/")
+                if (entry.file_size or "\\" in name or ":" in name or not name.isprintable()
+                        or any(part in ("", ".", "..") for part in parts)):
+                    raise ValueError(f"Invalid source directory: {name!r}")
+            elif name == "META-INF/MANIFEST.MF":
+                if not re.fullmatch(rb"Manifest-Version: 1\.0(?:\r?\n){1,2}", jar.read(entry)):
+                    raise ValueError("Unexpected source JAR manifest contents")
+            else:
+                archived.add(name)
         if not expected or archived != expected.keys():
             raise ValueError(f"Kotlin source list mismatch: {sorted(archived ^ expected.keys())}")
         for name, source in expected.items():

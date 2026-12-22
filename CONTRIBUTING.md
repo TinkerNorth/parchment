@@ -126,6 +126,13 @@ The `{stdlib}` value follows the compiler selected for the coroutines reader.
 For an intentional dependency change, explain the affected rows in the PR,
 update the relevant table and rerun all six builds.
 
+The same command checks the private release AARs and sources. Review the
+class lists in `checks/consumers/compose-classes.txt` and
+`checks/consumers/coroutines-classes.txt` when code or compiler output
+changes. Include generated classes and check the owner of each addition.
+Keep gallery activities, measurements and tests in their own source sets.
+Review changed manifest requirements, resources and consumer rules separately.
+
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run
 in this check. Composable names follow Compose conventions. The example enables
