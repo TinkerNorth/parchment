@@ -9,7 +9,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-from zipfile import ZipFile
 
 from check_maven_archives import _open_verified_zip
 
@@ -66,9 +65,13 @@ def verify_inputs(lines, staged):
         raise ValueError(f"Missing Parchment or Compose inputs {list(expected)} {sorted(required)}")
 
 
-def open_classes(aar):
-    with ZipFile(aar) as archive:
-        return ZipFile(io.BytesIO(archive.read("classes.jar")))
+def open_classes(aar, layouts=()):
+    with _open_verified_zip(aar) as archive:
+        if missing := set(layouts).difference(archive.namelist()):
+            raise ValueError(f"Compose AAR lacks layouts: {sorted(missing)}")
+        classes = io.BytesIO(archive.read("classes.jar"))
+    classes.name = f"{aar.name}!/classes.jar"
+    return _open_verified_zip(classes)
 
 
 def gradle(project, offline, *tasks):
@@ -92,7 +95,8 @@ def stage(repository, offline):
 
 
 def verify_library(library):
-    with open_classes(library) as jar:
+    layouts = [f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values() if name is not None]
+    with open_classes(library, layouts) as jar:
         names = set(jar.namelist())
     required = {f"mobi/parchment/compose/{name}Kt.class" for name in (*HOST_LAYOUTS, "ShelfState")}
     required.update(f"mobi/parchment/compose/{name}.class" for name in ("CarouselStyle", "ParallaxLayers"))
@@ -100,10 +104,6 @@ def verify_library(library):
         raise ValueError(f"Compose AAR lacks classes: {sorted(missing)}")
     if not any(n.endswith(".kotlin_module") for n in names):
         raise ValueError("Compose AAR lacks Kotlin metadata")
-    with ZipFile(library) as archive:
-        layouts = {f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values() if name is not None}
-        if missing := layouts.difference(archive.namelist()):
-            raise ValueError(f"Compose AAR lacks layouts: {sorted(missing)}")
     verify_sources(library.with_name(library.stem + "-sources.jar"))
 
 
