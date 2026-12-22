@@ -13,15 +13,23 @@ import android.view.ViewGroup.LayoutParams
 import android.widget.BaseAdapter
 import android.widget.TextView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -83,6 +91,7 @@ internal class GalleryCards(
         val card =
             print
                 .fillMaxSize()
+                .carouselFocus()
                 .padding(inset.dp)
                 .background(ComposeColor(colorAt(index)), RoundedCornerShape(12.dp))
         Box(card, contentAlignment = Alignment.Center) {
@@ -93,6 +102,24 @@ internal class GalleryCards(
                 )
             }
         }
+    }
+
+    @Composable
+    private fun Modifier.carouselFocus(): Modifier {
+        if (backdrop || layout != GalleryLayout.CAROUSEL) return this
+        val focused = remember { mutableStateOf(false) }
+        return this
+            .onFocusChanged { focused.value = it.isFocused }
+            .focusable()
+            .drawWithContent {
+                drawContent()
+                val gap = 8.dp.toPx()
+                if (focused.value && size.minDimension > 2 * gap) {
+                    inset(gap) {
+                        drawRoundRect(ComposeColor.White, cornerRadius = CornerRadius(gap), style = Stroke(3.dp.toPx()))
+                    }
+                }
+            }
     }
 
     override fun getView(

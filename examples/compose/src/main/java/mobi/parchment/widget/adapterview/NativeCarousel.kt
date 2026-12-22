@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
@@ -16,9 +17,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.collectionInfo
@@ -46,7 +49,9 @@ internal class NativeCarousel(
     LazyLayoutMeasurePolicy {
     private val mask = if (style.cornerRadiusPx > 0f) RoundedCornerShape(style.cornerRadiusPx) else RectangleShape
     private var frame: CarouselGeometry? = null
-    private var rtl = false
+    private val focus = CardFocus()
+    var rtl = false
+        private set
     private var viewportWidth by mutableIntStateOf(0)
     private var maximum by mutableLongStateOf(0L)
     val scroll = SpatialScroll(::constrain)
@@ -57,7 +62,7 @@ internal class NativeCarousel(
 
     @Composable
     fun Content(modifier: Modifier = Modifier) {
-        val strip = modifier.describeCards().spatialScroll(scroll, Orientation.Horizontal)
+        val strip = modifier.then(CarouselFocus(this)).describeCards().spatialScroll(scroll, Orientation.Horizontal)
         LazyLayout(itemProvider = { this }, modifier = strip, measurePolicy = this)
     }
 
@@ -86,6 +91,94 @@ internal class NativeCarousel(
 
     private fun constrain(offset: Long) = frame?.clamp(offset) ?: 0L
 
+    private data class Neighbor(
+        val index: Int,
+        val forward: Boolean,
+        val owner: Remeasurement,
+    )
+
+    private inner class CardFocus {
+        private var focused: Int? = null
+        private var pending: Neighbor? = null
+
+        fun outside(): Neighbor? =
+            pending?.takeIf {
+                it.owner === scroll.host && viewportWidth > 0 && neighbor(it.forward) == it.index
+            }
+
+        fun changed(
+            index: Int,
+            active: Boolean,
+        ) {
+            if (active) {
+                focused = index
+                if (pending?.owner !== scroll.host) reveal()
+            } else if (focused == index) {
+                focused = null
+            }
+        }
+
+        private fun reveal(retract: Boolean = false) {
+            val geometry = frame ?: return
+            val target = offsetFor(geometry, scroll.offset)
+            if (scroll.host != null && target != scroll.offset) {
+                scroll.jump(target)
+            } else if (retract) {
+                scroll.forceRemeasure()
+            }
+        }
+
+        fun offsetFor(
+            geometry: CarouselGeometry,
+            offset: Long,
+        ): Long {
+            val index = focused ?: return offset
+            val exposed = geometry.end(index, offset) - geometry.start(index, offset)
+            return if (exposed < geometry.fullWidth()) geometry.focalScroll(index) else offset
+        }
+
+        private fun neighbor(forward: Boolean): Int? {
+            val geometry = frame ?: return null
+            val offset = scroll.offset
+            val candidates = geometry.first(offset) until geometry.endExclusive(offset)
+
+            fun visible(index: Int) = geometry.end(index, offset) > geometry.start(index, offset)
+
+            val adjacent =
+                if (forward) {
+                    candidates.lastOrNull(::visible)?.plus(1)
+                } else {
+                    candidates.firstOrNull(::visible)?.minus(1)
+                }
+            return adjacent?.takeIf { it in 0 until itemCount }
+        }
+
+        fun <T> search(
+            forward: Boolean,
+            block: () -> T?,
+        ): T? {
+            val owner = scroll.host
+            val target = if (pending == null && viewportWidth > 0) neighbor(forward) else null
+            if (owner == null || target == null) return null
+            val previous = focused
+            pending = Neighbor(target, forward, owner)
+            return try {
+                owner.forceRemeasure()
+                block()
+            } finally {
+                pending = null
+                if (owner === scroll.host) {
+                    if (focused == previous) owner.forceRemeasure() else reveal(retract = true)
+                }
+            }
+        }
+    }
+
+    fun <T> search(
+        forward: Boolean,
+        block: () -> T?,
+    ): T? = focus.search(forward, block)
+
     fun jump(
         position: Int,
         physicalLeft: Int? = null,
@@ -102,6 +195,20 @@ internal class NativeCarousel(
         scroll.jump(target)
     }
 
+    private fun updateViewport(
+        geometry: CarouselGeometry,
+        width: Int,
+        height: Int,
+    ) {
+        val firstMeasure = frame == null
+        val resized = viewportWidth != width || frame?.fullWidth() != geometry.fullWidth()
+        frame = geometry
+        viewportWidth = if (height == 0) 0 else width
+        maximum = if (height == 0) 0L else geometry.maxScroll()
+        val requested = if (firstMeasure) initialOffset else scroll.offset
+        scroll.update(if (resized && viewportWidth > 0) focus.offsetFor(geometry, requested) else requested)
+    }
+
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
         require(constraints.hasBoundedWidth && constraints.hasBoundedHeight) { "Bound both carousel dimensions" }
         val width = constraints.maxWidth
@@ -115,12 +222,8 @@ internal class NativeCarousel(
                 style.preset == MaskedCarouselView.Preset.MULTI_BROWSE,
                 itemCount,
             )
-        val firstMeasure = frame == null
-        frame = geometry
         rtl = layoutDirection == LayoutDirection.Rtl
-        viewportWidth = if (height == 0) 0 else width
-        maximum = if (height == 0) 0L else geometry.maxScroll()
-        scroll.update(if (firstMeasure) initialOffset else scroll.offset)
+        updateViewport(geometry, width, height)
         val offset = scroll.offset
         val candidates = geometry.first(offset) until geometry.endExclusive(offset)
         val windows =
@@ -131,8 +234,17 @@ internal class NativeCarousel(
                 val bounds = Constraints(exposed, geometry.fullWidth(), height, height)
                 start to compose(index).single().measure(bounds)
             }
+        val adjacent = focus.outside()
+        val outside =
+            adjacent?.let {
+                val bounds = Constraints.fixed(geometry.fullWidth(), height)
+                compose(it.index).single().measure(bounds)
+            }
+        val before = adjacent?.forward == false
         return layout(width, height) {
+            if (before) outside?.placeRelative(-geometry.fullWidth(), 0)
             for ((start, window) in windows) window.placeRelative(start, 0)
+            if (!before) outside?.placeRelative(width, 0)
         }
     }
 
@@ -142,7 +254,8 @@ internal class NativeCarousel(
         key: Any,
     ) {
         // The window uses the exposed width. The artwork keeps the full width.
-        Layout(content = { card(index) }, modifier = Modifier.clip(mask)) { children, bounds ->
+        val window = Modifier.clip(mask).onFocusChanged { focus.changed(index, it.hasFocus) }.focusGroup()
+        Layout(content = { card(index) }, modifier = window) { children, bounds ->
             val shown = bounds.minWidth
             val full = bounds.maxWidth
             val artwork = children.single().measure(Constraints.fixed(full, bounds.maxHeight))
