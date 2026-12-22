@@ -307,14 +307,39 @@ class ChangeScopeTest(unittest.TestCase):
         review_paths = paths(pull_request.split("\n  pull_request:\n")[1])
         deploy_paths = paths(push)
         self.assertIn("website/**", deploy_paths)
-        reader = "checks/coroutines/src/main/java/probe/nativeview/Reader.kt"
-        self.assertIn("checks/coroutines/**", review_paths)
-        self.assertFalse(any(fnmatchcase(reader, pattern) for pattern in deploy_paths))
-        for directory in ("compose", "coroutines", "checks/paging", "checks/mosaic-trial"):
-            with self.subTest(directory=directory):
-                self.assertIn(f"{directory}/**", review_paths)
-                guide = f"{directory}/README.md"
-                self.assertFalse(any(fnmatchcase(guide, pattern) for pattern in deploy_paths))
+        files = {
+            "examples": ("compose/build.gradle.kts", "compose/src/main/java/mobi/parchment/compose/LazyMosaic.kt"),
+            "compose": ("README.md", "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"),
+            "coroutines": ("README.md", "src/main/java/mobi/parchment/coroutines/ScrollAwait.kt"),
+            "checks/compose": ("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
+            "checks/coroutines": ("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
+            "checks/consumers": (
+                "settings.gradle.kts", "record-inputs.gradle.kts", "gradle.properties",
+                "compose.tsv", "coroutines.tsv", "compose-classes.txt", "coroutines-classes.txt",
+            ),
+            "checks/paging": ("README.md", "src/test/java/test/parchment/paging/GalleryTest.kt"),
+            "checks/mosaic-trial": ("README.md", "src/test/java/mobi/parchment/measurement/mosaic/TilePixelsTest.kt"),
+        }
+        for directory, names in files.items():
+            for name in names:
+                path = f"{directory}/{name}"
+                with self.subTest(path=path):
+                    self.assertEqual("android", self.classify(change(path)))
+                    self.assertIn(f"{directory}/**", review_paths)
+                    self.assertFalse(any(fnmatchcase(path, pattern) for pattern in deploy_paths))
+
+    def test_host_artifact_keeps_all_html_and_only_kotlin_jvm_xml(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        artifact = workflow.split("\n          name: test-results\n", 1)[1].split("\n\n", 1)[0]
+        paths, retention = artifact.split("\n          retention-days: ")
+        self.assertEqual("7", retention)
+        kotlin = ("coroutines", "checks/paging", "checks/mosaic-trial")
+        html = ("library", "sample", "recyclerview", "adpf", *kotlin, "layout-compiler")
+        self.assertCountEqual(
+            [f"{project}/build/reports/tests/" for project in html]
+            + [f"{project}/build/test-results/testDebugUnitTest/TEST-*.xml" for project in kotlin],
+            [line.strip() for line in paths.split("path: |\n", 1)[1].splitlines()],
+        )
 
     def test_website_workflow_covers_docs_only_path_families(self):
         website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")

@@ -159,6 +159,9 @@ jobs:
             checks/paging/build/reports/tests/
             checks/mosaic-trial/build/reports/tests/
             layout-compiler/build/reports/tests/
+            coroutines/build/test-results/testDebugUnitTest/TEST-*.xml
+            checks/paging/build/test-results/testDebugUnitTest/TEST-*.xml
+            checks/mosaic-trial/build/test-results/testDebugUnitTest/TEST-*.xml
           retention-days: 7
 
   devices:

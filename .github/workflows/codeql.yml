@@ -1,8 +1,5 @@
 name: CodeQL
 
-# Source-level static analysis for parchment. `java-kotlin` covers the Java
-# core library, optional RecyclerView integration, and sample app.
-
 on:
   push:
     branches: [main]
@@ -47,11 +44,8 @@ jobs:
           languages: java-kotlin
           queries: security-extended,security-and-quality
 
-      - name: Build
+      - name: Build Java and Kotlin sources for analysis
         run: bash scripts/codeql-build.sh
-
-      - name: Compile the Compose consumer for analysis
-        run: scripts/gradle-with-maven-retry.sh --no-configuration-cache --no-build-cache -p examples/compose clean compileDebugKotlin
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
