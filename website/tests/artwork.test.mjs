@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { svgoOptimizer } from "astro/config";
 import sharp from "sharp";
 import woff2 from "wawoff2";
 import catalog from "../.astro/artwork.json" with { type: "json" };
@@ -9,6 +10,19 @@ import assetsManifest from "../.astro/assets.json" with { type: "json" };
 
 const expectedPrints = ["light", "arch", "wharf", "spruce", "pool", "stacks"];
 const expectedLayouts = ["portrait", "landscape", "grid", "strip", "adaptive"];
+
+test("Astro inlines the SVG fill only for the path inside the group", async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1">
+        <style>g > path.accent { fill: #f1a963 }</style>
+        <g><path class="accent" d="M0 0H1V1H0Z"/></g>
+        <path class="accent" d="M1 0H2V1H1Z" fill="#164b49"/>
+    </svg>`;
+    const optimizer = svgoOptimizer({ plugins: ["inlineStyles"] });
+    const output = await optimizer.optimize(svg, "selector.svg");
+    assert.doesNotMatch(output, /<style\b/);
+    const pixels = await sharp(Buffer.from(output)).ensureAlpha().raw().toBuffer();
+    assert.deepEqual(pixels, Buffer.from("f1a963ff164b49ff", "hex"));
+});
 
 test("every responsive crop is a deduplicated, fingerprinted WebP with exact intrinsic dimensions", async () => {
     assert.deepEqual(Object.keys(catalog), expectedPrints);
