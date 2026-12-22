@@ -37,6 +37,8 @@ renderers or changing the album starts again at **Print 01**.
    Compare which column gets the next print in each renderer. The
    [comparison test](src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
    checks visible print IDs, text and pixel bounds for both album sizes.
+   To compare the same positions after moving, run the
+   [scrolled masonry check](#compare-scrolled-masonry).
 5. Choose **Masked carousel**. Compare the centered label inside the narrow
    preview with the full print as you swipe sideways. The preview clips the
    original card while its artwork keeps the same width. In **Compose** with
@@ -127,6 +129,30 @@ visible cards, the layout places one adjacent card outside the clip and
 removes that temporary placement when the search ends. The
 [keyboard tests](src/androidTest/java/mobi/parchment/widget/adapterview/CarouselFocusTest.kt)
 cover reversal, resize, free scrolling with focus and failed searches.
+
+## Compare scrolled masonry
+
+Switching renderers starts a new album view. To compare the same scroll
+positions, the [device test](src/androidTest/java/mobi/parchment/compose/ScrolledMasonryTest.kt)
+plays the same sequence on each renderer with 48 prints. After installing
+the [gallery test APK](#run-the-gallery), run this on one connected device.
+
+```sh
+adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+In a left-to-right layout the test moves 17 pixels, reverses, and
+jumps to **Print 33** with 13 pixels cropped from its top. It moves
+again, reverses and returns to **Print 01**. It checks the width one
+pixel below the two-column threshold, exactly at it and one pixel
+above it. The threshold is twice the rounded width of a 160 dp column.
+
+The [captures](src/androidTest/java/mobi/parchment/compose/MasonryPrint.kt)
+compare stable IDs, captions, full artwork and the part inside the grid.
+The test also samples the paint at the edge of the card. In a shorter
+grid, **Print 04** starts just outside the bottom edge. Scrolling reveals
+exactly 17 pixels of it. Reversing hides it again.
 
 ## Justified photo rows
 
