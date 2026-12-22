@@ -3,6 +3,19 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
+    <style name="GalleryControls">
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1.4</item>
+    </style>
+
+    <style name="GalleryHeading">
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="GalleryComparison">
+        <item name="android:orientation">vertical</item>
+    </style>
+
     <string name="gallery_title">Parchment gallery</string>
     <string name="gallery_prompt">Choose a layout</string>
     <string name="gallery_views">Views</string>

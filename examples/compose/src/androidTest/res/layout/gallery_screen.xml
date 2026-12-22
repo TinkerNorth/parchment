@@ -5,82 +5,97 @@
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="20dp"
-        android:layout_marginTop="16dp"
-        android:layout_marginEnd="20dp"
-        android:fontFamily="sans-serif-medium"
-        android:text="@string/gallery_title"
-        android:textColor="#1B3040"
-        android:textSize="26sp" />
+    <ScrollView
+        style="@style/GalleryControls"
+        android:layout_width="match_parent">
 
-    <Spinner
-        android:id="@+id/gallery_picker"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:entries="@array/gallery_layouts"
-        android:minHeight="56dp"
-        android:prompt="@string/gallery_prompt"
-        android:spinnerMode="dialog" />
-
-    <LinearLayout
-        android:id="@+id/gallery_comparison"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <RadioGroup
-            android:id="@+id/gallery_renderer"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:orientation="vertical">
 
-            <RadioButton
-                android:id="@+id/gallery_views"
-                android:layout_width="wrap_content"
+            <TextView
+                style="@style/GalleryHeading"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:checked="true"
-                android:minHeight="48dp"
-                android:text="@string/gallery_views" />
+                android:layout_marginStart="20dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginEnd="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/gallery_title"
+                android:textColor="#1B3040"
+                android:textSize="26sp" />
 
-            <RadioButton
-                android:id="@+id/gallery_compose"
-                android:layout_width="wrap_content"
+            <Spinner
+                android:id="@+id/gallery_picker"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/gallery_compose" />
-        </RadioGroup>
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:entries="@array/gallery_layouts"
+                android:minHeight="56dp"
+                android:prompt="@string/gallery_prompt"
+                android:spinnerMode="dialog" />
 
-        <CheckBox
-            android:id="@+id/gallery_sample"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/gallery_sample" />
-    </LinearLayout>
+            <LinearLayout
+                android:id="@+id/gallery_comparison"
+                style="@style/GalleryComparison"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:gravity="center_vertical">
 
-    <TextView
-        android:id="@+id/gallery_hint"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="20dp"
-        android:layout_marginEnd="20dp"
-        android:accessibilityLiveRegion="polite"
-        android:text="@string/gallery_vertical"
-        android:textColor="#344F60"
-        android:textSize="15sp" />
+                <RadioGroup
+                    android:id="@+id/gallery_renderer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/gallery_views"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:minHeight="48dp"
+                        android:text="@string/gallery_views" />
+
+                    <RadioButton
+                        android:id="@+id/gallery_compose"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/gallery_compose" />
+                </RadioGroup>
+
+                <CheckBox
+                    android:id="@+id/gallery_sample"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/gallery_sample" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/gallery_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="20dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/gallery_vertical"
+                android:textColor="#344F60"
+                android:textSize="15sp" />
+        </LinearLayout>
+    </ScrollView>
 
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/gallery_content"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_margin="12dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="8dp"
         android:layout_weight="1" />
 </LinearLayout>
