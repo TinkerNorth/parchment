@@ -49,3 +49,40 @@ a stalled sequence. The records describe callbacks, IDs and rectangles.
 They do not measure elapsed time or verify displayed pixels. Hardware can
 reuse a display list without calling a tile's draw callback again. Validate
 the actual window separately before comparing any physical measurements.
+
+## Capture a scripted navigation pass
+
+After a separate window check, add `--ez telemetry true` to the launch
+command. Combining this with `--ez verifyPixels true` rejects the launch.
+Keep the four `MosaicTrial` records and all `MosaicTelemetry` lines from
+one process. Each retained frame has a zero-based sequence number. Reject
+a missing final summary or any gap through `retainedReports - 1`.
+
+The interval starts at the callback confirming the initial tile, before
+the first jump. It ends just before the callback following restore, allowing
+the restore frame to traverse. `markersNs` records all four observations and
+this exclusive end. Match these Choreographer timestamps to `vsyncNs`.
+A delayed frame can have an earlier `intendedVsyncNs`. Keep the raw
+`durationNs` and `deadlineNs` for every retained callback, including setup,
+drain and invalid samples. Only rows marked `inWindow` are in scope.
+Android measures both durations from the intended vsync. The first
+included frame can therefore include time before navigation started.
+
+Each move needs a callback with `vsyncNs` at or after the preceding
+observation and before the destination observation. The three intervals
+are `[start, jump)`, `[jump, return)` and `[return, restore)`. A callback
+in `[restore, end)` remains in the window if present. It cannot fill
+a gap in the restore move.
+
+The listener drains for 160 ms. Any dropped, invalid, out-of-order or excess
+report anywhere in the capture makes `frameDataComplete` false, as does
+missing coverage for any of the three moves. Storage stops at 2,048 frames.
+The summary still counts dropped reports, invalid callbacks and overflow.
+Completeness checks cannot prove every hardware frame arrived.
+
+`artBytesBefore`, `artBytesAfter` and `artBytesDelta` describe process-wide
+ART allocations during navigation, including harness work. A missing or
+regressing counter gives a null delta. `pssAfterDrainKiB` samples the whole
+process once after the drain and is null if unavailable. JSON and log output
+are outside the interval. These scripted observations do not establish
+gesture performance or replace repeated physical-device trials.

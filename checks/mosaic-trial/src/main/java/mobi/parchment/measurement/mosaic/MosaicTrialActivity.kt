@@ -4,6 +4,7 @@
 package mobi.parchment.measurement.mosaic
 
 import android.os.Bundle
+import android.os.Debug
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
@@ -24,6 +25,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.showSparseMosaic
 import kotlin.coroutines.resume
 
 private const val WATCHDOG_MS = 10_000L
+private const val ALLOCATED_BYTES = "art.gc.bytes-allocated"
 
 internal class MosaicTrialActivity : ComponentActivity() {
     private var trial: Job? = null
@@ -32,7 +34,9 @@ internal class MosaicTrialActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val label = intent.getStringExtra("renderer")
         val renderer = SparseRenderer.entries.singleOrNull { it.label == label }
-        if (renderer == null) {
+        val verify = intent.getBooleanExtra("verifyPixels", false)
+        val record = intent.getBooleanExtra("telemetry", false)
+        if (renderer == null || (record && verify)) {
             finish()
             return
         }
@@ -41,8 +45,8 @@ internal class MosaicTrialActivity : ComponentActivity() {
         workload.host.layoutParams = FrameLayout.LayoutParams(size.width, size.height, Gravity.CENTER)
         trial =
             lifecycleScope.launch {
-                val verify = intent.getBooleanExtra("verifyPixels", false)
-                report(workload, verify)
+                val telemetry = if (record) MosaicTelemetry(renderer.label) else null
+                report(workload, verify, telemetry)
                 finish()
             }
     }
@@ -50,6 +54,7 @@ internal class MosaicTrialActivity : ComponentActivity() {
     private suspend fun report(
         workload: SparseWorkload,
         verify: Boolean,
+        telemetry: MosaicTelemetry?,
     ) {
         val label = workload.renderer.label
         val rows =
@@ -58,14 +63,21 @@ internal class MosaicTrialActivity : ComponentActivity() {
                     workload.host.awaitLayout()
                     if (!workload.host.isHardwareAccelerated) return@withTimeoutOrNull null
                 }
-                workload.observeStops(if (verify) window else null)
+                if (telemetry == null) {
+                    workload.observeStops(checkWindow = if (verify) window else null)
+                } else {
+                    telemetry.capture(window) { workload.observeStops(telemetry = telemetry) }
+                }
             }
         when {
             verify && !workload.host.isHardwareAccelerated ->
                 Log.e("MosaicTrialError", "Pixel check needs a hardware window")
             rows == null -> Log.e("MosaicTrialError", "Incomplete $label trial")
             verify -> Log.i("MosaicPixels", "Verified $label at four stops")
-            else -> for (row in rows) Log.i("MosaicTrial", row)
+            else -> {
+                for (row in rows) Log.i("MosaicTrial", row)
+                telemetry?.emit { Log.i("MosaicTelemetry", it) }
+            }
         }
     }
 
@@ -76,36 +88,48 @@ internal class MosaicTrialActivity : ComponentActivity() {
     }
 }
 
-private suspend fun SparseWorkload.observeStops(checkWindow: Window?): List<String>? {
+private suspend fun SparseWorkload.observeStops(
+    checkWindow: Window? = null,
+    telemetry: MosaicTelemetry? = null,
+): List<String>? {
     var valid = true
-    val rows = mutableListOf<String>()
+    val rows = mutableListOf<() -> String>()
     run { stop ->
         // Wait for traversal without measuring, invalidating or drawing the host ourselves.
         // Hardware may reuse a display list after the first draw.
         val requireDraw = stop == "start" || !host.isHardwareAccelerated
+        var frame: Long
         do {
-            awaitFrame()
+            frame = awaitFrame()
         } while (trace.work.placements == 0 || (requireDraw && trace.work.draws == 0))
         val (id, rect) = visible().entries.single()
         if (checkWindow == null) {
-            rows += trace.work.report(renderer.label, stop, id, rect, trace.active)
+            // Each move replaces the work counters. Defer JSON formatting until navigation ends.
+            val work = trace.work
+            val active = trace.active
+
+            fun report() = work.report(renderer.label, stop, id, rect, active)
+            rows += ::report
+            telemetry?.mark(stop, frame, if (stop == "start") Debug.getRuntimeStat(ALLOCATED_BYTES) else null)
         } else if (!checkWindow.checkTile(host, stop)) {
             valid = false
             Log.e("MosaicTrialError", "Pixel mismatch for ${renderer.label} at $stop")
         }
         MosaicAnchor(id, Math.toIntExact(id - SPARSE_BASE), rect.top)
     }
-    return rows.takeIf { valid }
+    // The restore callback precedes this frame's traversal. End at the following callback.
+    telemetry?.mark("end", awaitFrame(), Debug.getRuntimeStat(ALLOCATED_BYTES))
+    return if (valid) rows.map { it() } else null
 }
 
 private suspend fun View.awaitLayout() {
     while (!isAttachedToWindow || !isLaidOut) awaitFrame()
 }
 
-private suspend fun awaitFrame() {
+private suspend fun awaitFrame(): Long {
     val choreographer = Choreographer.getInstance()
-    suspendCancellableCoroutine { continuation ->
-        val callback = Choreographer.FrameCallback { continuation.resume(Unit) }
+    return suspendCancellableCoroutine { continuation ->
+        val callback = Choreographer.FrameCallback { continuation.resume(it) }
         continuation.invokeOnCancellation { choreographer.removeFrameCallback(callback) }
         choreographer.postFrameCallback(callback)
     }
