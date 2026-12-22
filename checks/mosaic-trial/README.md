@@ -50,6 +50,40 @@ They do not measure elapsed time or verify displayed pixels. Hardware can
 reuse a display list without calling a tile's draw callback again. Validate
 the actual window separately before comparing any physical measurements.
 
+## Identify one launch
+
+For an optional capture boundary, supply a fresh developer label in
+`--es runId` for every launch, including warm-up launches. Use 1–64 ASCII
+letters, digits, underscores or hyphens with an alphanumeric first character.
+The caller owns uniqueness. Keep secrets and user data out of these labels.
+An invalid label or a restored tagged Activity logs a fixed error without
+starting another trial. Cancellation can leave a lone begin record.
+
+Start a log reader for the selected serial in one terminal before launching
+in another. Keep timestamps, UID, PID and tags. For example, to capture a
+work pass on a device with the trial already installed, use
+
+```sh
+adb -s "$SERIAL" logcat -T 1 -v threadtime -v uid MosaicRun:I MosaicTrial:I \
+  MosaicPixels:I MosaicTelemetry:I MosaicTrialError:E '*:S' > pilot-00001.log
+```
+
+```sh
+adb -s "$SERIAL" shell am start -W -n mobi.parchment.measurement.mosaic/.MosaicTrialActivity \
+  --es renderer items --es runId pilot-00001
+```
+
+Wait for completion before starting another launch. Keep exactly one
+`MosaicRun` JSON pair with `event` values `begin` and `end` and matching
+`runId`, `renderer`, `mode` (`work`, `pixels` or `telemetry`), `pid` and
+`processStartElapsedMs`. The latter is Android's process start time in
+elapsed milliseconds since boot. Within one boot, compare both fields
+with an independent process trace to distinguish a warm launch from PID
+reuse. Reject missing, duplicate, overlapping or mismatched brackets and
+any `MosaicTrialError`. Validate the intervening payloads separately.
+An end record confirms emission even if `frameDataComplete` is false.
+Omitting `runId` leaves the original logs unchanged.
+
 ## Capture a scripted navigation pass
 
 After a separate window check, add `--ez telemetry true` to the launch
@@ -86,3 +120,20 @@ regressing counter gives a null delta. `pssAfterDrainKiB` samples the whole
 process once after the drain and is null if unavailable. JSON and log output
 are outside the interval. These scripted observations do not establish
 gesture performance or replace repeated physical-device trials.
+
+## Check a four-renderer capture
+
+Save a JSON Lines file with the raw objects from `MosaicTrial` and
+`MosaicTelemetry`. Remove logcat prefixes and keep the original logs,
+including any `MosaicRun` markers, separately. Include one complete
+launch each for View, AndroidView, groups and items in any order. Each
+launch starts with four work observations followed by its frame records
+and one summary. From the repository root run
+
+```sh
+python3 scripts/check_mosaic_telemetry.py telemetry.jsonl
+```
+
+The checker requires a frame for each move before arrival. A traversal
+after restore cannot fill a gap. It lists available ART deltas and PSS
+readings separately. Keep pixel checks in a separate launch.
