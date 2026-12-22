@@ -36,8 +36,11 @@ import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color as ComposeColor
 
+internal const val PRINT_HEIGHT_DP = 88
+internal const val SHELF_PRINT_WIDTH_DP = 168
+
 internal class GalleryCards(
-    private val layout: GalleryLayout,
+    val layout: GalleryLayout,
     private val backdrop: Boolean = false,
     override val itemCount: Int = 48,
 ) : BaseAdapter(),
@@ -106,10 +109,15 @@ internal class GalleryCards(
 
     private fun createCard(parent: ViewGroup): TextView {
         val density = parent.resources.displayMetrics.density
-        val width = if (layout == GalleryLayout.SHELF) (168 * density).roundToInt() else LayoutParams.MATCH_PARENT
+        val width =
+            if (layout == GalleryLayout.SHELF) {
+                (SHELF_PRINT_WIDTH_DP * density).roundToInt()
+            } else {
+                LayoutParams.MATCH_PARENT
+            }
         val height =
             when (layout) {
-                GalleryLayout.LIST, GalleryLayout.FIXED -> (88 * density).roundToInt()
+                GalleryLayout.LIST, GalleryLayout.FIXED -> (PRINT_HEIGHT_DP * density).roundToInt()
                 GalleryLayout.PARALLAX -> (sceneHeight * density).roundToInt()
                 else -> LayoutParams.MATCH_PARENT
             }

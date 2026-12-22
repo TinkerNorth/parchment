@@ -14,12 +14,10 @@ Tap **Pattern grid** to switch layouts. The same numbered cards appear in a vert
 
 ### Compare the same prints
 
-**Pattern grid**, **Masonry grid**, **Justified rows**, **Masked carousel**
-and **Parallax** offer two renderers.
-**Views** starts the Android widget inside Compose. **Compose** draws each print in the
-native lazy layout. Both use the same IDs, colors, labels and dimensions.
-Switching renderers or changing the album starts again at **Print 01**.
-The other three layouts use Views and hide the comparison controls.
+All eight layouts offer two renderers. **Views** hosts an Android widget
+inside Compose. **Compose** draws the same numbered prints using Compose
+children. Both use the same IDs, colors, labels and dimensions. Switching
+renderers or changing the album starts again at **Print 01**.
 
 1. Choose **Pattern grid** with **Views** and leave **5 prints** unchecked.
    Swipe up through the 48 prints. Switch to **Compose** and check that the
@@ -40,7 +38,11 @@ The other three layouts use Views and hide the comparison controls.
    bands behind them. The 160dp foreground prints and 96dp background bands
    share IDs. With system animations disabled the background switches scenes
    without sliding. Only the foreground carries labels.
-7. With TalkBack active, swipe right through the picker, renderer buttons,
+7. Compare **Vertical list** and **Horizontal shelf** with their Compose
+   equivalents, `LazyColumn` and `LazyRow`. In **Fixed grid**, switch to
+   five prints. The Compose example centers each row of equal-width cells
+   like the View. The last two prints share the middle of the row.
+8. With TalkBack active, swipe right through the picker, renderer buttons,
    album size and print labels. Double-tap to switch renderers and swipe
    up with two fingers to scroll. Record any missing labels, repeated
    announcements or controls that trap focus. Spoken feedback needs this

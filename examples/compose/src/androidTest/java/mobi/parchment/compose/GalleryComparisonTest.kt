@@ -31,11 +31,11 @@ import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
 import mobi.parchment.widget.adapterview.listview.ListView
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,9 +58,6 @@ class GalleryComparisonTest {
         runBlocking(Dispatchers.Main) {
             compare(GalleryLayout.PATTERN, GridPatternView::class.java)
             compare(GalleryLayout.JUSTIFIED, JustifiedGridView::class.java)
-            picker.setSelection(GalleryLayout.LIST.ordinal)
-            awaitCollection(ListView::class.java, 48)
-            assertFalse(screen.findViewById<View>(R.id.gallery_comparison).isShown)
         }
     }
 
@@ -144,12 +141,42 @@ class GalleryComparisonTest {
         return edges
     }
 
+    @Test
+    fun standardComposeListsAndFixedGridKeepTheSameVisibleCards() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            compare(GalleryLayout.LIST, ListView::class.java)
+            compare(GalleryLayout.SHELF, ListView::class.java)
+            val full = content.width
+            for (offset in 0..2) {
+                resize(full - offset)
+                compare(GalleryLayout.FIXED, GridView::class.java)
+            }
+        }
+    }
+
+    @Test
+    fun shelvesKeepTheirPhysicalLeftOriginInRightToLeftLayouts() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            content.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            picker.setSelection(GalleryLayout.SHELF.ordinal)
+            val shelf = awaitCollection(ListView::class.java, 48)
+            assertEquals(View.LAYOUT_DIRECTION_RTL, shelf.layoutDirection)
+            compare(GalleryLayout.SHELF, ListView::class.java)
+        }
+    }
+
+    private suspend fun resize(width: Int) {
+        content.updateLayoutParams { this.width = width }
+        await("Expected a ${width}px gallery") { content.takeIf { it.width == width && !it.isLayoutRequested } }
+    }
+
     private suspend fun compareMasonry(
         width: Int,
         columns: Int,
     ) {
-        content.updateLayoutParams { this.width = width }
-        await("Expected a ${width}px gallery") { content.takeIf { it.width == width && !it.isLayoutRequested } }
+        resize(width)
         picker.setSelection(GalleryLayout.MASONRY.ordinal)
         val collection = awaitCollection(MasonryGridView::class.java, 48) as MasonryGridView<*>
         assertEquals(columns, collection.laneCount)
@@ -172,6 +199,8 @@ class GalleryComparisonTest {
         val initial = collection.prints()
         if (layout == GalleryLayout.CAROUSEL) {
             assertTrue(initial.values.any { it.right - it.left < it.bounds.width() })
+        } else if (layout == GalleryLayout.SHELF) {
+            assertEquals(0, initial.getValue(0L).bounds.left)
         } else {
             assertEquals(0, initial.getValue(0L).bounds.top)
         }
@@ -191,14 +220,16 @@ class GalleryComparisonTest {
 
     private fun AbstractAdapterView<*, *>.prints(): Map<Long, Print> =
         buildMap {
+            val viewport = Rect(0, 0, content.width, content.height)
             for (child in children) {
                 val rect = bounds(child)
-                if (rect.top >= content.height || rect.bottom <= 0) continue
+                if (!Rect.intersects(viewport, rect)) continue
                 val id = adapter.getItemId(getPositionForView(child))
                 val card = child.allViews.filterIsInstance<TextView>().single()
                 val label = card.text.toString()
                 assertEquals(screen.getString(R.string.gallery_card, id + 1), label)
-                put(id, Print(label, bounds(card), rect.left, rect.right))
+                val left = maxOf(0, rect.left)
+                put(id, Print(label, bounds(card), left, minOf(rect.right, content.width)))
             }
             assertTrue(containsKey(0L))
         }
@@ -217,7 +248,9 @@ class GalleryComparisonTest {
             val list = content.allViews.filterIsInstance<AbstractAdapterView<*, *>>().singleOrNull()
             list?.takeIf {
                 val ready = it.isShown && it.isNotEmpty() && !it.isLayoutRequested
-                ready && type.isInstance(it) && it.adapter?.count == count
+                val cards = it.adapter as? GalleryCards
+                val selected = GalleryLayout.entries[picker.selectedItemPosition]
+                ready && type.isInstance(it) && cards?.layout == selected && cards.itemCount == count
             }
         }
 
