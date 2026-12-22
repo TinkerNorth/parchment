@@ -19,6 +19,7 @@ import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.PatternTileBridge;
 import mobi.parchment.widget.adapterview.ScrollDirectionManager;
 import mobi.parchment.widget.adapterview.SectionAdapter;
 import mobi.parchment.widget.adapterview.SnapPosition;
@@ -1244,8 +1245,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final boolean groupHasPreviousSticky =
                     previousSticky != null && group.viewForTile(0) == previousSticky;
             if (groupHasPreviousSticky && first != sticky) {
-                placeTileFast(
-                        previousSticky, geometry.tile(0), start, first, generation, clearCount);
+                placeTile(
+                        previousSticky,
+                        geometry.tile(0),
+                        start,
+                        first,
+                        Placement.RETAINED,
+                        generation,
+                        clearCount);
                 if (!isViewportPassValid(generation, clearCount)) return;
             }
             if (groupHasSticky
@@ -1331,23 +1338,30 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     final int position = first + index;
                     final int targetStart = position == sticky ? mStickyStart : start;
                     View view = takePinned(position);
+                    final Placement placement;
                     if (view == null) {
-                        view = obtainTile(position, tile);
-                        if (!isViewportPassValid(generation, clearCount)) {
-                            releaseSupersededViewportView(view);
-                            return;
-                        }
-                        attachViewportView(view, position, childStart + child);
-                        if (!isViewportPassValid(generation, clearCount)) {
-                            releaseSupersededViewportView(view);
-                            return;
-                        }
-                        group.insert(child, index, view);
-                        layoutTile(view, tile, targetStart, position);
+                        final int width =
+                                View.MeasureSpec.makeMeasureSpec(
+                                        tile.mWidth, View.MeasureSpec.EXACTLY);
+                        final int height =
+                                View.MeasureSpec.makeMeasureSpec(
+                                        tile.mHeight, View.MeasureSpec.EXACTLY);
+                        view =
+                                PatternTileBridge.attach(
+                                        this,
+                                        position,
+                                        childStart + child,
+                                        width,
+                                        height,
+                                        generation,
+                                        clearCount);
+                        if (view == null) return;
+                        placement = Placement.ENTERING;
                     } else {
-                        group.insert(child, index, view);
-                        placeTileFast(view, tile, targetStart, position, generation, clearCount);
+                        placement = Placement.RETAINED;
                     }
+                    group.insert(child, index, view);
+                    placeTile(view, tile, targetStart, position, placement, generation, clearCount);
                     if (!isViewportPassValid(generation, clearCount)) return;
                 }
                 child++;
@@ -1720,28 +1734,22 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int position, final int childCount, final int generation, final int clearCount) {
         if (position < 0 || getViewForPosition(position) != null) return;
         final View view =
-                getAdapterViewManager()
-                        .getView(
-                                mViewGroup,
-                                position,
-                                getChildWidthMeasureSpec(position),
-                                getChildHeightMeasureSpec(position));
-        if (!isViewportPassValid(generation, clearCount)) {
-            releaseSupersededViewportView(view);
-            return;
-        }
-        attachViewportView(view, position, childCount + mPinned.size());
-        if (!isViewportPassValid(generation, clearCount)) {
-            releaseSupersededViewportView(view);
-            return;
-        }
-        mPinned.add(view);
+                PatternTileBridge.attach(
+                        this,
+                        position,
+                        childCount + mPinned.size(),
+                        getChildWidthMeasureSpec(position),
+                        getChildHeightMeasureSpec(position),
+                        generation,
+                        clearCount);
+        if (view != null) mPinned.add(view);
     }
 
     private void positionPinnedChildren(
             final int childCount, final int sticky, final int generation, final int clearCount) {
         if (mCells.isEmpty()) return;
         final int restore = getFocusPositionToRestore();
+        final int retained = mPinned.size();
         ensurePinned(restore, childCount, generation, clearCount);
         if (!isViewportPassValid(generation, clearCount)) return;
         ensurePinned(sticky, childCount, generation, clearCount);
@@ -1777,13 +1785,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                             mViewGroup,
                             getCellSpacing(),
                             mGridPatternLayoutManagerAttributes.getRatio());
-            placeTileFast(
-                    view,
-                    geometry.tile(position - getFirstAdapterPositionInCell(cell)),
-                    cellStart,
-                    position,
-                    generation,
-                    clearCount);
+            final PatternGeometry.Tile tile =
+                    geometry.tile(position - getFirstAdapterPositionInCell(cell));
+            final Placement placement = index < retained ? Placement.RETAINED : Placement.ENTERING;
+            placeTile(view, tile, cellStart, position, placement, generation, clearCount);
             if (!isViewportPassValid(generation, clearCount)) return;
             if (position != sticky
                     && position != restore
@@ -1821,30 +1826,21 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final PatternGeometry geometry = gridPatternGroup.geometry();
         for (int child = 0; child < gridPatternGroup.getNumberOfItems(); child++) {
             final int index = gridPatternGroup.tileIndex(child);
-            layoutTile(
+            placeTile(
                     gridPatternGroup.getView(child),
                     geometry.tile(index),
                     cellStart,
-                    firstAdapterPositionInCell + index);
+                    firstAdapterPositionInCell + index,
+                    Placement.CELL,
+                    0,
+                    0);
         }
     }
 
-    private void layoutTile(
-            final View view,
-            final PatternGeometry.Tile tile,
-            final int cellStart,
-            final int position) {
-        placeTile(view, tile, cellStart, position, false, 0, 0);
-    }
-
-    private void placeTileFast(
-            final View view,
-            final PatternGeometry.Tile tile,
-            final int cellStart,
-            final int position,
-            final int generation,
-            final int clearCount) {
-        placeTile(view, tile, cellStart, position, true, generation, clearCount);
+    private enum Placement {
+        CELL,
+        ENTERING,
+        RETAINED
     }
 
     private void placeTile(
@@ -1852,7 +1848,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final PatternGeometry.Tile tile,
             final int cellStart,
             final int position,
-            final boolean allowOffset,
+            final Placement placement,
             final int generation,
             final int clearCount) {
         final boolean vertical = isVerticalScroll();
@@ -1878,11 +1874,11 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final boolean selected = isViewSelected(position);
         if (view.isSelected() != selected) {
             view.setSelected(selected);
-            if (allowOffset && !isViewportPassValid(generation, clearCount)) return;
+            if (placement != Placement.CELL && !isViewportPassValid(generation, clearCount)) return;
         }
         final int width = right - left;
         final int height = bottom - top;
-        if (allowOffset) {
+        if (placement == Placement.RETAINED) {
             final int widthSpec =
                     View.MeasureSpec.makeMeasureSpec(width, getChildWidthMeasureSpecMode());
             final int heightSpec =
@@ -2014,8 +2010,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final float ratio = mGridPatternLayoutManagerAttributes.getRatio();
         final PatternGeometry geometry =
                 gridPatternGroupDefinition.geometry(viewGroup, cellSpacing, ratio);
-        final int count = gridPatternGroup.getNumberOfItems();
-        for (int index = 0; index < count; index++) {
+        final int generation = bindingGeneration();
+        final int clearCount = passiveClearCount();
+        for (int index = 0; index < gridPatternGroup.getNumberOfItems(); index++) {
             final View view = gridPatternGroup.getView(index);
             final PatternGeometry.Tile tile = geometry.tile(gridPatternGroup.tileIndex(index));
             final int maxMeasureWidth = tile.mWidth;
@@ -2028,6 +2025,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                             maxMeasureHeight, getChildHeightMeasureSpecMode());
 
             adapterViewManager.measureView(view, widthMeasureSpec, heightMeasureSpec);
+            if (generation != bindingGeneration() || clearCount != passiveClearCount()) return;
         }
     }
 

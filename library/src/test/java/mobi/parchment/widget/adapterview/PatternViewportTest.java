@@ -6,6 +6,8 @@ package mobi.parchment.widget.adapterview;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -23,6 +25,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinit
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManagerAttributes;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import org.junit.Before;
 import org.junit.Test;
@@ -107,6 +110,199 @@ public final class PatternViewportTest {
         assertWindow(10, 3, 0);
         scroll(576);
         assertWindow(1, 3, 0);
+    }
+
+    @Test
+    public void horizontalRtlJumpsMeasureOnlyTheLandingTilesInPhysicalOrder() {
+        checkSparseJumps(false);
+    }
+
+    @Test
+    public void verticalRtlJumpsMeasureOnlyTheLandingTilesInPhysicalOrder() {
+        mGrid = new CountingGridPatternView(mActivity, null);
+        checkSparseJumps(true);
+    }
+
+    private void checkSparseJumps(final boolean vertical) {
+        mGrid.setCellSnapAlignment(new SnapAlignment(0, 0));
+        final int width = vertical ? HEIGHT : WIDTH;
+        final int height = vertical ? WIDTH : HEIGHT;
+        final List<GridPatternItemDefinition> group = new ArrayList<>();
+        for (int index = 0; index < 64; index++) {
+            group.add(
+                    new GridPatternItemDefinition(
+                            vertical ? index : 0, vertical ? 0 : index, 1, 1));
+        }
+        mGrid.addGridPatternGroupDefinition(group);
+        final DirectionTiles tiles = mount(mGrid, width, height, View.LAYOUT_DIRECTION_RTL);
+        assertLanding(tiles, vertical, 0, 63);
+        scroll(-64000);
+        assertLanding(tiles, vertical, 1000, 1023);
+        scroll(63936);
+        assertLanding(tiles, vertical, 1, 63);
+    }
+
+    private void assertLanding(
+            final DirectionTiles tiles, final boolean vertical, final int first, final int last) {
+        assertThat(mGrid.getLastVisiblePosition()).isEqualTo(last);
+        assertThat(mGrid.getChildCount()).isEqualTo(3);
+        assertThat(tiles.mBinds).isEqualTo(3);
+        assertThat(tiles.mCountReads).isLessThan(100);
+        for (int index = 0; index < 3; index++) {
+            final DirectionTile tile = (DirectionTile) mGrid.getChildAt(index);
+            assertThat(mGrid.getPositionForView(tile)).isEqualTo(first + index);
+            assertThat(tile.getLeft()).isEqualTo(vertical ? 0 : index * HEIGHT);
+            assertThat(tile.getTop()).isEqualTo(vertical ? index * HEIGHT : 0);
+            tile.assertMeasurement(View.LAYOUT_DIRECTION_RTL);
+        }
+        tiles.mBinds = 0;
+        tiles.mCountReads = 0;
+    }
+
+    @Test
+    public void aRetainedTileRemeasuresOncePerDirectionChangeAndNeverForInteriorScroll()
+            throws ReflectiveOperationException {
+        final DirectionTiles tiles = mount(mGrid, WIDTH, HEIGHT, View.LAYOUT_DIRECTION_LTR);
+        final DirectionTile tile = (DirectionTile) mGrid.getChildAt(1);
+        tile.assertMeasurement(View.LAYOUT_DIRECTION_LTR);
+        assertThat(tile.mMeasures).isOne();
+        scroll(-1);
+        final CountingVisibleSet visible = countVisibleSets(mGrid.mLayoutManager);
+        scroll(-15);
+        scroll(15);
+        assertThat(visible.mQueries).isZero();
+        assertThat(tile.mMeasures).isOne();
+        final int binds = tiles.mBinds;
+        mGrid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(mGrid.getChildAt(1)).isSameAs(tile);
+        tile.assertMeasurement(View.LAYOUT_DIRECTION_RTL);
+        assertThat(tile.mMeasures).isEqualTo(2);
+        mGrid.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(mGrid.getChildAt(1)).isSameAs(tile);
+        tile.assertMeasurement(View.LAYOUT_DIRECTION_LTR);
+        assertThat(tile.mMeasures).isEqualTo(3);
+        assertThat(tiles.mBinds).isEqualTo(binds);
+        assertWindow(0, 4, -1);
+    }
+
+    @Test
+    public void measuringAnEnteringRtlTilePreservesItsSiblingsLayoutRequest() {
+        final DirectionTiles tiles = mount(mGrid, WIDTH, HEIGHT, View.LAYOUT_DIRECTION_RTL);
+        final View sibling = mGrid.getChildAt(1);
+        assertThat(mGrid.isLayoutRequested()).isFalse();
+        tiles.mRequestLayoutOn = sibling;
+        scroll(-1);
+        assertThat(sibling.isLayoutRequested()).isTrue();
+        assertThat(mGrid.isLayoutRequested()).isTrue();
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(sibling.isLayoutRequested()).isFalse();
+        assertThat(mGrid.isLayoutRequested()).isFalse();
+    }
+
+    @Test
+    public void measuringAnEnteringRtlTilePreservesTheGridsOwnLayoutRequest() {
+        final DirectionTiles tiles = mount(mGrid, WIDTH, HEIGHT, View.LAYOUT_DIRECTION_RTL);
+        assertThat(mGrid.isLayoutRequested()).isFalse();
+        tiles.mRequestLayoutOn = mGrid;
+        scroll(-1);
+        assertThat(mGrid.isLayoutRequested()).isTrue();
+        layout(mGrid, WIDTH, HEIGHT);
+        assertThat(mGrid.isLayoutRequested()).isFalse();
+    }
+
+    @Test
+    public void prefetchedTilesReuseTheDetachedMeasurementInLtr() {
+        checkPrefetchedTile(View.LAYOUT_DIRECTION_LTR, 1);
+    }
+
+    @Test
+    public void prefetchedTilesRemeasureOnceWhenTheyInheritRtl() {
+        checkPrefetchedTile(View.LAYOUT_DIRECTION_RTL, 2);
+    }
+
+    private void checkPrefetchedTile(final int direction, final int measures) {
+        final DirectionTiles tiles = mount(mGrid, WIDTH, HEIGHT, direction);
+        mGrid.setItemViewCacheSize(3);
+        mGrid.setItemPrefetchEnabled(true);
+        final LayoutManager<?> layout = mGrid.mLayoutManager;
+        final AdapterViewManager recycler = layout.getAdapterViewManager();
+        assertThat(layout.adjacentPosition(-1)).isEqualTo(3);
+        layout.prefetchAdjacent(-1, Long.MAX_VALUE);
+        final DirectionTile cached = (DirectionTile) recycler.peekBoundView(3);
+        assertThat(cached).isNotNull();
+        assertThat(cached.getParent()).isNull();
+        assertThat(cached.mMeasures).isOne();
+        final int binds = tiles.mBinds;
+        scroll(-1);
+        assertThat(layout.getViewForPosition(3)).isSameAs(cached);
+        assertThat(tiles.mBinds).isEqualTo(binds);
+        cached.assertMeasurement(direction);
+        assertThat(cached.mMeasures).isEqualTo(measures);
+    }
+
+    private DirectionTiles mount(
+            final GridPatternView<? super DirectionTiles> grid,
+            final int width,
+            final int height,
+            final int direction) {
+        mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        grid.setLayoutDirection(direction);
+        mActivity.setContentView(grid, new FrameLayout.LayoutParams(width, height));
+        final DirectionTiles tiles = new DirectionTiles();
+        grid.setAdapter(tiles);
+        layout(grid, width, height);
+        return tiles;
+    }
+
+    private static final class DirectionTiles extends CountingTiles {
+        private View mRequestLayoutOn;
+
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            mBinds++;
+            return reusable == null ? new DirectionTile(parent.getContext(), this) : reusable;
+        }
+    }
+
+    private static final class DirectionTile extends View {
+        private final DirectionTiles mTiles;
+        private int mMeasures;
+        private int mDirection;
+        private int mWidthSpec;
+        private int mHeightSpec;
+
+        DirectionTile(final Context context, final DirectionTiles tiles) {
+            super(context);
+            mTiles = tiles;
+            setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 17));
+        }
+
+        @Override
+        protected void onMeasure(final int width, final int height) {
+            mMeasures++;
+            mDirection = getLayoutDirection();
+            mWidthSpec = width;
+            mHeightSpec = height;
+            super.onMeasure(width, height);
+            if (mTiles.mRequestLayoutOn != null) {
+                final View target = mTiles.mRequestLayoutOn;
+                mTiles.mRequestLayoutOn = null;
+                target.requestLayout();
+            }
+        }
+
+        void assertMeasurement(final int direction) {
+            assertThat(mDirection).isEqualTo(direction);
+            assertThat(getLayoutDirection()).isEqualTo(direction);
+            assertThat(mWidthSpec)
+                    .isEqualTo(MeasureSpec.makeMeasureSpec(HEIGHT, MeasureSpec.AT_MOST));
+            assertThat(mHeightSpec).isEqualTo(MeasureSpec.makeMeasureSpec(17, MeasureSpec.EXACTLY));
+            assertThat(getMeasuredHeight()).isEqualTo(17);
+            assertThat(getWidth()).isEqualTo(HEIGHT);
+            assertThat(getHeight()).isEqualTo(HEIGHT);
+        }
     }
 
     @Test
@@ -564,25 +760,49 @@ public final class PatternViewportTest {
         assertFullCellFallback(0, true);
     }
 
+    @Test
+    public void rtlViewportStillObtainsEveryTileThroughThePublicRecyclerOverride() {
+        mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+        final GridPatternLayoutManagerTest.MyViewGroup host =
+                new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
+        host.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        layout(host, WIDTH, HEIGHT);
+        assertThat(host.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        final RecordingRecycler views = new RecordingRecycler();
+        views.setAdapter(mTiles);
+        final GridPatternLayoutManager manager =
+                new GridPatternLayoutManager(host, null, views, horizontalAttributes(0));
+        manager.layout(host, new Animation(), 0, 0, WIDTH, HEIGHT);
+        assertThat(views.mObtained).containsExactly(0, 1, 2);
+        assertThat(mTiles.mBinds).isEqualTo(3);
+    }
+
+    private static final class RecordingRecycler extends AdapterViewManager {
+        private final List<Integer> mObtained = new ArrayList<>();
+
+        @Override
+        public View getView(
+                final ViewGroup host, final int position, final int width, final int height) {
+            mObtained.add(position);
+            final View tile = super.getView(host, position, width, height);
+            assertThat(tile.getMeasuredWidth()).isEqualTo(HEIGHT);
+            assertThat(tile.getMeasuredHeight()).isEqualTo(HEIGHT);
+            return tile;
+        }
+    }
+
+    private static GridPatternLayoutManagerAttributes horizontalAttributes(final int spacing) {
+        return new GridPatternLayoutManagerAttributes(
+                false, true, false, 0, SnapPosition.start, false, spacing, true, false, false, 1f);
+    }
+
     private void assertFullCellFallback(final int spacing, final boolean custom) {
         final GridPatternLayoutManagerTest.MyViewGroup host =
                 new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
         layout(host, WIDTH, HEIGHT);
         final AdapterViewManager views = new AdapterViewManager();
         views.setAdapter(mTiles);
-        final GridPatternLayoutManagerAttributes attributes =
-                new GridPatternLayoutManagerAttributes(
-                        false,
-                        true,
-                        false,
-                        0,
-                        SnapPosition.start,
-                        false,
-                        spacing,
-                        true,
-                        false,
-                        false,
-                        1f);
+        final GridPatternLayoutManagerAttributes attributes = horizontalAttributes(spacing);
         final GridPatternLayoutManager manager =
                 custom
                         ? new CustomPatternLayout(host, views, attributes)

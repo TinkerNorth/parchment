@@ -81,12 +81,22 @@ An Android test also moves the same [shared card](USAGE.md#row-resources)
 from a right-to-left preview into a list and back, checks its selection
 and padding, and verifies a single release when the pool closes.
 
+The [Android pattern grid](USAGE.md#horizontal-reading-direction) now
+measures inherited controls in the grid’s direction with zero or positive
+spacing. [The Android tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternDirectionInstrumentedTest.java)
+check recycled and cached tiles, focus and selection. A [pinned heading](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternPinnedDirectionInstrumentedTest.java)
+first shown after a distant jump needs one measurement. A direction change
+adds one and scrolling within the section adds none. The
+[sparse grid checks](../library/src/test/java/mobi/parchment/widget/adapterview/PatternViewportTest.java)
+verify that a jump to tile 1,000 binds only the three landing tiles.
+
 ## Order of work
 
-Fix inherited layout direction inside the native pattern grid and the
-vertical list next. Both still lay out two controls left to right on
-API 35 in RTL. Verify their padding and order separately from tile
-placement, focus and scroll offsets.
+Fix overlapping pattern tiles next. Negative spacing takes a separate
+path that measures a whole group before attaching it. Check forward and
+backward scrolling, snapping and adapter changes. Then address the
+vertical list, which still lays out two controls left to right in RTL
+on API 35. Check horizontal lists and ordinary grids independently.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

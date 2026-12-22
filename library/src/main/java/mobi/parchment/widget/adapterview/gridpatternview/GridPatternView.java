@@ -15,8 +15,8 @@ import java.util.List;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
-import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.PatternTileBridge;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
@@ -32,10 +32,17 @@ public class GridPatternView<ADAPTER extends Adapter>
         implements OnLongClickListener, OnClickListener, OnSelectedListener, AdapterViewHandler {
 
     private GridPatternLayoutManager mGridPatternLayoutManager;
+    private PatternTileBridge mTileRecycler;
     private boolean mIsVerticalScroll;
 
     private final ChapterAccessibility mChapterAccessibility = new ChapterAccessibility();
     private long mChapterViewportRequest;
+
+    @Override
+    public boolean isLayoutRequested() {
+        return super.isLayoutRequested()
+                || (mTileRecycler != null && mTileRecycler.coalesceTileLayoutRequest());
+    }
 
     @Override
     public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo node) {
@@ -217,16 +224,16 @@ public class GridPatternView<ADAPTER extends Adapter>
                         selectWhileScrolling,
                         mIsVerticalScroll,
                         ratio);
-        final AdapterViewManager adapterViewManager = new AdapterViewManager();
+        mTileRecycler = new PatternTileBridge();
         mGridPatternLayoutManager =
                 new GridPatternLayoutManager(
-                        this, this, adapterViewManager, gridLayoutManagerAttributes);
+                        this, this, mTileRecycler, gridLayoutManagerAttributes);
 
         final AdapterViewInitializer<GridPatternGroup> adapterViewAdapterInitializer =
                 createAdapterViewInitializer(
                         context,
                         isViewPager,
-                        adapterViewManager,
+                        mTileRecycler,
                         mGridPatternLayoutManager,
                         mIsVerticalScroll,
                         divider,

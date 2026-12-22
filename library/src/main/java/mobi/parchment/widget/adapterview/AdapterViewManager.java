@@ -93,6 +93,10 @@ public class AdapterViewManager {
         return mExactItemDimensions;
     }
 
+    boolean tracksLayoutDirection() {
+        return mExactItemDimensions;
+    }
+
     static final class BindingGeneration {
         private final int mNumber;
         private boolean mCurrent = true;
@@ -3511,9 +3515,7 @@ public class AdapterViewManager {
         final Entry entry = mAttached.get(view);
         if (entry == null) return;
         if (entry.mMeasured) {
-            if (entry.mMeasuredRtl && view.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL) {
-                measureEntry(entry, width, height);
-            }
+            if (directionChanged(entry)) measureEntry(entry, width, height);
             return;
         }
         final Pool pool = entry.mType < 0 ? null : mScrap.get(entry.mType);
@@ -3554,12 +3556,9 @@ public class AdapterViewManager {
         final int childWidthMeasureSpec = childMeasureSpec(widthMeasureSpec, layoutParams.width);
         final int childHeightMeasureSpec = childMeasureSpec(heightMeasureSpec, layoutParams.height);
 
-        if (mExactItemDimensions && entry.mMeasured) {
-            final boolean rtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            if (rtl != entry.mMeasuredRtl) {
-                entry.mMeasured = false;
-                view.forceLayout();
-            }
+        if (entry.mMeasured && directionChanged(entry)) {
+            entry.mMeasured = false;
+            view.forceLayout();
         }
         final boolean alreadyMeasured =
                 entry.mMeasured
@@ -3577,7 +3576,7 @@ public class AdapterViewManager {
 
         entry.mMeasured = true;
         entry.mMeasuredRtl =
-                mExactItemDimensions && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                tracksLayoutDirection() && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         entry.mPrefetchMeasured = false;
         entry.mWidthSpec = childWidthMeasureSpec;
         entry.mHeightSpec = childHeightMeasureSpec;
@@ -3598,10 +3597,19 @@ public class AdapterViewManager {
                 : LayoutParams.MATCH_PARENT;
     }
 
+    private boolean directionChanged(final Entry entry) {
+        if (!tracksLayoutDirection()) return false;
+        final boolean rtl = entry.mView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        return rtl != entry.mMeasuredRtl;
+    }
+
     boolean isMeasuredFor(
             final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
         final Entry entry = mAttached.get(view);
-        if (entry == null || !entry.mMeasured || view.isLayoutRequested()) {
+        if (entry == null
+                || !entry.mMeasured
+                || view.isLayoutRequested()
+                || directionChanged(entry)) {
             return false;
         }
         final LayoutParams layoutParams = view.getLayoutParams();

@@ -35,6 +35,8 @@ public final class ConsumerCompilationTest {
     private static final String CLASS_SUFFIX = ".class";
     private static final int MIN_PUBLIC_LIBRARY_TYPES = 100;
     private static final int BUFFER_SIZE = 4096;
+    private static final String PATTERN_BRIDGE =
+            "mobi.parchment.widget.adapterview.PatternTileBridge";
     private static final Set<String> RESTRICTED_BRIDGE_TYPES =
             Collections.unmodifiableSet(
                     new HashSet<>(
@@ -42,6 +44,7 @@ public final class ConsumerCompilationTest {
                                     "mobi.parchment.widget.adapterview.FocusKeylineController",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge.Source",
+                                    PATTERN_BRIDGE,
                                     "mobi.parchment.widget.adapterview.TileExposureBridge",
                                     "mobi.parchment.widget.adapterview.TileExposureBridge.Source",
                                     "mobi.parchment.widget.adapterview.ViewportObservers",
@@ -399,6 +402,20 @@ public final class ConsumerCompilationTest {
                             RESTRICTED_BRIDGE_SOURCE);
             assertThat(restricted.mExitCode).isNotZero();
             assertThat(restricted.mOutput).contains("Scope.LIBRARY_GROUP");
+
+            final CompileResult patternBridge =
+                    compile(
+                            javac,
+                            classpath,
+                            workDir,
+                            outDir,
+                            "AllPublicTypesConsumer.java",
+                            buildExhaustiveConsumerSource(
+                                    Collections.singletonList(PATTERN_BRIDGE)));
+            assertThat(patternBridge.mExitCode).isNotZero();
+            assertThat(patternBridge.mOutput)
+                    .contains("Scope.LIBRARY")
+                    .doesNotContain("Scope.LIBRARY_GROUP");
 
             final CompileResult consumer =
                     compile(
