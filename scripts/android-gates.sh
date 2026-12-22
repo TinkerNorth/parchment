@@ -44,7 +44,7 @@ case "${1:-}" in
       -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
       "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$2"
     if [[ $2 == 0 ]]; then
-      scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose connectedDebugAndroidTest
+      scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose connectedDebugAndroidTest
     fi
     ;;
   *) echo "Usage: $0 build|instrumented|shard [0|1]" >&2; exit 2 ;;

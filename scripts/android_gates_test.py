@@ -176,9 +176,19 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(2 - index, len(calls))
                 if index == 0:
                     self.assertEqual(
-                        ["--console=plain", "-p", "examples/compose", "connectedDebugAndroidTest"],
+                        ["--console=plain", "--stacktrace", "-p", "examples/compose", "connectedDebugAndroidTest"],
                         calls[1],
                     )
+
+    def test_compose_packaging_failure_stops_the_shard_without_retry(self):
+        failure = """* What went wrong:
+Execution failed for task ':packageDebugAndroidTest'.
+> A failure occurred while executing com.android.build.gradle.tasks.PackageAndroidArtifact$IncrementalSplitterRunnable
+* Try:"""
+        status, calls, _, delays = self.run_gate("shard", "0", outcomes=[(0, "ok"), (7, failure)])
+        self.assertEqual(7, status)
+        self.assertEqual(2, len(calls))
+        self.assertEqual([], delays)
 
     def test_invalid_shard_never_runs_a_partial_gate(self):
         for args in ([], ["2"], ["-1"], ["1", "extra"]):
