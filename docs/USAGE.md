@@ -149,7 +149,7 @@ In `onRowReleased()`, dispose resources owned by the view itself. Parchment rele
 
 On the development branch, a list and a masked carousel with the same `Context` instance can share a `SharedRowPool` for interchangeable cards created by ordinary adapters. Return the same pool from `SharedRowPoolProvider.getSharedRowPool` only for compatible layouts. The adapter receives the detached card. The carousel owns the clipping window and applies its own selection. A card supplied through `AsyncPoolWarmer` can enter a preview the same way. Keep the pool open while either host needs it and close it when the screen is destroyed.
 
-Use on-demand binding for this path. [Carousel prefetch and staged adapters](JETPACK_ROADMAP.md#order-of-work) still need separate verification and fixes.
+A staged adapter creates and binds the same card you would return from `getView`. Keep its layout at full size. For example, a 48 px preview may show the middle of a 242 px photo. As the preview opens, the carousel moves the edges of the crop. The photo keeps its full width. This also applies when prefetch finishes in several frames or a section supplies prepared content.
 
 A Compose screen can embed the native collection with a stateful `AndroidView`. The [working Compose consumer](../examples/compose/README.md) keeps a separate reading position and selection for each shelf and restores them after Activity recreation.
 
@@ -1217,7 +1217,7 @@ Call `setUseLogicalDirection(true)` on a native list, grid, mosaic or AndroidX p
 
 On the development branch, cards in both vertical grids inherit the grid’s layout direction even when recycled. For example, a masonry card in the left column puts its start padding on the right in RTL. Use `setPaddingRelative` for insets that follow the caption. A card with an explicit layout direction keeps it.
 
-The same rule applies to ordinary adapter cards created on demand in `MaskedCarouselView` on the development branch. In RTL, the first control in a horizontal `LinearLayout` starts on the right of the full card. The preview shows a center crop of that card. Opening it reveals more of the same layout. [Prefetch and staged binding](JETPACK_ROADMAP.md#order-of-work) still need a separate fix.
+Cards in `MaskedCarouselView` also inherit direction on the development branch, including after prefetch and display-list warmup. In RTL, the first control in a horizontal `LinearLayout` starts on the right of the full card. Its position is relative to the [full layout](#row-resources), so a narrow preview can hide it.
 
 In RTL, adapter position zero begins at the padded right edge and increasing positions run left. A sparse pattern mirrors its scroll-axis coordinates while the contents of each tile retain their normal Android layout. The left D-pad key follows neighbors on the left, and accessibility forward follows adapter order. The end anchor continues to select the final band. Enabling reverse layout as well reverses adapter order a second time. A configured or one-request `SnapAlignment` measures viewport and cell fractions from the right in RTL, and a positive offset moves toward the left. Runtime layout-direction changes retain the visible position and its signed inset. A running seek ends with `INTERRUPTED` when the effective direction flips. The pixel APIs continue to measure a target from the physical padded left and to report positive movement toward the right. Vertical collections and physical-mode horizontal collections retain their existing geometry.
 
