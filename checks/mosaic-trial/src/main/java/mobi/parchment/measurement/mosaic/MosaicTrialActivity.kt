@@ -5,6 +5,7 @@ package mobi.parchment.measurement.mosaic
 
 import android.os.Bundle
 import android.os.Debug
+import android.os.Process
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
@@ -22,8 +23,10 @@ import mobi.parchment.widget.adapterview.gridpatternview.SPARSE_BASE
 import mobi.parchment.widget.adapterview.gridpatternview.SparseRenderer
 import mobi.parchment.widget.adapterview.gridpatternview.SparseWorkload
 import mobi.parchment.widget.adapterview.gridpatternview.showSparseMosaic
+import org.json.JSONObject
 import kotlin.coroutines.resume
 
+private val RUN_ID = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 private const val WATCHDOG_MS = 10_000L
 private const val ALLOCATED_BYTES = "art.gc.bytes-allocated"
 
@@ -36,17 +39,24 @@ internal class MosaicTrialActivity : ComponentActivity() {
         val renderer = SparseRenderer.entries.singleOrNull { it.label == label }
         val verify = intent.getBooleanExtra("verifyPixels", false)
         val record = intent.getBooleanExtra("telemetry", false)
-        if (renderer == null || (record && verify)) {
+        val tagged = intent.hasExtra("runId")
+        val runId = intent.getStringExtra("runId")
+        val invalidTag = tagged && (savedInstanceState != null || !RUN_ID.matches(runId.orEmpty()))
+        val mixedModes = record && verify
+        if (renderer == null || mixedModes || invalidTag) {
+            if (tagged) Log.e("MosaicTrialError", "Rejected tagged launch")
             finish()
             return
         }
+        val marker = runId?.let { LaunchMarker(it, renderer.label, verify, record) }
+        marker?.write("begin")
         val workload = showSparseMosaic(renderer)
         val size = workload.host.layoutParams
         workload.host.layoutParams = FrameLayout.LayoutParams(size.width, size.height, Gravity.CENTER)
         trial =
             lifecycleScope.launch {
                 val telemetry = if (record) MosaicTelemetry(renderer.label) else null
-                report(workload, verify, telemetry)
+                if (report(workload, verify, telemetry)) marker?.write("end")
                 finish()
             }
     }
@@ -55,7 +65,7 @@ internal class MosaicTrialActivity : ComponentActivity() {
         workload: SparseWorkload,
         verify: Boolean,
         telemetry: MosaicTelemetry?,
-    ) {
+    ): Boolean {
         val label = workload.renderer.label
         val rows =
             withTimeoutOrNull(WATCHDOG_MS) {
@@ -69,22 +79,50 @@ internal class MosaicTrialActivity : ComponentActivity() {
                     telemetry.capture(window) { workload.observeStops(telemetry = telemetry) }
                 }
             }
-        when {
-            verify && !workload.host.isHardwareAccelerated ->
-                Log.e("MosaicTrialError", "Pixel check needs a hardware window")
-            rows == null -> Log.e("MosaicTrialError", "Incomplete $label trial")
-            verify -> Log.i("MosaicPixels", "Verified $label at four stops")
-            else -> {
-                for (row in rows) Log.i("MosaicTrial", row)
-                telemetry?.emit { Log.i("MosaicTelemetry", it) }
-            }
+        val missingWindow = verify && !workload.host.isHardwareAccelerated
+        if (missingWindow || rows == null) {
+            val error = if (missingWindow) "Pixel check needs a hardware window" else "Incomplete $label trial"
+            Log.e("MosaicTrialError", error)
+            return false
         }
+        if (verify) {
+            Log.i("MosaicPixels", "Verified $label at four stops")
+        } else {
+            for (row in rows) Log.i("MosaicTrial", row)
+            telemetry?.emit { Log.i("MosaicTelemetry", it) }
+        }
+        return true
     }
 
     override fun onStop() {
         trial?.cancel()
         if (!isFinishing) finish()
         super.onStop()
+    }
+}
+
+private class LaunchMarker(
+    id: String,
+    renderer: String,
+    verify: Boolean,
+    record: Boolean,
+) {
+    private val mode =
+        when {
+            verify -> "pixels"
+            record -> "telemetry"
+            else -> "work"
+        }
+    private val metadata =
+        JSONObject()
+            .put("runId", id)
+            .put("renderer", renderer)
+            .put("mode", mode)
+            .put("pid", Process.myPid())
+            .put("processStartElapsedMs", Process.getStartElapsedRealtime())
+
+    fun write(event: String) {
+        Log.i("MosaicRun", metadata.put("event", event).toString())
     }
 }
 
