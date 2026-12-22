@@ -25,7 +25,8 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 
 **Source examples.** Build the internal Compose and coroutines modules from
 this checkout. Neither module is published. The Paging example runs as an
-opt-in test.
+opt-in test. See the [Jetpack roadmap](docs/JETPACK_ROADMAP.md) for
+the next steps and what each integration must demonstrate.
 
 The documentation opens on the published 3.1.0 release — including
 [adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
