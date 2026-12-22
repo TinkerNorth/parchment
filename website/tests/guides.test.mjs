@@ -152,9 +152,7 @@ test("the checkout's Compose shelf guide keeps just its wrapper and test command
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(shelf.html, /Run the gallery|Repeating groups in a lazy list|adb install/);
-    assert.ok(
-        shelf.html.includes(`pinned ${versions.next.label} checkout also includes this example`),
-    );
+    assert.ok(shelf.html.includes(`href="${repo}/tree/HEAD/examples/compose#run-the-gallery"`));
     assert.ok(
         shelf.html.includes(
             `href="${repo}/blob/HEAD/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"`,
@@ -192,12 +190,36 @@ for (const [prefix, ref, setup] of [
         assert.ok(compose.includes(`href="${sample.source}"`));
         const text = compose.replace(/<[^>]*>/g, "");
         assert.ok(text.includes(`Parchment ${stable} has no published Compose artifact`));
-        assert.match(text, /Native Compose.*internal.*examples\/compose.*main/);
+        assert.match(text, /Native Compose.*internal/);
         assert.ok(text.includes(`pinned ${versions.next.label} checkout`));
-        assert.ok(compose.includes(`href="${repo}"`));
-        assert.doesNotMatch(start + compose, /mobi\.parchment:parchment-compose/);
+        assert.doesNotMatch(
+            start + compose,
+            /mobi\.parchment:parchment-(compose|coroutines|paging)/,
+        );
     });
 }
+
+test("Next opens the hosts, native gallery, coroutine recipes and Paging test at the preview revision", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    for (const [path, label] of [
+        ["compose", "eight AndroidView hosts"],
+        ["examples/compose#run-the-gallery", "run the internal comparison gallery"],
+        ["coroutines", "Collect <code>viewportStates</code> or wait for a scroll"],
+        ["checks/paging", "optional Paging test"],
+    ]) {
+        const link = `href="${repo}/tree/${nextRef}/${path}"`;
+        assert.ok(preview.includes(`<a ${link}>${label}</a>`), link);
+        assert.ok(!published.includes(link), link);
+    }
+    assert.ok(!preview.includes(`href="${repo}"`));
+    assert.match(preview, /awaitSmoothScrollToPosition/);
+    assert.match(published, /Native Compose.*internal.*examples\/compose.*main/);
+    assert.ok(
+        published.includes(`pinned ${versions.next.label} checkout also includes this example`),
+    );
+    assert.ok(published.includes(`href="${repo}"`));
+});
 
 test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {
     assert.equal(

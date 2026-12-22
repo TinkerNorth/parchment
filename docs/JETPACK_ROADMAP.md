@@ -1,0 +1,78 @@
+# Kotlin and Jetpack roadmap
+
+The goal is to let an Android team keep an existing adapter, add Compose to one
+screen, or build a collection from composable children. Each path needs a
+runnable example, predictable state and a measured cost. This plan describes
+the evidence required to recommend each path. It makes no release or speed promise.
+
+## Start with the right example
+
+| Starting point | Try today | Availability |
+| --- | --- | --- |
+| Java or Kotlin with Views | [Lists, sections, grids and motion](USAGE.md) and the optional [RecyclerView bridge](../recyclerview/README.md) | Published in 3.1.0. Core supports API 21 and has no runtime dependencies. |
+| Android adapters in Compose | [Eight AndroidView hosts](../compose/README.md) including the shelf, carousel and paired layers | Internal library, API 24+. Keep the adapter stable and give each shelf a stable ID. |
+| Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Internal library, API 21+. The screen owns collection and cancellation. |
+| Composable items | [Run the comparison gallery](../examples/compose/README.md#run-the-gallery) | Development test APK. The native renderers are experiments. |
+| Paged content | [Retry and fill placeholders](../checks/paging/README.md) | Optional Robolectric fixture. |
+
+The [Next guide](https://parchment.tinkernorth.com/next/guides/compose/) uses
+a pinned revision. Follow the links above for this checkout. Source libraries
+stay out of published installation instructions until release verification.
+
+## Order of work
+
+Each row is a sequence of focused pull requests. Address a demonstrated failure
+before expanding the affected API. Keep working paths available throughout.
+
+| Stage | What a developer should be able to do | Evidence required to advance |
+| --- | --- | --- |
+| 1. Installation | Find the correct source guide. Consume coroutines or Compose independently. | Check preview links, standalone Maven staging, POM and Gradle metadata, resolved versions and scopes, exact source and AAR contents. Reject missing tests and accidental dependencies. |
+| 2. Measurements | Reproduce comparisons from the same build and inputs. | Validate launch identity, schedule, frame coverage, thermal state and display rate. Detect replayed logs, quantify observer cost and test the analysis with known effects. |
+| 3. Navigation | Reach a masked card, reverse a scroll and resize a window without losing a place. | Compare IDs, full and clipped bounds and pixels after movement in both directions. Exercise semantics, keyboard, D-pad, RTL masonry and large text. |
+| 4. Compatibility | Upgrade without rewriting Java or Kotlin calls, XML, plugins or saved state. | Run frozen binaries, recompiled apps, Kotlin default and named arguments, protected hooks and minified clients. Check supported SDKs, build tools, Compose versions, ADPF and the layout compiler separately. |
+| 5. Interop | Hoist scroll commands, viewport, selection and actions above a host. Keep existing calls valid. | Prove one attachment, stable keys, listener cleanup, Lifecycle stop and restart, Fragment view replacement, bounded saved state and real process restoration. |
+| 6. Large feeds | Recycle Compose rows, share nested movement and load data incrementally. | Cover disposal, exact drag and fling consumption, Paging placeholders, cancellation, drops, offline retry, database refresh and invalidation. Keep Paging and media dependencies optional. |
+| 7. Native Compose | Pass a Modifier, keyed data, state and composable slots without an adapter. Start with a repeating pattern grid. | Isolate Foundation from AndroidView consumers. Verify content reuse, sparse windows, restoration, scroll actions, section headers and decorations. Then cover lists, shelves, spans, indexed seeking, masonry, justified rows, carousels and paired scenes. |
+| 8. Scroll and motion | Choose a stopping rule or add depth without replacing the collection. | Use the motion checks below for each renderer. Preserve defaults, focus order and reduced motion. |
+| 9. Adoption | Compare a social feed, photo library, publication, travel story and large media browser against familiar Android alternatives. | Build each example from scratch. Test preview and migration instructions, search, accessible controls, versioned recordings and reproducible performance. |
+| 10. Distribution | Select a compatible version from tested installation and API documentation. | Rehearse each artifact privately, check dependency alignment and shrinker rules, then review each candidate separately before any public release. |
+
+## Scroll and motion checks
+
+- Preserve free scrolling, alignment, paging and looping where the View layout
+  supports them. Cover signed offsets, velocity, interruption, nested handoff,
+  wheel, trackpad and rotary input. Check edge cases at both ends and the loop seam.
+- Compare paired parallax by stable scene and local progress. Exercise reversal,
+  resize, changes to either layer and restoration. Test image crops, repeating
+  backgrounds and independent layers separately.
+- Try magnetic capture and focal snapping as opt-ins. Keep the masked carousel
+  free by default. Check spring and decay behavior at zero animation scale.
+- For transforms, arcs, cover flow and stacks, inspect drawing order, clipping,
+  hit targets, semantics, focus and the number of active children.
+- Build recipes for shared elements, linked collections, scroll storytelling and
+  video scrubbing. Verify ownership during a new gesture, source changes and
+  disposal. Keep playback and editorial choices in the sample.
+
+## What counts as evidence
+
+Run the [contribution checks](../CONTRIBUTING.md) on every change. Start with
+a failing test or a deliberately broken fixture. Favor immutable snapshots and
+small named operations. Preserve warnings as errors and check the actual tests
+that ran. Verify touch, focus, IME, window insets, folding, split screen,
+desktop resizing and 1× and 2× text. Record TalkBack and Switch Access outcomes
+on devices separately from semantics tests.
+
+Use the [mosaic trial](../checks/mosaic-trial/README.md) as a starting point.
+Match IDs, geometry, assets, gestures and final content across direct Views,
+AndroidView and native Compose. Include RecyclerView and Foundation controls
+where they can perform the same work. Compare setup steps and installation
+size alongside first display, scroll latency, frame deadlines, reflow,
+allocations, memory, CPU, GPU and power. Isolate startup, warm interaction,
+profiles and optional ADPF. Retain invalid sessions and missing values.
+
+Before confirmation, define the meaningful difference and stopping rule.
+Report paired estimates, uncertainty and regressions per workload, device and
+supported refresh rate across low, middle and high tiers at 60, 90 and 120 Hz.
+An emulator can verify behavior. A speed claim needs matched physical runs
+with adequate precision. Publish results and raw evidence together, including
+inconclusive outcomes.

@@ -206,7 +206,7 @@ const guideFor = {
 const nextGuideFor = {
     "Linear list": "xml",
 };
-function composeChoices(next, previewRef) {
+function stableComposeChoices(previewRef) {
     const mosaic = "examples/compose/src/main/java/mobi/parchment/compose/LazyMosaic.kt";
     const available =
         execFileSync("git", ["ls-tree", "--full-tree", "--name-only", previewRef, mosaic], {
@@ -215,6 +215,18 @@ function composeChoices(next, previewRef) {
     const availability = available
         ? `The pinned ${trackName(true)} checkout also includes this example.`
         : `This example is separate from the release and the pinned ${trackName(true)} checkout.`;
+    return `- **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
+- **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). ${availability} A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.`;
+}
+function previewComposeChoices() {
+    return `- **Compose interop.** Keep your \`android.widget.Adapter\` and choose one of [eight AndroidView hosts](../../compose/README.md). Start with the shelf below. The same library covers lists, fixed and pattern grids, masonry, justified rows, a masked carousel and paired parallax.
+- **Native Compose.** To try composable children, [run the internal comparison gallery](./README.md#run-the-gallery) from the development test APK. Choose a layout and switch between Views and Compose. Both start at the first print so you can compare the same content.
+- **Coroutines with Views.** [Collect \`viewportStates\` or wait for a scroll](../../coroutines/README.md) without adding Compose. Cancelling \`awaitSmoothScrollToPosition\` stops the wait. An accepted scroll can continue.
+- **Paging.** Run the [optional Paging test](../../checks/paging/README.md) to see a placeholder become a clickable row and retry a failed load.
+
+Use the pinned ${trackName(true)} checkout for these examples. The Compose and coroutines libraries are local projects. Parchment ${stable} has no published Compose artifact.`;
+}
+function composeChoices(next) {
     const path = next ? "/next/guides" : "/guides";
     const setup = next
         ? "[Stage the core locally](/next/guides/start/#test-a-feature-from-your-own-app)"
@@ -222,8 +234,7 @@ function composeChoices(next, previewRef) {
     return `## Choose between Views and Compose
 
 - **Kotlin with Views.** Call Parchment’s Java API directly from Kotlin. ${setup} to [build a grid](${path}/grid/#kotlin). To keep an existing RecyclerView adapter, [use the optional bridge](${path}/bridge/).
-- **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
-- **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). ${availability} A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.
+${next ? previewComposeChoices() : stableComposeChoices(nextRef)}
 
 ## Embed a shelf with AndroidView`;
 }
@@ -309,7 +320,7 @@ export function guides(next, ref) {
         "compose",
         "A Parchment shelf in Compose",
         "Integrations",
-        composeChoices(next, next ? ref : nextRef) + "\n\n" + shelf,
+        composeChoices(next) + "\n\n" + shelf,
         composeFile,
     );
     full("testing", "Integrations", "docs/TESTING.md");
