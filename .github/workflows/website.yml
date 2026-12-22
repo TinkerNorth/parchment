@@ -20,6 +20,10 @@ on:
       - "adpf/**"
       - "layout-compiler/**"
       - "examples/**"
+      - "compose/**"
+      - "coroutines/**"
+      - "checks/paging/**"
+      - "checks/mosaic-trial/**"
       - "sample/src/main/**"
       - "sample/build.gradle.kts"
       - "gradle.properties"
@@ -53,7 +57,7 @@ jobs:
   website:
     name: Build and check documentation
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: website
@@ -97,9 +101,11 @@ jobs:
           npm run check
           python3 -B scripts/check_motion_integrity.py --check-gifs
 
+      - name: Install browsers and system dependencies
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium webkit
+
       - name: Check browser behavior and accessibility
         run: |
-          ./node_modules/.bin/playwright install --with-deps --only-shell chromium webkit
           npm run browser
           npm run browser:webkit
           npm run smoke

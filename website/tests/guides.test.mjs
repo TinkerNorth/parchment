@@ -221,6 +221,17 @@ test("Next opens the hosts, native gallery, coroutine recipes and Paging test at
     assert.ok(published.includes(`href="${repo}"`));
 });
 
+test("Next locates the gallery controls in narrow and short windows", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const link = `${repo}/tree/${nextRef}/examples/compose#compare-the-same-prints`;
+    assert.ok(preview.includes(`<a href="${link}">compare the same prints</a>`), link);
+    const text = preview.replace(/<[^>]*>/g, "");
+    assert.match(text, /narrow window.*5 prints.*below.*Views and Compose/);
+    assert.match(text, /short window.*scroll the controls.*without moving the prints/);
+    assert.doesNotMatch(published, /#compare-the-same-prints|5 prints|scroll the controls/);
+});
+
 test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {
     assert.equal(
         guideLink("../layout-compiler/README.md", "docs/USAGE.md", stable),

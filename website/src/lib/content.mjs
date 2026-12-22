@@ -220,7 +220,7 @@ function stableComposeChoices(previewRef) {
 }
 function previewComposeChoices() {
     return `- **Compose interop.** Keep your \`android.widget.Adapter\` and choose one of [eight AndroidView hosts](../../compose/README.md). Start with the shelf below. The same library covers lists, fixed and pattern grids, masonry, justified rows, a masked carousel and paired parallax.
-- **Native Compose.** To try composable children, [run the internal comparison gallery](./README.md#run-the-gallery) from the development test APK. Choose a layout and switch between Views and Compose. Both start at the first print so you can compare the same content.
+- **Native Compose.** To try composable children, [run the internal comparison gallery](./README.md#run-the-gallery) from the development test APK. Choose a layout and switch between Views and Compose to [compare the same prints](./README.md#compare-the-same-prints). Each switch returns to the first print. In a narrow window, find **5 prints** below **Views** and **Compose**. In a short window, scroll the controls to reach the layout picker or hint without moving the prints.
 - **Coroutines with Views.** [Collect \`viewportStates\` or wait for a scroll](../../coroutines/README.md) without adding Compose. Cancelling \`awaitSmoothScrollToPosition\` stops the wait. An accepted scroll can continue.
 - **Paging.** Run the [optional Paging test](../../checks/paging/README.md) to see a placeholder become a clickable row and retry a failed load.
 
