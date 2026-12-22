@@ -10,15 +10,28 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.getScrollViewportLength
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.scrollToIndex
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.CarouselStyle
+import kotlin.math.nextDown
 
 private val maxPreview = 48.dp
 
@@ -34,6 +47,8 @@ internal class NativeCarousel(
     private val mask = if (style.cornerRadiusPx > 0f) RoundedCornerShape(style.cornerRadiusPx) else RectangleShape
     private var frame: CarouselGeometry? = null
     private var rtl = false
+    private var viewportWidth by mutableIntStateOf(0)
+    private var maximum by mutableLongStateOf(0L)
     val scroll = SpatialScroll(::constrain)
 
     init {
@@ -42,8 +57,31 @@ internal class NativeCarousel(
 
     @Composable
     fun Content(modifier: Modifier = Modifier) {
-        val strip = modifier.spatialScroll(scroll, Orientation.Horizontal)
+        val strip = modifier.describeCards().spatialScroll(scroll, Orientation.Horizontal)
         LazyLayout(itemProvider = { this }, modifier = strip, measurePolicy = this)
+    }
+
+    private fun Modifier.describeCards() =
+        semantics {
+            val owner = scroll.host
+            isTraversalGroup = true
+            collectionInfo = CollectionInfo(1, itemCount)
+            horizontalScrollAxisRange = ScrollAxisRange(::position, { maximum.toFloat() })
+            getScrollViewportLength { viewportWidth.toFloat() }
+            scrollToIndex { index ->
+                val attached = owner != null && owner === scroll.host
+                if (!attached || viewportWidth == 0 || index !in 0 until itemCount) {
+                    false
+                } else {
+                    jump(index)
+                    true
+                }
+            }
+        }
+
+    private fun position(): Float {
+        val end = maximum.toFloat()
+        return if (scroll.offset >= maximum) end else minOf(scroll.offset.toFloat(), end.nextDown())
     }
 
     private fun constrain(offset: Long) = frame?.clamp(offset) ?: 0L
@@ -80,6 +118,8 @@ internal class NativeCarousel(
         val firstMeasure = frame == null
         frame = geometry
         rtl = layoutDirection == LayoutDirection.Rtl
+        viewportWidth = if (height == 0) 0 else width
+        maximum = if (height == 0) 0L else geometry.maxScroll()
         scroll.update(if (firstMeasure) initialOffset else scroll.offset)
         val offset = scroll.offset
         val candidates = geometry.first(offset) until geometry.endExclusive(offset)

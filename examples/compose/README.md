@@ -39,7 +39,10 @@ renderers or changing the album starts again at **Print 01**.
    checks visible print IDs, text and pixel bounds for both album sizes.
 5. Choose **Masked carousel**. Compare the centered label inside the narrow
    preview with the full print as you swipe sideways. The preview clips the
-   original card while its artwork keeps the same width.
+   original card while its artwork keeps the same width. In **Compose** with
+   **5 prints**, use an accessibility service's forward scroll action to see
+   later prints and backward to return. On a 320 dp wide strip, Print 03
+   comes into view on the first advance.
 6. In **Parallax**, scroll the numbered prints and compare the translucent
    bands behind them. The 160dp foreground prints and 96dp background bands
    share IDs. With system animations disabled the background switches scenes
@@ -96,6 +99,18 @@ strip scrolls freely between finite ends. Call `jump(position)` for a
 full-size card or `jump(position, physicalLeft)` to align the exposed
 edge in pixels within the available range. At the tail the preview moves
 to the leading side so the last card can open fully.
+
+The carousel describes one row with a column per card. Compose's
+`ScrollToIndex` action takes a zero-based index in album order. Request 4
+in the five-print album to reveal Print 05 at full width. Request 0 to
+return to Print 01. Invalid indices, collapsed viewports and actions
+retained from a disposed host return `false` without moving the strip.
+
+Android accessibility services can scroll the collection forward and
+backward. The physical action for later cards is right in LTR and left
+in RTL. The [gallery tests](src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
+exercise these Android actions separately from the Compose index action.
+They do not establish which commands or spoken prompts a screen reader offers.
 
 ## Justified photo rows
 

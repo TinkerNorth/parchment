@@ -27,9 +27,10 @@ import kotlin.math.roundToLong
 internal class SpatialScroll(
     private val constrain: (Long) -> Long,
 ) : RemeasurementModifier {
-    private var host by mutableStateOf<Remeasurement?>(null)
     private var fraction by mutableDoubleStateOf(0.0)
     private var hasNext by mutableStateOf(false)
+    var host by mutableStateOf<Remeasurement?>(null)
+        private set
     var offset by mutableLongStateOf(0L)
         private set
 
