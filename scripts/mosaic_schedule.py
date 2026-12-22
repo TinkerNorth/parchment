@@ -74,8 +74,18 @@ def match_launch(slot, frozen, observation):
 
 
 def check_schedule(session, squares, hz, plan, expectations, capture):
-    expected = schedule(session, squares, hz)
     lines = enumerate(capture, 1)
+
+    def read_payload(slot, actual):
+        return payload(lines, actual)
+
+    check_planned_runs(session, squares, hz, plan, expectations, read_payload)
+    if next(lines, None) is not None:
+        raise ValueError("unexpected records after the final planned launch")
+
+
+def check_planned_runs(session, squares, hz, plan, expectations, read_payload):
+    expected = schedule(session, squares, hz)
     processes = set()
     previous = previous_end = None
     for slot, frozen, observed in zip(expected, plan, expectations, strict=True):
@@ -91,7 +101,7 @@ def check_schedule(session, squares, hz, plan, expectations, capture):
             elif previous is None or process != (previous.pid, previous.process_start_ms):
                 raise ValueError("expected the preceding primer's process")
 
-            (run,) = telemetry_runs(payload(lines, actual), only_renderer=slot["renderer"])
+            (run,) = telemetry_runs(read_payload(slot, actual), only_renderer=slot["renderer"])
             if previous is not None and run.first_ns <= previous_end:
                 raise ValueError(
                     f"expected first timestamp {run.first_ns} ns after "
@@ -100,8 +110,6 @@ def check_schedule(session, squares, hz, plan, expectations, capture):
             previous, previous_end = actual, run.last_ns
         except ValueError as error:
             raise ValueError(f"{slot['id']}: {error}") from error
-    if next(lines, None) is not None:
-        raise ValueError("unexpected records after the final planned launch")
 
 
 def main(argv=None):

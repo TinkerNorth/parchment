@@ -179,6 +179,62 @@ invalidates the session. Keep failed sessions and diagnose them before
 starting a new plan. Agreement with the schedule alone cannot prove the
 actual display rate, boot identity or process lifetime.
 
+## Verify a fresh Activity per launch
+
+This offline check understands the API 35 log format observed on user
+zero with the trial installed under an ordinary
+[application UID](https://developer.android.com/reference/android/os/Process#FIRST_APPLICATION_UID).
+It reads the frozen plan and six-field expectations above. Keep the full
+original recordings. Use a dedicated device and keep logs private.
+
+Record a continuous stream before dispatching the first command. Keep
+the reader open through the final host marker. Use the same serial for
+every command.
+
+```sh
+adb -s "$SERIAL" logcat -b main -b events -T 1 -v threadtime -v uid \
+  ParchmentCheck:I MosaicRun:I MosaicTrial:I MosaicPixels:I MosaicTelemetry:I \
+  MosaicTrialError:E AndroidRuntime:E am_proc_start:I am_proc_bound:I \
+  am_proc_died:I am_kill:I wm_create_activity:I wm_finish_activity:I \
+  wm_on_create_called:I wm_on_destroy_called:I '*:S' > raw.log
+```
+
+For each planned ID, choose a fresh random 32-digit lowercase hexadecimal
+`nonce` before launch. Write `begin-ID-nonce` with
+`adb -s "$SERIAL" shell log -t ParchmentCheck "begin-$id-$nonce"`.
+Wait until that exact shell marker arrives. Launch the trial once with
+the planned renderer, ID and telemetry enabled. Use `-S` only for cold
+launches and primers. After the Activity's destroy callback, write and
+confirm the matching `end-ID-nonce` shell marker.
+
+Save one object per command in `starts.jsonl`, in plan order. Use the
+actual argument array, integer exit status and complete output streams.
+This example shows the first primer in the two-rate plan above.
+
+```json
+{"nonce":"54a73825cd213ffa5c24aabe1234ec76","argv":["adb","-s","emulator-5578","shell","am","start","-S","-W","-n","mobi.parchment.measurement.mosaic/.MosaicTrialActivity","--es","renderer","items","--es","runId","d01-pilot-00001","--ez","telemetry","true"],"returncode":0,"stdout":"Stopping: mobi.parchment.measurement.mosaic\nStarting: Intent { cmp=mobi.parchment.measurement.mosaic/.MosaicTrialActivity (has extras) }\nStatus: ok\nLaunchState: COLD\nActivity: mobi.parchment.measurement.mosaic/.MosaicTrialActivity\nTotalTime: 285\nWaitTime: 287\nComplete\n","stderr":""}
+```
+
+Keep every line from the first planned host begin through the last host
+end, inclusive, in `events.log`. Preserve order, duplicate records, the
+gaps between launches and any buffer banner. Never concatenate repeated
+log dumps. Run the check with the same serial and schedule arguments.
+
+```sh
+python3 -B scripts/check_mosaic_activities.py --serial "$SERIAL" \
+    --session d01-pilot --squares 1 --hz both \
+    plan.jsonl expected.jsonl starts.jsonl events.log
+```
+
+Both COLD and WARM launches must create a fresh Activity. Its system
+create and finish records share a task and token. The main thread's
+create and destroy callbacks must match that token and process. The
+reader checks the original app records against the schedule, including
+frame coverage. It rejects a backward log clock, unknown event formats
+and incomplete sessions. Keep failures for diagnosis. This check alone
+cannot establish uninterrupted process reuse, boot identity, clock
+alignment or the cost of the observer.
+
 ## Capture a scripted navigation pass
 
 After a separate window check, add `--ez telemetry true` to the launch
