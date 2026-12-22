@@ -22,10 +22,16 @@ ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
 DEV_MAVEN_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
 COMPANION_VERIFIER = "scripts/verify_compose_consumer.py"
 VERIFY_COMPANIONS = f"python3 -B {COMPANION_VERIFIER}"
+CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 PINNED_COMMANDS = {
     "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
+    "carousel_host": (
+        CAROUSEL_HOST,
+        "examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt",
+    ),
     "scrolled_masonry": (
         SCROLLED_MASONRY,
         "examples/compose/src/androidTest/java/mobi/parchment/compose/ScrolledMasonryTest.kt",
@@ -334,6 +340,7 @@ def shell_commands(blocks, preview, meta):
         expected.update(
             {
                 "verify_companions": [VERIFY_COMPANIONS],
+                "carousel_host": [CAROUSEL_HOST.replace("\\\n", " ")],
                 "scrolled_masonry": [SCROLLED_MASONRY.replace("\\\n", " ")],
                 "checkout": [
                     f"git clone {repo}.git",

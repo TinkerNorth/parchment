@@ -16,7 +16,13 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 57;
+const nextBlocksWithoutViewport = 58;
+const carouselHostCommand = {
+    language: "sh",
+    source:
+        "adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \\\n" +
+        "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
+};
 
 function htmlFilesUnder(prefix) {
     const dir = join(dist, prefix);
@@ -148,23 +154,31 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
+    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 8);
+    assert.deepEqual(next.carousel_host, {
+        path: "next/guides/compose/",
+        kind: "command",
+        ...carouselHostCommand,
+    });
+    assert.ok(!Object.hasOwn(stable, "carousel_host"));
 });
 
-test("the checkout keeps both preview commands separate from the original shelf and device test", () => {
+test("the checkout keeps preview commands separate from the original shelf and device test", () => {
     const shelf = checkout.find((guide) => guide.id === "compose");
     assert.equal(shelf.title, "Use Kotlin and Compose");
     assert.deepEqual(shelf.snippets[0], {
         language: "sh",
         source: "python3 -B scripts/verify_compose_consumer.py",
     });
-    assert.deepEqual(shelf.snippets[1], {
+    assert.deepEqual(shelf.snippets[1], carouselHostCommand);
+    assert.deepEqual(shelf.snippets[2], {
         language: "sh",
         source:
             "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\\n" +
             "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     });
     assert.deepEqual(
-        shelf.snippets.slice(2),
+        shelf.snippets.slice(3),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(shelf.html, /Run the gallery|Repeating groups in a lazy list|adb install/);
@@ -305,6 +319,46 @@ function assertGalleryScreen(section, screen, digest) {
     const bytes = readFileSync(join(dist, screen));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
 }
+
+test("Next links the Android carousel host and its checks before the Compose keyboard exercise", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const local = checkout.find((guide) => guide.id === "compose").html;
+    const heading =
+        '<h2 id="use-an-android-carousel-in-compose">Use an Android carousel in Compose</h2>';
+    const afterHeading = preview.split(heading);
+    assert.equal(afterHeading.length, 2, heading);
+    const [section, following] = afterHeading[1].split("<h2");
+    assert.match(following, /^ id="try-the-carousel-with-a-keyboard"/);
+    const gallery = `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/mobi/parchment/compose`;
+    for (const link of [
+        `${repo}/tree/${nextRef}/examples/compose#run-the-gallery`,
+        `${repo}/tree/${nextRef}/compose#masked-carousels`,
+        `${gallery}/GalleryActivity.kt`,
+        `${gallery}/CarouselHostTest.kt`,
+        "/next/guides/row-resources/",
+    ]) {
+        assert.ok(section.includes(`href="${link}"`), link);
+        assert.ok(local.includes(`href="${link.replace(nextRef, "HEAD")}"`), link);
+        assert.ok(!published.includes(link), link);
+    }
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /Masked carousel.*Views/);
+    assert.match(text, /(?:RTL|right-to-left).*\bleft\b/i);
+    assert.match(text, /ParchmentCarousel/);
+    assert.match(text, /CarouselStyle/);
+    assert.match(text, /rememberShelfStateStore/);
+    assert.match(text, /onRowUnbound.*onRowReleased/);
+    assert.match(text, /SharedRowPoolProvider/);
+    assert.match(text, /HERO.*MULTI_BROWSE/);
+    assert.match(text, /96 px.*64 px.*32 px.*36 px.*24 px/);
+    assert.ok(section.includes(`<code>${carouselHostCommand.source}</code>`));
+    assert.match(text, /OK \(3 tests\)/);
+    assert.doesNotMatch(
+        published,
+        /use-an-android-carousel-in-compose|ParchmentCarousel|CarouselStyle|CarouselHostTest/,
+    );
+});
 
 test("Next pairs the carousel keyboard exercise with the captured fifth print", () => {
     const preview = guides.find((page) => page.path === "next/guides/compose/").html;

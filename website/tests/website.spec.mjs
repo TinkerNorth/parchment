@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { bridgeArtifact, coreArtifact, stable, trackLabel } from "../src/lib/paths.mjs";
+import {
+    bridgeArtifact,
+    coreArtifact,
+    nextRef,
+    repo,
+    stable,
+    trackLabel,
+} from "../src/lib/paths.mjs";
 
 test("primary paths install the published artifacts directly into an app", async ({ page }) => {
     await page.goto("/");
@@ -207,6 +214,45 @@ async function expectCommandCopy(page, command) {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
 }
 
+function composeTestCommand(testClass) {
+    return [
+        `adb shell am instrument -w -e class mobi.parchment.compose.${testClass} \\`,
+        "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
+    ].join("\n");
+}
+
+test("Next Compose Android carousel links to the host checks and copies the command at 320px", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    const anchor = "#use-an-android-carousel-in-compose";
+    const title = "Use an Android carousel in Compose";
+    await enableClipboard(page, context, browserName);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await page.goto("/next/guides/compose/");
+    await page.locator(".outline summary").click();
+    const link = page.locator(`.outline a[href="${anchor}"]`);
+    await expect(link).toHaveText(title);
+    await expect(page.locator(`.outline a[href="${anchor}"] + a`)).toHaveAttribute(
+        "href",
+        "#try-the-carousel-with-a-keyboard",
+    );
+    await link.click();
+    await expect(page.locator("h2:target")).toHaveText(title);
+    await expect(page.locator(anchor)).toBeInViewport();
+    await expect(page.locator('.prose a[href$="/CarouselHostTest.kt"]')).toHaveAttribute(
+        "href",
+        `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt`,
+    );
+    await expectCommandCopy(page, composeTestCommand("CarouselHostTest"));
+
+    await page.goto("/guides/compose/");
+    await expect(link).toHaveCount(0);
+    await expect(page.locator(anchor)).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText("CarouselHostTest");
+});
+
 test("Next Compose keyboard exercise shows the full Android focus capture", async ({ page }) => {
     const anchor = "#try-the-carousel-with-a-keyboard";
     const image = page.locator('img[src$="/screens/compose-carousel-focus.png"]');
@@ -230,17 +276,13 @@ test("Next Compose masonry shows the Android capture and copies the scroll test 
 }) => {
     const anchor = "#compare-masonry-after-scrolling";
     const image = page.locator('img[src$="/screens/compose-masonry.png"]');
-    const command = [
-        "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\",
-        "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
-    ].join("\n");
     await enableClipboard(page, context, browserName);
     await page.setViewportSize({ width: 320, height: 860 });
     await page.goto("/next/guides/compose/" + anchor);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(anchor)).toBeInViewport();
     await expectComposeCapture(image, /(?=.*Print 01)(?=.*Print 02)/);
-    await expectCommandCopy(page, command);
+    await expectCommandCopy(page, composeTestCommand("ScrolledMasonryTest"));
     expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThan(2);

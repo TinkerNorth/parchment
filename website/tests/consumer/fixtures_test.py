@@ -18,6 +18,8 @@ if _SCRIPT_DIR not in sys.path:
 import check
 import fixtures
 
+CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 
@@ -102,14 +104,16 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 57)):
+        for cases, count in ((stable, 62), (preview, 58)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(59, len(preview.blocks))
+        self.assertEqual(60, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(7, len(preview.keys_of_kind("command")))
+        self.assertEqual(8, len(preview.keys_of_kind("command")))
         self.assertNotIn("verify_companions", stable.blocks)
         self.assertEqual("python3 -B scripts/verify_compose_consumer.py", preview.command("verify_companions"))
+        self.assertNotIn("carousel_host", stable.blocks)
+        self.assertEqual(CAROUSEL_HOST, preview.command("carousel_host"))
         self.assertNotIn("scrolled_masonry", stable.blocks)
         self.assertEqual(SCROLLED_MASONRY, preview.command("scrolled_masonry"))
         self.assertEqual(4, len(stable.keys_of_kind("declaration")))
@@ -120,8 +124,10 @@ class CasesKindEnforcementTest(unittest.TestCase):
         self.assertEqual(manifest["artifacts"], meta["artifacts"])
 
 
-class ScrolledMasonryCommandTest(unittest.TestCase):
-    source = "src/androidTest/java/mobi/parchment/compose/ScrolledMasonryTest.kt"
+class ComposeDeviceCommandChecks:
+    @property
+    def source(self):
+        return f"src/androidTest/java/mobi/parchment/compose/{self.test_class}.kt"
 
     def test_pinned_class_selects_three_active_device_tests(self):
         with patch.object(sys, "path", [str(fixtures.ROOT / "scripts"), *sys.path]):
@@ -133,28 +139,42 @@ class ScrolledMasonryCommandTest(unittest.TestCase):
             fixtures.put(Path(directory) / self.source, source)
             names = expected_tests(Path(directory))
         self.assertEqual(3, len(names), names)
-        self.assertTrue(all(name.startswith("mobi.parchment.compose.ScrolledMasonryTest#") for name in names), names)
+        self.assertTrue(all(name.startswith(f"mobi.parchment.compose.{self.test_class}#") for name in names), names)
 
     def test_requires_pinned_android_test_source(self):
         for kind in (None, "tree"):
             with self.subTest(kind=kind), patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
                 with self.assertRaisesRegex(ValueError, "expected git blob"):
-                    fixtures.validate_shell_command("scrolled_masonry", SCROLLED_MASONRY, "pinned")
+                    fixtures.validate_shell_command(self.key, self.command, "pinned")
                 lookup.assert_called_once_with(f"pinned:examples/compose/{self.source}")
 
-    def test_rejects_changed_class_runner_flags_continuation_and_extra_commands(self):
+    @patch.object(fixtures, "git_object_type", return_value="blob")
+    def test_rejects_changed_class_runner_flags_continuation_and_extra_commands(self, lookup):
         for script in (
-            SCROLLED_MASONRY.replace("ScrolledMasonryTest", "GalleryComparisonTest"),
-            SCROLLED_MASONRY.replace("compose.test/", "compose/"),
-            SCROLLED_MASONRY.replace("AndroidJUnitRunner", "OtherRunner"),
-            SCROLLED_MASONRY.replace("-w ", ""),
-            SCROLLED_MASONRY.replace("\\\n  ", ""),
-            SCROLLED_MASONRY + "\n",
-            SCROLLED_MASONRY + " && echo done",
-            SCROLLED_MASONRY + "\nadb shell echo done",
+            self.command.replace(self.test_class, "GalleryComparisonTest"),
+            self.command.replace("compose.test/", "compose/"),
+            self.command.replace("AndroidJUnitRunner", "OtherRunner"),
+            self.command.replace("-w ", ""),
+            self.command.replace("\\\n  ", ""),
+            self.command + "\n",
+            self.command + " && echo done",
+            self.command + "\nadb shell echo done",
         ):
-            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "scrolled_masonry"):
-                fixtures.validate_shell_command("scrolled_masonry", script, "pinned")
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, self.key):
+                fixtures.validate_shell_command(self.key, script, "pinned")
+        lookup.assert_not_called()
+
+
+class CarouselHostCommandTest(ComposeDeviceCommandChecks, unittest.TestCase):
+    key = "carousel_host"
+    test_class = "CarouselHostTest"
+    command = CAROUSEL_HOST
+
+
+class ScrolledMasonryCommandTest(ComposeDeviceCommandChecks, unittest.TestCase):
+    key = "scrolled_masonry"
+    test_class = "ScrolledMasonryTest"
+    command = SCROLLED_MASONRY
 
 
 class ShellCommandValidationTest(unittest.TestCase):

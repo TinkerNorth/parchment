@@ -259,6 +259,23 @@ With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../c
 
 The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.
 
+## Use an Android carousel in Compose
+
+To keep your Android adapter, open the [development gallery](./README.md#run-the-gallery) and select **Masked carousel** and **Views**. Swipe to open the preview. The window reveals more of the same full-width card. In a right-to-left layout, the next print starts on the left. Choose **Compose** to try the experimental renderer with composable cards.
+
+Start with the [Kotlin Covers example](../../compose/README.md#masked-carousels). Keep the adapter and carousel ID stable across recompositions. Pass them to \`ParchmentCarousel\` with a \`CarouselStyle\`, the store from \`rememberShelfStateStore()\` and a modifier that bounds the strip. The style takes pixels. In [GalleryActivity.kt](./src/androidTest/java/mobi/parchment/compose/GalleryActivity.kt), \`CarouselPrints\` uses the current density to convert a preferred width of 180 dp and a corner radius of 12 dp.
+
+If a card loads a thumbnail, cancel the previous request in \`RowLifecycle.onRowUnbound()\`. Dispose of the card’s own resources in \`onRowReleased()\`. A list and carousel using the same Android \`Context\` instance can [share compatible cards](../../docs/USAGE.md#row-resources) through \`SharedRowPoolProvider\`. The Compose host has no prefetch setting.
+
+With the gallery test APK installed and one device connected, run the [three AndroidView host checks](./src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt) in Bash.
+
+\`\`\`sh
+adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \\
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
+\`\`\`
+
+Expect \`OK (3 tests)\`. In a 96 px strip, switching from \`HERO\` to \`MULTI_BROWSE\` changes a 64 px card and a 32 px preview into two 36 px cards and a 24 px preview. The tests also check invalid dimensions, mask settings, a single card and observer removal.
+
 ## Try the carousel with a keyboard
 
 1. [Open the development gallery](./README.md#run-the-gallery) and select **Masked carousel** and **Compose**.
