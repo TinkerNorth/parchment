@@ -183,6 +183,33 @@ async function enableClipboard(page, context, browserName) {
     }
 }
 
+test("Next Compose keyboard exercise shows the full Android focus capture", async ({ page }) => {
+    const anchor = "#try-the-carousel-with-a-keyboard";
+    const image = page.locator('img[src$="/screens/compose-carousel-focus.png"]');
+    const prints = /(?=.*Print 05)(?=.*Print 04)/;
+    for (const width of [320, 1380]) {
+        await page.setViewportSize({ width, height: width === 320 ? 860 : 1600 });
+        await page.goto("/next/guides/compose/" + anchor);
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator(anchor)).toBeInViewport();
+        await expect(image).toBeVisible();
+        await expect(image).toHaveAttribute("alt", prints);
+        await expect(image).toHaveAccessibleName(prints);
+        await image.scrollIntoViewIfNeeded();
+        const size = await image.evaluate(async (img) => {
+            await img.decode();
+            return [img.naturalWidth, img.naturalHeight];
+        });
+        expect(size).toEqual([904, 1400]);
+        await expect(image).toBeInViewport({ ratio: 0.999 });
+        const box = await image.boundingBox();
+        expect(Math.abs(box.height - (box.width * 1400) / 904)).toBeLessThan(2);
+        await page.goto("/guides/compose/");
+        await expect(page.locator(anchor)).toHaveCount(0);
+        await expect(image).toHaveCount(0);
+    }
+});
+
 test("Next Compose compatibility table scrolls by keyboard and copies the verification command at 320px", async ({
     page,
     context,

@@ -1725,6 +1725,14 @@ html:not(.night) #theme svg:first-child,
 .article .prose li {
     overflow-wrap: anywhere;
 }
+.article .prose .gallery-screen {
+    display: block;
+    width: min(100%, 18rem);
+    height: auto;
+    margin-inline: auto;
+    border-radius: 12px;
+    outline: 1px solid var(--rule);
+}
 .article .prose h2 a {
     text-decoration: underline;
 }

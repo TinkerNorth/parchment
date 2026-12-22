@@ -60,6 +60,12 @@ The two consumers also exercise the [viewport observer recipes](../docs/USAGE.md
 - Follow the [API reference instructions](scripts/reference.md) to regenerate and verify declarations, supertypes and XML attributes from actual AARs via `python3 -B scripts/check_reference.py`. Keep the focused guide links in `src/lib/api.mjs` and the declared signatures in sync.
 - Keep the three support links in `src/lib/paths.mjs` aligned with [the project funding accounts](../.github/FUNDING.yml).
 
+## Compose keyboard capture
+
+The [Next keyboard exercise](https://parchment.tinkernorth.com/next/guides/compose/#try-the-carousel-with-a-keyboard) uses [an unedited Android screenshot](public/screens/compose-carousel-focus.png). To repeat the capture, [build and open the development gallery](https://github.com/TinkerNorth/parchment/tree/6a792f596283dc1a5b2007c2e53f4fd4ed3bd5b1/examples/compose#run-the-gallery) on an Android 15 emulator at 904 × 1400 px, 420 dpi, normal text size and left-to-right layout. The strip spans 840 px (320 dp).
+
+Choose **Masked carousel** and **Compose**. Tab to **5 prints**, press D-pad Center, then Tab once and Right four times. Verify that Print 05 has the white focus outline and that Print 04 remains partially visible. Run `adb exec-out screencap -p > public/screens/compose-carousel-focus.png` from the website directory with only this emulator connected. Inspect the entire image for personal data before updating the digest in `tests/guides.test.mjs`. The status bar clock can change between captures. Press Left four times and check that Print 01 regains focus.
+
 ## Motion gallery
 
 The [homepage gallery](https://parchment.tinkernorth.com/#motion), sample pages, and [capture specification](capture/manifest.json) share the catalog in [motion.mjs](src/lib/motion.mjs). The initial ten demos use the bundled coastal illustrations and the Android views from [the sample gallery](https://github.com/TinkerNorth/parchment/tree/3.1.0/sample). They illustrate behavior on Android 15 (API 35) and display a subtle capture note distinguishing deterministic layout walks / reverse loops from released touch gesture recordings. Crops, cards and labels are staged for a landscape viewport. The circular example uses six prints to make the wrap easy to see.

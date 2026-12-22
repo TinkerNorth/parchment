@@ -33,7 +33,9 @@ The [native carousel example](../examples/compose/README.md#a-native-carousel-fr
 supports Compose index requests and Android accessibility scrolling.
 Keyboard and D-pad navigation open the focused print at full width in
 both directions. Tab and Shift+Tab can leave the strip at either end.
-Spoken navigation still needs a screen reader check.
+[Try the keyboard exercise](https://parchment.tinkernorth.com/next/guides/compose/#try-the-carousel-with-a-keyboard)
+and compare the last print with the Android capture. Spoken navigation
+still needs a screen reader check.
 
 The [private mosaic trial](../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session)
 checks tagged logs against a balanced schedule. A 48-launch emulator
