@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.graphics.Rect
 import android.view.View
 import android.widget.CheckBox
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.compose.ui.node.RootForTest
@@ -16,6 +17,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.core.view.allViews
 import androidx.core.view.children
 import androidx.core.view.isNotEmpty
+import androidx.core.view.updateLayoutParams
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,24 @@ class GalleryComparisonTest {
             picker.setSelection(GalleryLayout.LIST.ordinal)
             awaitCollection(ListView::class.java, 48)
             assertFalse(screen.findViewById<View>(R.id.gallery_comparison).isShown)
+        }
+    }
+
+    @Test
+    fun shortPatternMatchesAcrossOddAndEvenViewportHeights() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            for (edge in 415..417) {
+                content.updateLayoutParams<LinearLayout.LayoutParams> {
+                    width = 302
+                    height = edge
+                    weight = 0f
+                }
+                await("Expected a 302 by $edge gallery") {
+                    content.takeIf { it.width == 302 && it.height == edge && !it.isLayoutRequested }
+                }
+                compare(GalleryLayout.PATTERN, GridPatternView::class.java)
+            }
         }
     }
 

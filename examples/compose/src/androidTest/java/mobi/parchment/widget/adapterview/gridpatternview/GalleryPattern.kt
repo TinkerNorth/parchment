@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview
 
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -18,6 +19,6 @@ internal fun Modifier.centerFittedPattern(
         val window = MosaicViewport(chapters, width, pattern.spacingPx, pattern.ratio)
         val height = minOf(window.length, bounds.maxHeight.toLong()).toInt()
         val child = measurable.measure(Constraints.fixed(width, height))
-        layout(width, bounds.maxHeight) { child.place(0, (bounds.maxHeight - height) / 2) }
+        layout(width, bounds.maxHeight) { child.place(0, Alignment.CenterVertically.align(height, bounds.maxHeight)) }
     }
 }
