@@ -121,6 +121,48 @@ This check cannot establish where an expectation came from, prove that a
 new Activity started or establish device performance. Keep the independent
 process and device evidence for those checks.
 
+## Plan a balanced telemetry session
+
+Choose the session label, number of squares and refresh rates before
+running the trial. Save the plan in a new file. The same arguments produce
+the same launch order. The command refuses to overwrite a file.
+
+```sh
+python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl
+```
+
+Each square has four blocks per refresh rate and process condition. In each
+block every renderer runs once. Across the four blocks, each renderer runs
+in each position once and each ordered pair of neighbors occurs once.
+The session label seeds the order. Use `--hz 60` or `--hz 120` for a
+single rate. With both rates, one square has 64 measured launches and
+32 warm-up launches called primers.
+
+Follow the rows in file order. Set the display to the planned `hz`. Use
+`renderer`, pass `id` as `runId` and enable telemetry for every row. With
+`forceStop=true`, pass `-S` for a fresh process. For a warm measurement,
+let its primer finish and start the same renderer in a new Activity
+without `-S`. Keep the process alive. Use separate sessions for other
+devices and separate launches for pixel and work controls.
+
+Keep all rows, including primers, in the same expectation and capture
+formats as [the four-launch check](#check-four-tagged-launches). Run the
+check with the original arguments and plan.
+
+```sh
+python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl \
+    --check expected.jsonl capture.log
+```
+
+The checker regenerates each planned row, matches the tagged launches and
+checks each launch's work and frame records under its own ID. It validates
+primers separately and requires the next measurement to reuse the primer's
+PID and start time.
+Only `phase=measure` rows count toward a comparison. A failed primer
+invalidates the session. Keep failed sessions and diagnose them before
+starting a new plan. Agreement with the schedule alone cannot prove the
+actual display rate, boot identity or process lifetime.
+
 ## Capture a scripted navigation pass
 
 After a separate window check, add `--ez telemetry true` to the launch

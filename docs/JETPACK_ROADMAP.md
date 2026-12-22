@@ -29,9 +29,11 @@ as core. Both the default Android compiler and a newer Kotlin compiler
 can read the library. Android CI verifies the archives and classpaths and
 matches the Kotlin JVM reports to the test declarations.
 
-Next, check that performance logs belong to the planned app launches
-before comparing any results. Device installation, shrinker and binary
-upgrade checks for the two source libraries remain in the compatibility stage.
+The [private mosaic trial](../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session)
+can now check tagged logs against a balanced capture schedule. Next,
+verify independent evidence for the device, process and display before
+comparing any results. Device installation, shrinker and binary upgrade
+checks for the two source libraries remain in the compatibility stage.
 
 ## Order of work
 
