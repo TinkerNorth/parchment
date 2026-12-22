@@ -1,0 +1,206 @@
+"""Compare Kotlin test declarations with Gradle's per-class JVM reports."""
+
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+from jvm_reports import verify_project
+
+
+BODY = "@Test fun first() {}\n    @Test fun second() {}"
+RUNNER = "@RunWith(RobolectricTestRunner::class)\n"
+MOSAIC = RUNNER + """@Config(sdk = [35, 36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)"""
+
+
+class JvmReportsTest(unittest.TestCase):
+    def setUp(self):
+        self.project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.reports = self.project / "build/test-results/testDebugUnitTest"
+
+    def source(self, name="NameTest", body=BODY, annotations="", root="java"):
+        path = self.project / f"src/test/{root}/demo/{name}.kt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"package demo\n\nimport org.junit.Test\n\n{annotations}\ninternal class {name} {{\n    {body}\n}}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def report(self, *methods, name="NameTest", status=None, **counts):
+        self.reports.mkdir(parents=True, exist_ok=True)
+        path = self.reports / f"TEST-demo.{name}.xml"
+        summary = dict(tests=str(len(methods)), skipped="0", errors="0", failures="0")
+        suite = ET.Element("testsuite", name=f"demo.{name}", **(summary | counts))
+        ET.SubElement(suite, "properties")
+        for index, method in enumerate(methods):
+            case = ET.SubElement(suite, "testcase", name=method, classname=f"demo.{name}", time="0.001")
+            if status and index == 0:
+                ET.SubElement(case, status)
+        ET.SubElement(suite, "system-out")
+        ET.SubElement(suite, "system-err")
+        ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
+        return path
+
+    def reject(self):
+        with self.assertRaises(ValueError):
+            verify_project(self.project)
+
+    def test_both_kotlin_source_roots_are_counted(self):
+        self.source()
+        self.source("OtherTest", "@Test fun third() {}", root="kotlin")
+        self.report("second", "first")
+        self.report("third", name="OtherTest")
+        self.assertEqual(3, verify_project(self.project))
+
+    def test_no_source_empty_file_or_no_test_declarations_fail(self):
+        self.reports.mkdir(parents=True)
+        self.reject()
+        path = self.source()
+        path.write_text("", encoding="utf-8")
+        self.reject()
+        self.source(body='// @Test fun comment() {}\n    val fake = "@Test fun literal() {}"')
+        self.reject()
+
+    def test_missing_reports_or_one_missing_class_fail(self):
+        self.source()
+        self.reject()
+        self.reports.mkdir(parents=True)
+        self.reject()
+        self.source("OtherTest", root="kotlin")
+        self.report("first", "second")
+        self.reject()
+
+    def test_empty_missing_duplicate_extra_or_renamed_cases_fail(self):
+        self.source()
+        for cases in ((), ("first",), ("first", "first"), ("first", "second", "third"), ("first", "renamed")):
+            with self.subTest(cases=cases):
+                self.report(*cases)
+                self.reject()
+
+    def test_ignored_declarations_cannot_disappear_from_the_inventory(self):
+        self.report("first")
+        self.source(body="@Test fun first() {}\n    @Ignore @Test fun hidden() {}")
+        self.reject()
+        self.source(body="@Test fun first() {}")
+        self.source("OtherTest", annotations="@org.junit.Ignore")
+        self.reject()
+
+    def test_aliased_test_import_cannot_hide_a_missing_case(self):
+        self.source()
+        alias = self.source("OtherTest", body="@Check fun hidden() {}")
+        text = alias.read_text(encoding="utf-8").replace("import org.junit.Test", "import org.junit.Test as Check")
+        alias.write_text(text, encoding="utf-8")
+        self.report("first", "second")
+        self.reject()
+
+    def test_test_typealias_cannot_hide_a_missing_case(self):
+        self.report("first", "second")
+        for target in ("org.junit.Test", "Test"):
+            with self.subTest(target=target):
+                self.source(
+                    annotations=f"private typealias ExtraTest = {target}",
+                    body=BODY + "\n    @ExtraTest fun hidden() {}",
+                )
+                self.reject()
+
+    def test_config_import_alias_cannot_hide_a_method_sdk_override(self):
+        self.report("first", "second")
+        self.source(
+            annotations="import org.robolectric.annotation.Config as Device\n"
+            + RUNNER + "@org.robolectric.annotation.Config(sdk = [36])",
+            body="@Device(sdk = [35])\n    " + BODY,
+        )
+        self.reject()
+
+    def test_skipped_failed_and_errored_cases_fail_even_with_zero_totals(self):
+        self.source()
+        for status, counter in (("skipped", "skipped"), ("failure", "failures"), ("error", "errors")):
+            for count in ("1", "0"):
+                with self.subTest(status=status, count=count):
+                    self.report("first", "second", status=status, **{counter: count})
+                    self.reject()
+
+    def test_counts_must_be_valid_and_match_all_cases(self):
+        self.source()
+        for counts in (dict(tests="three"), dict(tests="3"), dict(skipped="-1"), dict(errors="1"), dict(failures="1")):
+            with self.subTest(counts=counts):
+                self.report("first", "second", **counts)
+                self.reject()
+
+    def test_suite_case_class_and_filename_must_agree(self):
+        self.source()
+        for attr in ("name", "classname"):
+            with self.subTest(attr=attr):
+                path = self.report("first", "second")
+                text = path.read_text(encoding="utf-8")
+                changed = text.replace(f'{attr}="demo.NameTest"', f'{attr}="demo.OtherTest"', 1)
+                path.write_text(changed, encoding="utf-8")
+                self.reject()
+        self.report("first", "second").rename(self.reports / "TEST-demo.OtherTest.xml")
+        self.reject()
+
+    def test_unexpected_suite_or_unrelated_xml_cannot_be_ignored(self):
+        self.source()
+        self.report("first", "second")
+        stale = self.report("old", name="RemovedTest")
+        self.reject()
+        stale.unlink()
+        (self.reports / "unexpected.xml").write_text("<unexpected/>", encoding="utf-8")
+        self.reject()
+
+    def test_nested_cases_or_suites_cannot_hide_duplicate_results(self):
+        self.source()
+        for tag in ("testcase", "testsuite"):
+            with self.subTest(tag=tag):
+                path = self.report("first", "second")
+                tree = ET.parse(path)
+                nested = tree.find("testcase") if tag == "testcase" else ET.SubElement(tree.getroot(), tag)
+                ET.SubElement(nested, "testcase", classname="demo.NameTest", name="first")
+                tree.write(path)
+                self.reject()
+
+    def test_single_robolectric_sdk_uses_unsuffixed_names(self):
+        self.source(annotations=RUNNER + '@Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")')
+        self.report("first", "second")
+        self.assertEqual(2, verify_project(self.project))
+
+    def test_mosaic_requires_each_method_on_both_sdks_with_only_35_suffixed(self):
+        self.source(annotations=MOSAIC)
+        self.report("first[35]", "second[35]", "first", "second")
+        self.assertEqual(4, verify_project(self.project))
+        for cases in (
+            ("first", "second"), ("first[34]", "second[35]", "first", "second"),
+            ("first[35]", "second[35]", "first[36]", "second[36]"),
+        ):
+            with self.subTest(cases=cases):
+                self.report(*cases)
+                self.reject()
+
+    def test_highest_of_three_ordered_sdk_levels_is_unsuffixed(self):
+        self.source(annotations=RUNNER + "@Config(sdk = [31, 33, 34])", body="@Test fun first() {}")
+        self.report("first[31]", "first[33]", "first")
+        self.assertEqual(3, verify_project(self.project))
+
+    def test_missing_or_unsupported_robolectric_sdk_lists_fail(self):
+        self.report("first", "second")
+        for config in (
+            "", '@Config(qualifiers = "mdpi")', "@Config(sdk = [])", "@Config(sdk = [0])", "@Config(sdk = [CURRENT])",
+        ):
+            with self.subTest(config=config):
+                self.source(annotations=RUNNER + config)
+                self.reject()
+
+    def test_matching_reports_cannot_mask_duplicate_or_descending_sdk_lists(self):
+        self.report("first[36]", "second[36]", "first", "second")
+        for last in (36, 35):
+            with self.subTest(last=last):
+                self.source(annotations=RUNNER + f"@Config(sdk = [36, {last}])")
+                self.reject()
+
+    def test_method_level_robolectric_config_fails(self):
+        self.source(annotations=RUNNER + "@Config(sdk = [36])", body="@Config(sdk = [35])\n    " + BODY)
+        self.report("first", "second")
+        self.reject()

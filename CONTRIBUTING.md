@@ -75,7 +75,7 @@ Preserve existing notices and keep all contributed code under Apache-2.0.
 The standalone build includes the Compose example and the internal
 [Compose](compose/README.md) and [viewport Flow](coroutines/README.md)
 libraries. Both libraries use explicit Kotlin API mode.
-Run both checks from the repository root.
+Run these checks from the repository root.
 The shared Android build runs them locally and on CI.
 
 ```sh
@@ -83,11 +83,20 @@ The shared Android build runs them locally and on CI.
   -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true help ktlintCheck detekt
 ./gradlew -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
   checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
-  :parchment-compose:assembleRelease :parchment-coroutines:testDebugUnitTest \
-  :parchment-coroutines:assembleRelease :paging-check:testDebugUnitTest \
-  :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest \
+  :parchment-compose:assembleRelease :parchment-coroutines:testDebugUnitTest --rerun \
+  :parchment-coroutines:assembleRelease :paging-check:testDebugUnitTest --rerun \
+  :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
   :mosaic-trial:lintRelease :mosaic-trial:assembleRelease
+python3 -B scripts/jvm_reports.py
 ```
+
+The host gate reruns the three JVM test tasks and matches each result to a
+JUnit declaration under `src/test`. Keep each test class in its own file.
+Use the original annotation names and declare Robolectric SDKs as an
+ascending list on the class. For `@Config(sdk = [35, 36])`, the XML must
+contain both `method[35]` and `method`. A filtered run, ignored method,
+skipped case, duplicate or stale test name fails verification. Device shard
+reports have a separate check.
 
 The shared checks opt into the [Paging test](checks/paging/README.md) and
 [private mosaic trial](checks/mosaic-trial/README.md). The regular example

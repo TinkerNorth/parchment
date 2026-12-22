@@ -24,10 +24,11 @@ case "${1:-}" in
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
       checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
       :parchment-compose:assembleRelease \
-      :parchment-coroutines:testDebugUnitTest :parchment-coroutines:assembleRelease \
-      :paging-check:testDebugUnitTest \
-      :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest \
+      :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
+      :paging-check:testDebugUnitTest --rerun \
+      :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
       :mosaic-trial:lintRelease :mosaic-trial:assembleRelease
+    python3 -B scripts/jvm_reports.py
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
     sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
     PATH="${PATH}${sdk:+:$sdk/cmdline-tools/latest/bin}" \

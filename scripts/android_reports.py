@@ -28,6 +28,14 @@ TEST_NAMES = frozenset({"Test", "org.junit.Test"})
 IGNORE_NAMES = frozenset({"Ignore", "org.junit.Ignore"})
 RUN_WITH_NAMES = frozenset({"RunWith", "org.junit.runner.RunWith"})
 SDK_SUPPRESS_NAMES = frozenset({"SdkSuppress", "androidx.test.filters.SdkSuppress"})
+CONFIG_NAMES = frozenset({"Config", "org.robolectric.annotation.Config"})
+TEST_ANNOTATIONS = TEST_NAMES | IGNORE_NAMES | RUN_WITH_NAMES | SDK_SUPPRESS_NAMES | CONFIG_NAMES
+_ANNOTATION_PATTERN = "|".join(map(re.escape, sorted(TEST_ANNOTATIONS)))
+ANNOTATION_ALIAS_RE = re.compile(
+    rf"(?:^|;)\s*import\s+(?:{_ANNOTATION_PATTERN})\s+as\b"
+    rf"|\btypealias\s+(?:`[^`\n]+`|\w+)\s*=\s*(?:{_ANNOTATION_PATTERN})\b",
+    re.MULTILINE,
+)
 PROJECTS = {"library": ("library", (0, 1)), "compose": ("examples/compose", (0,))}
 
 
@@ -352,15 +360,27 @@ def _class_scopes(stripped, chains, *, is_kotlin=False):
     return scopes
 
 
+def _api35_names(file, class_annotations, method_annotations, method_name):
+    _validate_annotations_for_api35(class_annotations, file)
+    _validate_annotations_for_api35(method_annotations, file)
+    return (method_name,)
+
+
 def discover_tests(project):
+    return discover_source_tests(project / "src/androidTest", _api35_names)
+
+
+def discover_source_tests(directory, case_names):
     active = set()
     ignored = set()
-    for file in sorted((project / "src/androidTest").rglob("*")):
+    for file in sorted(directory.rglob("*")):
         if file.suffix not in (".java", ".kt"):
             continue
         is_kotlin = file.suffix == ".kt"
         source = file.read_text(encoding="utf-8")
         stripped = strip_comments_and_strings(source, is_kotlin=is_kotlin)
+        if is_kotlin and ANNOTATION_ALIAS_RE.search(stripped):
+            raise ValueError(f"Unsupported test annotation alias in {file}")
         chains = _annotation_chains(stripped, is_kotlin=is_kotlin)
         scopes = _class_scopes(stripped, chains, is_kotlin=is_kotlin)
 
@@ -392,15 +412,13 @@ def discover_tests(project):
                     f"(found in {enclosing.name}) in {file}"
                 )
 
-            _validate_annotations_for_api35(enclosing.annotations, file)
-            _validate_annotations_for_api35(annotations, file)
-
             method_match = method_re.match(stripped, chain_end)
             if not method_match:
                 raise ValueError(f"Unsupported test declaration in {file}")
             method_name = method_match.group(1) or (method_match.group(2) if is_kotlin else None)
             is_ignored = enclosing.is_ignored or bool(IGNORE_NAMES & ann_names)
-            found_in_file.append((method_name, is_ignored))
+            names = case_names(file, enclosing.annotations, annotations, method_name)
+            found_in_file.append((names, is_ignored))
 
         raw_test_annotations = len(TEST_ANNOTATION_RE.findall(stripped))
         if len(found_in_file) != raw_test_annotations:
@@ -411,17 +429,18 @@ def discover_tests(project):
         package = PACKAGE_RE.search(stripped)
         if not package:
             raise ValueError(f"Missing package in {file}")
-        for method_name, is_ignored in found_in_file:
-            key = f"{package.group(1)}.{file.stem}#{method_name}"
-            if key in active or key in ignored:
-                raise ValueError(f"Duplicate declaration {key}")
-            if is_ignored:
-                ignored.add(key)
-            else:
-                active.add(key)
+        for names, is_ignored in found_in_file:
+            for name in names:
+                key = f"{package.group(1)}.{file.stem}#{name}"
+                if key in active or key in ignored:
+                    raise ValueError(f"Duplicate declaration {key}")
+                if is_ignored:
+                    ignored.add(key)
+                else:
+                    active.add(key)
 
     if not active and not ignored:
-        raise ValueError(f"No tests found under {project}")
+        raise ValueError(f"No tests found under {directory}")
     return TestSpec(active=frozenset(active), ignored=frozenset(ignored))
 
 
@@ -437,6 +456,8 @@ def _parse_non_negative_int(value, label, path):
 
 def _validate_suite(suite, path):
     cases = suite.findall("testcase")
+    if suite.find(".//testsuite") is not None or suite.findall(".//testcase") != cases:
+        raise ValueError(f"Nested JUnit results in {path}")
     if not cases:
         raise ValueError(f"Empty testsuite in {path}")
     tests_count = _parse_non_negative_int(suite.get("tests"), "tests", path)
