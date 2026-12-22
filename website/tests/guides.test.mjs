@@ -2,6 +2,7 @@
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
@@ -27,7 +28,7 @@ test("consumer inputs are the exact blocks on every rendered guide", () => {
     const inventory = classify(guides);
     const { escapeHtml } = new MarkdownIt().utils;
     assert.equal(Object.keys(inventory.stable).length, 62 + viewportFixtures(stable).length);
-    assert.equal(Object.keys(inventory.next).length, 55 + viewportFixtures(nextRef).length);
+    assert.equal(Object.keys(inventory.next).length, 56 + viewportFixtures(nextRef).length);
 
     const diskGuideHtml = [...htmlFilesUnder("guides"), ...htmlFilesUnder("next/guides")].sort();
     const expectedGuideHtml = [
@@ -144,11 +145,15 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.equal(next.compose_test.kind, "command");
 });
 
-test("the checkout's Compose shelf guide keeps just its wrapper and test command", () => {
+test("the checkout adds the verification command before the original shelf and device test", () => {
     const shelf = checkout.find((guide) => guide.id === "compose");
-    assert.equal(shelf.title, "A Parchment shelf in Compose");
+    assert.equal(shelf.title, "Use Kotlin and Compose");
+    assert.deepEqual(shelf.snippets[0], {
+        language: "sh",
+        source: "python3 -B scripts/verify_compose_consumer.py",
+    });
     assert.deepEqual(
-        shelf.snippets,
+        shelf.snippets.slice(1),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(shelf.html, /Run the gallery|Repeating groups in a lazy list|adb install/);
@@ -167,7 +172,7 @@ test("the checkout's Compose shelf guide keeps just its wrapper and test command
     );
     assert.throws(
         () => guideLink("../examples/compose/README.md#missing", "docs/USAGE.md", "HEAD"),
-        /Compose README section/,
+        /README section/,
     );
 });
 
@@ -219,6 +224,53 @@ test("Next opens the hosts, native gallery, coroutine recipes and Paging test at
         published.includes(`pinned ${versions.next.label} checkout also includes this example`),
     );
     assert.ok(published.includes(`href="${repo}"`));
+});
+
+test("Next lists the six isolated builds against the pinned Kotlin and Android toolchains", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const catalog = (root) =>
+        execFileSync("git", ["show", `${nextRef}:${root}gradle/libs.versions.toml`], {
+            encoding: "utf8",
+        });
+    const core = catalog("");
+    const example = catalog("examples/compose/");
+    const [, agp] = core.match(/^agp = "([\d.]+)"$/m);
+    const [, kotlin] = example.match(/^kotlin = "([\d.]+)"$/m);
+    const [, stdlib] = example.match(/^coroutinesStdlib = "([\d.]+)"$/m);
+    const rows = [...preview.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) =>
+        [...row.matchAll(/<t[dh]>(.*?)<\/t[dh]>/g)].map(([, value]) => value),
+    );
+    assert.deepEqual(rows, [
+        ["Library", "Kotlin setup", "Compile SDK", "Minimum API"],
+        ["Compose", `Compose plugin ${kotlin}`, "37.1", "24"],
+        ["Coroutines", `Built into AGP ${agp}`, "37.0", "21"],
+        ["Coroutines", `Kotlin plugin ${kotlin}`, "37.0", "21"],
+    ]);
+    assert.ok(preview.includes(`standard library ${stdlib}`));
+    assert.match(preview, /Gradle module metadata.*Maven POMs/);
+    assert.match(preview, /six Android library builds/);
+    assert.match(preview, /python3 -B scripts\/verify_compose_consumer\.py/);
+    const setup = guides.find((page) => page.path === "next/guides/start/").html;
+    assert.match(setup, /without a device.*stop after <code>git checkout --detach<\/code>/);
+    assert.ok(setup.includes('href="/next/guides/compose/#check-the-kotlin-libraries"'));
+    assert.ok(preview.includes('id="check-the-kotlin-libraries"'));
+    assert.doesNotMatch(
+        published,
+        /verify_compose_consumer|Kotlin setup|six Android library builds/,
+    );
+    assert.doesNotMatch(preview, /0\.0\.0-compose-test/);
+    for (const [path, heading] of [
+        ["compose", "verify-the-private-android-consumer"],
+        ["coroutines", "compile-a-plain-android-consumer"],
+    ]) {
+        assert.ok(preview.includes(`href="${repo}/tree/${nextRef}/${path}#${heading}"`));
+        assert.throws(
+            () =>
+                guideLink(`../../${path}/README.md#missing`, "examples/compose/README.md", nextRef),
+            /README section/,
+        );
+    }
 });
 
 test("Next locates the gallery controls in narrow and short windows", () => {
@@ -289,7 +341,7 @@ test("the selected revision determines whether the viewport guide needs both rec
     const revise = (snippets, ref = "HEAD") =>
         classify(guides.map((page) => (page === original ? { ...page, ref, snippets } : page)));
     const updated = revise(snippets);
-    assert.equal(Object.keys(updated.next).length, 57);
+    assert.equal(Object.keys(updated.next).length, 58);
     assert.equal(updated.next.viewport_kotlin.source, kotlin.source);
     assert.equal(updated.next.viewport_java.source, java.source);
     assert.deepEqual(updated.stable, classify(guides).stable);

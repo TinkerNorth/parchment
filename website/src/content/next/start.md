@@ -6,7 +6,9 @@ Building a Compose screen? [Compare Views, AndroidView and native Compose exampl
 
 ## Run the matching app
 
-Use the same revision for the sample app and your local dependencies. Install Android SDK 37, use a JDK 17 or newer launcher, and connect an Android device or start an emulator.
+Use the same revision for the sample app and your local dependencies. For Kotlin checks without a device, stop after `git checkout --detach` and [check the Kotlin libraries](/next/guides/compose/#check-the-kotlin-libraries).
+
+To install the sample, use Android SDK 37, a JDK 17 or newer launcher and a connected Android device or emulator.
 
 ```sh
 {{sampleCheckoutNext}}
@@ -16,7 +18,7 @@ Open **Layouts → Configure a grid** and rotate the device. Look for an extra c
 
 ## Test a feature from your own app
 
-Use a separate checkout and try a local build in a development branch of your app. The following command stages both artifacts under a distinct local version in a dedicated directory. It leaves the published {{stable}} artifacts alone.
+Use a separate checkout and try a local build in a development branch of your app. The following command stages core and the RecyclerView bridge under a local version in a dedicated directory. It leaves the published {{stable}} artifacts alone. The Compose and coroutines projects have their own source checks above.
 
 ```sh
 ./gradlew -PVERSION_NAME={{localVersion}} -Dmaven.repo.local="$PWD/build/dev-maven" \
@@ -46,6 +48,6 @@ dependencies {
 }
 ```
 
-For AndroidX use `{{bridge}}:{{localVersion}}` instead. The bridge includes the matching core dependency. Both versions here are local labels. Remove the temporary repository and switch to a published coordinate before shipping your app.
+For a RecyclerView adapter, use `{{bridge}}:{{localVersion}}` instead. The bridge includes the matching core dependency. Both versions here are local labels. Remove the temporary repository and switch to a published coordinate before shipping your app.
 
 Optional source-preview modules are also available in the same checkout: stage `:adpf` alongside `:library` to test unreleased changes to the `parchment-adpf` API 36+ ADPF workload hint companion, or include `layout-compiler` via `includeBuild("layout-compiler")` to test unreleased changes to the `mobi.parchment.layout-compiler` build-time XML codegen plugin (published releases of both are also available on Maven Central).

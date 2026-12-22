@@ -64,10 +64,13 @@ export function guideLink(url, file, ref) {
     const prefix = ref === stable ? "" : "next/";
     if (path === "docs/USAGE.md") return to(prefix + "guides/" + (anchor ? anchor + "/" : ""));
     const topic = documentGuides.get(path);
-    if (topic === "compose" && anchor) {
+    if (
+        anchor &&
+        (topic === "compose" || path === "compose/README.md" || path === "coroutines/README.md")
+    ) {
         const headings = [...source(ref, path).matchAll(/^#{1,6} (.+)$/gm)];
         if (headings.filter(([, name]) => slug(textOf(name)) === anchor).length !== 1) {
-            throw Error("Expected one Compose README section for #" + anchor);
+            throw Error("Expected one README section for #" + anchor + " in " + path);
         }
     } else if (topic) {
         return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
@@ -224,7 +227,27 @@ function previewComposeChoices() {
 - **Coroutines with Views.** [Collect \`viewportStates\` or wait for a scroll](../../coroutines/README.md) without adding Compose. Cancelling \`awaitSmoothScrollToPosition\` stops the wait. An accepted scroll can continue.
 - **Paging.** Run the [optional Paging test](../../checks/paging/README.md) to see a placeholder become a clickable row and retry a failed load.
 
-Use the pinned ${trackName(true)} checkout for these examples. The Compose and coroutines libraries are local projects. Parchment ${stable} has no published Compose artifact.`;
+## Check the Kotlin libraries
+
+The two libraries are source projects in the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app). Parchment ${stable} has no published Compose artifact. Within the standalone \`examples/compose\` build, use \`implementation(project(":parchment-compose"))\` for an AndroidView host or \`implementation(project(":parchment-coroutines"))\` for a View with Flow and suspend functions.
+
+To check both libraries without a device, use Python 3.11 or later and JDK 21 with \`javap\`. Set \`ANDROID_HOME\` to an SDK with platforms 37.0 and 37.1. Run this command in Bash from the repository root.
+
+\`\`\`sh
+python3 -B scripts/verify_compose_consumer.py
+\`\`\`
+
+Expect six Android library builds. Each row runs once with Gradle module metadata and once with Maven POMs alone for the staged Parchment libraries.
+
+| Library | Kotlin setup | Compile SDK | Minimum API |
+| --- | --- | --- | --- |
+| Compose | Compose plugin 2.4.21 | 37.1 | 24 |
+| Coroutines | Built into AGP 9.5.3 | 37.0 | 21 |
+| Coroutines | Kotlin plugin 2.4.21 | 37.0 | 21 |
+
+With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../coroutines/README.md#compile-a-plain-android-consumer) resolves Kotlin standard library 2.2.10. The other two configurations resolve 2.4.21. Only the [Compose builds](../../compose/README.md#verify-the-private-android-consumer) require Compose UI.
+
+The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest. To try the UI on a device, use the gallery above or the shelf test below.`;
 }
 function composeChoices(next) {
     const path = next ? "/next/guides" : "/guides";
@@ -318,7 +341,7 @@ export function guides(next, ref) {
     const shelf = extractComposeShelf(source(ref, composeFile));
     put(
         "compose",
-        "A Parchment shelf in Compose",
+        next ? "Use Kotlin and Compose" : "A Parchment shelf in Compose",
         "Integrations",
         composeChoices(next) + "\n\n" + shelf,
         composeFile,

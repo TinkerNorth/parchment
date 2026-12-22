@@ -19,11 +19,19 @@ The [Next guide](https://parchment.tinkernorth.com/next/guides/compose/) uses
 a pinned revision. Follow the links above for this checkout. Source libraries
 stay out of published installation instructions until release verification.
 
-The [isolated builds](../coroutines/README.md#compile-a-plain-android-consumer)
-compile both libraries independently with Gradle metadata and Maven POMs.
-The coroutines checks include the default Android compiler and a newer Kotlin
-compiler. Installation, shrinker and binary upgrade checks for these libraries
-are still planned.
+## Current progress
+
+The [six isolated builds](https://parchment.tinkernorth.com/next/guides/compose/#check-the-kotlin-libraries)
+compile the [Compose hosts](../compose/README.md#verify-the-private-android-consumer)
+and [plain Kotlin clients](../coroutines/README.md#compile-a-plain-android-consumer)
+with Gradle metadata and Maven POMs. Coroutines uses the same compile SDK
+as core. Both the default Android compiler and a newer Kotlin compiler
+can read the library. Android CI verifies the archives and classpaths and
+matches the Kotlin JVM reports to the test declarations.
+
+Next, check that performance logs belong to the planned app launches
+before comparing any results. Device installation, shrinker and binary
+upgrade checks for the two source libraries remain in the compatibility stage.
 
 ## Order of work
 
