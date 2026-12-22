@@ -761,7 +761,46 @@ public final class PatternViewportTest {
     }
 
     @Test
+    public void negativeSpacingMeasuresEvenTheOffscreenTilesOfAnEagerGroupInRtl() {
+        final View inflated =
+                View.inflate(mActivity, R.layout.supplementary_negative_spacing, null);
+        final GridPatternView<DirectionTiles> grid = inflated.findViewById(R.id.sticky_pattern);
+        grid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 1, 1),
+                        new GridPatternItemDefinition(1, 0, 1, 1),
+                        new GridPatternItemDefinition(2, 0, 1, 1)));
+        final DirectionTiles tiles = mount(grid, HEIGHT, HEIGHT, View.LAYOUT_DIRECTION_RTL);
+        assertThat(grid.getChildCount()).isEqualTo(3);
+        final DirectionTile last = (DirectionTile) grid.getChildAt(2);
+        assertThat(last.getTop()).isEqualTo(112);
+        last.assertMeasurement(View.LAYOUT_DIRECTION_RTL);
+        assertThat(last.mMeasures).isOne();
+        final int binds = tiles.mBinds;
+        grid.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        layout(grid, HEIGHT, HEIGHT);
+        assertThat(grid.getChildAt(2)).isSameAs(last);
+        last.assertMeasurement(View.LAYOUT_DIRECTION_LTR);
+        assertThat(last.mMeasures).isEqualTo(2);
+        grid.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        layout(grid, HEIGHT, HEIGHT);
+        assertThat(grid.getChildAt(2)).isSameAs(last);
+        last.assertMeasurement(View.LAYOUT_DIRECTION_RTL);
+        assertThat(last.mMeasures).isEqualTo(3);
+        assertThat(tiles.mBinds).isEqualTo(binds);
+    }
+
+    @Test
     public void rtlViewportStillObtainsEveryTileThroughThePublicRecyclerOverride() {
+        checkCustomRecycler(0, 0, 1, 2);
+    }
+
+    @Test
+    public void overlappingRtlGroupsKeepThePublicMeasuredRecyclerOverride() {
+        checkCustomRecycler(-4, 0, 1, 2, 3);
+    }
+
+    private void checkCustomRecycler(final int spacing, final Integer... expected) {
         mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
         final GridPatternLayoutManagerTest.MyViewGroup host =
                 new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
@@ -771,10 +810,10 @@ public final class PatternViewportTest {
         final RecordingRecycler views = new RecordingRecycler();
         views.setAdapter(mTiles);
         final GridPatternLayoutManager manager =
-                new GridPatternLayoutManager(host, null, views, horizontalAttributes(0));
+                new GridPatternLayoutManager(host, null, views, horizontalAttributes(spacing));
         manager.layout(host, new Animation(), 0, 0, WIDTH, HEIGHT);
-        assertThat(views.mObtained).containsExactly(0, 1, 2);
-        assertThat(mTiles.mBinds).isEqualTo(3);
+        assertThat(views.mObtained).containsExactly(expected);
+        assertThat(mTiles.mBinds).isEqualTo(expected.length);
     }
 
     private static final class RecordingRecycler extends AdapterViewManager {

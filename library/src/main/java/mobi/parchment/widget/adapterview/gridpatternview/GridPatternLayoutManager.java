@@ -484,6 +484,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected GridPatternGroup getCell(final int adapterPosition) {
+        return bindGroup(adapterPosition, null);
+    }
+
+    private GridPatternGroup bindGroup(final int adapterPosition, final PatternTileBridge tiles) {
         final GridPatternGroup gridPatternGroup = newGroup(adapterPosition);
         final GridPatternGroupDefinition gridPatternGroupDefinition =
                 gridPatternGroup.getGridPatternGroupDefinition();
@@ -493,7 +497,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         for (int position = adapterPosition; position < positionLimit; position++) {
             final int gridPatternItemDefinitionPosition = position - adapterPosition;
             final PatternGeometry.Tile tile = geometry.tile(gridPatternItemDefinitionPosition);
-            final View view = obtainTile(position, tile);
+            final View view = obtainTile(position, tile, tiles);
+            if (view == null) break;
             gridPatternGroup.addView(view);
         }
 
@@ -547,7 +552,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected GridPatternGroup getLayoutCell(final int position) {
-        if (!usesViewportTiles()) return super.getLayoutCell(position);
+        if (!usesViewportTiles()) {
+            final PatternTileBridge tiles = overlappingTiles();
+            return tiles == null ? super.getLayoutCell(position) : bindGroup(position, tiles);
+        }
         final GridPatternGroup group = newGroup(position);
         final int limit = presentItemCount(position, group.getGridPatternGroupDefinition());
         group.virtualize(position, limit);
@@ -682,9 +690,17 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         return isVerticalScroll() ? last.mOccupiedHeight : last.mOccupiedWidth;
     }
 
-    private View obtainTile(final int position, final PatternGeometry.Tile tile) {
+    private PatternTileBridge overlappingTiles() {
+        if (getClass() != GridPatternLayoutManager.class) return null;
+        final AdapterViewManager views = getAdapterViewManager();
+        return views instanceof PatternTileBridge ? (PatternTileBridge) views : null;
+    }
+
+    private View obtainTile(
+            final int position, final PatternGeometry.Tile tile, final PatternTileBridge tiles) {
         final int width = View.MeasureSpec.makeMeasureSpec(tile.mWidth, View.MeasureSpec.EXACTLY);
         final int height = View.MeasureSpec.makeMeasureSpec(tile.mHeight, View.MeasureSpec.EXACTLY);
+        if (tiles != null) return tiles.bindOverlappingTile(mViewGroup, position, width, height);
         return getAdapterViewManager().getView(mViewGroup, position, width, height);
     }
 
@@ -1824,6 +1840,18 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final int cellSpacing) {
         gridPatternGroup.setStartOffset(cellStart);
         final PatternGeometry geometry = gridPatternGroup.geometry();
+        final int generation = bindingGeneration();
+        final int clearCount = passiveClearCount();
+        final PatternTileBridge tiles = cellSpacing < 0 && !isPassive() ? overlappingTiles() : null;
+        final boolean active = tiles != null && isViewportPassValid(generation, clearCount);
+        if (active) {
+            for (int child = 0; child < gridPatternGroup.getNumberOfItems(); child++) {
+                final PatternGeometry.Tile tile = geometry.tile(gridPatternGroup.tileIndex(child));
+                tiles.measureOverlappingTile(
+                        mViewGroup, gridPatternGroup.getView(child), tile.mWidth, tile.mHeight);
+                if (!isViewportPassValid(generation, clearCount)) return;
+            }
+        }
         for (int child = 0; child < gridPatternGroup.getNumberOfItems(); child++) {
             final int index = gridPatternGroup.tileIndex(child);
             placeTile(
@@ -1831,9 +1859,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
                     geometry.tile(index),
                     cellStart,
                     firstAdapterPositionInCell + index,
-                    Placement.CELL,
-                    0,
-                    0);
+                    active ? Placement.ENTERING : Placement.CELL,
+                    generation,
+                    clearCount);
+            if (active && !isViewportPassValid(generation, clearCount)) return;
         }
     }
 

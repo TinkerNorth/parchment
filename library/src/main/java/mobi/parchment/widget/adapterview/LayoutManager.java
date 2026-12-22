@@ -5197,7 +5197,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final boolean restoringFocus =
                 focused >= first && (long) focused - first < getCellViewCount(cell);
         final int nestedReattach = prepareNestedCollectionsForReattach(cell);
-        final boolean attachBeforeLayout = restoringFocus || nestedReattach != REATTACH_NONE;
+        final boolean overlappingTiles =
+                spacing < 0
+                        && mAdapterViewManager instanceof PatternTileBridge
+                        && usesStandardCellLayout();
+        final boolean attachBeforeLayout =
+                restoringFocus || nestedReattach != REATTACH_NONE || overlappingTiles;
         final int childIndex = fromStart ? nextChildIndex() : 0;
         if (!attachBeforeLayout) {
             layoutCell(cell, start, end, first, breadth, spacing);
