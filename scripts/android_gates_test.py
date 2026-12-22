@@ -14,7 +14,7 @@ RATE_LIMIT = """* What went wrong:
 
 
 class AndroidGatesTest(unittest.TestCase):
-    def run_gate(self, *args, outcomes=None):
+    def run_gate(self, *args, outcomes=None, trial_failure=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
@@ -36,6 +36,24 @@ class AndroidGatesTest(unittest.TestCase):
             )
             (scripts / "stub_test.py").write_text(
                 "import unittest\nclass StubTest(unittest.TestCase):\n    def test_ok(self): pass\n",
+                encoding="utf-8",
+            )
+            trial = root / "checks/mosaic-trial"
+            release = trial / "build/outputs/apk/release"
+            release.mkdir(parents=True)
+            (release / "mosaic-trial-release.apk").touch()
+            (trial / "check_apk_test.py").write_text(
+                "import unittest\nclass TrialTest(unittest.TestCase):\n"
+                "    def test_checker(self):\n"
+                "        with open('python_calls', 'a') as log: print('test_apk_checker', file=log)\n"
+                f"        self.assertFalse({trial_failure == 'tests'})\n",
+                encoding="utf-8",
+            )
+            (trial / "check_apk.py").write_text(
+                "import os, sys\nfrom pathlib import Path\n"
+                "with open('python_calls', 'a') as log: print('check_apk ' + ' '.join(sys.argv[1:]), file=log)\n"
+                "assert str(Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin') in os.get_exec_path()\n"
+                f"sys.exit({23 if trial_failure == 'apk' else 0})\n",
                 encoding="utf-8",
             )
             gradle = root / "gradlew"
@@ -64,7 +82,11 @@ class AndroidGatesTest(unittest.TestCase):
                 cwd=root,
                 text=True,
                 capture_output=True,
-                env={**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]},
+                env={
+                    **os.environ,
+                    "ANDROID_HOME": str(root / "Android SDK"),
+                    "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                },
             )
             calls_file = root / "calls"
             calls = (
@@ -112,22 +134,26 @@ class AndroidGatesTest(unittest.TestCase):
             [
                 "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
                 "-p", "examples/compose", "-PcheckConsumerFixtures=true", "-PcheckPaging=true",
-                "help", "ktlintCheck", "detekt",
+                "-PcheckMosaicTrial=true", "help", "ktlintCheck", "detekt",
             ],
             calls[4],
         )
         self.assertEqual(
             [
-                "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "checkMosaicInputs", "lintDebug",
+                "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
+                "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", ":parchment-coroutines:assembleRelease",
-                ":paging-check:testDebugUnitTest",
+                ":paging-check:testDebugUnitTest", ":mosaic-trial:checkMosaicTrialInputs",
+                ":mosaic-trial:testDebugUnitTest", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
             ],
             calls[5],
         )
         self.assertEqual(
             [
                 "check_version_consistency",
+                "test_apk_checker",
+                "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
@@ -136,6 +162,16 @@ class AndroidGatesTest(unittest.TestCase):
             ],
             python_calls,
         )
+
+    def test_trial_failures_stop_before_the_archive_and_reader_checks(self):
+        for failure, expected in (("tests", 1), ("apk", 23)):
+            with self.subTest(failure=failure):
+                status, calls, python_calls, delays = self.run_gate("build", trial_failure=failure)
+                self.assertEqual(expected, status)
+                self.assertIn(":mosaic-trial:assembleRelease", calls[-1])
+                self.assertEqual(["check_version_consistency", "test_apk_checker"], python_calls[:2])
+                self.assertEqual(2 if failure == "tests" else 3, len(python_calls))
+                self.assertEqual([], delays)
 
     def test_compose_verification_failure_stops_the_host_build(self):
         for index, task in enumerate(("detekt", "lintDebug"), start=2):

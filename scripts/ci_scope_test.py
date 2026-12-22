@@ -92,6 +92,8 @@ class ChangeScopeTest(unittest.TestCase):
             "benchmark/README.md",
             "benchmark/scripts/suite.py",
             "checks/upgrade/check.py",
+            "checks/mosaic-trial/check_apk.py",
+            "checks/mosaic-trial/gradle.lockfile",
             "examples/compose/README.md",
             "examples/compose/build.gradle.kts",
             "config/spotless/license-header.java",
@@ -320,6 +322,9 @@ class ChangeScopeTest(unittest.TestCase):
             "python3 -I scripts/ci_scope.py check-build",
             "python3 -I scripts/check_version_consistency.py",
             "scripts/android-gates.sh build",
+            "checks/mosaic-trial/build/reports/lint-results-*.html",
+            "checks/mosaic-trial/build/reports/ktlint/",
+            "checks/mosaic-trial/build/reports/tests/",
             "scripts/stage-release.sh",
             "  devices:\n",
             "shard: [0, 1]",
@@ -342,6 +347,7 @@ class ChangeScopeTest(unittest.TestCase):
             with self.subTest(android_ci=snippet):
                 self.assertIn(snippet, android_yml)
         self.assertNotIn("python3 scripts/", android_yml)
+        self.assertNotIn("checks/mosaic-trial/build/outputs/", android_yml)
 
         website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
         for snippet in (

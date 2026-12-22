@@ -27,6 +27,10 @@ if (providers.gradleProperty("checkPaging").orNull == "true") {
     include(":paging-check")
     project(":paging-check").projectDir = file("../../checks/paging")
 }
+if (providers.gradleProperty("checkMosaicTrial").orNull == "true") {
+    include(":mosaic-trial")
+    project(":mosaic-trial").projectDir = file("../../checks/mosaic-trial")
+}
 includeBuild("../..") {
     dependencySubstitution {
         substitute(module("mobi.parchment:parchment")).using(project(":library"))

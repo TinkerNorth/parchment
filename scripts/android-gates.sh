@@ -19,12 +19,19 @@ case "${1:-}" in
     # Check the standalone Compose build before compilation loads the included Java project's
     # bundled Kotlin plugin, which still calls Gradle's deprecated Configuration.setVisible.
     scripts/gradle-with-maven-retry.sh --console=plain --warning-mode=fail --no-configuration-cache \
-      -p examples/compose -PcheckConsumerFixtures=true -PcheckPaging=true help ktlintCheck detekt
-    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true \
+      -p examples/compose -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true \
+      help ktlintCheck detekt
+    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
       checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
       :parchment-compose:assembleRelease \
       :parchment-coroutines:testDebugUnitTest :parchment-coroutines:assembleRelease \
-      :paging-check:testDebugUnitTest
+      :paging-check:testDebugUnitTest \
+      :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest \
+      :mosaic-trial:lintRelease :mosaic-trial:assembleRelease
+    python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
+    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    PATH="${PATH}${sdk:+:$sdk/cmdline-tools/latest/bin}" \
+      python3 -B checks/mosaic-trial/check_apk.py checks/mosaic-trial/build/outputs/apk/release/*.apk
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf

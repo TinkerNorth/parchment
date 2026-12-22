@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@android:drawable/ic_menu_gallery"
+        android:label="Parchment mosaic trial"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <profileable android:shell="true" />
+        <activity
+            android:name=".MosaicTrialActivity"
+            android:exported="true" />
+    </application>
+</manifest>
