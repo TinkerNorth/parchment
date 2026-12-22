@@ -174,6 +174,11 @@ files in the checkout and looks for Kotlin metadata in the AAR. It also
 checks for `ViewportFlowKt` and `ScrollAwaitKt`, the classes that provide
 `viewportStates` and `awaitSmoothScrollToPosition`.
 
+The staged library declares a minimum compile SDK of 37.1 in its AAR
+metadata. Its manifest sets the minimum device API to 21. The archive
+check rejects extra classes, embedded libraries, resources and manifest
+components.
+
 The POM and Gradle module metadata must agree on the test version and
 dependency scopes. Core, the Kotlin standard library and coroutines core
 are available when compiling. The Android dispatcher is a runtime dependency.

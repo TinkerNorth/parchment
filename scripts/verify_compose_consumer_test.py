@@ -7,7 +7,9 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from verify_compose_consumer import VERSION, consume, verify_coroutines, verify_inputs, verify_library, verify_reader
+from verify_compose_consumer import (
+    VERSION, consume, stage, verify_coroutines, verify_inputs, verify_library, verify_reader, verify_sources,
+)
 
 
 class ComposeInputsTest(unittest.TestCase):
@@ -142,6 +144,29 @@ class ComposeInputsTest(unittest.TestCase):
             verify_inputs([first] + self.lines[1:], self.staged)
 
 
+class StagedArchivesTest(unittest.TestCase):
+    def test_each_staged_companion_must_match_the_release_output(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("verify_compose_consumer.ROOT", root))
+        for function in ("gradle", "verify_payload", "verify_library", "verify_coroutines", "verify_coroutines_metadata"):
+            self.enterContext(patch(f"verify_compose_consumer.{function}"))
+        repository = root / "repository"
+        for module in ("compose", "coroutines"):
+            name = f"parchment-{module}"
+            output = root / module / "build/outputs/aar" / f"{name}-release.aar"
+            staged = repository / "mobi/parchment" / name / VERSION / f"{name}-{VERSION}.aar"
+            for path in (output, staged):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(name.encode())
+        artifacts = stage(repository, True)
+        for module in ("compose", "coroutines"):
+            name = f"parchment-{module}"
+            artifacts[name].write_bytes(b"wrong release")
+            with self.subTest(module=module), self.assertRaisesRegex(ValueError, module):
+                stage(repository, True)
+            artifacts[name].write_bytes(name.encode())
+
+
 class ArchiveFixture(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -160,11 +185,59 @@ class ArchiveFixture(unittest.TestCase):
             for layout in self.layouts - {omit_layout}:
                 aar.writestr(layout, b"layout")
 
-    def write_sources(self, entries):
+    def write_sources(self, entries, manifest=b"Manifest-Version: 1.0\n"):
         with ZipFile(self.root / "test-sources.jar", "w") as jar:
-            jar.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")
+            jar.writestr("META-INF/MANIFEST.MF", manifest)
             for name, content in entries:
                 jar.writestr(name, content)
+
+
+class CompanionSourcesTest(ArchiveFixture):
+    modules = ("compose", "coroutines")
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch("verify_compose_consumer.ROOT", self.root))
+        self.archive = self.root / "test-sources.jar"
+        self.source = ("pkg/Host.kt", b"package pkg\n")
+        for module in self.modules:
+            path = self.root / module / "src/main/kotlin" / self.source[0]
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.source[1])
+
+    def test_gradle_manifest_and_empty_directories_are_allowed(self):
+        self.write_sources([self.source, ("META-INF/", b""), ("pkg/", b"")], b"Manifest-Version: 1.0\r\n\r\n")
+        for module in self.modules:
+            with self.subTest(module=module):
+                verify_sources(self.archive, module)
+
+    def test_extra_files_and_nonempty_directories_fail(self):
+        for name in ("pkg/Host.class", "pkg/Test.java", "META-INF/services/demo", "extra.jar", "pkg/"):
+            self.write_sources([self.source, (name, b"binary")])
+            for module in self.modules:
+                with self.subTest(module=module, name=name), self.assertRaises(ValueError):
+                    verify_sources(self.archive, module)
+
+    def test_malformed_directory_names_fail_even_when_empty(self):
+        for name in ("/pkg/", "./pkg/", "pkg/../", "pkg//", "pkg\\other/", "C:/pkg/"):
+            self.write_sources([self.source, (name, b"")])
+            for module in self.modules:
+                with self.subTest(module=module, name=name), self.assertRaises(ValueError):
+                    verify_sources(self.archive, module)
+
+    def test_manifest_cannot_hide_extra_content(self):
+        self.write_sources([self.source], b"Manifest-Version: 1.0\r\n\r\nPK\x03\x04")
+        for module in self.modules:
+            with self.subTest(module=module), self.assertRaises(ValueError):
+                verify_sources(self.archive, module)
+
+    def test_duplicate_directory_or_manifest_fails(self):
+        for name in ("pkg/", "META-INF/MANIFEST.MF"):
+            with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+                self.write_sources([self.source, ("pkg/", b""), (name, b"")])
+            for module in self.modules:
+                with self.subTest(module=module, name=name), self.assertRaisesRegex(ValueError, "Duplicate"):
+                    verify_sources(self.archive, module)
 
 
 class CoroutinesArchiveTest(ArchiveFixture):

@@ -210,11 +210,18 @@ module metadata. The other receives only Maven POMs and disables metadata
 redirection. Four [plain Kotlin builds](../coroutines/README.md#compile-a-plain-android-consumer)
 exercise coroutines without Compose.
 
-The verifier compares every Kotlin release source with the checkout and
-checks the core and companion AAR bytes on both classpaths. It looks for
+The verifier matches the staged Compose AAR to the local release output,
+compares every Kotlin release source with the checkout and checks the core
+and companion AAR bytes on both classpaths. It looks for
 all eight host classes, the saver, `CarouselStyle`, `ParallaxLayers`, Kotlin
 metadata and the five XML layouts. Masonry, justified rows and the carousel
-create their views in code.
+create their views in code. The layouts must match the source files byte
+for byte. Classes, resource symbols and manifest entries must match the
+reviewed release contents. An extra gallery class fails this check even
+when it shares a package with the library.
+
+The staged library declares a minimum compile SDK of 37.1 in its AAR
+metadata. Its manifest sets the minimum device API to 24.
 
 The verifier checks each reader’s release compile and runtime classpaths
 against `checks/consumers/compose.tsv`. The only direct requests are for
