@@ -46,17 +46,15 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridpatternview.VerticalMosaic
 import mobi.parchment.widget.adapterview.gridpatternview.centerFittedPattern
 
-internal enum class GalleryLayout(
-    val paired: Boolean = false,
-) {
-    PATTERN(true),
+internal enum class GalleryLayout {
+    PATTERN,
     LIST,
     SHELF,
     FIXED,
-    MASONRY(true),
-    JUSTIFIED(true),
-    CAROUSEL(true),
-    PARALLAX(true),
+    MASONRY,
+    JUSTIFIED,
+    CAROUSEL,
+    PARALLAX,
 }
 
 class GalleryActivity :
@@ -101,8 +99,6 @@ class GalleryActivity :
         id: Long,
     ) {
         selected.value = GalleryLayout.entries[position]
-        val controls = findViewById<View>(R.id.gallery_comparison)
-        controls.visibility = if (selected.value.paired) View.VISIBLE else View.GONE
         updateHint()
     }
 
@@ -111,9 +107,7 @@ class GalleryActivity :
             when (selected.value) {
                 GalleryLayout.SHELF, GalleryLayout.CAROUSEL -> R.string.gallery_horizontal
                 GalleryLayout.PARALLAX -> R.string.gallery_layers
-                GalleryLayout.PATTERN, GalleryLayout.MASONRY, GalleryLayout.JUSTIFIED ->
-                    if (sample.value) R.string.gallery_preview else R.string.gallery_vertical
-                else -> R.string.gallery_vertical
+                else -> if (sample.value) R.string.gallery_preview else R.string.gallery_vertical
             }
         findViewById<TextView>(R.id.gallery_hint).setText(prompt)
     }
@@ -127,21 +121,21 @@ private fun Gallery(
     compose: Boolean,
     sample: Boolean,
 ) {
-    val history = rememberShelfStateStore()
-    val count = if (layout.paired && sample) 5 else 48
-    val cards = remember(layout, count) { GalleryCards(layout, itemCount = count) }
-    val id = layout.ordinal.toLong()
+    val count = if (sample) 5 else 48
     val strip = Modifier.fillMaxWidth().height(240.dp)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        when (layout) {
-            GalleryLayout.PATTERN -> key(compose, count) { PatternPrints(cards, compose) }
-            GalleryLayout.LIST -> ParchmentList(id, cards, history)
-            GalleryLayout.SHELF -> ParchmentShelf(id, cards, history, strip)
-            GalleryLayout.FIXED -> ParchmentGrid(id, cards, 3, history)
-            GalleryLayout.MASONRY -> key(compose, count) { MasonryPrints(cards, compose) }
-            GalleryLayout.JUSTIFIED -> key(compose, count) { JustifiedPrints(cards, compose) }
-            GalleryLayout.CAROUSEL -> key(compose, count) { CarouselPrints(cards, compose, strip) }
-            GalleryLayout.PARALLAX -> key(compose, count) { LayeredPrints(cards, compose) }
+    key(layout, compose, count) {
+        val cards = remember { GalleryCards(layout, itemCount = count) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            when (layout) {
+                GalleryLayout.PATTERN -> PatternPrints(cards, compose)
+                GalleryLayout.LIST -> ListPrints(cards, compose)
+                GalleryLayout.SHELF -> ShelfPrints(cards, compose, strip)
+                GalleryLayout.FIXED -> GridPrints(cards, compose)
+                GalleryLayout.MASONRY -> MasonryPrints(cards, compose)
+                GalleryLayout.JUSTIFIED -> JustifiedPrints(cards, compose)
+                GalleryLayout.CAROUSEL -> CarouselPrints(cards, compose, strip)
+                GalleryLayout.PARALLAX -> LayeredPrints(cards, compose)
+            }
         }
     }
 }
