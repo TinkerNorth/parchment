@@ -15,7 +15,7 @@ PROPERTIES = "META-INF/com/android/build/gradle/aar-metadata.properties"
 SETTINGS = """aarFormatVersion=1.0
 aarMetadataVersion=1.0
 minCompileSdk=37
-minCompileMinorSdk=1
+minCompileMinorSdk={minor}
 minCompileSdkExtension=0
 minAndroidGradlePluginVersion=1.0.0
 coreLibraryDesugaringEnabled=false
@@ -49,7 +49,8 @@ def payload(module):
     <uses-sdk android:minSdkVersion="{sdk}" />
 </manifest>"""
     entries = {
-        "AndroidManifest.xml": manifest, "R.txt": "", PROPERTIES: SETTINGS,
+        "AndroidManifest.xml": manifest, "R.txt": "",
+        PROPERTIES: SETTINGS.format(minor=1 if module == "compose" else 0),
         "classes.jar": archive(classes(module)),
     }
     if module == "compose":
@@ -159,12 +160,18 @@ class CompanionPayloadTest(unittest.TestCase):
             with self.subTest(module=module), self.assertRaises(ValueError):
                 self.check(module, entries | {"R.txt": entries["R.txt"] + "int id gallery 0x0\n"})
 
+    def test_each_companion_requires_its_own_minimum_compile_minor_sdk(self):
+        for module, wrong in (("coroutines", 1), ("compose", 0)):
+            with self.subTest(module=module, minor=wrong), self.assertRaises(ValueError):
+                self.check(module, payload(module) | {PROPERTIES: SETTINGS.format(minor=wrong)})
+
     def test_aar_settings_are_exact(self):
         entries = payload("coroutines")
+        settings = entries[PROPERTIES]
         for changed in (
-            SETTINGS.replace("Sdk=37", "Sdk=36"), SETTINGS.replace("false", "true"),
-            SETTINGS.replace("minCompileMinorSdk=1\n", ""), SETTINGS + "extra=true\n",
-            SETTINGS + "aarFormatVersion=1.0\n",
+            settings.replace("Sdk=37", "Sdk=36"), settings.replace("false", "true"),
+            settings.replace("minCompileMinorSdk=0\n", ""), settings + "extra=true\n",
+            settings + "aarFormatVersion=1.0\n",
         ):
             with self.subTest(settings=changed), self.assertRaises(ValueError):
                 self.check("coroutines", entries | {PROPERTIES: changed})

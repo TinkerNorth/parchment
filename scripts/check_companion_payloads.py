@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 AAR_METADATA = "META-INF/com/android/build/gradle/aar-metadata.properties"
 SETTINGS = {
-    "compose": ("mobi.parchment.compose.library", "24"),
-    "coroutines": ("mobi.parchment.coroutines", "21"),
+    "compose": ("mobi.parchment.compose.library", "24", 1),
+    "coroutines": ("mobi.parchment.coroutines", "21", 0),
 }
 HOST_LAYOUTS = {
     "ParchmentShelf": "compose_shelf",
@@ -36,8 +36,7 @@ def verify_entries(archive, expected):
         raise ValueError(f"Unexpected or missing files in {archive.filename}: {sorted(files ^ expected)}")
 
 
-def verify_manifest(data, module):
-    package, minimum = SETTINGS[module]
+def verify_manifest(data, module, package, minimum):
     root = ET.fromstring(data)
     if root.tag != "manifest" or root.attrib != {"package": package}:
         raise ValueError(f"Unexpected {module} manifest attributes")
@@ -87,9 +86,10 @@ def verify_payload(library, module):
     layouts = {f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values() if name and module == "compose"}
     with _open_verified_zip(library) as archive:
         verify_entries(archive, {"AndroidManifest.xml", "classes.jar", "R.txt", AAR_METADATA, *layouts})
-        verify_manifest(archive.read("AndroidManifest.xml"), module)
+        package, minimum, minor = SETTINGS[module]
+        verify_manifest(archive.read("AndroidManifest.xml"), module, package, minimum)
         expected = (
-            "aarFormatVersion=1.0", "aarMetadataVersion=1.0", "minCompileSdk=37", "minCompileMinorSdk=1",
+            "aarFormatVersion=1.0", "aarMetadataVersion=1.0", "minCompileSdk=37", f"minCompileMinorSdk={minor}",
             "minCompileSdkExtension=0", "minAndroidGradlePluginVersion=1.0.0", "coreLibraryDesugaringEnabled=false",
         )
         if sorted(archive.read(AAR_METADATA).decode().splitlines()) != sorted(expected):

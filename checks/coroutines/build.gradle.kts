@@ -14,7 +14,10 @@ plugins {
 
 android {
     namespace = "probe.nativeview"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk =
+        libs.versions.compileSdk
+            .get()
+            .toInt()
     defaultConfig { minSdk = 21 }
     kotlin {
         compilerOptions {

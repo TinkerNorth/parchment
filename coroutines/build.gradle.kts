@@ -13,9 +13,10 @@ configurations.configureEach {
 
 android {
     namespace = "mobi.parchment.coroutines"
-    compileSdk {
-        version = release(37) { minorApiLevel = 1 }
-    }
+    compileSdk =
+        shared.versions.compileSdk
+            .get()
+            .toInt()
     defaultConfig {
         minSdk =
             shared.versions.minSdk

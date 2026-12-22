@@ -174,10 +174,10 @@ files in the checkout and looks for Kotlin metadata in the AAR. It also
 checks for `ViewportFlowKt` and `ScrollAwaitKt`, the classes that provide
 `viewportStates` and `awaitSmoothScrollToPosition`.
 
-The staged library declares a minimum compile SDK of 37.1 in its AAR
-metadata. Its manifest sets the minimum device API to 21. The archive
-check rejects extra classes, embedded libraries, resources and manifest
-components.
+Core and coroutines use the same compile SDK, 37.0. The coroutines
+manifest sets the minimum device API to 21. The archive check rejects
+extra classes, embedded libraries, resources and manifest components.
+Building the full example also requires SDK 37.1 for Compose UI.
 
 The POM and Gradle module metadata must agree on the test version and
 dependency scopes. Core, the Kotlin standard library and coroutines core
@@ -187,10 +187,10 @@ The Gradle metadata must identify the exact AAR and sources JAR.
 ## Compile a plain Android consumer
 
 The same script builds the [Kotlin caller](../checks/coroutines/src/main/java/probe/nativeview/Reader.kt)
-in four fresh Android library projects with minSdk 21. Each project declares
-only the staged coroutines library. It has no Compose plugin or Compose
-dependency. Each row runs once with Gradle module metadata and once with
-Maven POMs alone.
+in four fresh Android library projects with compile SDK 37.0 and minSdk 21.
+Each project declares only the staged coroutines library and uses neither
+the Compose plugin nor Compose UI. Each row runs once with Gradle module
+metadata and once with Maven POMs alone.
 
 | Kotlin compiler in the client | Resolved Kotlin standard library |
 | --- | --- |
