@@ -22,6 +22,16 @@ python3 -m unittest discover -s checks/mosaic-trial -p '*_test.py'
 python3 checks/mosaic-trial/check_apk.py checks/mosaic-trial/build/outputs/apk/release/*.apk
 ```
 
+## Check the window
+
+For a separate correctness run, add `--ez verifyPixels true` to the launch
+below. After each frame commits, PixelCopy reads all 96 × 48 pixels of the
+tile from the hardware window. The private trial theme disables Android's
+default focus highlight so it cannot tint the View paths. Expect exactly
+one `MosaicPixels` success for the process after four matching stops and
+no `MosaicTrial` records. A mismatch or incomplete run fails verification.
+Keep this extra drawing and readback work out of performance runs.
+
 ## Run one renderer
 
 Install the inspected APK on a test device and choose exactly one of
