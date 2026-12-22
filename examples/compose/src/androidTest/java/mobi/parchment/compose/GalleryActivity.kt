@@ -17,19 +17,28 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.AdaptiveMasonry
 import mobi.parchment.widget.adapterview.LazyJustifiedGrid
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
+import mobi.parchment.widget.adapterview.NativeCarousel
+import mobi.parchment.widget.adapterview.PairedScenes
+import mobi.parchment.widget.adapterview.PairedStage
+import mobi.parchment.widget.adapterview.SceneCell
+import mobi.parchment.widget.adapterview.SceneStrip
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.MosaicPattern
@@ -46,8 +55,8 @@ internal enum class GalleryLayout(
     FIXED,
     MASONRY(true),
     JUSTIFIED(true),
-    CAROUSEL,
-    PARALLAX,
+    CAROUSEL(true),
+    PARALLAX(true),
 }
 
 class GalleryActivity :
@@ -122,7 +131,6 @@ private fun Gallery(
     val count = if (layout.paired && sample) 5 else 48
     val cards = remember(layout, count) { GalleryCards(layout, itemCount = count) }
     val id = layout.ordinal.toLong()
-    val density = LocalDensity.current
     val strip = Modifier.fillMaxWidth().height(240.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (layout) {
@@ -132,14 +140,8 @@ private fun Gallery(
             GalleryLayout.FIXED -> ParchmentGrid(id, cards, 3, history)
             GalleryLayout.MASONRY -> key(compose, count) { MasonryPrints(cards, compose) }
             GalleryLayout.JUSTIFIED -> key(compose, count) { JustifiedPrints(cards, compose) }
-            GalleryLayout.CAROUSEL -> {
-                val style = with(density) { CarouselStyle(Preset.MULTI_BROWSE, 180.dp.roundToPx(), 12.dp.toPx()) }
-                ParchmentCarousel(id, cards, style, history, strip)
-            }
-            GalleryLayout.PARALLAX -> {
-                val background = remember { GalleryCards(layout, backdrop = true) }
-                ParchmentParallax(id, ParallaxLayers(background, cards), history)
-            }
+            GalleryLayout.CAROUSEL -> key(compose, count) { CarouselPrints(cards, compose, strip) }
+            GalleryLayout.PARALLAX -> key(compose, count) { LayeredPrints(cards, compose) }
         }
     }
 }
@@ -193,4 +195,60 @@ private fun JustifiedPrints(
     } else {
         ParchmentJustifiedGrid(0L, cards, height, rememberShelfStateStore(), Modifier.fillMaxSize())
     }
+}
+
+@Composable
+private fun CarouselPrints(
+    cards: GalleryCards,
+    compose: Boolean,
+    modifier: Modifier,
+) {
+    val style = with(LocalDensity.current) { CarouselStyle(Preset.MULTI_BROWSE, 180.dp.roundToPx(), 12.dp.toPx()) }
+    if (compose) {
+        val carousel =
+            remember(cards, style) {
+                NativeCarousel(cards.itemCount, style, 0L, 0) { index ->
+                    cards.Item(index, cards.getItemId(index))
+                }
+            }
+        carousel.Content(modifier)
+    } else {
+        ParchmentCarousel(0L, cards, style, rememberShelfStateStore(), modifier)
+    }
+}
+
+@Composable
+private fun LayeredPrints(
+    cards: GalleryCards,
+    compose: Boolean,
+) {
+    val backdrop =
+        remember(cards) {
+            GalleryCards(GalleryLayout.PARALLAX, backdrop = true, itemCount = cards.itemCount)
+        }
+    val frame = Modifier.fillMaxWidth().heightIn(max = (cards.sceneHeight * cards.itemCount).dp)
+    if (compose) {
+        val density = LocalDensity.current
+        val stage =
+            remember(cards, density) {
+                val reader = cards.scenes(density)
+                val art = backdrop.scenes(density)
+                PairedStage(PairedScenes(reader, art))
+            }
+        val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+        stage.Content(
+            modifier = frame,
+            reducedMotion = motion?.scaleFactor == 0f,
+            artwork = { backdrop.Item(it.toInt(), it) },
+            text = { cards.Item(it.toInt(), it) },
+        )
+    } else {
+        ParchmentParallax(0L, ParallaxLayers(backdrop, cards), rememberShelfStateStore(), frame)
+    }
+}
+
+private fun GalleryCards.scenes(density: Density): SceneStrip {
+    val height = with(density) { sceneHeight.dp.roundToPx() }
+    val scenes = List(itemCount) { index -> SceneCell(idAt(index), height) }
+    return SceneStrip(0, 0, scenes)
 }

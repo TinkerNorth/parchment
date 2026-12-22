@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose
 
+import android.graphics.Color
 import android.graphics.Rect
 import android.view.View
 import android.widget.CheckBox
@@ -14,8 +15,10 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.core.graphics.get
 import androidx.core.view.allViews
 import androidx.core.view.children
+import androidx.core.view.drawToBitmap
 import androidx.core.view.isNotEmpty
 import androidx.core.view.updateLayoutParams
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -26,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -37,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.roundToInt
+import mobi.parchment.compose.library.R as CompanionResources
 
 @RunWith(AndroidJUnit4::class)
 class GalleryComparisonTest {
@@ -88,6 +93,57 @@ class GalleryComparisonTest {
         }
     }
 
+    @Test
+    fun carouselMatchesFullPrintsAndExposedPreviewWindows() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            compare(GalleryLayout.CAROUSEL, MaskedCarouselView::class.java)
+        }
+    }
+
+    @Test
+    fun parallaxShowsTheSameForegroundAndDecorativeStrips() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            picker.setSelection(GalleryLayout.PARALLAX.ordinal)
+            compareLayers(48)
+            screen.findViewById<CheckBox>(R.id.gallery_sample).performClick()
+            compareLayers(5)
+        }
+    }
+
+    private suspend fun compareLayers(count: Int) {
+        val list = reader(count)
+        assertTrue(screen.findViewById<View>(R.id.gallery_comparison).isShown)
+        val expected = list.prints()
+        val strips = decoration()
+        if (count == 48) assertEquals(17, list.scrollByPixels(17))
+        assertEquals(expected, switchToCompose(count))
+        assertEquals(strips, decoration())
+        screen.findViewById<View>(R.id.gallery_views).performClick()
+        assertEquals(expected, reader(count).prints())
+    }
+
+    private suspend fun reader(count: Int): ListView<*> =
+        await("Expected a parallax gallery of $count prints") {
+            val reader = content.findViewById<ListView<*>>(CompanionResources.id.parchment_compose_foreground)
+            reader?.takeIf { it.isShown && it.isNotEmpty() && !it.isLayoutRequested && it.adapter?.count == count }
+        }
+
+    private fun decoration(): List<Int> {
+        val image = content.drawToBitmap()
+        val x = (20 * screen.resources.displayMetrics.density).roundToInt()
+        val edges = mutableListOf<Int>()
+        var painted = false
+        for (y in 0 until image.height) {
+            val covered = Color.alpha(image[x, y]) > 40
+            if (covered != painted) edges += y
+            painted = covered
+        }
+        assertTrue(edges.size >= 2)
+        return edges
+    }
+
     private suspend fun compareMasonry(
         width: Int,
         columns: Int,
@@ -114,8 +170,11 @@ class GalleryComparisonTest {
         val collection = awaitCollection(type, 48)
         assertTrue(screen.findViewById<View>(R.id.gallery_comparison).isShown)
         val initial = collection.prints()
-        val first = initial.getValue(0L)
-        assertEquals(0, first.bounds.top)
+        if (layout == GalleryLayout.CAROUSEL) {
+            assertTrue(initial.values.any { it.right - it.left < it.bounds.width() })
+        } else {
+            assertEquals(0, initial.getValue(0L).bounds.top)
+        }
         assertEquals(17, collection.scrollByPixels(17))
         assertEquals(initial, switchToCompose(48))
         screen.findViewById<View>(R.id.gallery_views).performClick()
@@ -133,16 +192,22 @@ class GalleryComparisonTest {
     private fun AbstractAdapterView<*, *>.prints(): Map<Long, Print> =
         buildMap {
             for (child in children) {
-                val rect = Rect(0, 0, child.width, child.height)
-                content.offsetDescendantRectToMyCoords(child, rect)
+                val rect = bounds(child)
                 if (rect.top >= content.height || rect.bottom <= 0) continue
                 val id = adapter.getItemId(getPositionForView(child))
-                val label = (child as TextView).text.toString()
+                val card = child.allViews.filterIsInstance<TextView>().single()
+                val label = card.text.toString()
                 assertEquals(screen.getString(R.string.gallery_card, id + 1), label)
-                put(id, Print(label, rect))
+                put(id, Print(label, bounds(card), rect.left, rect.right))
             }
             assertTrue(containsKey(0L))
         }
+
+    private fun bounds(view: View): Rect {
+        val rect = Rect(0, 0, view.width, view.height)
+        content.offsetDescendantRectToMyCoords(view, rect)
+        return rect
+    }
 
     private suspend fun awaitCollection(
         type: Class<*>,
@@ -179,7 +244,9 @@ class GalleryComparisonTest {
             val label = node.config[SemanticsProperties.Text].single().text
             val left = node.positionInRoot.x.toInt()
             val top = node.positionInRoot.y.toInt()
-            prints[id] = Print(label, Rect(left, top, left + node.size.width, top + node.size.height))
+            val artwork = Rect(left, top, left + node.size.width, top + node.size.height)
+            val window = node.boundsInRoot
+            prints[id] = Print(label, artwork, window.left.toInt(), window.right.toInt())
         }
         for (child in node.children) collect(child, album, prints)
     }
@@ -203,5 +270,7 @@ class GalleryComparisonTest {
     private data class Print(
         val label: String,
         val bounds: Rect,
+        val left: Int,
+        val right: Int,
     )
 }

@@ -14,11 +14,12 @@ Tap **Pattern grid** to switch layouts. The same numbered cards appear in a vert
 
 ### Compare the same prints
 
-**Pattern grid**, **Masonry grid** and **Justified rows** offer two renderers.
+**Pattern grid**, **Masonry grid**, **Justified rows**, **Masked carousel**
+and **Parallax** offer two renderers.
 **Views** starts the Android widget inside Compose. **Compose** draws each print in the
 native lazy layout. Both use the same IDs, colors, labels and dimensions.
 Switching renderers or changing the album starts again at **Print 01**.
-The other five layouts use Views and hide the comparison controls.
+The other three layouts use Views and hide the comparison controls.
 
 1. Choose **Pattern grid** with **Views** and leave **5 prints** unchecked.
    Swipe up through the 48 prints. Switch to **Compose** and check that the
@@ -32,7 +33,14 @@ The other five layouts use Views and hide the comparison controls.
    Compare which column gets the next print in each renderer. The
    [comparison test](src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
    checks visible print IDs, text and pixel bounds for both album sizes.
-5. With TalkBack active, swipe right through the picker, renderer buttons,
+5. Choose **Masked carousel**. Compare the centered label inside the narrow
+   preview with the full print as you swipe sideways. The preview clips the
+   original card while its artwork keeps the same width.
+6. In **Parallax**, scroll the numbered prints and compare the translucent
+   bands behind them. The 160dp foreground prints and 96dp background bands
+   share IDs. With system animations disabled the background switches scenes
+   without sliding. Only the foreground carries labels.
+7. With TalkBack active, swipe right through the picker, renderer buttons,
    album size and print labels. Double-tap to switch renderers and swipe
    up with two fingers to scroll. Record any missing labels, repeated
    announcements or controls that trap focus. Spoken feedback needs this
