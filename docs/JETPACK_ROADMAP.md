@@ -63,12 +63,21 @@ Foundation comparison starts on the right in RTL. Switching renderers
 in the gallery still resets the album. [Run the three masonry checks](https://parchment.tinkernorth.com/next/guides/compose/#compare-masonry-after-scrolling)
 from the pinned checkout.
 
-An API 35 check with two controls in a row also found inherited RTL
-content laid out left to right in a vertical list, a native pattern
-grid and both masked carousel windows. Follow up on each path. Verify
-the order and padding of the controls as well as the outer card bounds.
+On the development branch, the [masked carousel](USAGE.md#horizontal-reading-direction)
+also measures ordinary cards created on demand in the host direction.
+An API 35 test checks both controls and their padding in the full card
+and the preview, including a cached card returning after a direction change.
+The vertical list and native pattern grid still lay out these controls
+left to right in RTL.
 
 ## Order of work
+
+Fix card reuse between lists and carousels and with `AsyncPoolWarmer`
+next. A private carousel window can reach a list adapter, and the
+carousel can mistake an adapter card for a window. Then handle prefetch
+and staged binding, where a preview can lose its crop. Verify the crop,
+child identity and release callbacks before moving to pattern and list
+direction.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

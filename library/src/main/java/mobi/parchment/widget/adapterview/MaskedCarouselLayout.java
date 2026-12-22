@@ -443,15 +443,14 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             if (child < mCells.size() && getPosition(mCells.get(child)) == p)
                 row = mCells.get(child);
             else {
-                row =
-                        mAdapterViewManager.getView(
-                                mHost,
-                                p,
-                                getChildWidthMeasureSpec(p),
-                                getChildHeightMeasureSpec(p));
+                final int width = getChildWidthMeasureSpec(p);
+                final int height = getChildHeightMeasureSpec(p);
+                row = mAdapterViewManager.getView(mHost, p, width, height, rtl());
                 checkGeneration(generation);
                 mCells.add(child, row);
                 attachViewportView(row, p, child);
+                checkGeneration(generation);
+                mAdapterViewManager.measureAfterAttachment(row, width, height);
                 checkGeneration(generation);
             }
             final int left = mHost.getPaddingLeft() + (rtl() ? mWidth - last : start);
