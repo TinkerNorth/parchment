@@ -14,7 +14,7 @@ RATE_LIMIT = """* What went wrong:
 
 
 class AndroidGatesTest(unittest.TestCase):
-    def run_gate(self, *args, outcomes=None, trial_failure=None):
+    def run_gate(self, *args, outcomes=None, trial_failure=None, jvm_status=0):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
@@ -24,6 +24,13 @@ class AndroidGatesTest(unittest.TestCase):
             shutil.copy2(Path(__file__).with_name("gradle-with-maven-retry.sh"), scripts)
             (scripts / "check_version_consistency.py").write_text(
                 "import json\nwith open('python_calls', 'a') as log: print('check_version_consistency', file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "jvm_reports.py").write_text(
+                "import sys\n"
+                "assert sys.flags.dont_write_bytecode and len(sys.argv) == 1\n"
+                "with open('python_calls', 'a') as log: print('jvm_reports', file=log)\n"
+                f"sys.exit({jvm_status})\n",
                 encoding="utf-8",
             )
             (scripts / "check_maven_archives.py").write_text(
@@ -143,15 +150,16 @@ class AndroidGatesTest(unittest.TestCase):
                 "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
                 "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
-                ":parchment-coroutines:testDebugUnitTest", ":parchment-coroutines:assembleRelease",
-                ":paging-check:testDebugUnitTest", ":mosaic-trial:checkMosaicTrialInputs",
-                ":mosaic-trial:testDebugUnitTest", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
+                ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
+                ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
+                ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
             ],
             calls[5],
         )
         self.assertEqual(
             [
                 "check_version_consistency",
+                "jvm_reports",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
                 "check_maven_archives --built library",
@@ -163,14 +171,21 @@ class AndroidGatesTest(unittest.TestCase):
             python_calls,
         )
 
+    def test_jvm_report_failure_stops_after_compose_tests_before_apk_or_archive_checks(self):
+        status, calls, python_calls, delays = self.run_gate("build", jvm_status=27)
+        self.assertEqual(27, status)
+        self.assertIn(":mosaic-trial:testDebugUnitTest", calls[-1])
+        self.assertEqual(["check_version_consistency", "jvm_reports"], python_calls)
+        self.assertEqual([], delays)
+
     def test_trial_failures_stop_before_the_archive_and_reader_checks(self):
         for failure, expected in (("tests", 1), ("apk", 23)):
             with self.subTest(failure=failure):
                 status, calls, python_calls, delays = self.run_gate("build", trial_failure=failure)
                 self.assertEqual(expected, status)
                 self.assertIn(":mosaic-trial:assembleRelease", calls[-1])
-                self.assertEqual(["check_version_consistency", "test_apk_checker"], python_calls[:2])
-                self.assertEqual(2 if failure == "tests" else 3, len(python_calls))
+                self.assertEqual(["check_version_consistency", "jvm_reports", "test_apk_checker"], python_calls[:3])
+                self.assertEqual(3 if failure == "tests" else 4, len(python_calls))
                 self.assertEqual([], delays)
 
     def test_compose_verification_failure_stops_the_host_build(self):
