@@ -77,6 +77,14 @@ class AdaptiveMasonryTest {
                     val masonry = MasonryFrames(screen, width, direction)
                     val actual = masonry.capture(standard = false)
                     assertEquals("width=$width direction=$direction", expected, actual)
+                    for (frame in actual) {
+                        val first = frame.getValue(BASE)
+                        if (direction == LayoutDirection.Rtl) {
+                            assertEquals(width, first.right)
+                        } else {
+                            assertEquals(0, first.left)
+                        }
+                    }
                     assertEquals(if (width < 209) 2 else 3, actual.first().values.count { it.top == 0 })
                     assertEquals(-17, actual.last().getValue(BASE).top)
                 }

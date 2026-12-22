@@ -52,13 +52,15 @@ comparing results. Device installation, shrinker and binary upgrade
 checks remain in the compatibility stage.
 
 The [scrolled masonry check](../examples/compose/README.md#compare-scrolled-masonry)
-compares prints after scrolling, reversing and jumping in a left-to-right
-grid, including a one-pixel change in width at the second column.
+compares prints after scrolling, reversing and jumping in both reading
+directions, including a one-pixel change in width at the second column.
 On the development branch, the two [Android grids](USAGE.md#horizontal-reading-direction)
 now measure inherited RTL captions in the grid's direction. Device tests
 cover relative padding, explicit overrides and cards returning from cache.
-Next, compare the edge of the first print in RTL in both renderers.
-Keep the separate test for a reset when switching renderers.
+Both gallery renderers start masonry on the left and keep a cropped
+print in its column when the reading direction changes. The separate
+Foundation comparison starts on the right in RTL. Switching renderers
+in the gallery still resets the album.
 
 An API 35 check with two controls in a row also found inherited RTL
 content laid out left to right in a vertical list, a native pattern

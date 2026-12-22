@@ -48,6 +48,12 @@ class JustifiedHostTest {
         assertSame(first.gallery, mirrored.gallery)
         assertEquals(Rect(240, 0, 270, 60), mirrored.bounds[0])
         assertEquals(Rect(0, 0, 120, 60), mirrored.bounds[2])
+
+        val partial = draw(album, 108)
+        assertSame(first.gallery, partial.gallery)
+        assertEquals(Rect(216, 0, 270, 108), partial.bounds[0])
+        assertEquals(Rect(0, 0, 216, 108), partial.bounds[1])
+        assertEquals(Rect(54, 108, 270, 216), partial.bounds[2])
     }
 
     @Test

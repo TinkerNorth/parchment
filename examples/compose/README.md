@@ -33,8 +33,10 @@ renderers or changing the album starts again at **Print 01**.
 3. Repeat with **Justified rows**. Compare the row breaks and how much of
    the final row is filled.
 4. Choose **Masonry grid**. Widen the window to fit another column. The grid
-   adds a second column at 320dp of available width and a third at 480dp.
-   Compare which column gets the next print in each renderer. The
+   adds a second column at about 320 dp of available width and a third at
+   about 480 dp. In both reading directions, **Print 01** starts on the
+   left. In RTL, captions follow the grid’s reading direction. Switch to
+   **Justified rows** and the first print starts on the right in RTL. The
    [comparison test](src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
    checks visible print IDs, text and pixel bounds for both album sizes.
    To compare the same positions after moving, run the
@@ -142,7 +144,7 @@ adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-In a left-to-right layout the test moves 17 pixels, reverses, and
+In each reading direction the test moves 17 pixels, reverses, and
 jumps to **Print 33** with 13 pixels cropped from its top. It moves
 again, reverses and returns to **Print 01**. It checks the width one
 pixel below the two-column threshold, exactly at it and one pixel
@@ -150,9 +152,17 @@ above it. The threshold is twice the rounded width of a 160 dp column.
 
 The [captures](src/androidTest/java/mobi/parchment/compose/MasonryPrint.kt)
 compare stable IDs, captions, full artwork and the part inside the grid.
-The test also samples the paint at the edge of the card. In a shorter
+The test also samples the paint at the edge of the card. Change direction
+with **Print 33** still cropped and its column and scroll position stay
+fixed. The test checks the caption’s layout direction separately. In a shorter
 grid, **Print 04** starts just outside the bottom edge. Scrolling reveals
 exactly 17 pixels of it. Reversing hides it again.
+
+The gallery requests physical columns from the internal
+[Compose layout](src/main/java/mobi/parchment/widget/adapterview/AdaptiveMasonry.kt)
+to match `MasonryGridView`. The [Foundation comparison](src/androidTest/java/mobi/parchment/widget/adapterview/AdaptiveMasonryTest.kt)
+keeps the default logical placement. It starts on the right in RTL,
+just like `LazyVerticalStaggeredGrid`.
 
 ## Justified photo rows
 

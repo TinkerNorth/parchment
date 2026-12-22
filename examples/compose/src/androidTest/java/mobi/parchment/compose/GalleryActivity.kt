@@ -171,7 +171,7 @@ internal fun MasonryPrints(
 ) {
     val minimum = with(LocalDensity.current) { 160.dp.roundToPx() }
     if (compose) {
-        val grid = remember(cards, minimum) { AdaptiveMasonry(minimum, 0, cards) }
+        val grid = remember(cards, minimum) { AdaptiveMasonry(minimum, 0, cards, placeFromLeft = true) }
         grid.Content()
         if (onReady != null) SideEffect { onReady(grid) }
     } else {
