@@ -147,6 +147,10 @@ A root view returned by any adapter can implement `mobi.parchment.widget.adapter
 
 In `onRowReleased()`, dispose resources owned by the view itself. Parchment releases these rows on final eviction, adapter replacement and host detachment. A disappearing row keeps its resources until its removal animation releases it.
 
+On the development branch, a list and a masked carousel with the same `Context` instance can share a `SharedRowPool` for interchangeable cards created by ordinary adapters. Return the same pool from `SharedRowPoolProvider.getSharedRowPool` only for compatible layouts. The adapter receives the detached card. The carousel owns the clipping window and applies its own selection. A card supplied through `AsyncPoolWarmer` can enter a preview the same way. Keep the pool open while either host needs it and close it when the screen is destroyed.
+
+Use on-demand binding for this path. [Carousel prefetch and staged adapters](JETPACK_ROADMAP.md#order-of-work) still need separate verification and fixes.
+
 A Compose screen can embed the native collection with a stateful `AndroidView`. The [working Compose consumer](../examples/compose/README.md) keeps a separate reading position and selection for each shelf and restores them after Activity recreation.
 
 The optional `parchment-recyclerview` artifact provides `mobi.parchment.recyclerview.PooledRowLayout`. Return it as the adapter row with a pooling-aware view, such as a `ComposeView`, inside. The wrapper keeps descendant resources through typed reuse and dispatches AndroidX's subtree release when Parchment relinquishes the row.

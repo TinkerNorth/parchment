@@ -72,12 +72,14 @@ left to right in RTL.
 
 ## Order of work
 
-Fix card reuse between lists and carousels and with `AsyncPoolWarmer`
-next. A private carousel window can reach a list adapter, and the
-carousel can mistake an adapter card for a window. Then handle prefetch
-and staged binding, where a preview can lose its crop. Verify the crop,
-child identity and release callbacks before moving to pattern and list
-direction.
+On the development branch, [shared and warmed cards](USAGE.md#row-resources)
+work with ordinary on-demand binding. An Android test moves the same
+card from a right-to-left preview into a list and back, checks its
+selection and padding, and verifies a single release when the pool closes.
+
+Fix prefetch and staged binding next. A preview can still lose its crop.
+Verify the crop, child identity and release callbacks after preparation
+and display-list warmup before moving to pattern and list direction.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.
