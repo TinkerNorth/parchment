@@ -23,6 +23,15 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.getScrollViewportLength
+import androidx.compose.ui.semantics.indexForKey
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.scrollToIndex
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.Constraints
 import mobi.parchment.compose.LazyMosaic
 import mobi.parchment.compose.MosaicAnchor
@@ -94,9 +103,28 @@ internal class VerticalMosaic(
             modifier
                 .clipToBounds()
                 .then(measurement)
+                .describeWindow()
                 .scrollable(scroll, Orientation.Vertical, reverseDirection = true)
         LazyLayout(itemProvider = { items }, modifier = surface, measurePolicy = this)
     }
+
+    private fun Modifier.describeWindow() =
+        semantics {
+            isTraversalGroup = true
+            val rows = chapters.line(chapters.groupCount()).coerceAtMost(Int.MAX_VALUE.toLong())
+            collectionInfo = CollectionInfo(rows.toInt(), chapters.breadth())
+            verticalScrollAxisRange = ScrollAxisRange({ offset.toFloat() }, { maximum.toFloat() })
+            getScrollViewportLength { extent.toFloat() }
+            if (items is KeyedMosaicItems) indexForKey { items.getIndex(it) }
+            scrollToIndex { position ->
+                if (position !in 0 until items.itemCount || control == null || viewport == null) {
+                    false
+                } else {
+                    jump(position, 0)
+                    true
+                }
+            }
+        }
 
     fun jump(
         position: Int,
