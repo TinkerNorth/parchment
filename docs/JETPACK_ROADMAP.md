@@ -30,8 +30,9 @@ can read the library. Android CI verifies the archives and classpaths and
 matches the Kotlin JVM reports to the test declarations.
 
 The [native carousel example](../examples/compose/README.md#a-native-carousel-frame)
-supports Compose index requests and Android accessibility scrolling. Test
-keyboard and D-pad movement next, including how focus leaves either end.
+supports Compose index requests and Android accessibility scrolling.
+Keyboard and D-pad navigation open the focused print at full width in
+both directions. Tab and Shift+Tab can leave the strip at either end.
 Spoken navigation still needs a screen reader check.
 
 The [private mosaic trial](../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session)

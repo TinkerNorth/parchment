@@ -43,6 +43,9 @@ renderers or changing the album starts again at **Print 01**.
    **5 prints**, use an accessibility service's forward scroll action to see
    later prints and backward to return. On a 320 dp wide strip, Print 03
    comes into view on the first advance.
+   With a keyboard, Tab from **5 prints** into the carousel. Follow the
+   white outline with the arrow keys or D-pad to Print 05 and back to
+   Print 01. Each focused print opens to its full width.
 6. In **Parallax**, scroll the numbered prints and compare the translucent
    bands behind them. The 160dp foreground prints and 96dp background bands
    share IDs. With system animations disabled the background switches scenes
@@ -111,6 +114,19 @@ backward. The physical action for later cards is right in LTR and left
 in RTL. The [gallery tests](src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
 exercise these Android actions separately from the Compose index action.
 They do not establish which commands or spoken prompts a screen reader offers.
+
+Card content owns keyboard focus and its visual indicator. The
+[gallery cards](src/androidTest/java/mobi/parchment/compose/GalleryCards.kt)
+opt into focus for the carousel. In left-to-right layouts, Right advances
+and Left returns. In right-to-left layouts, Left advances and Right returns.
+Tab and Shift+Tab follow album order and can leave the strip at its ends.
+
+When a focused card is clipped, the carousel reveals it. Focus can move
+between fully visible cards without scrolling. During a search beyond the
+visible cards, the layout places one adjacent card outside the clip and
+removes that temporary placement when the search ends. The
+[keyboard tests](src/androidTest/java/mobi/parchment/widget/adapterview/CarouselFocusTest.kt)
+cover reversal, resize, free scrolling with focus and failed searches.
 
 ## Justified photo rows
 

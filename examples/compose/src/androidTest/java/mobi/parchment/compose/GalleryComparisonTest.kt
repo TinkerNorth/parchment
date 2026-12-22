@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Color
 import android.graphics.Rect
+import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -136,6 +137,130 @@ class GalleryComparisonTest {
 
         val root = content.getChildAt(0) as RootForTest
         return checkNotNull(find(root.semanticsOwner.rootSemanticsNode))
+    }
+
+    @Test
+    fun dpadOpensEveryPrintAndReturnsToTheFirst() {
+        checkCarouselKeys(View.LAYOUT_DIRECTION_LTR, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT)
+    }
+
+    @Test
+    fun dpadOpensEveryPrintAndReturnsToTheFirstInRtl() {
+        checkCarouselKeys(View.LAYOUT_DIRECTION_RTL, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+    }
+
+    private fun checkCarouselKeys(
+        direction: Int,
+        advance: Int,
+        back: Int,
+    ) {
+        activity.scenario.onActivity(::capture)
+        val artwork = runBlocking(Dispatchers.Main) { prepareCarouselKeys(direction) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        val initialColors =
+            runBlocking(Dispatchers.Main) {
+                val prints = awaitPrints(5)
+                val sample = screen.findViewById<CheckBox>(R.id.gallery_sample)
+                assertTrue(sample.isChecked && sample.isFocused)
+                assertEquals(setOf(0L, 1L), prints.keys)
+                val preview = prints.getValue(1L)
+                assertTrue(preview.right - preview.left in 1 until artwork.width())
+                checkOutlines(prints, focused = null)
+            }
+
+        fun press(
+            key: Int,
+            index: Int,
+        ) {
+            instrumentation.sendKeyDownUpSync(key)
+            runBlocking(Dispatchers.Main) { awaitOpenPrint(index, artwork) }
+        }
+
+        press(KeyEvent.KEYCODE_TAB, 0)
+        runBlocking(Dispatchers.Main) {
+            assertEquals(initialColors, checkOutlines(awaitPrints(5), focused = 0L))
+        }
+        for (index in 1..4) press(advance, index)
+        runBlocking(Dispatchers.Main) {
+            val prints = awaitPrints(5)
+            assertEquals(setOf(3L, 4L), prints.keys)
+            checkOutlines(prints, focused = 4L)
+        }
+        for (index in 3 downTo 0) press(back, index)
+    }
+
+    private fun checkOutlines(
+        prints: Map<Long, Print>,
+        focused: Long?,
+    ): Map<Long, Int> {
+        val image = content.drawToBitmap()
+        val density = content.resources.displayMetrics.density
+        return prints.mapValues { (id, print) ->
+            val x = (print.left + print.right) / 2
+            val outline = image[x, print.bounds.top + (8 * density).toInt()]
+            val fill = image[x, print.bounds.top + (16 * density).toInt()]
+            assertTrue("Expected opaque artwork on ${print.label}", Color.alpha(fill) == 255 && fill != Color.WHITE)
+            assertEquals("Outline on ${print.label}", if (id == focused) Color.WHITE else fill, outline)
+            fill
+        }
+    }
+
+    private suspend fun prepareCarouselKeys(direction: Int): Rect {
+        content.layoutDirection = direction
+        resize((320 * screen.resources.displayMetrics.density).roundToInt())
+        picker.setSelection(GalleryLayout.CAROUSEL.ordinal)
+        val first = awaitCollection(MaskedCarouselView::class.java, 48).prints()
+        assertEquals(first, switchToCompose(48))
+        val print = first.getValue(0L)
+        assertEquals(print.bounds.width(), print.right - print.left)
+        val sample = screen.findViewById<CheckBox>(R.id.gallery_sample)
+        assertTrue(sample.requestFocusFromTouch())
+        await("Expected keyboard focus on the visible five-print control") {
+            val visible = Rect()
+            sample.takeIf {
+                it.hasWindowFocus() &&
+                    it.isFocused &&
+                    it.getLocalVisibleRect(visible) &&
+                    visible == Rect(0, 0, it.width, it.height)
+            }
+        }
+        return print.bounds
+    }
+
+    private suspend fun awaitOpenPrint(
+        index: Int,
+        artwork: Rect,
+    ) {
+        val caption = screen.getString(R.string.gallery_card, index + 1)
+        await("Expected keyboard focus on fully exposed $caption") {
+            val node = carouselNode().focusedPrints().singleOrNull() ?: return@await null
+            val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+            val text =
+                node.config
+                    .getOrNull(SemanticsProperties.Text)
+                    ?.singleOrNull()
+                    ?.text
+            val full = node.size.width == artwork.width() && node.size.height == artwork.height()
+            val window = node.boundsInRoot
+            val exposed = window.width == artwork.width().toFloat() && window.height == artwork.height().toFloat()
+            val visible = Rect()
+            if (!content.getLocalVisibleRect(visible)) return@await null
+            val displayed =
+                visible.contains(
+                    window.left.toInt(),
+                    window.top.toInt(),
+                    window.right.toInt(),
+                    window.bottom.toInt(),
+                )
+            val expected = content.hasFocus() && tag == "5/$index" && text == caption
+            node.takeIf { expected && full && exposed && displayed }
+        }
+    }
+
+    private fun SemanticsNode.focusedPrints(): List<SemanticsNode> {
+        val focused = layoutInfo.isPlaced && config.getOrNull(SemanticsProperties.Focused) == true
+        return listOfNotNull(takeIf { focused }) + children.flatMap { it.focusedPrints() }
     }
 
     @Test
