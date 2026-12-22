@@ -40,11 +40,13 @@ still needs a screen reader check.
 The [private mosaic trial](../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session)
 checks tagged logs against a balanced schedule. Replaying a primer's
 frames inside a warm launch now fails even with the correct run ID.
-A 48-launch emulator rehearsal remains invalid because three runs
-repeated a frame timestamp between stops. Verify each Activity, process
-lifetime, device clock and display mode independently before comparing
-results. Device installation, shrinker and binary upgrade checks remain
-in the compatibility stage.
+The [Activity check](../checks/mosaic-trial/README.md#verify-a-fresh-activity-per-launch)
+matches commands and Android lifecycle events for fresh and warm launches.
+Two 48-launch emulator rehearsals remain invalid. Both had repeated
+timestamps, and the second also missed frames during restoration.
+Verify process lifetime, device clocks and display modes independently
+before comparing results. Device installation, shrinker and binary
+upgrade checks remain in the compatibility stage.
 
 ## Order of work
 
