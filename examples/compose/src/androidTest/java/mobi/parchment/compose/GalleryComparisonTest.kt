@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose
+
+import android.graphics.Rect
+import android.view.View
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.allViews
+import androidx.core.view.children
+import androidx.core.view.isNotEmpty
+import androidx.core.view.updateLayoutParams
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import mobi.parchment.compose.test.R
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
+import mobi.parchment.widget.adapterview.listview.ListView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class GalleryComparisonTest {
+    @get:Rule
+    val activity = ActivityScenarioRule(GalleryActivity::class.java)
+
+    private lateinit var screen: GalleryActivity
+    private lateinit var picker: Spinner
+    private lateinit var content: ComposeView
+
+    @Test
+    fun bothRenderersPlaceTheSameNumberedPrintsAndResetOnSelection() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            compare(GalleryLayout.PATTERN, GridPatternView::class.java)
+            compare(GalleryLayout.JUSTIFIED, JustifiedGridView::class.java)
+            picker.setSelection(GalleryLayout.LIST.ordinal)
+            awaitCollection(ListView::class.java, 48)
+            assertFalse(screen.findViewById<View>(R.id.gallery_comparison).isShown)
+        }
+    }
+
+    @Test
+    fun shortPatternMatchesAcrossOddAndEvenViewportHeights() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            for (edge in 415..417) {
+                content.updateLayoutParams<LinearLayout.LayoutParams> {
+                    width = 302
+                    height = edge
+                    weight = 0f
+                }
+                await("Expected a 302 by $edge gallery") {
+                    content.takeIf { it.width == 302 && it.height == edge && !it.isLayoutRequested }
+                }
+                compare(GalleryLayout.PATTERN, GridPatternView::class.java)
+            }
+        }
+    }
+
+    private fun capture(activity: GalleryActivity) {
+        screen = activity
+        picker = screen.findViewById(R.id.gallery_picker)
+        content = screen.findViewById(R.id.gallery_content)
+    }
+
+    private suspend fun compare(
+        layout: GalleryLayout,
+        type: Class<*>,
+    ) {
+        picker.setSelection(layout.ordinal)
+        val collection = awaitCollection(type, 48)
+        assertTrue(screen.findViewById<View>(R.id.gallery_comparison).isShown)
+        val initial = collection.prints()
+        val first = initial.getValue(0L)
+        assertEquals(0, first.bounds.top)
+        assertEquals(17, collection.scrollByPixels(17))
+        assertEquals(initial, switchToCompose(48))
+        screen.findViewById<View>(R.id.gallery_views).performClick()
+        assertEquals(initial, awaitCollection(type, 48).prints())
+        val sample = screen.findViewById<CheckBox>(R.id.gallery_sample)
+        sample.performClick()
+        val short = awaitCollection(type, 5).prints()
+        assertEquals(short, switchToCompose(5))
+        sample.performClick()
+        assertEquals(initial, awaitPrints(48))
+        screen.findViewById<View>(R.id.gallery_views).performClick()
+        assertEquals(initial, awaitCollection(type, 48).prints())
+    }
+
+    private fun AbstractAdapterView<*, *>.prints(): Map<Long, Print> =
+        buildMap {
+            for (child in children) {
+                val rect = Rect(0, 0, child.width, child.height)
+                content.offsetDescendantRectToMyCoords(child, rect)
+                if (rect.top >= content.height || rect.bottom <= 0) continue
+                val id = adapter.getItemId(getPositionForView(child))
+                val label = (child as TextView).text.toString()
+                assertEquals(screen.getString(R.string.gallery_card, id + 1), label)
+                put(id, Print(label, rect))
+            }
+            assertTrue(containsKey(0L))
+        }
+
+    private suspend fun awaitCollection(
+        type: Class<*>,
+        count: Int,
+    ): AbstractAdapterView<*, *> =
+        await("Expected ${type.simpleName} with $count prints") {
+            val list = content.allViews.filterIsInstance<AbstractAdapterView<*, *>>().singleOrNull()
+            list?.takeIf {
+                val ready = it.isShown && it.isNotEmpty() && !it.isLayoutRequested
+                ready && type.isInstance(it) && it.adapter?.count == count
+            }
+        }
+
+    private suspend fun switchToCompose(count: Int): Map<Long, Print> {
+        screen.findViewById<View>(R.id.gallery_compose).performClick()
+        return awaitPrints(count)
+    }
+
+    private suspend fun awaitPrints(count: Int): Map<Long, Print> =
+        await("Expected placed Compose text and no Android collection") {
+            val root = content.getChildAt(0) as RootForTest
+            val prints = buildMap { collect(root.semanticsOwner.rootSemanticsNode, "$count/", this) }
+            prints.takeIf { it.isNotEmpty() && content.allViews.none { view -> view is AbstractAdapterView<*, *> } }
+        }
+
+    private fun collect(
+        node: SemanticsNode,
+        album: String,
+        prints: MutableMap<Long, Print>,
+    ) {
+        val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+        val id = tag?.removePrefix(album)?.toLongOrNull()
+        if (id != null && node.layoutInfo.isPlaced) {
+            val label = node.config[SemanticsProperties.Text].single().text
+            val left = node.positionInRoot.x.toInt()
+            val top = node.positionInRoot.y.toInt()
+            prints[id] = Print(label, Rect(left, top, left + node.size.width, top + node.size.height))
+        }
+        for (child in node.children) collect(child, album, prints)
+    }
+
+    private suspend fun <T : Any> await(
+        message: String,
+        current: () -> T?,
+    ): T {
+        val result =
+            withTimeoutOrNull(8_000) {
+                var value: T?
+                do {
+                    awaitFrame()
+                    value = current()
+                } while (value == null)
+                value
+            }
+        return checkNotNull(result) { message }
+    }
+
+    private data class Print(
+        val label: String,
+        val bounds: Rect,
+    )
+}
