@@ -148,8 +148,14 @@ The [semantics tests](src/androidTest/java/mobi/parchment/widget/adapterview/gri
 check the grid dimensions, vertical scroll range and viewport length.
 Use a stable key to look up its current index and scroll to the tile.
 Tile content supplies its own label and focus target. Left and right move
-between visible physical columns in both layout directions. Moving focus
-to an unplaced tile still requires scrolling it into view first.
+between visible physical columns in both layout directions. For up or down,
+the prototype temporarily places the nearest occupied edge beyond the
+viewport. It compares the focused rectangle before and after the search.
+When focus moves outside the viewport in the requested direction, the
+window scrolls to that edge. A callback can return a result without
+moving focus. The temporary placements are removed even if the callback
+throws. The tests dispatch D-pad events across a blank row and back to
+the same tile. This experiment checks one adjacent row at a time.
 
 The [sparse comparison](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/SparseMosaicTest.kt)
 gives the View, AndroidView wrapper, grouped list and item-level layout the

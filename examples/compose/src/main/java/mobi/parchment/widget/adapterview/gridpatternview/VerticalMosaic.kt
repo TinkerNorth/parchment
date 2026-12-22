@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
@@ -57,6 +58,7 @@ internal class VerticalMosaic(
     private var anchor: MosaicAnchor? = null
     private var viewport: MosaicViewport? = null
     private var extent by mutableIntStateOf(0)
+    private var extra: Long? = null
     private var offset by mutableLongStateOf(0L)
     private var fraction by mutableDoubleStateOf(0.0)
     private var maximum by mutableLongStateOf(0L)
@@ -103,6 +105,7 @@ internal class VerticalMosaic(
             modifier
                 .clipToBounds()
                 .then(measurement)
+                .then(MosaicFocus(this))
                 .describeWindow()
                 .scrollable(scroll, Orientation.Vertical, reverseDirection = true)
         LazyLayout(itemProvider = { items }, modifier = surface, measurePolicy = this)
@@ -136,6 +139,31 @@ internal class VerticalMosaic(
         host.forceRemeasure()
     }
 
+    fun <T> search(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        block: () -> T?,
+    ): T? {
+        val host = control
+        val target = viewport?.adjacent(if (forward) offset + extent else offset, forward)
+        if (host == null || target == null) return null
+        extra = target
+        return try {
+            host.forceRemeasure()
+            val previous = focusedBounds()
+            val result = block()
+            val next = focusedBounds()?.takeUnless { it == previous }
+            if (next != null && (if (forward) next.top >= extent else next.bottom <= 0f)) {
+                offset = (if (forward) target else target + 1 - extent).coerceIn(0L, maximum)
+                fraction = 0.0
+            }
+            result
+        } finally {
+            extra = null
+            host.forceRemeasure()
+        }
+    }
+
     fun submit(next: KeyedMosaicItems?) {
         require(items is KeyedMosaicItems || items === Loading) { "Start with a keyed snapshot" }
         chapters = layout.pattern.verticalIndex(next?.itemCount ?: 0)
@@ -165,7 +193,19 @@ internal class VerticalMosaic(
         }
         val visible = window.visible(offset, extent)
         if (snapshot != null) anchor = visible.firstAnchor(snapshot::idAt)
-        return measureTiles(visible, constraints)
+        return measureTiles(withFocusRow(visible, window), constraints)
+    }
+
+    private fun withFocusRow(
+        visible: List<VisibleTile>,
+        window: MosaicViewport,
+    ): List<VisibleTile> {
+        val edge = extra ?: return visible
+        val adjacent =
+            window.visible(edge, 1).map {
+                VisibleTile(it.position, it.tile, (edge - offset + it.edge).toInt())
+            }
+        return (visible + adjacent).distinctBy { it.position }
     }
 
     private fun reflow(
