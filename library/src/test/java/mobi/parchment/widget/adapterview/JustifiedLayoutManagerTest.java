@@ -213,6 +213,8 @@ public final class JustifiedLayoutManagerTest {
         assertThat(row(0).getRight()).isEqualTo(112);
         assertThat(row(1).getLeft()).isEqualTo(8);
         assertThat(row(2).getRight()).isEqualTo(112);
+        assertThat(row(0).getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
+        assertThat(row(2).getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
         mView.setSelection(0);
         assertThat(key(KeyEvent.KEYCODE_DPAD_LEFT)).isTrue();
         assertThat(mView.getSelectedItemPosition()).isEqualTo(1);

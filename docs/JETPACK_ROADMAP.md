@@ -54,8 +54,16 @@ checks remain in the compatibility stage.
 The [scrolled masonry check](../examples/compose/README.md#compare-scrolled-masonry)
 compares prints after scrolling, reversing and jumping in a left-to-right
 grid, including a one-pixel change in width at the second column.
-Next, verify which edge gets the first print in RTL in both renderers.
+On the development branch, the two [Android grids](USAGE.md#horizontal-reading-direction)
+now measure inherited RTL captions in the grid's direction. Device tests
+cover relative padding, explicit overrides and cards returning from cache.
+Next, compare the edge of the first print in RTL in both renderers.
 Keep the separate test for a reset when switching renderers.
+
+An API 35 check with two controls in a row also found inherited RTL
+content laid out left to right in a vertical list, a native pattern
+grid and both masked carousel windows. Follow up on each path. Verify
+the order and padding of the controls as well as the outer card bounds.
 
 ## Order of work
 
