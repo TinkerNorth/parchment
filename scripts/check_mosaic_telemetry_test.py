@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Controls for the private mosaic telemetry capture."""
+
+import itertools
+import json
+import unittest
+
+from check_mosaic_telemetry import check_telemetry
+from check_mosaic_trial_test import sequence
+
+
+def run_rows(renderer, times=(9, 10, 20, 39, 40, 50)):
+    rows = list(sequence(renderer))
+    for index, time in enumerate(times):
+        rows.append(dict(renderer=renderer, sequence=index, intendedVsyncNs=time - 2, vsyncNs=time,
+                         durationNs=9, deadlineNs=8, droppedReports=0, inWindow=10 <= time < 50))
+    rows.append(dict(renderer=renderer, markersNs={"start": 10, "jump": 20, "return": 30, "restore": 40, "end": 50},
+                     retainedReports=len(times), framesInWindow=sum(10 <= t < 50 for t in times),
+                     droppedReports=0, overflowReports=0, invalidReports=0, frameDataComplete=True,
+                     artBytesBefore=10, artBytesAfter=27, artBytesDelta=17, pssAfterDrainKiB=128))
+    return rows
+
+
+def capture(first=None):
+    items = run_rows("items") if first is None else first
+    return items + run_rows("View") + run_rows("groups") + run_rows("AndroidView")
+
+
+def verify(rows):
+    return check_telemetry(map(json.dumps, rows))
+
+
+class MosaicTelemetryTest(unittest.TestCase):
+    def test_whole_runs_can_rotate_and_post_restore_traversal_is_optional(self):
+        for order in itertools.permutations(("View", "AndroidView", "groups", "items")):
+            rows = [row for renderer in order for row in run_rows(renderer, (10, 20, 30))]
+            self.assertEqual((4, 4), verify(rows))
+        self.assertEqual((4, 4), verify(capture()))
+
+    def test_every_movement_must_be_covered_before_arrival_even_with_a_tail(self):
+        for missing in (10, 20, 39):
+            times = [t for t in (9, 10, 20, 39, 40, 50) if t != missing]
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                verify(capture(run_rows("items", times)))
+
+    def test_mosaic_identity_and_whole_renderer_boundaries_are_required(self):
+        self.reject(0, draws=0)
+        self.reject(1, id=4294967296)
+        self.reject(4, renderer="View")
+        self.reject(-1, renderer="groups")
+        valid = capture()
+        for rows in ([], valid[1:], valid[:-1], valid + [valid[-1]], capture([]), capture(run_rows("View"))):
+            with self.assertRaises(ValueError):
+                verify(rows)
+
+    def test_exact_fields_and_unique_keys_including_nested_markers(self):
+        for index in (0, 4, 10):
+            for key in capture()[index]:
+                rows = capture()
+                del rows[index][key]
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    verify(rows)
+            self.reject(index, extra=0)
+        lines = list(map(json.dumps, capture()))
+        for index, bad in ((4, ""), (4, "null"), (4, '{"sequence": 0,' + lines[4][1:]),
+                           (10, lines[10].replace('"jump":', '"jump": 20, "jump":'))):
+            with self.assertRaises(ValueError):
+                check_telemetry(lines[:index] + [bad] + lines[index + 1:])
+
+    def test_actual_vsync_membership_and_raw_callback_integrity(self):
+        self.reject(5, inWindow=False)  # intended 8, adjusted 10
+        self.reject(9, inWindow=True)  # exclusive end
+        self.reject(5, sequence=0)
+        self.reject(7, sequence=4)
+        self.reject(6, vsyncNs=10, intendedVsyncNs=9)
+        self.reject(6, intendedVsyncNs=21)
+        for field, values in (("sequence", (False, 0.0, 1)), ("durationNs", (0, -1, 9.0)),
+                              ("deadlineNs", (0, None, True)), ("inWindow", (0, "false")),
+                              ("droppedReports", (1, False)), ("intendedVsyncNs", (0, -1, 2**63))):
+            for value in values:
+                self.reject(4, **{field: value})
+
+    def test_markers_and_summary_cannot_override_the_raw_data(self):
+        for key in ("droppedReports", "invalidReports", "overflowReports"):
+            self.reject(-1, **{key: 1})
+            self.reject(-1, **{key: False})
+        self.reject(-1, retainedReports=5)
+        self.reject(-1, framesInWindow=3)
+        self.reject(-1, frameDataComplete=1)
+        self.reject(-1, frameDataComplete=False)
+        self.reject(-1, markersNs=None)
+        for key, value in (("end", 40), ("start", False), ("jump", 30.0), ("extra", 60)):
+            markers = run_rows("items")[-1]["markersNs"]
+            self.reject(-1, markersNs={**markers, key: value})
+
+    def test_capacity_limits_the_complete_stream_including_drain(self):
+        self.assertEqual((4, 4), verify(capture(run_rows("items", range(3, 2051)))))
+        with self.assertRaises(ValueError):
+            verify(capture(run_rows("items", range(3, 2052))))
+
+    def test_unavailable_memory_is_explicit_and_never_an_invented_zero(self):
+        for after in (None, 9):
+            rows = run_rows("items")
+            rows[-1].update(artBytesAfter=after, artBytesDelta=None, pssAfterDrainKiB=None)
+            self.assertEqual((3, 3), verify(capture(rows)))
+            self.reject(-1, artBytesAfter=after, artBytesDelta=0)
+        self.reject(-1, artBytesDelta=None)
+        self.reject(-1, artBytesDelta=18)
+        self.reject(-1, artBytesAfter=27.0)
+        self.reject(-1, artBytesBefore=-1)
+        self.reject(-1, pssAfterDrainKiB=0)
+        rows = run_rows("items")
+        rows[-1].update(artBytesAfter=10, artBytesDelta=0)
+        self.assertEqual((4, 4), verify(capture(rows)))
+
+    def reject(self, index, **changes):
+        rows = run_rows("items")
+        rows[index].update(changes)
+        with self.subTest(index=index, changes=changes), self.assertRaises(ValueError):
+            verify(capture(rows))
+
+
+if __name__ == "__main__":
+    unittest.main()
