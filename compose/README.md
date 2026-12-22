@@ -216,6 +216,14 @@ all eight host classes, the saver, `CarouselStyle`, `ParallaxLayers`, Kotlin
 metadata and the five XML layouts. Masonry, justified rows and the carousel
 create their views in code.
 
+The verifier checks each reader’s release compile and runtime classpaths
+against `checks/consumers/compose.tsv`. The only direct requests are for
+`parchment-compose` and the Kotlin standard library added by the plugin.
+Both formats resolve the same artifacts. The only difference in selected
+modules is the Compose BOM, which appears with Gradle metadata. At runtime,
+Gradle reports the same AndroidX Core 1.16.0 file for the regular and ad hoc
+variants. Both occurrences count.
+
 Each reader rejects local file or project dependencies. The full Compose
 Foundation artifact belongs to the native layout example. RecyclerView is
 used in its device tests and Paging in a separate test project. The readers

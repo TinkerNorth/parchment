@@ -114,6 +114,18 @@ exercise both the Android plugin’s bundled Kotlin compiler and the version
 in the standalone catalog. Keep the two consumer configurations distinct
 when updating the compiler or standard library.
 
+The verifier checks release compile and runtime dependencies separately
+against `checks/consumers/compose.tsv` and `checks/consumers/coroutines.tsv`.
+Each reader requests only its companion and the Kotlin standard library
+added by the plugin. The checks cover requested versions, every selected
+external module and version, and each artifact’s filename and number of
+occurrences. In the tables, `api` applies to both classpaths and `runtime`
+adds runtime dependencies. The `metadata-api` row applies to both classpaths
+only with Gradle metadata. A dash marks a module without an artifact.
+The `{stdlib}` value follows the compiler selected for the coroutines reader.
+For an intentional dependency change, explain the affected rows in the PR,
+update the relevant table and rerun all six builds.
+
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run
 in this check. Composable names follow Compose conventions. The example enables

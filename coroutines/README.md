@@ -195,8 +195,15 @@ Maven POMs alone.
 The producer uses the example project's compiler with Kotlin language and
 API version 2.2 for this module. That lets the bundled compiler read the
 library while a newer client can select its own standard library. The checks
-inspect the calls to both functions, the client’s Kotlin metadata, the AAR
-bytes and every artifact on the release compile and runtime classpaths.
+inspect the calls to both functions, the client’s Kotlin metadata and the
+staged AAR bytes.
+
+For each compiler and metadata format, the verifier checks the release
+compile and runtime classpaths against `checks/consumers/coroutines.tsv`.
+Only `parchment-coroutines` and the Kotlin standard library added by the
+plugin appear as direct requests. The verifier checks every selected
+module and version, including the coroutines BOM. The Android dispatcher
+appears only at runtime.
 
 These are compile checks. They do not install the client on an API 21 device.
 The [Compose checks](../compose/README.md#verify-the-private-android-consumer)

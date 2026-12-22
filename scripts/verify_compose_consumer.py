@@ -1,6 +1,7 @@
 """Compile isolated Compose and coroutines consumers with each metadata format."""
 
 import argparse
+from collections import Counter
 import hashlib
 import io
 import json
@@ -268,20 +269,56 @@ def verify_coroutines_reader(archive, compiler):
         raise ValueError(f"Compiled {compiler} consumer lacks calls: {sorted(missing)}")
 
 
-def verify_coroutines_inputs(lines, staged, compiler):
-    if staged.keys() != {CORE, COROUTINES} or compiler not in ("bundled", "current"):
-        raise ValueError(f"Invalid coroutines consumer: {compiler}, {list(staged)}")
+def expected_graph(mode, compiler):
+    if mode not in ("metadata", "pom") or compiler not in (None, "bundled", "current"):
+        raise ValueError(f"Unknown reader {mode!r} and compiler {compiler!r}")
+    companion = COMPANION if compiler is None else COROUTINES
     versions = kotlin_versions()
     stdlib = versions["coroutinesStdlib" if compiler == "bundled" else "kotlin"]
-    common = (
-        ("mobi.parchment", CORE, VERSION),
-        ("mobi.parchment", COROUTINES, VERSION),
-        ("org.jetbrains", "annotations", "23.0.0"),
+    direct = (
+        ("mobi.parchment", companion, VERSION),
         ("org.jetbrains.kotlin", "kotlin-stdlib", stdlib),
-        ("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", versions["coroutines"]),
     )
-    expected = {(scope, *dep) for dep in common for scope in SCOPES}
-    expected.add(("releaseRuntimeClasspath", "org.jetbrains.kotlinx", "kotlinx-coroutines-android", versions["coroutines"]))
+    reports = {
+        "direct": [(scope, *dep) for scope in SCOPES for dep in direct],
+        "components": [],
+        "inputs": [],
+    }
+    inventory = ROOT / "checks/consumers" / ("compose.tsv" if compiler is None else "coroutines.tsv")
+    for line in inventory.read_text(encoding="utf-8").splitlines():
+        kind, coordinate, *files = line.replace("{stdlib}", stdlib).split("\t")
+        if kind not in ("api", "runtime", "metadata-api") or not files:
+            raise ValueError(f"Invalid row in {inventory.name}: {line}")
+        if kind == "metadata-api" and mode == "pom":
+            continue
+        group, name, version = coordinate.split(":")
+        scopes = ("releaseRuntimeClasspath",) if kind == "runtime" else SCOPES
+        for scope in scopes:
+            row = (scope, group, name, version)
+            reports["components"].append(row)
+            if files != ["-"]:
+                reports["inputs"].extend((*row, file) for file in files)
+    return reports
+
+
+def verify_graph(build, mode, compiler=None):
+    for name, required in expected_graph(mode, compiler).items():
+        lines = (build / f"{name}.tsv").read_text(encoding="utf-8").splitlines()
+        rows = [tuple(line.split("\t")) for line in lines]
+        if name == "inputs":
+            rows = [(scope, group, module, version, Path(file).name) for scope, group, module, version, file in rows]
+        expected, actual = Counter(required), Counter(rows)
+        if expected != actual:
+            raise ValueError(
+                f"{mode} {compiler or 'Compose'} {name} mismatch. "
+                f"Missing {expected - actual}. Unexpected {actual - expected}"
+            )
+
+
+def verify_coroutines_inputs(lines, staged, compiler, mode="metadata"):
+    if staged.keys() != {CORE, COROUTINES} or compiler not in ("bundled", "current"):
+        raise ValueError(f"Invalid coroutines consumer: {compiler}, {list(staged)}")
+    expected = {entry[:4] for entry in expected_graph(mode, compiler)["inputs"]}
     for line in lines:
         scope, group, name, version, file = line.split("\t")
         key = (scope, group, name, version)
@@ -322,13 +359,14 @@ def consume(project, staged, offline, mode, compiler=None):
     shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
     gradle(project, offline, "recordInputs", "assembleRelease")
     build = project / "build"
+    verify_graph(build, mode, compiler)
     inputs = (build / "inputs.tsv").read_text(encoding="utf-8").splitlines()
     archive = build / "outputs/aar/reader-release.aar"
     if compiler is None:
         verify_inputs(inputs, staged)
         verify_reader(archive, mode)
     else:
-        verify_coroutines_inputs(inputs, staged, compiler)
+        verify_coroutines_inputs(inputs, staged, compiler, mode)
         verify_coroutines_reader(archive, compiler)
     print(f"Verified {mode} {companion} client ({compiler or 'Compose'}) and compile/runtime inputs", flush=True)
 
