@@ -126,6 +126,68 @@ test("3. Synchronized scrubber updates planes step-by-step via keyboard and swit
     await expect(page.locator("#scrub-frame")).toHaveText("Frame 0 / 100");
 });
 
+for (const route of ["/demos/", "/next/demos/"]) {
+    test(`ONE_SCENE cuts to a single visible background and restores STRIP on ${route}`, async ({
+        page,
+    }) => {
+        await page.goto(route + "#lab-scrubber");
+        const slider = page.locator("#sync-scrubber");
+        const background = page.locator("#scrub-bg-strip");
+        const foreground = page.locator("#scrub-fg-strip");
+        const offset = (strip) =>
+            strip.evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41);
+
+        for (const reducedMotion of ["no-preference", "reduce"]) {
+            await page.emulateMedia({ reducedMotion });
+            await page.locator('[data-scrub-mode="one-scene"]').click();
+            for (const [frame, scene] of [
+                [16, 1],
+                [17, 2],
+                [16, 1],
+                [49, 2],
+                [50, 3],
+                [100, 4],
+            ]) {
+                // Read geometry in the input task, before a sliding transition could finish.
+                const cut = await slider.evaluate((input, value) => {
+                    input.value = String(value);
+                    input.dispatchEvent(new Event("input"));
+                    const strip = document.querySelector("#scrub-bg-strip");
+                    const clip = strip.parentElement.getBoundingClientRect();
+                    const visible = [];
+                    for (const [index, tile] of [...strip.children].entries()) {
+                        const box = tile.getBoundingClientRect();
+                        if (
+                            tile.checkVisibility() &&
+                            box.right > clip.left &&
+                            box.left < clip.right &&
+                            box.bottom > clip.top &&
+                            box.top < clip.bottom
+                        ) {
+                            visible.push(index + 1);
+                        }
+                    }
+                    return { visible, duration: getComputedStyle(strip).transitionDuration };
+                }, frame);
+                expect(cut, `frame ${frame}, ${reducedMotion}`).toEqual({
+                    visible: [scene],
+                    duration: "0s",
+                });
+                await expect(page.locator("#scrub-bg-px")).toHaveText(
+                    `BG: ${(scene - 1) * 120} px`,
+                );
+            }
+            await expect.poll(() => offset(foreground)).toBe(-600);
+            await page.locator('[data-scrub-mode="strip"]').click();
+            await expect(background.locator(".scrubber-scene-tile:visible")).toHaveCount(4);
+            await slider.fill("50");
+            await expect(page.locator("#scrub-bg-px")).toHaveText("BG: 180 px");
+            await expect.poll(() => offset(background)).toBe(-180);
+            await expect.poll(() => offset(foreground)).toBe(-300);
+        }
+    });
+}
+
 test("4. Adaptive reflow crosses 415 dp (2 lanes) to 416 dp (3 lanes) and tracks the anchored print", async ({
     page,
 }) => {

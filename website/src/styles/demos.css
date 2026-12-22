@@ -508,6 +508,16 @@
 .scrubber-scene-tile[data-active="true"] {
     border-color: var(--overlay-accent);
 }
+.scrubber-strip[data-presentation="one-scene"] {
+    width: 100%;
+    transition: none;
+}
+.scrubber-strip[data-presentation="one-scene"] .scrubber-scene-tile[data-active="false"] {
+    display: none;
+}
+.scrubber-strip[data-presentation="one-scene"] .scrubber-scene-tile {
+    width: 100%;
+}
 .scrubber-scene-tile img {
     width: 100%;
     height: 100%;

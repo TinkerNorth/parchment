@@ -1,13 +1,22 @@
 ---
 import { statSync } from "node:fs";
 import { artwork } from "../lib/artwork.mjs";
-import { CHAPTERS, GALLERY_PRINTS, LAB_SECTIONS, NESTED_SHELVES, PRINTS } from "../lib/lab.mjs";
+import {
+    CHAPTERS,
+    GALLERY_PRINTS,
+    LAB_SECTIONS,
+    NESTED_SHELVES,
+    PRINTS,
+    parallaxOffsets,
+} from "../lib/lab.mjs";
 import { eyebrowLabel, stable, to } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
 import "../styles/demos.css";
 
 const { page } = Astro.props;
 const { next, prefix } = page;
+const initial = parallaxOffsets(35);
+const layerStyle = (pixels) => ({ transform: `translate3d(${-pixels}px, 0, 0)` });
 const gifMb = (id) => (statSync("public/gifs/" + id + ".gif").size / 1000000).toFixed(1);
 
 const snapPagingXml = `<!-- Nearest-card center snap -->
@@ -19,7 +28,7 @@ const snapPagingXml = `<!-- Nearest-card center snap -->
     parchment:parchment_snapPosition="center"
     parchment:parchment_scrollWithinContent="true" />
 
-<!-- Single-item paging: strictly one card per gesture -->
+<!-- Advance one card per page fling, up to either end -->
 <mobi.parchment.widget.adapterview.listview.ListView
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -32,7 +41,7 @@ gallery.setOptions(new ParallaxOptions.Builder()
         .alignment(ParallaxOptions.Alignment.CENTER)
         .edges(ParallaxOptions.Edges.ENDS_TOGETHER)
         .build());
-// Disable differential motion cleanly when needed:
+// Hold each background scene still until the next handoff.
 // gallery.setMotionEnabled(false);`;
 
 const scrubberJava = `final ParallaxView gallery = findViewById(R.id.gallery);
@@ -115,15 +124,13 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         <div class="eyebrow">{eyebrowLabel(next)} / Motion lab</div>
         <h1 id="lab-heading">Interactive motion lab</h1>
         <p class="lead">
-            Compare Parchment’s scrolling rules, paired parallax planes, adaptive lane boundaries,
-            photo galleries, row gestures, nested shelves, and chapter jumps side by side without
-            cluttering the homepage.
+            Drag two strips together to compare where they stop. Follow a caption across a changing
+            coastline, resize a photo grid or jump to a chapter.
         </p>
         <p class="lab-model-note">
-            <strong>Honest model note:</strong> Every interactive stage below is a live web model
-            paired directly with its real Android API, copyable Android snippet, and clean
-            unmodified Android 15 recordings. Toggle gesture and metric overlays on demand; clean
-            Android recordings remain unmodified and downloadable with visible sizes.
+            <strong>These controls run in your browser.</strong> Turn on overlays to see how the
+            model calculates distances and destinations. For Android behavior, open the linked
+            samples or download the Android 15 recordings.
         </p>
         <div class="lab-toolbar">
             <button
@@ -164,10 +171,10 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             </div>
         </div>
         <p class="lab-summary">
-            Apply the <strong>exact same gesture</strong> to both coastal strips. On a short swipe
-            (+0.35 card), center snap settles back on the nearest card while single-item paging
-            advances one page. On a strong fling (+2.6 cards), center snap coasts three cards
-            forward while paging clamps strictly to one page per gesture.
+            Try both presets from the first card. In this browser model, a short swipe of 0.35 card
+            returns the snapping strip to card 1 and moves the pager to card 2. Reset both strips
+            and try 2.6 cards. Snap lands on card 4 and paging advances to card 2. On Android,
+            release velocity and fling friction affect how far a fling travels.
         </p>
         <div class="lab-controls" data-lab-interactive hidden>
             <button type="button" class="lab-btn" data-sp-gesture="short">
@@ -331,10 +338,11 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             </div>
         </div>
         <p class="lab-summary">
-            Both viewports share one scroll position and identical foreground cards. On the left,{" "}
-            <code>ParallaxView</code> drives the coastline backdrop at 0.55× differential speed. On
-            the right, parallax is turned off (compare either a static backdrop or 1:1 locked
-            scroll) so the depth contrast registers in the first second.
+            At 35% in this browser model, the cards move 140 px and the coastline moves 77 px
+            (0.55×). Compare that with a fixed backdrop or one that moves with the cards. On
+            Android, <code>ParallaxView</code> uses scene sizes, spacing and alignment to move the
+            background. With <code>setMotionEnabled(false)</code> or system animations off, the
+            background holds still until the next scene handoff. The foreground keeps scrolling.
         </p>
         <div class="lab-controls" data-lab-interactive hidden>
             <button type="button" class="lab-btn" data-parallax-off="static" aria-pressed="true">
@@ -356,17 +364,24 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                 <div class="lab-slider-head">
                     <label for="parallax-scroll">Shared scroll position</label>
                     <output id="parallax-pct" for="parallax-scroll">
-                        35%
+                        {initial.pct}%
                     </output>
                 </div>
-                <input id="parallax-scroll" type="range" min="0" max="100" step="1" value="35" />
+                <input
+                    id="parallax-scroll"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={initial.pct}
+                />
             </div>
         </div>
         <div class="compare-grid">
             <div class="compare-pane">
                 <div class="compare-pane-head">
                     <h3>Parallax ON</h3>
-                    <code>ParallaxView · 0.55× bg</code>
+                    <code>Browser model · 0.55×</code>
                 </div>
                 <div
                     class="parallax-stage"
@@ -375,14 +390,14 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                     aria-label="Parallax enabled viewport"
                 >
                     <div class="lab-overlay top-left" id="parallax-on-overlay" aria-hidden="true">
-                        FG −140px · BG −77px (0.55×)
+                        FG −{initial.fgPx}px · BG −{initial.onBgPx}px ({initial.ratio}×)
                     </div>
-                    <div class="parallax-bg" id="parallax-on-bg">
+                    <div class="parallax-bg" id="parallax-on-bg" style={layerStyle(initial.onBgPx)}>
                         {PRINTS.slice(0, 5).map((p) => (
                             <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
                         ))}
                     </div>
-                    <div class="parallax-fg" id="parallax-on-fg">
+                    <div class="parallax-fg" id="parallax-on-fg" style={layerStyle(initial.fgPx)}>
                         {PRINTS.slice(0, 5).map((p) => (
                             <div class="parallax-note">
                                 <strong>{p.title}</strong>
@@ -404,14 +419,18 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                     aria-label="Parallax disabled viewport"
                 >
                     <div class="lab-overlay top-left" id="parallax-off-overlay" aria-hidden="true">
-                        FG −140px · BG 0px (Δ 77px)
+                        FG −{initial.fgPx}px · BG {initial.offBgPx}px (Δ {initial.deltaPx}px)
                     </div>
-                    <div class="parallax-bg" id="parallax-off-bg">
+                    <div
+                        class="parallax-bg"
+                        id="parallax-off-bg"
+                        style={layerStyle(initial.offBgPx)}
+                    >
                         {PRINTS.slice(0, 5).map((p) => (
                             <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
                         ))}
                     </div>
-                    <div class="parallax-fg" id="parallax-off-fg">
+                    <div class="parallax-fg" id="parallax-off-fg" style={layerStyle(initial.fgPx)}>
                         {PRINTS.slice(0, 5).map((p) => (
                             <div class="parallax-note">
                                 <strong>{p.title}</strong>
@@ -423,10 +442,12 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             </div>
         </div>
         <div class="lab-metrics">
-            <span id="parallax-fg-px">Foreground: 140 px</span>
-            <span id="parallax-on-px">Parallax ON bg: 77 px (0.55×)</span>
-            <span id="parallax-off-px">Parallax OFF bg: 0 px (0.00× static)</span>
-            <span id="parallax-delta-px">BG travel delta: Δ 77 px</span>
+            <span id="parallax-fg-px">Foreground: {initial.fgPx} px</span>
+            <span id="parallax-on-px">
+                Parallax ON bg: {initial.onBgPx} px ({initial.ratio}×)
+            </span>
+            <span id="parallax-off-px">Parallax OFF bg: {initial.offBgPx} px (0.00× static)</span>
+            <span id="parallax-delta-px">BG travel delta: Δ {initial.deltaPx} px</span>
         </div>
         <div class="lab-footer">
             <div class="lab-links">
@@ -474,10 +495,12 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             </div>
         </div>
         <p class="lab-summary">
-            Inspect synchronized foreground and background travel frame by frame with keyboard
-            arrows or direct scrubbing. Switch between <code>STRIP</code> (continuous) interpolation
-            and <code>ONE_SCENE</code> with <code>handoff(0.5)</code> to see the exact midpoint cut
-            between paired scenes.
+            Use the arrow keys to move from 16% to 17% in this four-scene model. That crosses the
+            midpoint between the first two scenes. <code>STRIP</code> moves the artwork
+            continuously. <code>ONE_SCENE</code> with <code>handoff(0.5)</code> switches to the
+            second scene at the midpoint. The background readout tracks the scene’s position on the
+            strip even when only one scene is visible. On Android, an oversized scene can also pan
+            as you scroll through it.
         </p>
         <div class="lab-controls" data-lab-interactive hidden>
             <button type="button" class="lab-btn" data-scrub-mode="strip" aria-pressed="true">
@@ -1123,46 +1146,35 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             </div>
         </div>
         <p class="lab-summary">
-            Parchment is a native Android Views library with zero runtime dependencies. Rather than
-            emulating non-Android rubber-band overscroll or bundling an external spring engine,
-            Parchment uses Android’s real platform scroller and edge-effect contracts.
+            Parchment’s native Views calculate fling and snap motion in the core library. Android
+            provides the visual feedback when you reach the end of a finite collection.
         </p>
         <div class="eval-grid">
             <div class="eval-box">
-                <h3>What Parchment implements on Android</h3>
+                <h3>Where a fling stops</h3>
                 <p>
-                    <strong>Native platform EdgeEffect (API 21+ / Stretch on API 31+):</strong>{" "}
-                    Finite Parchment collections delegate edge drag, fling absorption, and release
-                    to <code>android.widget.EdgeEffect</code>, controlled by{" "}
-                    <code>android:overScrollMode</code> / <code>setOverScrollMode</code>. On Android
-                    12+ (API 31+), the system renders Android’s native elastic stretch and release
-                    rebound while respecting system animation scale and nested-scrolling parents.
+                    Parchment uses a spline to predict where a fling will end. When a list or grid
+                    snaps to a reading line, Parchment uses velocity-matched deceleration when
+                    possible and a critically damped spring as a fallback.
                 </p>
                 <p>
-                    <strong>Custom edge hooks &amp; fling deceleration:</strong>{" "}
-                    <code>setEdgeEffectFactory(CollectionEdgeEffectFactory)</code> lets an app
-                    supply its own <code>EdgeEffect</code> per physical <code>Gravity</code> edge,
-                    and <code>setFlingFriction(float)</code> tunes the platform{" "}
-                    <code>Scroller</code> deceleration curve for user flings.
+                    Higher friction shortens subsequent user flings. Pass a positive, finite value
+                    to <code>setFlingFriction(float)</code>. The example below uses 1.4 times
+                    Android’s default friction. Programmatic seeks keep their own timing.
                 </p>
             </div>
             <div class="eval-box">
-                <h3>Why no built-in rubber-band SpringAnimation engine</h3>
+                <h3>What happens at the edge</h3>
                 <p>
-                    <strong>Zero runtime dependencies:</strong> AndroidX <code>SpringForce</code>{" "}
-                    and <code>SpringAnimation</code> live in <code>androidx.dynamicanimation</code>.
-                    Requiring them inside core <code>mobi.parchment:parchment</code> would break
-                    Parchment’s zero-dependency contract.
+                    Android’s <code>android.widget.EdgeEffect</code> handles pulls, absorbs flings
+                    and releases the edge. Use <code>android:overScrollMode</code> or{" "}
+                    <code>setOverScrollMode</code> to choose when the effect appears.
                 </p>
                 <p>
-                    <strong>Android platform convention &amp; nested scroll safety:</strong>{" "}
-                    Rubber-banding content past finite bounds into blank gutters fights Android 12+
-                    system stretch conventions, complicates nested-scroll handoff with{" "}
-                    <code>CoordinatorLayout</code> or parent feeds, and breaks scroll-capture
-                    bounds. Apps that genuinely need custom edge visuals or spring-driven pull
-                    behavior can install a custom <code>EdgeEffect</code> through{" "}
-                    <code>CollectionEdgeEffectFactory</code> without imposing rubber-band physics on
-                    every consumer.
+                    To customize each physical edge, supply a{" "}
+                    <code>CollectionEdgeEffectFactory</code>. Parchment’s spring settles a snap
+                    within the collection. The core library has no runtime dependencies and leaves
+                    edge effects to Android or your factory.
                 </p>
             </div>
         </div>
@@ -1187,9 +1199,8 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                     <tr>
                         <td>Fling deceleration &amp; snap timing</td>
                         <td>
-                            Platform <code>android.widget.Scroller</code> with{" "}
-                            <code>DecelerateInterpolator</code>; tunable via{" "}
-                            <code>setFlingFriction(float)</code>
+                            Parchment’s spline fling and snap calculations. Use{" "}
+                            <code>setFlingFriction(float)</code> to adjust fling distance.
                         </td>
                         <td>Available in {stable}</td>
                     </tr>
@@ -1202,12 +1213,10 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
                         <td>Available in {stable}</td>
                     </tr>
                     <tr>
+                        <td>Rubber-band overscroll</td>
                         <td>
-                            Built-in rubber-band <code>SpringForce</code> overscroll
-                        </td>
-                        <td>
-                            Intentionally not bundled (preserves zero runtime dependencies and
-                            native Android 12+ stretch conventions)
+                            AndroidX <code>SpringForce</code> and <code>SpringAnimation</code> would
+                            require a separate dependency.
                         </td>
                         <td>Not shipped</td>
                     </tr>

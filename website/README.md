@@ -72,18 +72,18 @@ The [homepage gallery](https://parchment.tinkernorth.com/#motion), sample pages,
 
 ## Interactive motion lab
 
-The homepage keeps its curated ten-demo showcase lightweight. Side-by-side interactive comparisons live on dedicated routes (`/demos/` for stable and `/next/demos/` for Next) with isolated CSS and JavaScript (`src/styles/demos.css` and `src/scripts/demos.js`) so zero lab assets load on `/` or `/next/`. Each demonstration is explicitly labeled as an interactive browser model paired with its real Android API, copyable XML/Java snippet, version-accurate guide and sample links, and unmodified downloadable Android recordings:
+The homepage keeps its curated ten-demo showcase lightweight. Side-by-side interactive comparisons live on dedicated routes (`/demos/` for stable and `/next/demos/` for Next) with isolated CSS and JavaScript (`src/styles/demos.css` and `src/scripts/demos.js`) so zero lab assets load on `/` or `/next/`. The browser models illustrate the controls below. Use the linked guides, Android samples and Android 15 recordings to check how each feature behaves on a device.
 
-- Paired **Snap vs Paging** under one shared swipe/fling gesture
-- Paired **Parallax On vs Off** sharing one scroll position (with static and 1:1 locked contrast modes)
-- **Synchronized Plane & Card Scrubber** (`STRIP` continuous vs `ONE_SCENE` with `handoff(0.5)`)
+- **Snap vs Paging** applies the same input to two strips. The 0.35-card swipe and 2.6-card fling are browser examples. Android fling distance depends on velocity and friction.
+- **Parallax On vs Off** compares a 0.55× backdrop with a fixed or 1:1 backdrop in the browser. Android’s `ParallaxView` uses paired scene geometry. Disabling motion holds each scene still until the next handoff.
+- **Synchronized Plane & Card Scrubber** shows continuous `STRIP` travel and the midpoint handoff between successive scenes in `ONE_SCENE` mode.
 - **Adaptive Reflow** crossing the exact `415 dp` (2 lanes) ↔ `416 dp` (3 lanes) boundary with live anchor coordinates
 - Matched **Masonry vs Justified** photo gallery layout comparison
 - **Reorder, Swipe-to-Dismiss & Undo** restoring dismissed items to their exact original index with live announcements
 - **Independent Nested Shelves** (`ShelfStateStore`) retaining horizontal offsets across outer-feed virtualization and row recycling
 - **Chapter Scrubber & Stable-ID Jump** (`SectionScrubber` + `smoothScrollToItemId`) following stable IDs across chapter mutations
 - **Opt-in Gesture & Metric Overlays** (`#overlay-toggle`, default off) so clean presentation and unmodified Android footage downloads remain uncluttered
-- **Android Edge Stretch, Fling Friction & Spring Evaluation** honestly distinguishing native Android `EdgeEffect` stretch (API 31+) and `Scroller` / `setFlingFriction` from rubber-band `SpringForce` / `SpringAnimation` overscroll without fabricating unavailable capabilities.
+- **Android Edge Stretch, Fling Friction & Spring Evaluation** explains Parchment’s spline flings, `setFlingFriction` and the critically damped spring used as a fallback for reading-line snaps. Android’s `EdgeEffect` provides stretch on API 31+ and glow on API 21–30.
 
 ## Deploy
 
