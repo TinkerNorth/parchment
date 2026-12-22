@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.get
 import androidx.core.view.allViews
 import androidx.core.view.children
@@ -90,10 +91,24 @@ class GalleryComparisonTest {
     fun masonryReflowsBothAlbumsAtTheTwoColumnThreshold() {
         activity.scenario.onActivity(::capture)
         runBlocking(Dispatchers.Main) {
+            content.layoutDirection = View.LAYOUT_DIRECTION_LTR
             val minimum = (160 * screen.resources.displayMetrics.density).roundToInt()
             compareMasonry(2 * minimum - 1, 1)
             compareMasonry(2 * minimum, 2)
             compareMasonry(3 * minimum + 1, 3)
+        }
+    }
+
+    @Test
+    fun masonryKeepsBothAlbumsInPhysicalLanesInRightToLeftLayouts() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            content.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            val minimum = (160 * screen.resources.displayMetrics.density).roundToInt()
+            compareMasonry(2 * minimum - 1, 1)
+            assertEquals(View.LAYOUT_DIRECTION_RTL, content.layoutDirection)
+            compareMasonry(2 * minimum, 2)
+            compareMasonry(2 * minimum + 1, 2)
         }
     }
 
@@ -462,18 +477,22 @@ class GalleryComparisonTest {
 
     private fun AbstractAdapterView<*, *>.prints(requiredId: Long = 0L): Map<Long, Print> =
         buildMap {
+            val masonry = this@prints is MasonryGridView<*>
+            if (masonry) assertEquals(content.layoutDirection, layoutDirection)
             val viewport = Rect(0, 0, content.width, content.height)
             for (child in children) {
                 val rect = bounds(child)
                 if (!Rect.intersects(viewport, rect)) continue
                 val id = adapter.getItemId(getPositionForView(child))
                 val card = child.allViews.filterIsInstance<TextView>().single()
+                if (masonry) assertEquals("Direction of print $id", content.layoutDirection, card.layoutDirection)
                 val label = card.text.toString()
                 assertEquals(screen.getString(R.string.gallery_card, id + 1), label)
                 val left = maxOf(0, rect.left)
                 put(id, Print(label, bounds(card), left, minOf(rect.right, content.width)))
             }
             assertTrue(containsKey(requiredId))
+            if (masonry) assertEquals(0, getValue(0L).bounds.left)
         }
 
     private fun bounds(view: View): Rect {
@@ -504,18 +523,32 @@ class GalleryComparisonTest {
     private suspend fun awaitPrints(count: Int): Map<Long, Print> =
         await("Expected placed Compose text and no Android collection") {
             val root = content.getChildAt(0) as RootForTest
-            val prints = buildMap { collect(root.semanticsOwner.rootSemanticsNode, "$count/", this) }
-            prints.takeIf { it.isNotEmpty() && content.allViews.none { view -> view is AbstractAdapterView<*, *> } }
+            val direction = masonryDirection()
+            val prints = buildMap { collect(root.semanticsOwner.rootSemanticsNode, "$count/", this, direction) }
+            if (prints.isEmpty() || content.allViews.any { it is AbstractAdapterView<*, *> }) return@await null
+            if (direction != null) {
+                assertEquals(0, prints.getValue(0L).bounds.left)
+                val captions = root.semanticsOwner.unmergedRootSemanticsNode.checkCaptionDirections(direction)
+                assertEquals(prints.size, captions)
+            }
+            prints
         }
+
+    private fun masonryDirection(): LayoutDirection? {
+        if (picker.selectedItemPosition != GalleryLayout.MASONRY.ordinal) return null
+        return if (content.layoutDirection == View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
+    }
 
     private fun collect(
         node: SemanticsNode,
         album: String,
         prints: MutableMap<Long, Print>,
+        direction: LayoutDirection?,
     ) {
         val tag = node.config.getOrNull(SemanticsProperties.TestTag)
         val id = tag?.removePrefix(album)?.toLongOrNull()
         if (id != null && node.layoutInfo.isPlaced) {
+            if (direction != null) assertEquals("Direction of print $id", direction, node.layoutInfo.layoutDirection)
             val label = node.config[SemanticsProperties.Text].single().text
             val left = node.positionInRoot.x.toInt()
             val top = node.positionInRoot.y.toInt()
@@ -523,7 +556,7 @@ class GalleryComparisonTest {
             val window = node.boundsInRoot
             prints[id] = Print(label, artwork, window.left.toInt(), window.right.toInt())
         }
-        for (child in node.children) collect(child, album, prints)
+        for (child in node.children) collect(child, album, prints, direction)
     }
 
     private suspend fun <T : Any> await(

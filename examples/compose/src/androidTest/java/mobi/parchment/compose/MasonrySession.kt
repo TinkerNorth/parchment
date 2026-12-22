@@ -6,11 +6,9 @@ package mobi.parchment.compose
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.allViews
 import androidx.core.view.isNotEmpty
@@ -24,19 +22,18 @@ internal suspend fun mountMasonry(
     screen: ShelfConsumerActivity,
     width: Int,
     height: Int,
+    direction: LayoutDirection,
     compose: Boolean,
 ): MasonrySession {
+    val resolved = if (direction == LayoutDirection.Rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
     val host = ComposeView(screen)
-    host.layoutDirection = View.LAYOUT_DIRECTION_LTR
+    host.layoutDirection = resolved
     val session = MasonrySession(host, compose)
     val cards = GalleryCards(GalleryLayout.MASONRY, itemCount = 48)
-    host.setContent {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            MasonryPrints(cards, compose, session::onReady)
-        }
-    }
+    host.setContent { MasonryPrints(cards, compose, session::onReady) }
     screen.setContentView(host, ViewGroup.LayoutParams(width, height))
     session.awaitLayout()
+    assertEquals(resolved, host.layoutDirection)
     assertEquals(width, host.width)
     assertEquals(height, host.height)
     return session

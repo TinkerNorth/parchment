@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.graphics.Rect
+import android.view.View
 import android.widget.TextView
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
@@ -11,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.core.view.allViews
@@ -33,6 +35,7 @@ internal fun masonryViews(
 ): Map<Long, MasonryPrint> =
     buildMap {
         assertEquals(48, grid.adapter.count)
+        assertEquals(host.layoutDirection, grid.layoutDirection)
         val viewport = IntRect(0, 0, host.width, host.height)
         val window = Rect()
         assertTrue(host.getLocalVisibleRect(window))
@@ -40,6 +43,7 @@ internal fun masonryViews(
         for (child in grid.children) {
             val id = grid.adapter.getItemId(grid.getPositionForView(child))
             val card = child.allViews.filterIsInstance<TextView>().single()
+            assertEquals("Direction of print $id", host.layoutDirection, card.layoutDirection)
             val artwork = host.bounds(card, Rect(0, 0, card.width, card.height))
             val clip = artwork.intersect(viewport)
             val visible = Rect()
@@ -62,11 +66,15 @@ private fun ComposeView.bounds(
 
 internal fun masonryCompose(host: ComposeView): Map<Long, MasonryPrint> =
     buildMap {
+        val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+
         fun collect(node: SemanticsNode) {
             val tag = node.config.getOrNull(SemanticsProperties.TestTag)
             if (tag != null && node.layoutInfo.isPlaced) {
                 val id = tag.substringAfter('/').toLong()
                 assertEquals("48/$id", tag)
+                assertEquals("Direction of print $id", direction, node.layoutInfo.layoutDirection)
                 val label = node.config[SemanticsProperties.Text].single().text
                 val artwork = IntRect(node.positionInRoot.round(), node.size)
                 record(host, id, MasonryPrint(label, artwork, node.boundsInRoot.roundToIntRect()))
@@ -77,7 +85,14 @@ internal fun masonryCompose(host: ComposeView): Map<Long, MasonryPrint> =
         val root = host.getChildAt(0) as RootForTest
         collect(root.semanticsOwner.rootSemanticsNode)
         assertTrue(isNotEmpty())
+        assertEquals(size, root.semanticsOwner.unmergedRootSemanticsNode.checkCaptionDirections(direction))
     }
+
+internal fun SemanticsNode.checkCaptionDirections(direction: LayoutDirection): Int {
+    val caption = layoutInfo.isPlaced && SemanticsProperties.Text in config
+    if (caption) assertEquals("Caption layout direction", direction, layoutInfo.layoutDirection)
+    return children.sumOf { it.checkCaptionDirections(direction) } + if (caption) 1 else 0
+}
 
 private fun MutableMap<Long, MasonryPrint>.record(
     host: ComposeView,

@@ -24,6 +24,7 @@ internal class AdaptiveMasonry(
     private val minimumLane: Int,
     private val gap: Int,
     items: MasonryItems,
+    private val placeFromLeft: Boolean = false,
 ) : LazyLayoutMeasurePolicy {
     private var items by mutableStateOf(items)
     private var viewport: MasonryViewport? = null
@@ -88,7 +89,7 @@ internal class AdaptiveMasonry(
         return layout(width, extent) {
             children.forEachIndexed { index, child ->
                 val tile = visible[index]
-                child.placeRelative(tile.left, tile.top)
+                if (placeFromLeft) child.place(tile.left, tile.top) else child.placeRelative(tile.left, tile.top)
             }
         }
     }

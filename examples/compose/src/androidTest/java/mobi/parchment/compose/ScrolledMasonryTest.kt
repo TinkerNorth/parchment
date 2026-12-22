@@ -4,6 +4,8 @@
 package mobi.parchment.compose
 
 import android.graphics.Color
+import android.view.View
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.get
 import androidx.core.view.drawToBitmap
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -32,12 +34,61 @@ class ScrolledMasonryTest {
             val minimum = (160 * screen.resources.displayMetrics.density).roundToInt()
             for (difference in -1..1) {
                 val width = 2 * minimum + difference
-                val views = replay(mountMasonry(screen, width, 3 * minimum, compose = false))
-                val native = replay(mountMasonry(screen, width, 3 * minimum, compose = true))
-                for (index in views.indices) {
-                    assertEquals("Width $width at stop $index", views[index], native[index])
+                val ltr = compareLanes(width, minimum, LayoutDirection.Ltr)
+                val rtl = compareLanes(width, minimum, LayoutDirection.Rtl)
+                assertEquals("Physical lanes at width $width", ltr, rtl)
+            }
+        }
+    }
+
+    private suspend fun compareLanes(
+        width: Int,
+        minimum: Int,
+        direction: LayoutDirection,
+    ): List<Stop> {
+        val views = replay(mountMasonry(screen, width, 3 * minimum, direction, compose = false))
+        val native = replay(mountMasonry(screen, width, 3 * minimum, direction, compose = true))
+        checkColumns(views.first(), width, minimum)
+        checkColumns(native.first(), width, minimum)
+        for (index in views.indices) {
+            assertEquals("Width $width, $direction at stop $index", views[index], native[index])
+        }
+        return views
+    }
+
+    @Test
+    fun changingDirectionPreservesTheClippedPrintAndItsLane() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            val minimum = (160 * screen.resources.displayMetrics.density).roundToInt()
+            for (compose in listOf(false, true)) {
+                val grid = mountMasonry(screen, 2 * minimum + 1, 3 * minimum, LayoutDirection.Ltr, compose)
+                grid.jump(32, -13)
+                val initial = grid.stop(32L, -13)
+                for (direction in listOf(View.LAYOUT_DIRECTION_RTL, View.LAYOUT_DIRECTION_LTR)) {
+                    grid.host.layoutDirection = direction
+                    grid.awaitLayout()
+                    assertEquals(direction, grid.host.layoutDirection)
+                    assertEquals("Compose $compose, direction $direction", initial, grid.stop(32L, -13))
                 }
             }
+        }
+    }
+
+    private fun checkColumns(
+        first: Stop,
+        width: Int,
+        minimum: Int,
+    ) {
+        val left = first.prints.getValue(0L).artwork
+        assertEquals("Print 01 at width $width", 0, left.left)
+        if (width < 2 * minimum) {
+            assertEquals(width, left.width)
+        } else {
+            val right = first.prints.getValue(1L).artwork
+            assertEquals(width - minimum, left.width)
+            assertEquals(left.right, right.left)
+            assertEquals(width, right.right)
         }
     }
 
@@ -47,9 +98,11 @@ class ScrolledMasonryTest {
         runBlocking(Dispatchers.Main) {
             val minimum = (160 * screen.resources.displayMetrics.density).roundToInt()
             val height = (minimum / 0.8f.toDouble()).roundToInt()
-            val views = crossBottom(mountMasonry(screen, 2 * minimum, height, compose = false))
-            val native = crossBottom(mountMasonry(screen, 2 * minimum, height, compose = true))
-            assertEquals(views, native)
+            for (direction in LayoutDirection.entries) {
+                val views = crossBottom(mountMasonry(screen, 2 * minimum, height, direction, compose = false))
+                val native = crossBottom(mountMasonry(screen, 2 * minimum, height, direction, compose = true))
+                assertEquals(direction.name, views, native)
+            }
         }
     }
 
