@@ -42,6 +42,24 @@ test("camelCase and acronym tokenization preserves short lowercase prefixes with
     assert.deepEqual(words(""), []);
 });
 
+test("Kotlin and Jetpack Compose setup prefer the active guide and keep companion checks on Next", () => {
+    for (const version of ["stable", "next"]) {
+        const prefix = version === "next" ? "next/" : "";
+        for (const query of ["Jetpack Compose", "Kotlin", "Compose install", "Kotlin setup"]) {
+            assert.equal(first(query, version), prefix + "guides/compose/", query);
+        }
+        for (const query of [
+            "coroutines",
+            "Kotlin Flow",
+            "viewportStates",
+            "awaitSmoothScrollToPosition",
+        ]) {
+            assert.equal(first(query, version), "next/guides/compose/", query);
+        }
+        assert.equal(first("cover flow", version), prefix + "#demo-carousel");
+    }
+});
+
 test("intent aliases prefer the active release, preserve Next-only ranking, and avoid false substring matches", () => {
     for (const [version, prefix] of [
         ["stable", ""],

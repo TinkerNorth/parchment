@@ -20,6 +20,8 @@ TUTORIALS = SITE / "scripts/tutorial.mjs"
 VALID_KINDS = frozenset({"example", "fragment", "command", "declaration"})
 ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
 DEV_MAVEN_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
+COMPANION_VERIFIER = "scripts/verify_compose_consumer.py"
+VERIFY_COMPANIONS = f"python3 -B {COMPANION_VERIFIER}"
 
 
 def git_env():
@@ -266,6 +268,10 @@ def validate_shell_command(key, script, ref, expected_commands=None):
     if expected_commands is not None:
         if parsed != [shlex.split(command) for command in expected_commands]:
             raise ValueError(f"Review the shell commands for {key}")
+    if key == "verify_companions":
+        if script != VERIFY_COMPANIONS:
+            raise ValueError(f"Review the shell commands for {key}")
+        require_git_object(f"{ref}:{COMPANION_VERIFIER}", "blob", key)
 
     for tokens in parsed:
         if not tokens:
@@ -317,6 +323,7 @@ def shell_commands(blocks, preview, meta):
         repo = meta["repo"]
         expected.update(
             {
+                "verify_companions": [VERIFY_COMPANIONS],
                 "checkout": [
                     f"git clone {repo}.git",
                     "cd parchment",

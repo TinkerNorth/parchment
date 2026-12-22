@@ -108,6 +108,7 @@ const cases = {
     },
     next: {
         ...common,
+        compose: [command("verify_companions"), ...common.compose],
         start: [
             command("checkout"),
             command("stage"),

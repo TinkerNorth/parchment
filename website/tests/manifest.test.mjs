@@ -30,7 +30,7 @@ import {
 } from "../src/lib/paths.mjs";
 import { renderTutorial } from "../src/lib/tutorials.mjs";
 import { tutorial } from "../scripts/tutorial.mjs";
-import { gradleInvocation, pythonCommand } from "./consumer/preview.mjs";
+import { gradleInvocation, pythonCommand, runPreview } from "./consumer/preview.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -220,6 +220,56 @@ test("guide helpers handle adaptive, changelog and next-bridge transforms", () =
     );
     assert.ok(!rewritten.includes(stable));
     assert.ok(rewritten.includes("/next/guides/start/#test-a-feature-from-your-own-app"));
+});
+
+test("preview verifies companions only on request, using the extracted Next revision", () => {
+    const verifier = "scripts/verify_compose_consumer.py";
+    for (const offline of [[], ["--offline"]]) {
+        for (const verify of [false, true]) {
+            const options = verify ? [...offline, "--verify-companions"] : offline;
+            const calls = [];
+            runPreview(options, (command, args, { cwd }) => calls.push({ command, args, cwd }));
+            const [archive, extract, stage, guides, ...companions] = calls;
+            assert.equal(archive.command, "git");
+            assert.equal(archive.args[0], "archive");
+            assert.equal(archive.args.at(-1), nextRef);
+            const source = extract.args.at(-1);
+            assert.equal(extract.command, "tar");
+            assert.deepEqual(extract.args, ["-xf", archive.args.at(-2), "-C", source]);
+            assert.notEqual(source, repoRoot);
+            assert.equal(stage.cwd, source);
+            assert.equal(stage.args.includes("--offline"), offline.length > 0);
+            assert.equal(guides.cwd, repoRoot);
+            assert.ok(guides.args.includes("website/tests/consumer/check.py"));
+            assert.equal(guides.args.includes("--offline"), offline.length > 0);
+            assert.equal(guides.args.includes("--verify-companions"), false);
+            const expected = {
+                command: pythonCommand(process.platform),
+                args: ["-B", verifier, ...offline],
+                cwd: source,
+            };
+            assert.deepEqual(companions, verify ? [expected] : []);
+        }
+    }
+});
+
+test("a failed companion check fails the preview", () => {
+    assert.throws(
+        () =>
+            runPreview(["--verify-companions"], (_, args) => {
+                if (args.includes("scripts/verify_compose_consumer.py")) throw Error("bad archive");
+            }),
+        /bad archive/,
+    );
+});
+
+test("the website examples job opts into the pinned companion verifier", () => {
+    const workflow = readFileSync(join(repoRoot, ".github/workflows/website.yml"), "utf8");
+    const examples = workflow.split(/\r?\n  examples:\r?\n/)[1].split(/\r?\n  deploy:\r?\n/)[0];
+    assert.match(
+        examples,
+        /^ +run: node website\/tests\/consumer\/preview\.mjs --verify-companions$/m,
+    );
 });
 
 test("tutorial CLI works when invoked through a symlink and preview resolves cross-platform commands", () => {

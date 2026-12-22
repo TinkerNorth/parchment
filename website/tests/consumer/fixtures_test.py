@@ -99,11 +99,14 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 55)):
+        for cases, count in ((stable, 62), (preview, 56)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
+        self.assertEqual(58, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(5, len(preview.keys_of_kind("command")))
+        self.assertEqual(6, len(preview.keys_of_kind("command")))
+        self.assertNotIn("verify_companions", stable.blocks)
+        self.assertEqual("python3 -B scripts/verify_compose_consumer.py", preview.command("verify_companions"))
         self.assertEqual(4, len(stable.keys_of_kind("declaration")))
         self.assertEqual(3, len(preview.keys_of_kind("declaration")))
         manifest = check.load_manifest()
@@ -119,6 +122,25 @@ class ShellCommandValidationTest(unittest.TestCase):
     def test_all_documented_shell_commands_pass_against_pinned_git_revisions(self):
         fixtures.shell_commands(self.stable, False, self.meta)
         fixtures.shell_commands(self.preview, True, self.meta)
+
+    def test_companion_verifier_must_be_a_file_at_the_pinned_revision(self):
+        ref = self.meta["next"]["ref"]
+        command = "python3 -B scripts/verify_compose_consumer.py"
+        for kind in (None, "tree"):
+            with self.subTest(kind=kind), patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
+                with self.assertRaisesRegex(ValueError, "expected git blob"):
+                    fixtures.validate_shell_command("verify_companions", command, ref)
+                lookup.assert_called_once_with(f"{ref}:scripts/verify_compose_consumer.py")
+
+    def test_companion_command_rejects_wrong_targets_and_arguments(self):
+        for script in (
+            "python3 -B", "python3 scripts/verify_compose_consumer.py",
+            "python3 -B scripts/check_maven_archives.py",
+            "python3 -B scripts/verify_compose_consumer.py --offline",
+            "python3 -B scripts/verify_compose_consumer.py\necho done",
+        ):
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "verify_companions"):
+                fixtures.validate_shell_command("verify_companions", script, self.meta["next"]["ref"])
 
     def test_rejects_broken_shell_syntax(self):
         ref = self.meta["stable"]["ref"]

@@ -104,6 +104,7 @@ for (const width of [320, 390, 768, 910, 1040, 1380]) {
             "/donate/",
             "/guides/adaptive/",
             "/next/guides/adaptive/",
+            "/next/guides/compose/",
         ]) {
             await page.goto(route);
             expect(
@@ -128,6 +129,7 @@ for (const route of [
     "/api/GridView/",
     "/donate/",
     "/next/guides/adaptive/",
+    "/next/guides/compose/",
 ]) {
     for (const colorScheme of ["light", "dark"]) {
         test(colorScheme + " accessibility of " + route, async ({ page }) => {
@@ -153,6 +155,7 @@ test("common installation searches lead to the matching guide before API methods
             ["install", "guides/start/"],
             ["Install Parchment", "guides/start/"],
             ["RecyclerView bridge", "guides/bridge/"],
+            ["Jetpack Compose", "guides/compose/"],
             ["changelog", "releases/"],
         ]) {
             await page.locator("#search").fill(term);
@@ -161,11 +164,7 @@ test("common installation searches lead to the matching guide before API methods
     }
 });
 
-test("copy puts only the Gradle block on the clipboard and announces success", async ({
-    page,
-    context,
-    browserName,
-}) => {
+async function enableClipboard(page, context, browserName) {
     if (browserName === "chromium") {
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     } else {
@@ -182,6 +181,41 @@ test("copy puts only the Gradle block on the clipboard and announces success", a
             });
         });
     }
+}
+
+test("Next Compose compatibility table scrolls by keyboard and copies the verification command at 320px", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    await enableClipboard(page, context, browserName);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await page.goto("/next/guides/compose/");
+    await page.evaluate(() => document.fonts.ready);
+    const wrapper = page.locator(".prose .tablewrap");
+    await expect(wrapper.getByRole("table").locator("tbody tr")).toHaveCount(3);
+    await expect(wrapper).toHaveAttribute("tabindex", "0");
+    await wrapper.focus();
+    await expect(wrapper).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => wrapper.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+
+    const command = "python3 -B scripts/verify_compose_consumer.py";
+    const block = page.locator(".prose .block").filter({ hasText: command });
+    await block.getByRole("button", { name: "Copy", exact: true }).press("Enter");
+    await expect(page.getByRole("status")).toHaveText("Code copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+});
+
+test("copy puts only the Gradle block on the clipboard and announces success", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    await enableClipboard(page, context, browserName);
     await page.goto("/");
     await page.locator(".paths .copy").click();
     await expect(page.getByRole("status")).toHaveText("Code copied");

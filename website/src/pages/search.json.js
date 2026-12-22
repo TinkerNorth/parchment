@@ -3,6 +3,15 @@ import { LAB_SECTIONS } from "../lib/lab.mjs";
 import { memberAnchor, memberSignature } from "../lib/members.mjs";
 import { demos } from "../lib/motion.mjs";
 
+const composeAliases = [
+    "androidview",
+    "compose interop",
+    "native compose",
+    "jetpack compose",
+    "compose install",
+    "kotlin",
+    "kotlin setup",
+];
 const aliases = {
     "guides/start/": [
         "getting started",
@@ -19,7 +28,8 @@ const aliases = {
     "guides/grid/": ["grid", "grids"],
     "guides/adaptive/": ["adaptive grid", "grid", "grids"],
     "guides/adapters/": ["rows"],
-    "guides/compose/": ["androidview", "compose interop", "native compose"],
+    "guides/compose/": composeAliases,
+    "next/guides/compose/": [...composeAliases, "coroutines", "kotlin flow", "viewport flow"],
     "guides/update-data/": ["rows"],
     "guides/scroll-listener/": ["observe"],
     "guides/bridge/": [
@@ -106,7 +116,7 @@ function entries(page) {
         kind: titleFor(kind),
         title,
         group,
-        aliases: aliases[path.slice(prefix.length)],
+        aliases: aliases[path] ?? aliases[path.slice(prefix.length)],
         terms: [!members && terms, description].filter(Boolean).join(" "),
     };
     if (kind === "demos") {
