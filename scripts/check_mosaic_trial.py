@@ -30,13 +30,15 @@ def check_tile(row, expected):
     if row["boundsPx"] != bounds or any(type(n) is not int for n in row["boundsPx"]):
         raise ValueError(f"expected full tile bounds {bounds}")
     for name in COUNTERS:
-        if type(row[name]) is not int or row[name] < 0:
+        if type(row[name]) is not int or not 0 <= row[name] < 2**31:
             raise ValueError(f"invalid counter {name}")
     if not row["placements"]:
         raise ValueError("no placement at stop")
     if row["stop"] == "start" and not row["draws"]:
         raise ValueError("no initial tile draw")
     if row["renderer"] in ("View", "AndroidView"):
+        if not row["viewCreates"] <= row["viewBinds"] <= row["idReads"]:
+            raise ValueError("expected viewCreates <= viewBinds <= idReads")
         if row["tileApplies"] or row["activeEffects"]:
             raise ValueError("adapter tiles cannot report Compose effects")
         if row["stop"] == "start" and not (row["viewCreates"] and row["viewBinds"]):
