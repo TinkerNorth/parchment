@@ -13,6 +13,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.test.R
+import mobi.parchment.widget.adapterview.AdaptiveMasonry
 import mobi.parchment.widget.adapterview.LazyJustifiedGrid
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
@@ -42,7 +44,7 @@ internal enum class GalleryLayout(
     LIST,
     SHELF,
     FIXED,
-    MASONRY,
+    MASONRY(true),
     JUSTIFIED(true),
     CAROUSEL,
     PARALLAX,
@@ -100,7 +102,7 @@ class GalleryActivity :
             when (selected.value) {
                 GalleryLayout.SHELF, GalleryLayout.CAROUSEL -> R.string.gallery_horizontal
                 GalleryLayout.PARALLAX -> R.string.gallery_layers
-                GalleryLayout.PATTERN, GalleryLayout.JUSTIFIED ->
+                GalleryLayout.PATTERN, GalleryLayout.MASONRY, GalleryLayout.JUSTIFIED ->
                     if (sample.value) R.string.gallery_preview else R.string.gallery_vertical
                 else -> R.string.gallery_vertical
             }
@@ -128,7 +130,7 @@ private fun Gallery(
             GalleryLayout.LIST -> ParchmentList(id, cards, history)
             GalleryLayout.SHELF -> ParchmentShelf(id, cards, history, strip)
             GalleryLayout.FIXED -> ParchmentGrid(id, cards, 3, history)
-            GalleryLayout.MASONRY -> ParchmentMasonryGrid(id, cards, 2, history)
+            GalleryLayout.MASONRY -> key(compose, count) { MasonryPrints(cards, compose) }
             GalleryLayout.JUSTIFIED -> key(compose, count) { JustifiedPrints(cards, compose) }
             GalleryLayout.CAROUSEL -> {
                 val style = with(density) { CarouselStyle(Preset.MULTI_BROWSE, 180.dp.roundToPx(), 12.dp.toPx()) }
@@ -161,6 +163,22 @@ private fun PatternPrints(
     } else {
         val layout = remember { SectionLayout.mosaic(GridPatternGroupDefinition(true, tiles)) }
         ParchmentPatternGrid(0L, cards, layout, rememberShelfStateStore(), Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun MasonryPrints(
+    cards: GalleryCards,
+    compose: Boolean,
+) {
+    val minimum = with(LocalDensity.current) { 160.dp.roundToPx() }
+    if (compose) {
+        remember(cards, minimum) { AdaptiveMasonry(minimum, 0, cards) }.Content()
+    } else {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = (constraints.maxWidth / minimum).coerceAtLeast(1)
+            ParchmentMasonryGrid(0L, cards, columns, rememberShelfStateStore(), Modifier.fillMaxSize())
+        }
     }
 }
 

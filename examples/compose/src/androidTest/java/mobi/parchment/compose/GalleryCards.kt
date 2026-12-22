@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.JustifiedItems
+import mobi.parchment.widget.adapterview.MasonryItems
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -40,6 +41,7 @@ internal class GalleryCards(
     override val itemCount: Int = 48,
 ) : BaseAdapter(),
     JustifiedItems,
+    MasonryItems,
     MasonryItemAspectRatios {
     private val colors = intArrayOf(0x235D62, 0xA54531, 0x453F76, 0x995620, 0x345687, 0x854563, 0x4A653C)
     private val ratios = floatArrayOf(0.8f, 1.4f, 1.1f, 0.7f, 1.6f)
