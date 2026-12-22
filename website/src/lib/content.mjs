@@ -25,6 +25,7 @@ const memberAliases = JSON.parse(read("data/member-aliases.json"));
 const examples = JSON.parse(read("data/samples.json"));
 const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" });
 const md = new MarkdownIt({ html: false });
+const carouselScreen = "/screens/compose-carousel-focus.png";
 const escape = md.utils.escapeHtml;
 const code = (language, example) =>
     `<div class="block"><div><span>${escape(language || "Code")}</span><button type="button" class="copy" hidden>Copy</button></div><pre tabindex="0"><code>${escape(example.trimEnd())}</code></pre></div>`;
@@ -105,6 +106,13 @@ function render(raw, file, ref) {
             seen.add(id);
         }
         for (const child of token.children || []) {
+            if (child.type === "image" && child.attrGet("src") === carouselScreen) {
+                child.attrSet("src", to(carouselScreen));
+                child.attrSet("class", "gallery-screen");
+                child.attrSet("width", "904");
+                child.attrSet("height", "1400");
+                child.attrSet("loading", "lazy");
+            }
             const url = child.attrGet("href");
             if (
                 !url ||
@@ -247,7 +255,20 @@ Expect six Android library builds. Each row runs once with Gradle module metadat
 
 With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../coroutines/README.md#compile-a-plain-android-consumer) resolves Kotlin standard library 2.2.10. The other two configurations resolve 2.4.21. Only the [Compose builds](../../compose/README.md#verify-the-private-android-consumer) require Compose UI.
 
-The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest. To try the UI on a device, use the gallery above or the shelf test below.`;
+The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.
+
+## Try the carousel with a keyboard
+
+1. [Open the development gallery](./README.md#run-the-gallery) and select **Masked carousel** and **Compose**.
+2. Tab to **5 prints**. Check it with Space or D-pad Center. Press Tab again to focus **Print 01**.
+3. Press Right four times. Follow the white outline to **Print 05**. Each focused print appears at full width.
+4. Press Left four times to return. In a right-to-left layout, reverse the arrows. Tab and Shift+Tab follow album order and can leave the strip at either end.
+
+On this 320 dp strip in the Android 15 emulator, only a slice of Print 04 remains visible. Wider windows can show several full prints at once.
+
+![A white focus outline surrounds blue Print 05. A narrow slice of orange Print 04 remains on the left.](${carouselScreen})
+
+The [native carousel example](./README.md#a-native-carousel-frame) also supports scrolling by index. In a Compose test, use \`ScrollToIndex\` with 4 to reveal Print 05 or 0 for Print 01. Android accessibility services can scroll forward and backward by viewport. Check spoken feedback separately with a screen reader.`;
 }
 function composeChoices(next) {
     const path = next ? "/next/guides" : "/guides";

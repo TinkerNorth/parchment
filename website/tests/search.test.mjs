@@ -60,6 +60,20 @@ test("Kotlin and Jetpack Compose setup prefer the active guide and keep companio
     }
 });
 
+test("carousel keyboard and index searches reach the Next gallery from either track", () => {
+    for (const version of ["stable", "next"]) {
+        for (const query of [
+            "carousel keyboard",
+            "D-pad",
+            "dpad",
+            "carousel dpad",
+            "ScrollToIndex",
+        ]) {
+            assert.equal(first(query, version), "next/guides/compose/", query);
+        }
+    }
+});
+
 test("intent aliases prefer the active release, preserve Next-only ranking, and avoid false substring matches", () => {
     for (const [version, prefix] of [
         ["stable", ""],

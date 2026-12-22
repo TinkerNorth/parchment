@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
@@ -282,6 +283,35 @@ test("Next locates the gallery controls in narrow and short windows", () => {
     assert.match(text, /narrow window.*5 prints.*below.*Views and Compose/);
     assert.match(text, /short window.*scroll the controls.*without moving the prints/);
     assert.doesNotMatch(published, /#compare-the-same-prints|5 prints|scroll the controls/);
+});
+
+test("Next pairs the carousel keyboard exercise with the captured fifth print", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const anchor = "try-the-carousel-with-a-keyboard";
+    const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
+    assert.ok(section, anchor);
+    assert.ok(section.includes(`${repo}/tree/${nextRef}/examples/compose#a-native-carousel-frame`));
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /Masked carousel.*Compose.*5 prints.*Tab.*Print 01/);
+    assert.match(text, /Right four times.*Print 05.*Left four times.*right-to-left/);
+    assert.match(text, /ScrollToIndex.*4.*Print 05.*0.*Print 01/);
+    const screen = "screens/compose-carousel-focus.png";
+    const image = section.match(/<img [^>]+>/g);
+    assert.equal(image?.length, 1);
+    assert.ok(image[0].includes(`src="/${screen}"`));
+    for (const attr of ['width="904"', 'height="1400"', 'loading="lazy"']) {
+        assert.ok(image[0].includes(attr), attr);
+    }
+    const bytes = readFileSync(join(dist, screen));
+    assert.equal(
+        createHash("sha256").update(bytes).digest("hex"),
+        "89b3701e0fdc594a5f2f22c0f7d8bb66da4c1ff5f464a172ed372d7b17e7af73",
+    );
+    assert.doesNotMatch(
+        published,
+        /try-the-carousel-with-a-keyboard|compose-carousel-focus|ScrollToIndex/,
+    );
 });
 
 test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {

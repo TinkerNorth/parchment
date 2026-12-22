@@ -29,7 +29,16 @@ const aliases = {
     "guides/adaptive/": ["adaptive grid", "grid", "grids"],
     "guides/adapters/": ["rows"],
     "guides/compose/": composeAliases,
-    "next/guides/compose/": [...composeAliases, "coroutines", "kotlin flow", "viewport flow"],
+    "next/guides/compose/": [
+        ...composeAliases,
+        "coroutines",
+        "kotlin flow",
+        "viewport flow",
+        "carousel keyboard",
+        "d-pad",
+        "dpad",
+        "ScrollToIndex",
+    ],
     "guides/update-data/": ["rows"],
     "guides/scroll-listener/": ["observe"],
     "guides/bridge/": [

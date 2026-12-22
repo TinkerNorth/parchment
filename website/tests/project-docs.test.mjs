@@ -153,11 +153,13 @@ test("repository guides, images and local headings are reachable", () => {
 
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
 
-test("Next includes the compact window instructions and the gallery control tests they describe", () => {
+test("Next includes the gallery controls, carousel actions and keyboard tests", () => {
     const gallery = git("show", `${nextRef}:examples/compose/README.md`);
     assert.match(gallery, /On narrow screens, \*\*5 prints\*\* sits below the renderer choices/);
     assert.match(gallery, /scroll the controls above the prints/);
     assert.match(gallery, /\[window tests\]\(src\/androidTest\/[^)]+\/GalleryControlsTest\.kt\)/);
+    assert.match(gallery, /`ScrollToIndex` action takes a zero-based index/);
+    assert.match(gallery, /\[keyboard tests\]\(src\/androidTest\/[^)]+\/CarouselFocusTest\.kt\)/);
 });
 
 test("Jetpack guide links and headings resolve at the pinned Next revision", () => {
