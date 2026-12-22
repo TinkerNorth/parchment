@@ -210,17 +210,21 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
             return -1;
         }
         final int generation = mGeneration;
+        final int clears = mLayout.passiveClearCount();
         final int size;
         mLayout.mAdapterViewManager.beginSceneBindings();
         try {
             size = mLayout.measureScene(cell);
         } catch (final IllegalStateException | IndexOutOfBoundsException changed) {
-            if (generation == mLayout.mAdapterViewManager.bindingGeneration()) throw changed;
+            if (generation == mLayout.mAdapterViewManager.bindingGeneration()
+                    && clears == mLayout.passiveClearCount()) throw changed;
             return -1;
         } finally {
             mLayout.mAdapterViewManager.endSceneBindings();
         }
-        if (size < 0 || generation != mLayout.mAdapterViewManager.bindingGeneration()) return -1;
+        if (size < 0
+                || generation != mLayout.mAdapterViewManager.bindingGeneration()
+                || clears != mLayout.passiveClearCount()) return -1;
         return observe(cell, size);
     }
 

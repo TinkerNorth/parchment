@@ -115,6 +115,45 @@ public final class ListDirectionTest {
     }
 
     @Test
+    public void passiveHorizontalRtlWrapAdmitsOnePixelThenOnlyOffsetsBothRows() {
+        final Rows rows = new Rows();
+        final SurfaceListView list = list(false, LAYOUT_DIRECTION_RTL, rows);
+        final AbstractAdapterView<?, ?> plane = list;
+        list.setUseLogicalDirection(true);
+        plane.setSceneHost(null, true);
+        plane.measure(View.MeasureSpec.makeMeasureSpec(RTL_SIZE, View.MeasureSpec.EXACTLY), EXACT);
+        plane.layout(0, 0, RTL_SIZE, SIZE);
+        final int last = rows.getCount() - 1;
+        plane.placeScene(last, 0, false, true, RTL_SIZE / 2);
+        assertThat(plane.getChildCount()).isEqualTo(1);
+        final Row first = (Row) plane.getChildAt(0);
+        assertThat(plane.getPositionForView(first)).isEqualTo(last);
+        assertThat(first.getLeft()).isZero();
+        assertThat(first.mPlacedDirection).isEqualTo(LAYOUT_DIRECTION_RTL);
+
+        plane.placeScene(last, -1, false, true, RTL_SIZE / 2);
+        assertThat(plane.getChildCount()).isEqualTo(2);
+        final Row wrapped = (Row) plane.getChildAt(1);
+        assertThat(plane.getPositionForView(wrapped)).isZero();
+        assertThat(wrapped.mPlacedDirection).isEqualTo(LAYOUT_DIRECTION_RTL);
+        assertThat(wrapped.getRight()).isEqualTo(1);
+        final int binds = rows.mBinds;
+        final int measures = rows.mMeasures;
+        final int layouts = rows.mLayouts;
+        for (final int shift : new int[] {2, 12, 3, 1}) {
+            plane.placeScene(last, -shift, false, true, RTL_SIZE / 2);
+            assertThat(plane.getChildAt(0)).isSameAs(first);
+            assertThat(plane.getChildAt(1)).isSameAs(wrapped);
+            assertThat(first.getRight()).isEqualTo(RTL_SIZE + shift);
+            assertThat(wrapped.getRight()).isEqualTo(shift);
+        }
+        assertThat(rows.mBinds).isEqualTo(binds);
+        assertThat(rows.mMeasures).isEqualTo(measures);
+        assertThat(rows.mLayouts).isEqualTo(layouts);
+        assertThat(rows.mAttaches).isEqualTo(2);
+    }
+
+    @Test
     public void wrapContentMeasuresRtlBreadthBeforeAnyRowIsAttached() {
         final Rows rows = new Rows();
         final SurfaceListView list = list(true, LAYOUT_DIRECTION_RTL, rows);
@@ -178,6 +217,8 @@ public final class ListDirectionTest {
     private static class Rows extends BaseAdapter {
         int mBinds;
         int mAttaches;
+        int mMeasures;
+        int mLayouts;
 
         @Override
         public int getCount() {
@@ -226,6 +267,7 @@ public final class ListDirectionTest {
     private static final class Row extends View {
         private final Rows mRows;
         private final int mExtra;
+        private int mPlacedDirection;
 
         Row(final Context context, final Rows rows, final int extra) {
             super(context);
@@ -236,8 +278,20 @@ public final class ListDirectionTest {
 
         @Override
         protected void onMeasure(final int width, final int height) {
+            mRows.mMeasures++;
             final int size = extent(this) + mExtra;
             setMeasuredDimension(resolveSize(size, width), resolveSize(size, height));
+        }
+
+        @Override
+        protected void onLayout(
+                final boolean changed,
+                final int left,
+                final int top,
+                final int right,
+                final int bottom) {
+            mRows.mLayouts++;
+            mPlacedDirection = getLayoutDirection();
         }
 
         @Override

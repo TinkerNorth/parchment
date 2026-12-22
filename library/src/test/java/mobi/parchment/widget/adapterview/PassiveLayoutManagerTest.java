@@ -219,6 +219,29 @@ public final class PassiveLayoutManagerTest {
     }
 
     @Test
+    public void clearDuringExtentLookupDiscardsTheProbeAndReusesOnlyTheRetry() {
+        final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(mContext);
+        prepare(plane);
+        plane.setItemPrefetchCount(1);
+        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final long generation = geometry.generation();
+        mRows.mClearOnMeasure = plane;
+        assertThat(geometry.extent(37)).isEqualTo(-1L);
+        assertThat(geometry.generation()).isEqualTo(generation);
+        assertThat(mRows.mBinds).isEqualTo(1);
+        assertThat(plane.getChildCount()).isZero();
+
+        mRows.mSize = 175;
+        assertThat(geometry.extent(37)).isEqualTo(175L);
+        assertThat(mRows.mBinds).isEqualTo(2);
+        assertThat(geometry.extent(37)).isEqualTo(175L);
+        plane.placeScene(37, 0, true, false, 100);
+        assertThat(plane.getChildCount()).isEqualTo(1);
+        assertThat(plane.getChildAt(0).getHeight()).isEqualTo(175);
+        assertThat(mRows.mBinds).isEqualTo(2);
+    }
+
+    @Test
     public void dataChangeDiscardsOldDetachedBindingsEvenWithABackgroundViewCache() {
         final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(mContext);
         prepare(plane);
@@ -322,6 +345,7 @@ public final class PassiveLayoutManagerTest {
     }
 
     private static final class CountingView extends View implements RowLifecycle {
+        private final Rows mRows;
         private int mLayouts;
         private int mUnbound;
         private int mReleased;
@@ -336,8 +360,19 @@ public final class PassiveLayoutManagerTest {
             mReleased++;
         }
 
-        CountingView(final Context context) {
+        CountingView(final Context context, final Rows rows) {
             super(context);
+            mRows = rows;
+        }
+
+        @Override
+        protected void onMeasure(final int width, final int height) {
+            super.onMeasure(width, height);
+            final AbstractAdapterView<?, ?> plane = mRows.mClearOnMeasure;
+            if (plane != null) {
+                mRows.mClearOnMeasure = null;
+                plane.clearScene();
+            }
         }
 
         @Override
@@ -371,6 +406,7 @@ public final class PassiveLayoutManagerTest {
         int mSize = 100;
         private int mBinds;
         private boolean mShortEven;
+        private AbstractAdapterView<?, ?> mClearOnMeasure;
 
         @Override
         public int getCount() {
@@ -390,7 +426,8 @@ public final class PassiveLayoutManagerTest {
         @Override
         public View getView(final int position, final View convert, final ViewGroup parent) {
             mBinds++;
-            final View view = convert == null ? new CountingView(parent.getContext()) : convert;
+            final View view =
+                    convert == null ? new CountingView(parent.getContext(), this) : convert;
             final int size = mShortEven && position % 2 == 0 ? 10 : mSize;
             final int extent = position == mZeroPosition ? 0 : size;
             view.setLayoutParams(new ViewGroup.LayoutParams(extent, extent));

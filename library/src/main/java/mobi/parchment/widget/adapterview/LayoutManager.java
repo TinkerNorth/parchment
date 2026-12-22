@@ -629,12 +629,14 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     final int measureScene(final int ordinal) {
         final int generation = mAdapterViewManager.bindingGeneration();
+        final int clears = mPassiveClearCount;
         final int first = getFirstAdapterPositionInCell(ordinal);
         final Cell probe = getLayoutCell(first);
         final int extent = getCellSize(probe);
         final int count = getCellViewCount(probe);
         final boolean retainBound =
                 isPassive()
+                        && clears == mPassiveClearCount
                         && mAdapterViewManager.getPrefetchCount() > 0
                         && generation == mAdapterViewManager.bindingGeneration();
         for (int index = 0; index < count; index++) {
@@ -727,6 +729,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mScrollDirectionManager.setViewport(
                 mScrollDirectionManager.getViewGroupLaidOutSize(mViewGroup));
         final long generation = mSceneGeometry.generation();
+        final int clearCount = mPassiveClearCount;
         final int padding = getStartSizePadding();
         final int clipStart = sceneClipStart();
         final int clipEnd = sceneClipEnd();
@@ -735,7 +738,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final PassiveWindow<Cell> window = mPassiveWindow;
         window.locate(
                 occurrence, start + padding, single, wrap, clipStart, clipEnd, line + padding);
-        if (window != mPassiveWindow) return;
+        if (window != mPassiveWindow || clearCount != mPassiveClearCount) return;
         if (mPassiveWindow.size() == 0 || generation != mSceneGeometry.generation()) {
             clearScene();
             return;
@@ -761,7 +764,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mCellHost = host;
         mSceneOrderChanged = false;
         final boolean neededLayout = mSceneNeedsLayout;
-        final int clearCount = mPassiveClearCount;
         boolean moved = false;
         boolean completed = false;
         mAdapterViewManager.beginPassiveLayoutPass();
@@ -999,10 +1001,25 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     }
                     mCells.add(index, cell);
                 }
+                final View entering = enteringPassiveRow(cell, start, clipStart, clipEnd);
+                if (entering != null) {
+                    prepareNestedCollectionViewForReattach(entering);
+                    if (!isPassivePassValid(generation, clearCount, host)) return false;
+                    attachViewportView(entering, position, childIndex);
+                    if (!isPassivePassValid(generation, clearCount, host)) return false;
+                    mAdapterViewManager
+                            .listRows()
+                            .measureAttachedProbe(
+                                    entering,
+                                    getChildWidthMeasureSpec(0),
+                                    getChildHeightMeasureSpec(0),
+                                    retained != null);
+                    if (!isPassivePassValid(generation, clearCount, host)) return false;
+                }
                 final int extent = mSceneGeometry.observe(ordinal, getCellSize(cell));
                 if (!isPassivePassValid(generation, clearCount, host)) return false;
                 final int end = start + extent;
-                if (retained != null && !mSceneNeedsLayout) {
+                if (retained != null && !mSceneNeedsLayout && entering == null) {
                     final int displacement = start - getPlacedSceneStart(cell);
                     if (displacement != 0) {
                         offsetCell(cell, displacement);
@@ -1065,6 +1082,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 if (reordered) mViewGroup.bringChildToFront(child);
             }
         }
+    }
+
+    private View enteringPassiveRow(
+            final Cell cell, final int start, final int clipStart, final int clipEnd) {
+        final ListRowMeasurement rows = mAdapterViewManager.listRows();
+        if (rows == null || start >= clipEnd) return null;
+        final View row = getCellView(cell, 0);
+        if (row.getParent() != null || !rows.needsDirection(row)) return null;
+        final int extent = getCellSize(cell);
+        return extent > 0 && (long) start + extent > clipStart ? row : null;
     }
 
     private int admitPassiveMembers(
