@@ -3,15 +3,19 @@
 
 package mobi.parchment.compose
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Color
 import android.graphics.Rect
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -23,9 +27,11 @@ import androidx.core.view.isNotEmpty
 import androidx.core.view.updateLayoutParams
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
@@ -97,6 +103,117 @@ class GalleryComparisonTest {
             compare(GalleryLayout.CAROUSEL, MaskedCarouselView::class.java)
         }
     }
+
+    @Test
+    fun carouselIndexActionRevealsTheLastPrintAndReturnsToTheFirst() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            val carousel = fivePrintCarousel()
+            val first = carousel.prints()
+            carousel.scrollToPosition(4)
+            val last = awaitCollection(MaskedCarouselView::class.java, 5).prints(4L)
+            val print = last.getValue(4L)
+            assertEquals(print.bounds.width(), print.right - print.left)
+            assertEquals(first, switchToCompose(5))
+            val reveal = checkNotNull(carouselNode().config[SemanticsActions.ScrollToIndex].action)
+            assertTrue(reveal(4))
+            assertEquals(last, awaitPrints(5))
+            assertTrue(reveal(0))
+            assertEquals(first, awaitPrints(5))
+        }
+    }
+
+    private suspend fun fivePrintCarousel(): AbstractAdapterView<*, *> {
+        picker.setSelection(GalleryLayout.CAROUSEL.ordinal)
+        awaitCollection(MaskedCarouselView::class.java, 48)
+        screen.findViewById<CheckBox>(R.id.gallery_sample).performClick()
+        return awaitCollection(MaskedCarouselView::class.java, 5)
+    }
+
+    private fun carouselNode(): SemanticsNode {
+        fun find(node: SemanticsNode): SemanticsNode? =
+            if (SemanticsActions.ScrollToIndex in node.config) node else node.children.firstNotNullOfOrNull(::find)
+
+        val root = content.getChildAt(0) as RootForTest
+        return checkNotNull(find(root.semanticsOwner.rootSemanticsNode))
+    }
+
+    @Test
+    fun androidCanAdvanceTheCarouselToTheRight() {
+        checkCarouselAction(View.LAYOUT_DIRECTION_LTR, AccessibilityAction.ACTION_SCROLL_RIGHT)
+    }
+
+    @Test
+    fun androidCanAdvanceTheCarouselToTheLeftInRtl() {
+        checkCarouselAction(View.LAYOUT_DIRECTION_RTL, AccessibilityAction.ACTION_SCROLL_LEFT)
+    }
+
+    private fun checkCarouselAction(
+        direction: Int,
+        advance: AccessibilityAction,
+    ) {
+        val service = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val info = service.serviceInfo
+        val original = info.flags
+        try {
+            info.flags = original or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+            service.serviceInfo = info
+            activity.scenario.onActivity(::capture)
+            runBlocking(Dispatchers.Main) {
+                content.layoutDirection = direction
+                resize((320 * screen.resources.displayMetrics.density).roundToInt())
+                val first = fivePrintCarousel().prints()
+                assertTrue(2L !in first)
+                assertEquals(first, switchToCompose(5))
+            }
+            runBlocking {
+                val start = awaitPrintOwner(1, hidden = 3, action = advance)
+                assertTrue(AccessibilityAction.ACTION_SCROLL_FORWARD in start.actionList)
+                assertTrue(start.performAction(advance.id))
+                val back = AccessibilityAction.ACTION_SCROLL_BACKWARD
+                val later = awaitPrintOwner(3, hidden = 1, action = back)
+                assertTrue(later.performAction(back.id))
+                awaitPrintOwner(1, hidden = 3, action = advance)
+            }
+        } finally {
+            info.flags = original
+            service.serviceInfo = info
+        }
+        assertEquals(original, service.serviceInfo.flags)
+    }
+
+    private suspend fun awaitPrintOwner(
+        number: Int,
+        hidden: Int,
+        action: AccessibilityAction,
+    ): AccessibilityNodeInfo {
+        withContext(Dispatchers.Main) {
+            val range = carouselNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+            val offset = if (number == 1) 0f else content.width.toFloat()
+            await("Expected carousel offset $offset") { range.value().takeIf { it == offset } }
+        }
+        val caption = screen.getString(R.string.gallery_card, number)
+        val other = screen.getString(R.string.gallery_card, hidden)
+        val service = InstrumentationRegistry.getInstrumentation().uiAutomation
+        return await("Expected an Android scroll action for $caption") {
+            val root = service.rootInActiveWindow ?: return@await null
+            if (root.findPrint(other) != null) return@await null
+            val label = root.findPrint(caption)
+            generateSequence(label) { it.parent }.firstOrNull {
+                val album = it.collectionInfo?.rowCount == 1 && it.collectionInfo?.columnCount == 5
+                val atStart = AccessibilityAction.ACTION_SCROLL_BACKWARD !in it.actionList
+                val canMove = it.isScrollable && action in it.actionList
+                album && canMove && atStart == (number == 1)
+            }
+        }
+    }
+
+    private fun AccessibilityNodeInfo.findPrint(caption: String): AccessibilityNodeInfo? =
+        when {
+            !refresh() -> null
+            isVisibleToUser && text?.toString() == caption -> this
+            else -> (0 until childCount).firstNotNullOfOrNull { getChild(it)?.findPrint(caption) }
+        }
 
     @Test
     fun parallaxShowsTheSameForegroundAndDecorativeStrips() {
@@ -218,7 +335,7 @@ class GalleryComparisonTest {
         assertEquals(initial, awaitCollection(type, 48).prints())
     }
 
-    private fun AbstractAdapterView<*, *>.prints(): Map<Long, Print> =
+    private fun AbstractAdapterView<*, *>.prints(requiredId: Long = 0L): Map<Long, Print> =
         buildMap {
             val viewport = Rect(0, 0, content.width, content.height)
             for (child in children) {
@@ -231,7 +348,7 @@ class GalleryComparisonTest {
                 val left = maxOf(0, rect.left)
                 put(id, Print(label, bounds(card), left, minOf(rect.right, content.width)))
             }
-            assertTrue(containsKey(0L))
+            assertTrue(containsKey(requiredId))
         }
 
     private fun bounds(view: View): Rect {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,8 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -43,6 +46,7 @@ import mobi.parchment.compose.Photos
 import mobi.parchment.compose.ShelfConsumerActivity
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +61,124 @@ private val browse = CarouselStyle(Preset.MULTI_BROWSE, 25)
 class NativeCarouselTest {
     @get:Rule
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
+
+    @Test
+    fun scrollToIndexRevealsTheLastCardAndReturnsInBothDirections() {
+        activity.scenario.onActivity { screen ->
+            for (direction in LayoutDirection.entries) {
+                Strip(screen, hero, direction).compareDestinations(256)
+                Strip(screen, browse, direction).compareDestinations(108)
+            }
+        }
+    }
+
+    @Test
+    fun invalidIndicesLeaveAPartlyOpenedPreviewInPlace() {
+        activity.scenario.onActivity { screen ->
+            val strip = Strip(screen, hero)
+            val expected = strip.view(17)
+            strip.compose(0)
+            val action = strip.scrollToIndex
+            val range = strip.window[SemanticsProperties.HorizontalScrollAxisRange]
+            assertEquals(
+                17f,
+                runBlocking {
+                    strip.carousel.scroll.state
+                        .scrollBy(17f)
+                },
+                0f,
+            )
+            for (index in listOf(-1, 5, Int.MAX_VALUE)) {
+                assertFalse(action(index))
+                assertEquals(17f, range.value(), 0f)
+                assertEquals(expected, strip.visible())
+            }
+        }
+    }
+
+    @Test
+    fun emptyAndSingleCardCollectionsHaveNoScrollDistance() {
+        activity.scenario.onActivity { screen ->
+            val empty = Strip(screen, hero, count = 0)
+            assertTrue(empty.compose(0).isEmpty())
+            empty.assertRange(0, 0)
+            assertFalse(empty.scrollToIndex(0))
+            val single = Strip(screen, browse, count = 1)
+            val first = single.compose(0)
+            single.assertRange(0, 0)
+            assertTrue(single.scrollToIndex(0))
+            assertFalse(single.scrollToIndex(1))
+            assertEquals(first, single.visible())
+        }
+    }
+
+    @Test
+    fun resizingUpdatesTheRangeAndRejectsRequestsWhileCollapsedOrDisposed() {
+        activity.scenario.onActivity { screen ->
+            val strip = Strip(screen, hero)
+            strip.compose(256)
+            val action = strip.scrollToIndex
+            strip.assertRange(256, 256)
+            strip.resize(72, HEIGHT)
+            strip.assertRange(192, 192, width = 72)
+            strip.resize(0, HEIGHT)
+            assertFalse(action(4))
+            strip.resize(WIDTH, 0)
+            assertFalse(action(4))
+            strip.resize(WIDTH, HEIGHT)
+            assertTrue(action(4))
+            strip.assertRange(256, 256)
+            screen.setContentView(View(screen))
+            assertFalse(action(0))
+        }
+    }
+
+    @Test
+    fun retainedSemanticsFollowResizeButCannotScrollAnotherHost() {
+        activity.scenario.onActivity { screen ->
+            val strip = Strip(screen, hero)
+            strip.compose(0)
+            val original = strip.window
+            val stale = strip.scrollToIndex
+            strip.assertRange(0, 256, source = original)
+            strip.resize(72, HEIGHT)
+            strip.assertRange(0, 192, width = 72, source = original)
+            screen.setContentView(View(screen))
+            strip.remount()
+            assertTrue(strip.scrollToIndex(4))
+            assertFalse(stale(0))
+            strip.assertRange(256, 256)
+        }
+    }
+
+    @Test
+    fun indexNavigationComposesOnlyTheFirstAndLastWindowsOfAHugeAlbum() {
+        activity.scenario.onActivity { screen ->
+            val strip = Strip(screen, hero, count = Int.MAX_VALUE)
+            val last = Int.MAX_VALUE - 1
+            assertEquals(setOf(0, 1), strip.compose(0).keys)
+            assertEquals(Int.MAX_VALUE, strip.window[SemanticsProperties.CollectionInfo].columnCount)
+            assertTrue(strip.scrollToIndex(last))
+            assertEquals(setOf(last - 1, last), strip.visible().keys)
+            assertEquals(setOf(0, 1, last - 1, last), strip.composed)
+            assertEquals(last * 64L, strip.carousel.scroll.offset)
+            val range = strip.window[SemanticsProperties.HorizontalScrollAxisRange]
+            assertEquals(range.maxValue(), range.value(), 0f)
+            assertEquals(
+                -1f,
+                runBlocking {
+                    strip.carousel.scroll.state
+                        .scrollBy(-1f)
+                },
+                0f,
+            )
+            assertTrue(range.value() < range.maxValue())
+            assertTrue(strip.scrollToIndex(last - 1))
+            assertTrue(range.value() < range.maxValue())
+            assertTrue(strip.scrollToIndex(last))
+            assertEquals(range.maxValue(), range.value(), 0f)
+        }
+    }
 
     @Test
     fun focalAndPhysicalEdgeJumpsMatchFiniteViewPlacement() {
@@ -226,6 +348,61 @@ private class Strip(
     lateinit var carousel: NativeCarousel
         private set
 
+    val composed = mutableSetOf<Int>()
+    val window: SemanticsConfiguration
+        get() {
+            val owner = (host.getChildAt(0) as RootForTest).semanticsOwner
+            return owner.rootSemanticsNode.children
+                .single()
+                .config
+        }
+    val scrollToIndex get() = checkNotNull(window[SemanticsActions.ScrollToIndex].action)
+
+    fun compareDestinations(maximum: Int) {
+        val first = view(0)
+        val last = view(maximum)
+        assertEquals(first, compose(0))
+        val info = window[SemanticsProperties.CollectionInfo]
+        assertEquals(1, info.rowCount)
+        assertEquals(count, info.columnCount)
+        assertTrue(window[SemanticsProperties.IsTraversalGroup])
+        assertTrue(window[SemanticsActions.ScrollBy].action != null)
+        val action = scrollToIndex
+        assertRange(0, maximum)
+        assertTrue(action(count - 1))
+        assertRange(maximum, maximum)
+        assertEquals(last, visible())
+        val card = last.getValue(count - 1)
+        assertEquals(card.width, card.exposed)
+        assertTrue(action(0))
+        assertRange(0, maximum)
+        assertEquals(first, visible())
+    }
+
+    fun assertRange(
+        offset: Int,
+        maximum: Int,
+        width: Int = WIDTH,
+        source: SemanticsConfiguration = window,
+    ) {
+        val range = source[SemanticsProperties.HorizontalScrollAxisRange]
+        assertFalse(range.reverseScrolling)
+        assertEquals(offset.toFloat(), range.value(), 0f)
+        assertEquals(maximum.toFloat(), range.maxValue(), 0f)
+        val viewport = mutableListOf<Float>()
+        assertTrue(checkNotNull(source[SemanticsActions.GetScrollViewportLength].action)(viewport))
+        assertEquals(listOf(width.toFloat()), viewport)
+    }
+
+    fun resize(
+        width: Int,
+        height: Int,
+    ) {
+        val widthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+        host.measure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        host.layout(0, 0, width, height)
+    }
+
     fun compare(distance: Int): Map<Int, Card> {
         val expected = view(distance)
         val actual = compose(distance.toLong())
@@ -252,7 +429,7 @@ private class Strip(
     }
 
     fun compose(distance: Long): Map<Int, Card> {
-        host = draw(distance)
+        draw(distance)
         return visible()
     }
 
@@ -296,24 +473,29 @@ private class Strip(
 
     fun pixels(): Bitmap {
         val bitmap = createBitmap(WIDTH, HEIGHT)
-        draw(0).draw(Canvas(bitmap))
+        draw(0)
+        host.draw(Canvas(bitmap))
         return bitmap
     }
 
-    private fun draw(distance: Long): ComposeView {
-        val host = ComposeView(screen)
+    private fun draw(distance: Long) {
         carousel = NativeCarousel(count, style, distance, spacing) { Artwork(it) }
+        remount()
+    }
+
+    fun remount() {
+        host = ComposeView(screen)
         host.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 carousel.Content()
             }
         }
         mount(host)
-        return host
     }
 
     @Composable
     private fun Artwork(index: Int) {
+        SideEffect { composed += index }
         Box(Modifier.fillMaxSize().background(Color.Red).testTag(index.toString()))
     }
 

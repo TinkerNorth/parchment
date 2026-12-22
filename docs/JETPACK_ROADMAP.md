@@ -29,11 +29,17 @@ as core. Both the default Android compiler and a newer Kotlin compiler
 can read the library. Android CI verifies the archives and classpaths and
 matches the Kotlin JVM reports to the test declarations.
 
+The [native carousel example](../examples/compose/README.md#a-native-carousel-frame)
+supports Compose index requests and Android accessibility scrolling. Test
+keyboard and D-pad movement next, including how focus leaves either end.
+Spoken navigation still needs a screen reader check.
+
 The [private mosaic trial](../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session)
-can now check tagged logs against a balanced capture schedule. Next,
-verify independent evidence for the device, process and display before
-comparing any results. Device installation, shrinker and binary upgrade
-checks for the two source libraries remain in the compatibility stage.
+checks tagged logs against a balanced schedule. A 48-launch emulator
+rehearsal failed because three runs repeated a frame timestamp between
+stops. Retain that failure and check independent evidence for the device,
+process and display before comparing results. Device installation, shrinker
+and binary upgrade checks remain in the compatibility stage.
 
 ## Order of work
 
