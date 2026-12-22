@@ -38,11 +38,13 @@ and compare the last print with the Android capture. Spoken navigation
 still needs a screen reader check.
 
 The [private mosaic trial](../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session)
-checks tagged logs against a balanced schedule. A 48-launch emulator
-rehearsal failed because three runs repeated a frame timestamp between
-stops. Retain that failure and check independent evidence for the device,
-process and display before comparing results. Device installation, shrinker
-and binary upgrade checks remain in the compatibility stage.
+checks tagged logs against a balanced schedule. Replaying a primer's
+frames inside a warm launch now fails even with the correct run ID.
+A 48-launch emulator rehearsal remains invalid because three runs
+repeated a frame timestamp between stops. Verify each Activity, process
+lifetime, device clock and display mode independently before comparing
+results. Device installation, shrinker and binary upgrade checks remain
+in the compatibility stage.
 
 ## Order of work
 

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from check_mosaic_launches import RUN_ID, fields, launch, payload
-from check_mosaic_telemetry import check_telemetry
+from check_mosaic_telemetry import telemetry_runs
 from check_mosaic_trial import RENDERERS
 
 
@@ -77,23 +77,27 @@ def check_schedule(session, squares, hz, plan, expectations, capture):
     expected = schedule(session, squares, hz)
     lines = enumerate(capture, 1)
     processes = set()
-    previous = uid = None
+    previous = previous_end = None
     for slot, frozen, observed in zip(expected, plan, expectations, strict=True):
         try:
             actual = match_launch(slot, frozen, observed)
-            if uid is not None and actual.uid != uid:
+            if previous is not None and actual.uid != previous.uid:
                 raise ValueError("app UID changed during the session")
-            uid = actual.uid
             process = (actual.pid, actual.process_start_ms)
             if slot["forceStop"]:
                 if process in processes:
                     raise ValueError("expected a fresh process")
                 processes.add(process)
-            elif process != previous:
+            elif previous is None or process != (previous.pid, previous.process_start_ms):
                 raise ValueError("expected the preceding primer's process")
-            previous = process
 
-            check_telemetry(payload(lines, actual), only_renderer=slot["renderer"])
+            (run,) = telemetry_runs(payload(lines, actual), only_renderer=slot["renderer"])
+            if previous is not None and run.first_ns <= previous_end:
+                raise ValueError(
+                    f"expected first timestamp {run.first_ns} ns after "
+                    f"{previous.run_id} ended at {previous_end} ns"
+                )
+            previous, previous_end = actual, run.last_ns
         except ValueError as error:
             raise ValueError(f"{slot['id']}: {error}") from error
     if next(lines, None) is not None:

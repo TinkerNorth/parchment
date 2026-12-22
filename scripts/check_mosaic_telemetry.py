@@ -7,7 +7,10 @@ one per line. Keep each renderer's four work observations, frame records and
 final summary together. The four runs can appear in any order.
 """
 
+from __future__ import annotations
+
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -22,6 +25,15 @@ SUMMARY = {
     "renderer", "markersNs", "retainedReports", "framesInWindow", "invalidReports", "droppedReports",
     "overflowReports", "frameDataComplete", "artBytesBefore", "artBytesAfter", "artBytesDelta", "pssAfterDrainKiB",
 }
+
+
+@dataclass(frozen=True)
+class TelemetryRun:
+    renderer: str
+    first_ns: int
+    last_ns: int
+    art_bytes_delta: int | None
+    pss_after_drain_kib: int | None
 
 
 def integer(row, name, minimum=0):
@@ -78,14 +90,14 @@ def check_frames(frames, summary):
             raise ValueError(f"missing coverage for the move to {stop}")
     if summary["frameDataComplete"] is not True:
         raise ValueError("incomplete frame data")
+    return min(times[0], frames[0]["vsyncNs"]), max(times[-1], previous)
 
 
-def check_telemetry(lines, *, only_renderer=None):
-    """Require complete frame coverage and count available process memory readings."""
+def telemetry_runs(lines, *, only_renderer=None):
     observations = []
     limit = len(STOPS) if only_renderer is not None else len(RENDERERS) * len(STOPS)
     run = []
-    deltas = pss = 0
+    runs = []
     for number, line in enumerate(lines, 1):
         try:
             row = json.loads(line, object_pairs_hook=unique_fields)
@@ -98,10 +110,11 @@ def check_telemetry(lines, *, only_renderer=None):
                     raise ValueError("unexpected work observation")
                 observations.append(line)
             elif row.keys() == SUMMARY:
-                check_frames(run[len(STOPS):], row)
+                first, last = check_frames(run[len(STOPS):], row)
                 check_memory(row)
-                deltas += row["artBytesDelta"] is not None
-                pss += row["pssAfterDrainKiB"] is not None
+                runs.append(TelemetryRun(
+                    row["renderer"], first, last, row["artBytesDelta"], row["pssAfterDrainKiB"],
+                ))
                 run.clear()
                 continue
             elif row.keys() != FRAME or len(run) >= len(STOPS) + FRAME_CAPACITY:
@@ -115,7 +128,16 @@ def check_telemetry(lines, *, only_renderer=None):
         check_trial(observations, only_renderer=only_renderer)
     except ValueError as error:
         raise ValueError(f"work observations only, {error}") from error
-    return deltas, pss
+    return tuple(runs)
+
+
+def check_telemetry(lines, *, only_renderer=None):
+    """Require complete frame coverage and count available process memory readings."""
+    runs = telemetry_runs(lines, only_renderer=only_renderer)
+    return (
+        sum(run.art_bytes_delta is not None for run in runs),
+        sum(run.pss_after_drain_kib is not None for run in runs),
+    )
 
 
 def main():
