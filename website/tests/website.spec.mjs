@@ -37,6 +37,7 @@ test("search jumps to published declarations, separates preview-only setup, and 
     await page.locator(".version summary").click();
     await page.locator(".version a").click();
     await expect(page).toHaveURL(/^http:\/\/[^/]+\/guides\/start\/$/);
+    await expect(page.locator("#find")).toBeVisible();
     await page.keyboard.press("Control+k");
     await expect(page.locator("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
