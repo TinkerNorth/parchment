@@ -42,11 +42,18 @@ checks tagged logs against a balanced schedule. Replaying a primer's
 frames inside a warm launch now fails even with the correct run ID.
 The [Activity check](../checks/mosaic-trial/README.md#verify-a-fresh-activity-per-launch)
 matches commands and Android lifecycle events for fresh and warm launches.
+The [process check](../checks/mosaic-trial/README.md#check-the-process-across-launches)
+compares boot identity, force-stop victims, Android process records and
+kernel birth ticks. It can distinguish PID reuse from a warm launch.
 Two 48-launch emulator rehearsals remain invalid. Both had repeated
 timestamps, and the second also missed frames during restoration.
-Verify process lifetime, device clocks and display modes independently
-before comparing results. Device installation, shrinker and binary
-upgrade checks remain in the compatibility stage.
+Verify clock alignment, capture continuity and display modes before
+comparing results. Device installation, shrinker and binary upgrade
+checks remain in the compatibility stage.
+
+Next, compare scrolled masonry in the gallery at the same offsets and
+lane thresholds. Check which edge gets the first print in RTL in both
+renderers. Keep the separate test for a reset when switching renderers.
 
 ## Order of work
 
