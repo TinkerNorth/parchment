@@ -17,7 +17,7 @@ COMPONENT = {"group": "mobi.parchment", "module": "parchment-coroutines", "versi
 API = [
     ("mobi.parchment", "parchment", VERSION),
     ("org.jetbrains.kotlinx", "kotlinx-coroutines-core", VERSIONS["coroutines"]),
-    ("org.jetbrains.kotlin", "kotlin-stdlib", VERSIONS["kotlin"]),
+    ("org.jetbrains.kotlin", "kotlin-stdlib", VERSIONS["coroutinesStdlib"]),
 ]
 ANDROID = ("org.jetbrains.kotlinx", "kotlinx-coroutines-android", VERSIONS["coroutines"])
 

@@ -22,6 +22,7 @@ on:
       - "examples/**"
       - "compose/**"
       - "coroutines/**"
+      - "checks/coroutines/**"
       - "checks/paging/**"
       - "checks/mosaic-trial/**"
       - "sample/src/main/**"

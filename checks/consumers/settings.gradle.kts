@@ -25,7 +25,7 @@ dependencyResolutionManagement {
                                 mavenPom()
                                 ignoreGradleMetadataRedirection()
                             }
-                            else -> error("Unknown Compose reader mode in $settingsDir")
+                            else -> error("Unknown reader mode in $settingsDir")
                         }
                     }
                 }
