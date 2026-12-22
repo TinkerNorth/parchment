@@ -142,11 +142,34 @@ class MosaicActivitiesTest(unittest.TestCase):
                 f"stop {PACKAGE} due to from pid 7033,143812]\n")
         index = self.find("wm_create_activity:")
         self.assertIsNone(self.check(self.events[:index] + [kill] + self.events[index:]))
+        self.reject(self.events[:index] + [kill.replace("7033", "4211")] + self.events[index:])
         for pid in ("4211", "7033"):
             for value in ("587", str(2**31)):
                 with self.subTest(pid=pid, value=value):
                     bad = kill.replace(pid, value)
                     self.reject(self.events[:index] + [bad] + self.events[index:])
+
+    def test_unrelated_records_cannot_take_over_a_live_victim_before_its_kill(self):
+        index = self.find("wm_create_activity:")
+        kill = (f"{STAMP} 1000 587 1929 I am_kill : [0,4211,{PACKAGE},900,"
+                f"stop {PACKAGE} due to from pid 7033,143812]\n")
+        for other in (
+            f"{STAMP} 1000 587 1929 I am_proc_died: [0,4211,com.android.settings,905,8]\n",
+            f"{STAMP} 10177 4211 4211 I wm_on_create_called: [421,com.example.Home,performCreate,3]\n",
+        ):
+            with self.subTest(event=other):
+                self.reject(self.events[:index] + [other, kill] + self.events[index:])
+                self.assertIsNone(self.check(self.events[:index] + [other.replace("4211", "4212"), kill]
+                                             + self.events[index:]))
+        self.reject(self.events[:index] + [kill.replace("4211", "2000")] + self.events[index:])
+
+    def test_shell_markers_cannot_use_the_live_trial_pid(self):
+        for marker, pid in (("begin-test-00002", "2002"), ("end-test-00002", "2003")):
+            with self.subTest(marker=marker):
+                events = self.events.copy()
+                i = self.find(marker)
+                events[i] = events[i].replace(pid, "4100")
+                self.reject(events)
 
     def test_each_required_event_must_appear_once_and_in_order(self):
         for tag in ("begin-test-00001", "wm_create_activity:", "am_proc_start:", "am_proc_bound:",

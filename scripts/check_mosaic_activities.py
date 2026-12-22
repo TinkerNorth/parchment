@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from check_mosaic_launches import fields, payload
+from check_mosaic_processes import ProcessArchive
 from mosaic_schedule import RATES, check_planned_runs
 from mosaic_start import ACTIVITY, COMPONENT, PACKAGE, check_start
 
@@ -171,14 +172,27 @@ def app_records(events):
         yield event.number, event.raw
 
 
+def force_stop_victim(rows, event, server):
+    killed = KILL.fullmatch(event.message)
+    if (not killed or str(server) in killed.groups()
+            or killed[1] == killed[2] or max(map(int, killed.groups())) >= 2**31):
+        raise ValueError(f"line {event.number}: invalid force-stop event")
+    victim = int(killed[1])
+    for prior in rows:
+        if prior == event:
+            break
+        if prior.pid == victim or (prior.tag in PROCESS_EVENTS and prior.message.startswith(f"[0,{victim},")):
+            raise ValueError(f"line {prior.number}: conflicting identity before force-stop")
+    return victim
+
+
 def activity_payload(rows, forced, actual, server, token, task):
     target = trial_events(rows, actual, token, server)
+    killed_pid = None
     event = take(target)
     event.system(server)
     if forced and event.tag == "am_kill":
-        killed = KILL.fullmatch(event.message)
-        if not killed or str(server) in killed.groups() or max(map(int, killed.groups())) >= 2**31:
-            raise ValueError(f"line {event.number}: invalid force-stop event")
+        killed_pid = force_stop_victim(rows, event, server)
         event = take(target)
         event.system(server)
     if event.tag != "wm_create_activity":
@@ -191,17 +205,17 @@ def activity_payload(rows, forced, actual, server, token, task):
     finish.require("wm_finish_activity", f"[0,{token},{task},{COMPONENT},app-request]")
     if take(target).tag != "wm_on_destroy_called" or next(target, None) is not None:
         raise ValueError("expected the app's destroy callback to finish the launch")
-    return body
+    return body, killed_pid
 
 
-def check_activities(session, squares, hz, serial, plan, expectations, starts, events):
+def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *, processes=None):
     replies = iter(starts)
     stream = records(events)
     nonces, tokens = set(), set()
-    server = None
+    server = previous = None
 
     def read_activity(slot, actual):
-        nonlocal server
+        nonlocal server, previous
         if not FIRST_APPLICATION_UID <= actual.uid <= LAST_APPLICATION_UID:
             raise ValueError("expected a user-zero application UID")
         reply = next(replies, None)
@@ -219,11 +233,19 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         if token in tokens:
             raise ValueError("reused Activity token")
         tokens.add(token)
-        return activity_payload(rows, slot["forceStop"], actual, server, token, task)
+        body, killed_pid = activity_payload(rows, slot["forceStop"], actual, server, token, task)
+        live_before = killed_pid if slot["forceStop"] else actual.pid
+        if begin == live_before or end == actual.pid:
+            raise ValueError("shell marker conflicts with the live trial process")
+        if processes is not None:
+            previous = processes.check(previous, slot, actual, server, killed_pid)
+        return body
 
     check_planned_runs(session, squares, hz, plan, expectations, read_activity)
     if next(replies, None) is not None or next(stream, None) is not None:
         raise ValueError("unexpected evidence after the last launch")
+    if processes is not None:
+        processes.check_count(len(nonces))
 
 
 def main():
@@ -232,17 +254,21 @@ def main():
     parser.add_argument("--session", required=True)
     parser.add_argument("--squares", required=True, type=int)
     parser.add_argument("--hz", choices=RATES, default="both")
+    parser.add_argument("--processes", nargs=2, metavar=("DEVICE_ID", "DIRECTORY"),
+                        help="Verify ro.serialno and the four process records for every launch")
     for name in ("plan", "expectations", "starts", "events"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    processes = ProcessArchive(args.processes[0], Path(args.processes[1])) if args.processes else None
     try:
         with ExitStack() as stack:
             paths = (args.plan, args.expectations, args.starts, args.events)
             inputs = [stack.enter_context(path.open(encoding="utf-8")) for path in paths]
-            check_activities(args.session, args.squares, args.hz, args.serial, *inputs)
+            check_activities(args.session, args.squares, args.hz, args.serial, *inputs, processes=processes)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print("Verified recorded commands, Activity lifecycles and scheduled telemetry.")
+    extra = ", process identities" if processes is not None else ""
+    print(f"Verified recorded commands, Activity lifecycles{extra} and scheduled telemetry.")
 
 
 if __name__ == "__main__":

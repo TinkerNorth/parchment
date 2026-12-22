@@ -235,6 +235,62 @@ and incomplete sessions. Keep failures for diagnosis. This check alone
 cannot establish uninterrupted process reuse, boot identity, clock
 alignment or the cost of the observer.
 
+## Check the process across launches
+
+Use a fresh private directory per session. Record the device property
+`DEVICE_ID=$(adb -s "$SERIAL" shell getprop ro.serialno)` separately.
+The adb selector and this property can differ. Save the following
+snapshot before each begin marker as `$id.before`. Use the exact plan ID.
+Keep all nine lines, including the final newline.
+
+```sh
+adb -s "$SERIAL" shell '
+  getprop ro.serialno
+  cat /proc/sys/kernel/random/boot_id
+  settings get global boot_count
+  pm list packages -U mobi.parchment.measurement.mosaic
+  pidof mobi.parchment.measurement.mosaic || echo absent
+  pidof system_server
+  cat /proc/uptime
+  date +%s%N
+  cat /proc/uptime
+' > "$id.before"
+```
+
+After the destroy callback, require a single live trial PID. Save
+both records below. Repeat the snapshot into `$id.after` before
+writing the host end marker. Stop on a failed command, unexpected
+diagnostic or missing record. Keep partial captures for diagnosis.
+
+```sh
+package=mobi.parchment.measurement.mosaic
+pid=$(adb -s "$SERIAL" shell pidof "$package")
+adb -s "$SERIAL" shell dumpsys activity processes "$package" > "$id.identity"
+adb -s "$SERIAL" shell cat "/proc/$pid/stat" > "$id.stat"
+```
+
+From the repository root, point `DIR` at that directory. The additional
+check requires all four original files per slot, including primers.
+
+```sh
+python3 -B scripts/check_mosaic_activities.py --serial "$SERIAL" \
+    --session d01-pilot --squares 1 --hz both --processes "$DEVICE_ID" "$DIR" \
+    "$DIR/plan.jsonl" "$DIR/expected.jsonl" "$DIR/starts.jsonl" "$DIR/events.log"
+```
+
+One device, boot, user-zero package UID and system server must span the
+session. A force-stop must kill the observed predecessor if one exists.
+The new Android start sequence and kernel birth tick must both advance,
+even if a PID is reused. Other apps can consume sequence numbers. A warm
+launch must retain the primer's PID, process record handle, sequence,
+birth tick and reported start. This reader accepts `R`, `S` and `D` task
+states in the observed 52-field stat format.
+
+The uptime samples bound the reported start to a range. They cannot
+verify its exact millisecond. Keep kernel ticks in their original units.
+The clock relationship to the frame timestamps, observation overhead
+and the display configuration still require independent checks.
+
 ## Capture a scripted navigation pass
 
 After a separate window check, add `--ez telemetry true` to the launch
