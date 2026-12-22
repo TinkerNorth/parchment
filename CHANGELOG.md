@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- `MaskedCarouselView` now measures ordinary adapter cards in the carousel’s right-to-left direction when they enter the viewport. Controls and relative padding follow that direction inside both the full card and the clipped preview. Explicit card directions still apply.
 - Cards in `MasonryGridView` and `JustifiedGridView` now inherit right-to-left layout when first shown and after recycling. Captions and relative padding follow the grid unless the card sets its own direction. Column and row order stay the same.
 
 ## [3.1.0] - 2026-12-21

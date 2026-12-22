@@ -200,6 +200,44 @@ public final class MaskedCarouselTest {
     }
 
     @Test
+    public void focalAndClippedCardsInheritRtlDuringMeasurementAndLayout() {
+        mount(true);
+        final Stripe focal = source(0);
+        final Stripe preview = source(1);
+        assertDirection(focal, View.LAYOUT_DIRECTION_RTL);
+        assertDirection(preview, View.LAYOUT_DIRECTION_RTL);
+        assertEquals(242, focal.getWidth());
+        assertEquals(focal.getWidth(), preview.getMeasuredWidth());
+        assertEquals(48, tile(1).getWidth());
+        assertPixel(1, 1);
+        final int measures = preview.mMeasures;
+        final int layouts = preview.mLayouts;
+        assertEquals(126, host().scrollForInput(126));
+        assertSame(preview, source(1));
+        assertEquals(145, tile(1).getWidth());
+        assertEquals(242, preview.getWidth());
+        assertEquals(measures, preview.mMeasures);
+        assertEquals(layouts, preview.mLayouts);
+        assertDirection(preview, View.LAYOUT_DIRECTION_RTL);
+        assertPixel(1, 1);
+    }
+
+    @Test
+    public void cardsKeepTheirExplicitDirectionInsideAnOppositeFacingWindow() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mCards.mDirection = rtl ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL;
+            mount(rtl);
+            assertDirection(source(0), mCards.mDirection);
+            assertDirection(source(1), mCards.mDirection);
+        }
+    }
+
+    private static void assertDirection(final Stripe card, final int expected) {
+        assertEquals(expected, card.mMeasuredDirection);
+        assertEquals(expected, card.getLayoutDirection());
+    }
+
+    @Test
     public void aFocusedStableCardSurvivesTheThresholdAndAnInsertBeforeIt() {
         mCards.mTouchFocusable = true;
         mount(false);
@@ -484,6 +522,7 @@ public final class MaskedCarouselTest {
 
     private static final class Cards extends IncrementalAdapter {
         int mCount = 80, mBase = 100, mBinds, mClicked = -1, mReused;
+        int mDirection = View.LAYOUT_DIRECTION_INHERIT;
         boolean mTouchFocusable, mControls;
 
         @Override
@@ -545,6 +584,7 @@ public final class MaskedCarouselTest {
         private final Cards mCards;
         private final Paint mPaint = new Paint();
         int mPosition, mMeasures, mLayouts;
+        int mMeasuredDirection = LAYOUT_DIRECTION_INHERIT;
 
         @Override
         protected void onLayout(
@@ -560,6 +600,7 @@ public final class MaskedCarouselTest {
         Stripe(final Context context, final Cards cards) {
             super(context);
             mCards = cards;
+            if (cards.mDirection != LAYOUT_DIRECTION_INHERIT) setLayoutDirection(cards.mDirection);
             setId(SOURCE);
             setFocusable(true);
             setFocusableInTouchMode(cards.mTouchFocusable);
@@ -571,6 +612,7 @@ public final class MaskedCarouselTest {
         @Override
         protected void onMeasure(final int w, final int h) {
             mMeasures++;
+            mMeasuredDirection = getLayoutDirection();
             super.onMeasure(w, h);
         }
 
