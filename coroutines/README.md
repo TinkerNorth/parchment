@@ -179,6 +179,26 @@ dependency scopes. Core, the Kotlin standard library and coroutines core
 are available when compiling. The Android dispatcher is a runtime dependency.
 The Gradle metadata must identify the exact AAR and sources JAR.
 
-The [isolated consumer checks](../compose/README.md#verify-the-private-android-consumer)
-currently cover Compose only. The temporary artifacts stay outside the signed
+## Compile a plain Android consumer
+
+The same script builds the [Kotlin caller](../checks/coroutines/src/main/java/probe/nativeview/Reader.kt)
+in four fresh Android library projects with minSdk 21. Each project declares
+only the staged coroutines library. It has no Compose plugin or Compose
+dependency. Each row runs once with Gradle module metadata and once with
+Maven POMs alone.
+
+| Kotlin compiler in the client | Resolved Kotlin standard library |
+| --- | --- |
+| Built into Android Gradle plugin 9.5.3 | 2.2.10 |
+| Kotlin Gradle plugin 2.4.21 selected explicitly | 2.4.21 |
+
+The producer uses the example project's compiler with Kotlin language and
+API version 2.2 for this module. That lets the bundled compiler read the
+library while a newer client can select its own standard library. The checks
+inspect the calls to both functions, the client’s Kotlin metadata, the AAR
+bytes and every artifact on the release compile and runtime classpaths.
+
+These are compile checks. They do not install the client on an API 21 device.
+The [Compose checks](../compose/README.md#verify-the-private-android-consumer)
+use separate projects. All temporary artifacts stay outside the signed
 release inventory.

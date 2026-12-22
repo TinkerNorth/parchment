@@ -307,6 +307,9 @@ class ChangeScopeTest(unittest.TestCase):
         review_paths = paths(pull_request.split("\n  pull_request:\n")[1])
         deploy_paths = paths(push)
         self.assertIn("website/**", deploy_paths)
+        reader = "checks/coroutines/src/main/java/probe/nativeview/Reader.kt"
+        self.assertIn("checks/coroutines/**", review_paths)
+        self.assertFalse(any(fnmatchcase(reader, pattern) for pattern in deploy_paths))
         for directory in ("compose", "coroutines", "checks/paging", "checks/mosaic-trial"):
             with self.subTest(directory=directory):
                 self.assertIn(f"{directory}/**", review_paths)

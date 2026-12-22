@@ -1,5 +1,3 @@
-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
-
 plugins {
     alias(libs.plugins.android.library)
     alias(ui.plugins.compose.compiler)
@@ -27,25 +25,4 @@ dependencies {
     implementation("mobi.parchment:parchment-compose:0.0.0-compose-test")
 }
 
-tasks.register("recordInputs") {
-    val destination = layout.buildDirectory.file("inputs.tsv")
-    doLast {
-        val records = mutableListOf<String>()
-        for (name in listOf("releaseCompileClasspath", "releaseRuntimeClasspath")) {
-            val artifacts =
-                configurations
-                    .getByName(name)
-                    .incoming.artifacts.artifacts
-            for (artifact in artifacts) {
-                val id = artifact.id.componentIdentifier
-                check(id is ModuleComponentIdentifier) { "Unexpected local input ${artifact.file.name} in $name" }
-                records.add(listOf(name, id.group, id.module, id.version, artifact.file).joinToString("\t"))
-            }
-        }
-        destination
-            .get()
-            .asFile.parentFile
-            .mkdirs()
-        destination.get().asFile.writeText(records.sorted().joinToString("\n", postfix = "\n"))
-    }
-}
+apply(from = "record-inputs.gradle.kts")

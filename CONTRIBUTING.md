@@ -101,11 +101,18 @@ its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
 the upgrade app and client Kotlin sources, the activities under
 `website/recipes/com/example/coast`, the guide tests under
 `website/tests/consumer/app/src/test` and `website/tests/consumer/bridge/src/test`,
-and the Compose reader sources and Gradle scripts in `checks/compose`.
+the Compose and coroutines readers in `checks/compose` and `checks/coroutines`,
+and their shared Gradle scripts in `checks/consumers`.
 The runners compile these fixtures in temporary projects. They stay off
 the example's classpath. The checks also cover the intentionally invalid
 Kotlin probe in `checks/upgrade/contracts`. The upgrade suite separately
 requires both compiler diagnostics at their exact source positions.
+
+Run `python3 -B scripts/verify_compose_consumer.py` to reproduce the six
+isolated consumer builds. The [coroutines checks](coroutines/README.md#compile-a-plain-android-consumer)
+exercise both the Android plugin’s bundled Kotlin compiler and the version
+in the standalone catalog. Keep the two consumer configurations distinct
+when updating the compiler or standard library.
 
 Detekt checks source syntax across all source sets, including tests. Rules
 requiring type resolution need each variant's compile classpath and do not run
@@ -307,7 +314,8 @@ Build + style:
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
   `recyclerview/**`, `adpf/**`, `layout-compiler/**`, `examples/**`, `compose/**`,
-  `coroutines/**`, `checks/paging/**`, `checks/mosaic-trial/**`, `sample/src/main/**`,
+  `coroutines/**`, `checks/coroutines/**`, `checks/paging/**`, `checks/mosaic-trial/**`,
+  `sample/src/main/**`,
   `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
   `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
   `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`,

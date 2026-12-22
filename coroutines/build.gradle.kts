@@ -34,6 +34,8 @@ android {
     }
     kotlin {
         compilerOptions {
+            languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+            apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
             allWarningsAsErrors.set(true)
             extraWarnings.set(true)
@@ -61,6 +63,7 @@ dependencies {
             version { require(verificationVersion) }
         }
     }
+    api(libs.coroutines.stdlib)
     api(libs.coroutines.core)
     implementation(libs.coroutines.android)
     testImplementation(shared.junit)

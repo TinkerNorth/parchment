@@ -79,12 +79,21 @@ val consumerSources =
                 check(!tests.isEmpty) { "No Kotlin $module tests in the website consumer" }
                 tests
             }
-        val reader = fileTree("../../checks/compose") { include("src/**/*.kt") }
-        for (name in listOf("build.gradle.kts", "settings.gradle.kts", "src/main/java/probe/shelf/Reader.kt")) {
-            check(reader.dir.resolve(name).isFile) { "Missing Compose consumer fixture $name" }
-            reader.include(name)
-        }
-        upgrades + listOf(contracts, recipes) + guides + listOf(reader)
+        val readerFiles =
+            mapOf(
+                "compose" to listOf("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
+                "coroutines" to listOf("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
+                "consumers" to listOf("record-inputs.gradle.kts", "settings.gradle.kts"),
+            )
+        val readers =
+            readerFiles.map { (module, names) ->
+                val sources = fileTree("../../checks/$module") { include("**/*.kt", "**/*.kts") }
+                for (name in names) {
+                    check(sources.dir.resolve(name).isFile) { "Missing consumer fixture checks/$module/$name" }
+                }
+                sources
+            }
+        upgrades + listOf(contracts, recipes) + guides + readers
     } else {
         emptyList()
     }
@@ -96,7 +105,7 @@ ktlint {
 }
 
 // kotlinScriptAdditionalPaths adds every *.kts at each source root. Keep both
-// tasks restricted to the fixture files that the harnesses actually copy.
+// tasks restricted to the selected fixture trees.
 val scriptCheck = tasks.named<KtLintCheckTask>("runKtlintCheckOverKotlinScripts")
 scriptCheck.configure { source(consumerSources) }
 tasks.named<KtLintFormatTask>("runKtlintFormatOverKotlinScripts") { source(consumerSources) }
@@ -156,7 +165,9 @@ val detekt =
                     include("checks/upgrade/contracts/**/*.kt")
                     include("website/recipes/**/*.kt")
                     include("website/tests/consumer/*/src/test/**/*.kt")
-                    include("checks/compose/src/**/*.kt", "checks/compose/build.gradle.kts", "checks/compose/settings.gradle.kts")
+                    include("checks/compose/**/*.kt", "checks/compose/**/*.kts")
+                    include("checks/coroutines/**/*.kt", "checks/coroutines/**/*.kts")
+                    include("checks/consumers/**/*.kt", "checks/consumers/**/*.kts")
                 }
             val covered = sources.files.intersect(scriptCheck.get().source.files)
             val missing = allFixtures.files - covered

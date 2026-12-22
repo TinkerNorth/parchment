@@ -1,4 +1,4 @@
-"""Compile isolated Compose consumers using each Gradle repository metadata mode."""
+"""Compile isolated Compose and coroutines consumers with each metadata format."""
 
 import argparse
 import hashlib
@@ -102,7 +102,7 @@ def stage(repository, offline):
     verify_coroutines(library)
     verify_coroutines_metadata(library)
     print("Verified staged coroutines AAR, sources and metadata", flush=True)
-    return {name: staged[name] for name in (CORE, COMPANION)}
+    return staged
 
 
 def verify_library(library):
@@ -129,14 +129,18 @@ def verify_coroutines(library):
     verify_sources(library.with_name(library.stem + "-sources.jar"), "coroutines")
 
 
-def verify_coroutines_metadata(library):
+def kotlin_versions():
     catalog = ROOT / "examples/compose/gradle/libs.versions.toml"
-    versions = tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+    return tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+
+
+def verify_coroutines_metadata(library):
+    versions = kotlin_versions()
     identity = ("mobi.parchment", COROUTINES, VERSION)
     api = (
         ("mobi.parchment", CORE, VERSION),
         ("org.jetbrains.kotlinx", "kotlinx-coroutines-core", versions["coroutines"]),
-        ("org.jetbrains.kotlin", "kotlin-stdlib", versions["kotlin"]),
+        ("org.jetbrains.kotlin", "kotlin-stdlib", versions["coroutinesStdlib"]),
     )
     dispatcher = ("org.jetbrains.kotlinx", "kotlinx-coroutines-android", versions["coroutines"])
     verify_coroutines_pom(library.with_suffix(".pom"), identity, api, dispatcher)
@@ -224,16 +228,19 @@ def verify_sources(archive, module="compose"):
                 raise ValueError(f"Staged source differs from checkout: {name}")
 
 
-def verify_reader(archive, mode):
-    reader = "probe/shelf/ReaderKt.class"
+def disassemble(archive, reader, mode):
     with open_classes(archive) as jar, tempfile.TemporaryDirectory() as directory:
         if reader not in jar.namelist():
-            raise ValueError(f"Missing compiled {mode} Compose consumer")
+            raise ValueError(f"Missing compiled {mode} consumer {reader}")
         target = Path(directory) / "ReaderKt.class"
         target.write_bytes(jar.read(reader))
         home = os.environ.get("JAVA_HOME")
         javap = Path(home) / "bin/javap" if home else "javap"
-        code = subprocess.check_output([javap, "-c", target], text=True)
+        return subprocess.check_output([javap, "-c", "-v", target], text=True)
+
+
+def verify_reader(archive, mode):
+    code = disassemble(archive, "probe/shelf/ReaderKt.class", mode)
     required = {f"{name}Kt.{name}" for name in HOST_LAYOUTS}
     required.add("ShelfStateKt.rememberShelfStateStore")
     called = re.findall(
@@ -243,10 +250,59 @@ def verify_reader(archive, mode):
         raise ValueError(f"Compiled {mode} consumer lacks calls: {sorted(missing)}")
 
 
-def consume(project, staged, offline, mode):
+def verify_coroutines_reader(archive, compiler):
+    code = disassemble(archive, "probe/nativeview/ReaderKt.class", compiler)
+    metadata = re.findall(r"^\s*kotlin\.Metadata\(\s+mv=\[([\d,]+)\]$", code, re.MULTILINE)
+    expected = {"bundled": "2,2,0", "current": "2,4,0"}
+    if compiler not in expected or metadata != [expected[compiler]]:
+        raise ValueError(f"Wrong {compiler} compiler metadata: {metadata}")
+    view = "Lmobi/parchment/widget/adapterview/AbstractAdapterView;"
+    required = {
+        f"ViewportFlowKt.viewportStates:({view})Lkotlinx/coroutines/flow/Flow;",
+        f"ScrollAwaitKt.awaitSmoothScrollToPosition:({view}ILkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+    }
+    called = re.findall(
+        r"^\s*\d+:\s+invokestatic\s+#\d+\s+// Method mobi/parchment/coroutines/(\S+)$", code, re.MULTILINE
+    )
+    if missing := required.difference(called):
+        raise ValueError(f"Compiled {compiler} consumer lacks calls: {sorted(missing)}")
+
+
+def verify_coroutines_inputs(lines, staged, compiler):
+    if staged.keys() != {CORE, COROUTINES} or compiler not in ("bundled", "current"):
+        raise ValueError(f"Invalid coroutines consumer: {compiler}, {list(staged)}")
+    versions = kotlin_versions()
+    stdlib = versions["coroutinesStdlib" if compiler == "bundled" else "kotlin"]
+    common = (
+        ("mobi.parchment", CORE, VERSION),
+        ("mobi.parchment", COROUTINES, VERSION),
+        ("org.jetbrains", "annotations", "23.0.0"),
+        ("org.jetbrains.kotlin", "kotlin-stdlib", stdlib),
+        ("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", versions["coroutines"]),
+    )
+    expected = {(scope, *dep) for dep in common for scope in SCOPES}
+    expected.add(("releaseRuntimeClasspath", "org.jetbrains.kotlinx", "kotlinx-coroutines-android", versions["coroutines"]))
+    for line in lines:
+        scope, group, name, version, file = line.split("\t")
+        key = (scope, group, name, version)
+        if key not in expected:
+            raise ValueError(f"Unexpected {compiler} input {key}")
+        expected.remove(key)
+        if group == "mobi.parchment" and digest(Path(file)) != digest(staged[name]):
+            raise ValueError(f"Wrong bytes for {key}")
+    if expected:
+        raise ValueError(f"Missing {compiler} inputs: {sorted(expected)}")
+
+
+def consume(project, staged, offline, mode, compiler=None):
     suffix = {"metadata": ".module", "pom": ".pom"}.get(mode)
     if suffix is None or project.name != mode:
-        raise ValueError(f"Invalid Compose reader mode {mode!r} for {project}")
+        raise ValueError(f"Invalid reader mode {mode!r} for {project}")
+    if compiler is not None and (compiler not in ("bundled", "current") or project.parent.name != compiler):
+        raise ValueError(f"Invalid compiler {compiler!r} for {project}")
+    companion = COMPANION if compiler is None else COROUTINES
+    if staged.keys() != {CORE, companion}:
+        raise ValueError(f"Unexpected artifacts for {companion}: {list(staged)}")
     repository = project / "consumer-maven"
     repository.mkdir(parents=True)
     for name, archive in staged.items():
@@ -255,19 +311,26 @@ def consume(project, staged, offline, mode):
         shutil.copy(archive, destination)
         shutil.copy(archive.with_suffix(suffix), destination)
 
-    fixture = ROOT / "checks/compose"
+    fixture = ROOT / "checks" / ("compose" if compiler is None else "coroutines")
     shutil.copytree(fixture / "src", project / "src")
-    for name in ("settings.gradle.kts", "build.gradle.kts", "gradle.properties"):
-        shutil.copy(fixture / name, project)
+    shutil.copy(fixture / "build.gradle.kts", project)
+    for name in ("settings.gradle.kts", "record-inputs.gradle.kts", "gradle.properties"):
+        shutil.copy(ROOT / "checks/consumers" / name, project)
     catalogs = project / "gradle"
     catalogs.mkdir()
     shutil.copy(ROOT / "gradle/libs.versions.toml", catalogs)
     shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
     gradle(project, offline, "recordInputs", "assembleRelease")
     build = project / "build"
-    verify_inputs((build / "inputs.tsv").read_text(encoding="utf-8").splitlines(), staged)
-    verify_reader(build / "outputs/aar/reader-release.aar", mode)
-    print(f"Verified {mode} Compose client and compile/runtime inputs", flush=True)
+    inputs = (build / "inputs.tsv").read_text(encoding="utf-8").splitlines()
+    archive = build / "outputs/aar/reader-release.aar"
+    if compiler is None:
+        verify_inputs(inputs, staged)
+        verify_reader(archive, mode)
+    else:
+        verify_coroutines_inputs(inputs, staged, compiler)
+        verify_coroutines_reader(archive, compiler)
+    print(f"Verified {mode} {companion} client ({compiler or 'Compose'}) and compile/runtime inputs", flush=True)
 
 
 if __name__ == "__main__":
@@ -277,5 +340,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="parchment-compose-") as directory:
         root = Path(directory)
         artifacts = stage(root / "producer-maven", args.offline)
+        compose = {name: artifacts[name] for name in (CORE, COMPANION)}
+        coroutines = {name: artifacts[name] for name in (CORE, COROUTINES)}
         for mode in ("metadata", "pom"):
-            consume(root / mode, artifacts, args.offline, mode)
+            for compiler in ("bundled", "current"):
+                consume(root / compiler / mode, coroutines, args.offline, mode, compiler)
+            consume(root / "compose" / mode, compose, args.offline, mode)

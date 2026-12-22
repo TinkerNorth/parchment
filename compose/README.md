@@ -207,7 +207,8 @@ callers. Each declares only the Compose library. The script copies just
 the core and Compose AARs into each project’s private repository, leaving
 `parchment-coroutines` out of both. One project receives only Gradle
 module metadata. The other receives only Maven POMs and disables metadata
-redirection.
+redirection. Four [plain Kotlin builds](../coroutines/README.md#compile-a-plain-android-consumer)
+exercise coroutines without Compose.
 
 The verifier compares every Kotlin release source with the checkout and
 checks the core and companion AAR bytes on both classpaths. It looks for

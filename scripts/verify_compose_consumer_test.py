@@ -70,6 +70,37 @@ class ComposeInputsTest(unittest.TestCase):
                 consume(self.root / directory, self.staged, True, mode)
         gradle.assert_not_called()
 
+    @patch("verify_compose_consumer.gradle", side_effect=InterruptedError)
+    def test_coroutines_projects_only_see_the_requested_module_and_format(self, gradle):
+        staged = {"parchment": self.staged["parchment"], "parchment-coroutines": self.root / "coroutines.aar"}
+        for archive in staged.values():
+            for suffix in (".aar", ".module", ".pom"):
+                archive.with_suffix(suffix).write_bytes((archive.stem + suffix).encode())
+        for compiler in ("bundled", "current"):
+            for mode, suffix in (("metadata", ".module"), ("pom", ".pom")):
+                project = self.root / compiler / mode
+                with self.subTest(compiler=compiler, mode=mode), self.assertRaises(InterruptedError):
+                    consume(project, staged, True, mode, compiler)
+                gradle.assert_called_with(project, True, "recordInputs", "assembleRelease")
+                repository = project / "consumer-maven/mobi/parchment"
+                self.assertEqual({path.name for path in repository.iterdir()}, staged.keys())
+                for name, archive in staged.items():
+                    directory = repository / name / VERSION
+                    self.assertEqual(
+                        {p.name: p.read_bytes() for p in directory.iterdir()},
+                        {p.name: p.read_bytes() for p in (archive, archive.with_suffix(suffix))},
+                    )
+
+    @patch("verify_compose_consumer.gradle")
+    def test_wrong_compiler_directory_or_compose_artifact_fails_before_gradle(self, gradle):
+        staged = {"parchment": self.staged["parchment"], "parchment-coroutines": self.root / "coroutines.aar"}
+        for folder, compiler in (("bundled", "other"), ("bundled", "current")):
+            with self.subTest(folder=folder, compiler=compiler), self.assertRaisesRegex(ValueError, "compiler"):
+                consume(self.root / folder / "metadata", staged, True, "metadata", compiler)
+        with self.assertRaisesRegex(ValueError, "artifacts"):
+            consume(self.root / "current/metadata", self.staged, True, "metadata", "current")
+        gradle.assert_not_called()
+
     def test_missing_duplicate_wrong_version_and_foreign_inputs_fail(self):
         for index, line in enumerate(self.lines):
             with self.subTest(missing=line), self.assertRaises(ValueError):

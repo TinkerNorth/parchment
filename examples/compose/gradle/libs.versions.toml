@@ -1,5 +1,6 @@
 [versions]
 kotlin = "2.4.21"
+coroutinesStdlib = "2.2.10"
 coroutines = "1.9.0"
 composeBom = "2026.12.00"
 activity = "1.13.0"
@@ -8,6 +9,7 @@ ktlint = "1.5.0"
 detekt = "1.23.8"
 
 [libraries]
+coroutines-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "coroutinesStdlib" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 parchment-core = { module = "mobi.parchment:parchment" }
