@@ -18,6 +18,28 @@ internal class MosaicViewport(
     val pixels = chapters.measure(breadth, spacing, ratio)
     val length = (pixels.start(chapters.groupCount()) - spacing).coerceAtLeast(0L)
 
+    fun adjacent(
+        edge: Long,
+        forward: Boolean,
+    ): Long? {
+        val first = pixels.groupForPixel(if (forward) edge else edge - 1)
+        val step = if (forward) 1 else -1
+        for (group in intArrayOf(first, first + step)) {
+            if (group !in 0 until chapters.groupCount()) continue
+            val origin = pixels.start(group)
+            val geometry = pixels.geometry(group)
+            val tiles = (0 until chapters.count(group)).asSequence().map(geometry::tile)
+            val nearest =
+                if (forward) {
+                    tiles.map { origin + it.mStart }.filter { it >= edge }.minOrNull()
+                } else {
+                    tiles.map { origin + it.mEnd - 1 }.filter { it < edge }.maxOrNull()
+                }
+            if (nearest != null) return nearest
+        }
+        return null
+    }
+
     fun visible(
         offset: Long,
         extent: Int,

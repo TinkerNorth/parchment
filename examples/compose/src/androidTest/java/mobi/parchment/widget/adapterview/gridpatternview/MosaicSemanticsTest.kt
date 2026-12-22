@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview
 
+import android.view.KeyEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
@@ -13,11 +14,16 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.layout.BeyondBoundsLayout
+import androidx.compose.ui.layout.BeyondBoundsLayout.LayoutDirection.Companion.Below
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.node.findNearestBeyondBoundsLayoutAncestor
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -30,6 +36,8 @@ import mobi.parchment.compose.LazyMosaic
 import mobi.parchment.compose.ShelfConsumerActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,7 +90,7 @@ class MosaicSemanticsTest {
             assertEquals(-1, index(4_294_967_300L))
             assertEquals(0f, window[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 0f)
             assertEquals(0, scene.node.config[SemanticsProperties.CollectionInfo].rowCount)
-            scene.mosaic.submit(scene)
+            scene.mosaic.submit(scene.initial)
             Snapshot.sendApplyNotifications()
             assertEquals(4, scene.node.config[SemanticsProperties.CollectionInfo].rowCount)
             assertTrue(jump(0))
@@ -104,17 +112,127 @@ class MosaicSemanticsTest {
             }
         }
     }
+
+    @Test
+    fun movingAcrossABlankRowFindsTheSameKeyOnReturnAndAfterReordering() {
+        activity.scenario.onActivity { screen ->
+            for (direction in LayoutDirection.entries) {
+                val scene = Gallery(screen, direction)
+                scene.focus("Tile 1")
+                scene.move(FocusDirection.Down, "Tile 3")
+                scene.move(FocusDirection.Up, "Tile 1")
+                scene.mosaic.submit(Captions(listOf(2, 3, 0, 1, 4)))
+                scene.expectFocus("Tile 1")
+                scene.move(FocusDirection.Up, "Tile 3")
+                scene.move(FocusDirection.Down, "Tile 1")
+            }
+        }
+    }
+
+    @Test
+    fun partialLastRowAndBlockedSearchKeepFocusInTheViewport() {
+        activity.scenario.onActivity { screen ->
+            val scene = Gallery(screen)
+            scene.focus("Tile 0")
+            scene.move(FocusDirection.Down, "Tile 2")
+            scene.move(FocusDirection.Down, "Tile 4")
+            scene.blocked(FocusDirection.Down, "Tile 4")
+            scene.move(FocusDirection.Up, "Tile 2")
+            scene.move(FocusDirection.Up, "Tile 0")
+            scene.blocked(FocusDirection.Up, "Tile 0")
+        }
+    }
+
+    @Test
+    fun unfocusableNeighborsLeaveTheCurrentKeyAndWindowUntouched() {
+        activity.scenario.onActivity { screen ->
+            val scene = Gallery(screen)
+            scene.mosaic.submit(Captions(listOf(0, 1, 2, 3), blocked = setOf(2, 3)))
+            scene.focus("Tile 1")
+            scene.blocked(FocusDirection.Down, "Tile 1")
+            assertEquals(listOf("Tile 0", "Tile 1"), scene.labels)
+        }
+    }
+
+    @Test
+    fun aTrueResultWithoutFocusDoesNotMoveTheWindow() {
+        activity.scenario.onActivity { screen ->
+            val scene = Gallery(screen)
+            scene.focus("Tile 1")
+            assertEquals(true, scene.beyond.layout(Below) { true })
+            assertEquals(listOf("Tile 0", "Tile 1"), scene.labels)
+            scene.expectFocus("Tile 1")
+        }
+    }
+
+    @Test
+    fun rejectedAndThrowingSearchesRetractTheirExtraTiles() {
+        activity.scenario.onActivity { screen ->
+            val scene = Gallery(screen)
+            scene.focus("Tile 0")
+            assertEquals(false, scene.beyond.layout(Below) { false })
+            assertEquals(listOf("Tile 0", "Tile 1"), scene.labels)
+            val failure = IllegalStateException("Search failed")
+            val caught =
+                assertThrows(IllegalStateException::class.java) {
+                    scene.beyond.layout<Unit>(Below) { throw failure }
+                }
+            assertSame(failure, caught)
+            assertEquals(listOf("Tile 0", "Tile 1"), scene.labels)
+            scene.expectFocus("Tile 0")
+            scene.move(FocusDirection.Down, "Tile 2")
+        }
+    }
+
+    @Test
+    fun onlyAnOffscreenTargetMovesTheWindowRegardlessOfResultType() {
+        activity.scenario.onActivity { screen ->
+            val scene = Gallery(screen)
+            scene.focus("Tile 0")
+            val marker = Any()
+            assertSame(
+                marker,
+                scene.beyond.layout(Below) {
+                    scene.request("Tile 1")
+                    marker
+                },
+            )
+            scene.expectFocus("Tile 1")
+            assertSame(
+                marker,
+                scene.beyond.layout(Below) {
+                    scene.request("Tile 3")
+                    marker
+                },
+            )
+            scene.expectFocus("Tile 3")
+        }
+    }
+
+    @Test
+    fun dpadEventsCrossTheBlankRowAndReturnToTheSameKey() {
+        activity.scenario.onActivity { screen ->
+            val scene = Gallery(screen)
+            scene.focus("Tile 1")
+            scene.press(KeyEvent.KEYCODE_DPAD_DOWN)
+            scene.expectFocus("Tile 3")
+            scene.press(KeyEvent.KEYCODE_DPAD_UP)
+            scene.expectFocus("Tile 1")
+        }
+    }
 }
 
 private class Gallery(
     screen: ShelfConsumerActivity,
     direction: LayoutDirection = LayoutDirection.Ltr,
-) : KeyedMosaicItems {
+) {
     private val host = ComposeView(screen)
     private lateinit var manager: FocusManager
     private val tiles = List(4) { GridPatternItemDefinition(it / 2 * 2, it % 2, 1, 1) }
-    override val itemCount = 5
-    val mosaic = VerticalMosaic(LazyMosaic(MosaicPattern(true, tiles), 0, 1f), this)
+    lateinit var beyond: BeyondBoundsLayout
+        private set
+    val initial = Captions(listOf(0, 1, 2, 3, 4), observer = LayoutProbe { beyond = it })
+    val mosaic = VerticalMosaic(LazyMosaic(MosaicPattern(true, tiles), 0, 1f), initial)
     val node: SemanticsNode
         get() {
             val owner = (host.getChildAt(0) as RootForTest).semanticsOwner
@@ -137,9 +255,18 @@ private class Gallery(
     }
 
     fun focus(label: String) {
+        request(label)
+        expectFocus(label)
+    }
+
+    fun request(label: String) {
         val tile = placed[labels.indexOf(label)]
         assertTrue(checkNotNull(tile.config[SemanticsActions.RequestFocus].action)())
-        assertTrue(placed[labels.indexOf(label)].config[SemanticsProperties.Focused])
+    }
+
+    fun press(key: Int) {
+        assertTrue(host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)))
+        host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
     }
 
     fun move(
@@ -147,10 +274,34 @@ private class Gallery(
         label: String,
     ) {
         assertTrue("Move $direction", manager.moveFocus(direction))
-        assertTrue(placed[labels.indexOf(label)].config[SemanticsProperties.Focused])
+        expectFocus(label)
     }
 
-    override fun idAt(position: Int): Long = 4_294_967_296L + position
+    fun blocked(
+        direction: FocusDirection,
+        label: String,
+    ) {
+        assertFalse(manager.moveFocus(direction))
+        expectFocus(label)
+    }
+
+    fun expectFocus(label: String) {
+        val focused = placed.single { it.config[SemanticsProperties.Focused] }
+        assertEquals(label, focused.config[SemanticsProperties.ContentDescription].single())
+        val id = 4_294_967_296L + label.substringAfter("Tile ").toInt()
+        assertEquals(id.toString(), focused.config[SemanticsProperties.TestTag])
+        assertEquals(0f, focused.positionInRoot.y, 0f)
+    }
+}
+
+private class Captions(
+    private val order: List<Int>,
+    private val blocked: Set<Int> = emptySet(),
+    private val observer: Modifier = Modifier,
+) : KeyedMosaicItems {
+    override val itemCount = order.size
+
+    override fun idAt(position: Int): Long = 4_294_967_296L + order[position]
 
     override fun positionForStableId(id: Long): Int = (0 until itemCount).firstOrNull { idAt(it) == id } ?: -1
 
@@ -159,7 +310,26 @@ private class Gallery(
         index: Int,
         key: Any,
     ) {
-        val label = Modifier.semantics { contentDescription = "Tile $index" }
-        Layout(modifier = label.focusable()) { _, bounds -> layout(bounds.minWidth, bounds.minHeight) {} }
+        val label = observer.testTag(key.toString()).semantics { contentDescription = "Tile ${order[index]}" }
+        val tile = if (order[index] in blocked) label else label.focusable()
+        Layout(modifier = tile) { _, bounds -> layout(bounds.minWidth, bounds.minHeight) {} }
+    }
+}
+
+private data class LayoutProbe(
+    val found: (BeyondBoundsLayout) -> Unit,
+) : ModifierNodeElement<LayoutProbe.Node>() {
+    override fun create() = Node(found)
+
+    override fun update(node: Node) {
+        node.found = found
+    }
+
+    class Node(
+        var found: (BeyondBoundsLayout) -> Unit,
+    ) : Modifier.Node() {
+        override fun onAttach() {
+            found(checkNotNull(findNearestBeyondBoundsLayoutAncestor()))
+        }
     }
 }
