@@ -166,6 +166,13 @@ the same opaque tile color for a given ID. At every stop the test checks
 the full tile rectangle and all pixels in a cleared 96 × 48 software bitmap.
 This catches a stale fill even when the ID and bounds are correct.
 
+The [shared workload](src/mosaicTrial/kotlin/mobi/parchment/widget/adapterview/gridpatternview/SparseWorkload.kt)
+installs one renderer in a plain `ComponentActivity`. Its suspending observer
+controls when to sample each stop. The first two observed anchors determine
+where the return and restoration jumps land.
+The test harness handles forced layout, drawing, assertions and removing the
+host. Only the Android tests include this source root in the example library.
+
 Each renderer logs one JSON object for each of `start`, `jump`, `return`
 and `restore`. The counters reset before each jump. `viewCreates` and
 `viewBinds` track the adapter. `tileApplies` counts committed tile
