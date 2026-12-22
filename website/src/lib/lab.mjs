@@ -191,7 +191,7 @@ export const LAB_SECTIONS = [
             "parallax comparison",
             "paired parallax comparison",
         ],
-        terms: "shared scroll position foreground background differential travel ParallaxView ParallaxOptions ENDS_TOGETHER static locked contrast",
+        terms: "shared scroll position foreground background scene sizes spacing alignment ParallaxView ParallaxOptions ENDS_TOGETHER static locked setMotionEnabled reduced motion handoff",
     },
     {
         id: "lab-scrubber",
@@ -287,7 +287,7 @@ export const LAB_SECTIONS = [
             "rubber band overscroll",
             "edge stretch evaluation",
         ],
-        terms: "EdgeEffect CollectionEdgeEffectFactory setFlingFriction Scroller DecelerateInterpolator OverScroller SpringForce SpringAnimation API 31 native stretch zero runtime dependencies",
+        terms: "EdgeEffect CollectionEdgeEffectFactory setFlingFriction spline velocity-matched deceleration critically damped spring snap SpringForce SpringAnimation API 31 native stretch zero runtime dependencies",
     },
 ];
 
@@ -345,7 +345,7 @@ export function scrubState(progressPct, presentation = "strip", sceneCount = 4) 
             : Math.min(maxScene, Math.round(rawScene));
     const bgPx =
         presentation === "one-scene"
-            ? Math.round((activeScene / maxScene) * bgSpan)
+            ? Math.round((activeScene / Math.max(1, maxScene)) * bgSpan)
             : Math.round(bgSpan * t);
     return {
         frame: Math.round(pct),

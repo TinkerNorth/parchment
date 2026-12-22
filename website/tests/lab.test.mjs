@@ -88,6 +88,15 @@ test("Synchronized scrubber switches cleanly between STRIP interpolation and 0.5
     assert.equal(end.bgPx, 360);
 });
 
+test("a single scene keeps its background still across the full scrub range", () => {
+    for (const progress of [0, 50, 100]) {
+        const pose = scrubState(progress, "one-scene", 1);
+        assert.equal(pose.activeScene, 0);
+        assert.equal(pose.bgPx, 0);
+        assert.equal(pose.fgPx, progress * 6);
+    }
+});
+
 test("Adaptive reflow crosses exact 415 dp (2 lanes) to 416 dp (3 lanes) boundary and updates anchor coordinates", () => {
     const at415 = adaptiveMetrics(415, { anchorIndex: 2 });
     assert.equal(at415.lanes, 2);

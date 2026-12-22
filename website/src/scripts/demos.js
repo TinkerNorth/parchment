@@ -360,7 +360,9 @@ if (root) {
         function renderScrubber() {
             const state = scrubState(Number(syncSlider.value), presentation, 4);
             fgStrip.style.transform = `translate3d(-${state.fgPx}px, 0, 0)`;
-            bgStrip.style.transform = `translate3d(-${state.bgPx}px, 0, 0)`;
+            bgStrip.dataset.presentation = presentation;
+            bgStrip.style.transform =
+                presentation === "one-scene" ? "none" : `translate3d(-${state.bgPx}px, 0, 0)`;
             if (needle) needle.style.left = `${state.pct}%`;
             bgStrip.querySelectorAll(".scrubber-scene-tile").forEach((tile, i) => {
                 tile.dataset.active = String(i === state.activeScene);

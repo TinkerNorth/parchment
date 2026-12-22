@@ -990,6 +990,29 @@ test.describe("showcase poster and thumbnail upgrades", () => {
     });
 });
 
+test.describe("static parallax preview", () => {
+    test.use({ javaScriptEnabled: false });
+
+    for (const path of ["/demos/", "/next/demos/"]) {
+        test(`${path} shows the advertised layer offsets before scripts run`, async ({ page }) => {
+            await page.goto(path + "#compare-parallax");
+            await expect(page.locator("#parallax-scroll")).toHaveValue("35");
+            await expect(page.locator("#parallax-fg-px")).toHaveText("Foreground: 140 px");
+            await expect(page.locator("#parallax-on-px")).toContainText("77 px");
+            await expect(page.locator("#parallax-off-px")).toContainText("0 px");
+            const shifts = await page.locator("#compare-parallax").evaluate((section) => {
+                const shift = (id) => {
+                    const layer = section.querySelector("#parallax-" + id);
+                    const transform = getComputedStyle(layer).transform;
+                    return new DOMMatrixReadOnly(transform).m41;
+                };
+                return ["on-fg", "off-fg", "on-bg", "off-bg"].map(shift);
+            });
+            expect(shifts).toEqual([-140, -140, -77, 0]);
+        });
+    }
+});
+
 test("without scripts responsive hero imagery, reel thumbnails, native player and navigation remain usable", async ({
     browser,
     baseURL,

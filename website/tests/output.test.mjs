@@ -1544,6 +1544,38 @@ test("every page has unique titles, clean non-code descriptions, and verified so
     assert.equal(demoCardCount, 20, "Expected 10 stable + 10 Next static demo sample OG cards");
 });
 
+for (const route of ["demos/", "next/demos/"]) {
+    function labSection(id) {
+        const section = pages.get(route).html.split(`id="${id}"`)[1]?.split("</section>")[0];
+        assert.ok(section, `Missing /${route}#${id}`);
+        return unescapeAll(section.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ");
+    }
+
+    test(`motion lab copy on /${route} identifies the browser gesture examples`, () => {
+        const snap = labSection("compare-snap-paging");
+        assert.match(snap, /browser model.*0\.35 card.*2\.6 cards/i);
+        assert.match(snap, /Android.*velocity.*friction/i);
+    });
+
+    test(`motion lab copy on /${route} explains paired scenes and reduced motion`, () => {
+        const pair = labSection("compare-parallax");
+        assert.doesNotMatch(pair, /ParallaxView · 0\.55×/);
+        assert.match(pair, /browser model.*0\.55×/i);
+        assert.match(pair, /scene sizes, spacing and alignment/i);
+        assert.match(pair, /setMotionEnabled\(false\).*holds.*handoff/i);
+        const scrubber = labSection("lab-scrubber");
+        assert.match(scrubber, /16%.*17%.*midpoint/i);
+    });
+
+    test(`motion lab copy on /${route} separates snapping from platform edge effects`, () => {
+        const physics = labSection("android-spring-evaluation");
+        assert.doesNotMatch(physics, /\bScroller\b|DecelerateInterpolator/i);
+        assert.match(physics, /spline.*velocity-matched deceleration.*critically damped spring/i);
+        assert.match(physics, /higher friction shortens/i);
+        assert.match(physics, /android\.widget\.EdgeEffect/);
+    });
+}
+
 test("interactive motion lab builds cleanly on both tracks without bloating homepage assets", () => {
     const requiredSections = [
         "compare-snap-paging",
@@ -1636,7 +1668,7 @@ test("interactive motion lab builds cleanly on both tracks without bloating home
             "EdgeEffect",
             "CollectionEdgeEffectFactory",
             "setFlingFriction",
-            "Scroller",
+            "critically damped spring",
             "SpringForce",
             "SpringAnimation",
             "API 31+",
