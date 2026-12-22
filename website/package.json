@@ -12,7 +12,7 @@
         "preview": "astro preview",
         "test": "node --test tests/*.test.mjs",
         "browser": "playwright test",
-        "browser:webkit": "playwright test --browser=webkit tests/delivery.spec.mjs",
+        "browser:webkit": "playwright test --browser=webkit tests/delivery.spec.mjs && playwright test --browser=webkit tests/website.spec.mjs --grep \"Next Compose\"",
         "smoke": "playwright test --config playwright.smoke.config.mjs",
         "format": "prettier --write .",
         "check": "prettier --check . && npm run build && npm test",

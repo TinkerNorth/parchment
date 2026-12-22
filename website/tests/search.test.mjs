@@ -74,6 +74,26 @@ test("carousel keyboard and index searches reach the Next gallery from either tr
     }
 });
 
+test("masonry direction and scroll searches reach the Next gallery from either track", () => {
+    for (const [version, prefix] of [
+        ["stable", ""],
+        ["next", "next/"],
+    ]) {
+        for (const query of [
+            "masonry RTL",
+            "scrolled masonry",
+            "ScrolledMasonryTest",
+            "Compose masonry",
+        ]) {
+            assert.equal(first(query, version), "next/guides/compose/", `${query} (${version})`);
+        }
+        for (const query of ["masonry", "justified"]) {
+            assert.equal(first(query, version), prefix + "demos/#compare-masonry-justified");
+        }
+        assert.equal(first("masonry grid", version), prefix + "guides/masonry-photo-grids/");
+    }
+});
+
 test("intent aliases prefer the active release, preserve Next-only ranking, and avoid false substring matches", () => {
     for (const [version, prefix] of [
         ["stable", ""],

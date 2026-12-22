@@ -26,6 +26,8 @@ const examples = JSON.parse(read("data/samples.json"));
 const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" });
 const md = new MarkdownIt({ html: false });
 const carouselScreen = "/screens/compose-carousel-focus.png";
+const masonryScreen = "/screens/compose-masonry.png";
+const galleryScreens = new Set([carouselScreen, masonryScreen]);
 const escape = md.utils.escapeHtml;
 const code = (language, example) =>
     `<div class="block"><div><span>${escape(language || "Code")}</span><button type="button" class="copy" hidden>Copy</button></div><pre tabindex="0"><code>${escape(example.trimEnd())}</code></pre></div>`;
@@ -106,8 +108,8 @@ function render(raw, file, ref) {
             seen.add(id);
         }
         for (const child of token.children || []) {
-            if (child.type === "image" && child.attrGet("src") === carouselScreen) {
-                child.attrSet("src", to(carouselScreen));
+            if (child.type === "image" && galleryScreens.has(child.attrGet("src"))) {
+                child.attrSet("src", to(child.attrGet("src")));
                 child.attrSet("class", "gallery-screen");
                 child.attrSet("width", "904");
                 child.attrSet("height", "1400");
@@ -268,7 +270,24 @@ On this 320 dp strip in the Android 15 emulator, only a slice of Print 04 remain
 
 ![A white focus outline surrounds blue Print 05. A narrow slice of orange Print 04 remains on the left.](${carouselScreen})
 
-The [native carousel example](./README.md#a-native-carousel-frame) also supports scrolling by index. In a Compose test, use \`ScrollToIndex\` with 4 to reveal Print 05 or 0 for Print 01. Android accessibility services can scroll forward and backward by viewport. Check spoken feedback separately with a screen reader.`;
+The [native carousel example](./README.md#a-native-carousel-frame) also supports scrolling by index. In a Compose test, use \`ScrollToIndex\` with 4 to reveal Print 05 or 0 for Print 01. Android accessibility services can scroll forward and backward by viewport. Check spoken feedback separately with a screen reader.
+
+## Compare masonry after scrolling
+
+1. [Open the development gallery](./README.md#run-the-gallery). Choose **Masonry grid** and **Compose**. Leave **5 prints** unchecked.
+2. Give the grid about 320 dp of space for two columns. **Print 01** starts on the left. **Print 03** fits under the shorter **Print 02** on the right.
+3. Switch to **Views**. The same prints start in the same columns, even in a right-to-left (RTL) layout. Captions follow the reading direction. Try **Justified rows** in RTL to see the first print start on the right.
+
+![The Android gallery in Compose mode shows teal Print 01 on the left and rust Print 02 above purple Print 03 on the right.](${masonryScreen})
+
+Switching renderers resets the album. To [compare the same scroll positions](./README.md#compare-scrolled-masonry), install the gallery test APK from the pinned checkout and run this command in Bash with one Android device connected.
+
+\`\`\`sh
+adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
+\`\`\`
+
+Expect \`OK (3 tests)\`. Both renderers scroll 17 pixels, reverse and jump to **Print 33** with 13 pixels cropped from its top. Changing direction keeps that print in its column. The tests also check the exact edge where **Print 04** enters a shorter grid.`;
 }
 function composeChoices(next) {
     const path = next ? "/next/guides" : "/guides";

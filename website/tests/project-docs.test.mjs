@@ -162,6 +162,29 @@ test("Next includes the gallery controls, carousel actions and keyboard tests", 
     assert.match(gallery, /\[keyboard tests\]\(src\/androidTest\/[^)]+\/CarouselFocusTest\.kt\)/);
 });
 
+test("the Next masonry link and command select the same gallery test", () => {
+    const gallery = git("show", `${nextRef}:examples/compose/README.md`);
+    const section = gallery
+        .split(/^## /m)
+        .find((part) => part.startsWith("Compare scrolled masonry\n"));
+    const testClass = "mobi.parchment.compose.ScrolledMasonryTest";
+    const source = `src/androidTest/java/${testClass.replaceAll(".", "/")}.kt`;
+    assert.ok(section?.includes(`](${source})`), "Expected the scrolled masonry device test link");
+    const commands = md
+        .parse(section, {})
+        .filter((token) => token.type === "fence" && token.info === "sh")
+        .map((token) =>
+            token.content
+                .replace(/\\\n/g, "")
+                .trim()
+                .replace(/[ \t]+/g, " "),
+        );
+    assert.deepEqual(commands, [
+        `adb shell am instrument -w -e class ${testClass} ` +
+            "mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
+    ]);
+});
+
 test("Jetpack guide links and headings resolve at the pinned Next revision", () => {
     const paths = new Set(git("ls-tree", "-rzt", "--name-only", nextRef).split("\0"));
     const path = (url) => fileURLToPath(url).slice(rootPath.length).split(sep).join("/");
