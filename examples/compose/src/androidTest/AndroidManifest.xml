@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:supportsRtl="true">
         <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
             android:name="mobi.parchment.compose.GalleryActivity"
             android:exported="true"
             android:label="@string/gallery_title"

@@ -24,6 +24,9 @@ android {
         minSdk = 24
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    sourceSets {
+        getByName("androidTest").kotlin.directories.add("src/mosaicTrial/kotlin")
+    }
     buildFeatures { compose = true }
     lint {
         abortOnError = true
