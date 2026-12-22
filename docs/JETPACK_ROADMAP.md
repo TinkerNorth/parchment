@@ -29,6 +29,13 @@ as core. Both the default Android compiler and a newer Kotlin compiler
 can read the library. Android CI verifies the archives and classpaths and
 matches the Kotlin JVM reports to the test declarations.
 
+[Try an Android carousel inside Compose](https://parchment.tinkernorth.com/next/guides/compose/#use-an-android-carousel-in-compose)
+with an existing adapter. The [host tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt)
+change presets on the same View and check the crop, mask settings and
+observer cleanup. The wrapper has no prefetch setting. Before adding one,
+compare it with direct View use for cancellation, card reuse and the cost
+of drawing a preview.
+
 The [native carousel example](../examples/compose/README.md#a-native-carousel-frame)
 supports Compose index requests and Android accessibility scrolling.
 Keyboard and D-pad navigation open the focused print at full width in

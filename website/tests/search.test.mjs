@@ -60,6 +60,14 @@ test("Kotlin and Jetpack Compose setup prefer the active guide and keep companio
     }
 });
 
+test("Android carousel host searches reach the Next Compose guide from either track", () => {
+    for (const version of ["stable", "next"]) {
+        for (const query of ["ParchmentCarousel", "CarouselStyle", "CarouselHostTest"]) {
+            assert.equal(first(query, version), "next/guides/compose/", `${query} (${version})`);
+        }
+    }
+});
+
 test("carousel keyboard and index searches reach the Next gallery from either track", () => {
     for (const version of ["stable", "next"]) {
         for (const query of [
