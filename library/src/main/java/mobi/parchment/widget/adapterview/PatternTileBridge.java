@@ -59,6 +59,49 @@ public final class PatternTileBridge extends AdapterViewManager {
     }
 
     /**
+     * Binds an overlapping tile without retrying the same position on a replacement adapter.
+     *
+     * @param host pattern grid
+     * @param position adapter position
+     * @param widthSpec width measure specification of the tile
+     * @param heightSpec height measure specification of the tile
+     * @return bound tile or {@code null} when the adapter changes
+     */
+    public View bindOverlappingTile(
+            final ViewGroup host, final int position, final int widthSpec, final int heightSpec) {
+        beginSceneBindings();
+        try {
+            return getView(
+                    host,
+                    position,
+                    widthSpec,
+                    heightSpec,
+                    host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+        } catch (final StaleSceneBinding changed) {
+            return null;
+        } finally {
+            endSceneBindings();
+        }
+    }
+
+    /**
+     * Finishes deferred measurement with the resolved layout direction.
+     *
+     * @param host pattern grid
+     * @param view attached tile
+     * @param width tile width in pixels
+     * @param height tile height in pixels
+     */
+    public void measureOverlappingTile(
+            final ViewGroup host, final View view, final int width, final int height) {
+        measureTile(
+                host,
+                view,
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+    }
+
+    /**
      * Attaches a tile before measuring content that inherits the host's reading direction.
      *
      * @param layout pattern layout

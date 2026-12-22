@@ -90,13 +90,22 @@ adds one and scrolling within the section adds none. The
 [sparse grid checks](../library/src/test/java/mobi/parchment/widget/adapterview/PatternViewportTest.java)
 verify that a jump to tile 1,000 binds only the three landing tiles.
 
+With negative spacing the foreground grid binds complete groups. The
+[overlap tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternOverlapDirectionInstrumentedTest.java)
+verify inherited RTL controls on the first layout in either scroll
+direction. Center and end jumps reuse the same target after measuring
+it for the snap position. If a callback replaces the adapter during
+binding, measurement or selection, the old group stops drawing.
+
 ## Order of work
 
-Fix overlapping pattern tiles next. Negative spacing takes a separate
-path that measures a whole group before attaching it. Check forward and
-backward scrolling, snapping and adapter changes. Then address the
-vertical list, which still lays out two controls left to right in RTL
-on API 35. Check horizontal lists and ordinary grids independently.
+Address lists and ordinary grids separately. Both still place two
+controls left to right inside an RTL row on API 35. We reproduced
+this on both scroll axes at normal and double text size. Test rows
+whose measured size changes with direction before using it for jumps
+and offsets. For grids, check the tallest or widest member of a band,
+spans, changes in column count and partially filled final bands.
+Then build a launchable Kotlin shelf example and verify state restoration.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.
