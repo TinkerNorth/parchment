@@ -172,6 +172,14 @@ which can repeat or include clipped tiles. Frame timing and allocations
 need a separate release run on physical hardware with pixel checks and
 logging outside the measured window.
 
+Save just the JSON objects from one untimed pass in `stops.jsonl`, one
+per line. Keep each renderer’s four stops together in their original order.
+From the repository root, run
+`python3 scripts/check_mosaic_trial.py stops.jsonl`. The check accepts the
+four renderers in any order and verifies all 16 tile IDs, full rectangles
+and counter fields. A reused tile can appear without another draw callback.
+Check the rendered pixels separately.
+
 Use stable IDs for keys. Return the same `getContentType` value for items
 that can reuse a layout slot. Leave the default for a single kind of tile.
 Giving every item its own type prevents reuse across IDs and can retain a
