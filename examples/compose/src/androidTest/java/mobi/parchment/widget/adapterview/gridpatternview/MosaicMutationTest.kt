@@ -98,6 +98,36 @@ class MosaicMutationTest {
             feed.expect(TARGET)
         }
     }
+
+    @Test
+    fun zeroHeightKeepsTheClippedIdThroughAMove() {
+        activity.scenario.onActivity { screen ->
+            val feed = Feed(screen)
+            feed.resize(96, 0)
+            assertTrue(feed.visible.isEmpty())
+            feed.submit(reordered)
+            feed.resize(96)
+            feed.expect(TARGET)
+        }
+    }
+
+    @Test
+    fun zeroWidthDefersPlacementUntilTheNewWidthIsKnown() {
+        activity.scenario.onActivity { screen ->
+            val feed = Feed(screen)
+            feed.resize(0)
+            assertTrue(feed.visible.isEmpty())
+            feed.submit(null)
+            feed.submit(reordered)
+            feed.resize(120)
+            feed.expect(TARGET)
+            feed.resize(0)
+            feed.submit(emptyList())
+            feed.submit(original)
+            feed.resize(96)
+            feed.expect(10L, 0f)
+        }
+    }
 }
 
 private class Feed(
@@ -127,10 +157,13 @@ private class Feed(
         window.submit(order?.let(::Rows))
     }
 
-    fun resize(width: Int) {
+    fun resize(
+        width: Int,
+        height: Int = 48,
+    ) {
         val widthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
-        host.measure(widthSpec, MeasureSpec.makeMeasureSpec(48, MeasureSpec.EXACTLY))
-        host.layout(0, 0, width, 48)
+        host.measure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        host.layout(0, 0, width, height)
     }
 
     fun expect(
