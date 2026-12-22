@@ -113,12 +113,19 @@ check the foreground and background pixels on the same frame. The
 cover a retained row as its first pixel appears, including a fractional
 scroll that leaves the row’s integer bounds unchanged.
 
+In a foreground [Android grid](USAGE.md#horizontal-reading-direction), a
+wrapping card can change the height of its row or the width of its column.
+The [device tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/GridDirectionInstrumentedTest.java)
+check individual spans, a partially filled last row and cached cards on
+both axes. The [jump tests](../library/src/test/java/mobi/parchment/widget/adapterview/GridDirectionTest.java)
+center the whole row even when the selected card is shorter. They also
+change the column count and direction together at a one-pixel breakpoint.
+
 ## Order of work
 
-Ordinary grids still place inherited controls left to right in RTL on
-API 35. Both axes reproduce the fault at normal and double text size.
-Check the tallest or widest member of a band, spans, changes in
-column count and partially filled final bands.
+Address background parallax grids next. On API 35, a newly visible card
+can still lay out controls left to right in RTL. A clipped card also
+keeps its old size when its taller or wider neighbor remains visible.
 Then build a launchable Kotlin shelf example and verify state restoration.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure

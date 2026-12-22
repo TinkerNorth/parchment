@@ -4,20 +4,31 @@
 package mobi.parchment.widget.adapterview;
 
 import android.view.View;
+import mobi.parchment.widget.adapterview.gridview.GridLayoutManager;
 
-final class ListRowMeasurement {
+final class RowMeasurement {
     private final AbstractAdapterView<?, ?> mHost;
     private final LayoutManager<?> mLayout;
     private final AdapterViewManager mViews;
+    private final boolean mGrid;
     private int mIndex = -1;
     private long mMinimum;
     private boolean mResolving;
     private boolean mPending;
 
-    ListRowMeasurement(final AbstractAdapterView<?, ?> host) {
+    RowMeasurement(final AbstractAdapterView<?, ?> host) {
         mHost = host;
         mLayout = host.sceneLayout();
         mViews = mLayout.getAdapterViewManager();
+        mGrid = mLayout.getClass() == GridLayoutManager.class;
+    }
+
+    boolean isGrid() {
+        return mGrid;
+    }
+
+    boolean isEnabled() {
+        return !mGrid || !mLayout.isPassive();
     }
 
     boolean needsDirection(final View row) {
@@ -64,11 +75,24 @@ final class ListRowMeasurement {
         final int index = mIndex;
         final long minimum = mMinimum;
         endAdmission();
+        try {
+            return obtain(position, width, height, index, minimum);
+        } finally {
+            if (mGrid && index >= 0) admit(index, minimum);
+        }
+    }
+
+    private View obtain(
+            final int position,
+            final int width,
+            final int height,
+            final int index,
+            final long minimum) {
         final int generation = mLayout.bindingGeneration();
         final int clears = mLayout.passiveClearCount();
         final int direction = mHost.getLayoutDirection();
         final View row = mViews.getView(mHost, position, width, height, true);
-        if (!needsDirection(row)) return row;
+        if (!needsDirection(row) && direction == mHost.getLayoutDirection()) return row;
         final AdapterViewManager.Entry entry = mViews.beginRowMeasurement(row);
         final boolean previous = mResolving;
         mResolving = false;
@@ -86,17 +110,12 @@ final class ListRowMeasurement {
                 measureProbe(entry, width, height, false);
                 checkBinding(generation, direction);
             }
-            if (index >= 0 && (!probe || mLayout.getViewSize(row) >= minimum)) {
+            if (!mGrid && index >= 0 && (!probe || mLayout.getViewSize(row) >= minimum)) {
                 LayoutManager.prepareNestedCollectionViewForReattach(row);
                 checkBinding(generation, direction);
                 mLayout.attachViewportView(row, position, index);
                 checkBinding(generation, direction);
-                if (probe) {
-                    measureAttachedProbe(row, width, height, false);
-                } else {
-                    mResolving = !row.isLayoutDirectionResolved();
-                    mViews.measureAfterAttachment(row, width, height);
-                }
+                measureEntering(row, width, height, probe);
                 checkBinding(generation, direction);
             }
             complete = true;
@@ -108,6 +127,20 @@ final class ListRowMeasurement {
             } finally {
                 mViews.endRowMeasurement(entry);
             }
+        }
+    }
+
+    void measureEntering(final View row, final int width, final int height, final boolean probe) {
+        if (probe) {
+            measureAttachedProbe(row, width, height, false);
+            return;
+        }
+        final boolean previous = mResolving;
+        mResolving = !row.isLayoutDirectionResolved();
+        try {
+            mViews.measureAfterAttachment(row, width, height);
+        } finally {
+            mResolving = previous;
         }
     }
 
@@ -164,8 +197,21 @@ final class ListRowMeasurement {
         }
     }
 
+    void checkViewport(final int generation, final int clears, final int direction) {
+        if (!mLayout.isViewportPassValid(generation, clears))
+            throw new AdapterViewManager.StaleSceneBinding();
+        checkDirection(direction);
+    }
+
     private void checkBinding(final int generation, final int direction) {
-        if (generation != mLayout.bindingGeneration() || direction != mHost.getLayoutDirection()) {
+        if (generation != mLayout.bindingGeneration())
+            throw new AdapterViewManager.StaleSceneBinding();
+        checkDirection(direction);
+    }
+
+    private void checkDirection(final int direction) {
+        if (direction != mHost.getLayoutDirection()) {
+            mLayout.postRequestLayout();
             throw new AdapterViewManager.StaleSceneBinding();
         }
     }
