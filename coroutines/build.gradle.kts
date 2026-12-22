@@ -1,4 +1,5 @@
 plugins {
+    `maven-publish`
     alias(shared.plugins.android.library)
     alias(libs.plugins.ktlint)
 }
@@ -20,6 +21,9 @@ android {
             shared.versions.minSdk
                 .get()
                 .toInt()
+    }
+    publishing {
+        singleVariant("release") { withSourcesJar() }
     }
     testOptions.unitTests.isIncludeAndroidResources = true
     lint {
@@ -48,10 +52,33 @@ ktlint {
     verbose.set(true)
 }
 
+val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
+val verificationVersion = "0.0.0-compose-test"
+
 dependencies {
-    api(libs.parchment.core)
+    api(libs.parchment.core) {
+        if (verificationDirectory.isPresent) {
+            version { require(verificationVersion) }
+        }
+    }
     api(libs.coroutines.core)
     implementation(libs.coroutines.android)
     testImplementation(shared.junit)
     testImplementation(shared.robolectric)
+}
+
+if (verificationDirectory.isPresent) {
+    publishing.repositories.maven {
+        name = "scratch"
+        url = file(verificationDirectory.get()).toURI()
+    }
+    tasks.withType<PublishToMavenLocal>().configureEach { enabled = false }
+    afterEvaluate {
+        publishing.publications.create<MavenPublication>("verification") {
+            groupId = "mobi.parchment"
+            artifactId = "parchment-coroutines"
+            version = verificationVersion
+            from(components["release"])
+        }
+    }
 }

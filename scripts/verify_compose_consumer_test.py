@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from verify_compose_consumer import VERSION, consume, verify_inputs, verify_library, verify_reader
+from verify_compose_consumer import VERSION, consume, verify_coroutines, verify_inputs, verify_library, verify_reader
 
 
 class ComposeInputsTest(unittest.TestCase):
@@ -111,12 +111,77 @@ class ComposeInputsTest(unittest.TestCase):
             verify_inputs([first] + self.lines[1:], self.staged)
 
 
-class ComposeArchiveTest(unittest.TestCase):
+class ArchiveFixture(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.library = self.root / "test.aar"
+        self.layouts = set()
+
+    def write_aar(self, names, omit_layout=None):
+        output = io.BytesIO()
+        with ZipFile(output, "w") as jar:
+            for name in names:
+                jar.writestr(name, b"fixture")
+        with ZipFile(self.library, "w") as aar:
+            aar.writestr("classes.jar", output.getvalue())
+            for layout in self.layouts - {omit_layout}:
+                aar.writestr(layout, b"layout")
+
+    def write_sources(self, entries):
+        with ZipFile(self.root / "test-sources.jar", "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")
+            for name, content in entries:
+                jar.writestr(name, content)
+
+
+class CoroutinesArchiveTest(ArchiveFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch("verify_compose_consumer.ROOT", self.root))
+        self.filenames = {
+            "mobi/parchment/coroutines/ScrollAwaitKt.class",
+            "mobi/parchment/coroutines/ViewportFlowKt.class",
+            "META-INF/test.kotlin_module",
+        }
+        self.entries = {}
+        for folder, file in (("java", "ScrollAwait.kt"), ("kotlin", "ViewportFlow.kt")):
+            name = f"mobi/parchment/coroutines/{file}"
+            source = self.root / "coroutines/src/main" / folder / name
+            source.parent.mkdir(parents=True)
+            source.write_bytes(name.encode())
+            self.entries[name] = source.read_bytes()
+
+    def test_coroutines_archive_needs_no_compose_layouts(self):
+        self.write_aar(self.filenames)
+        self.write_sources(self.entries.items())
+        verify_coroutines(self.library)
+
+    def test_missing_function_class_or_kotlin_metadata_fails(self):
+        self.write_sources(self.entries.items())
+        for missing in self.filenames:
+            self.write_aar(self.filenames - {missing})
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                verify_coroutines(self.library)
+
+    def test_sources_match_both_kotlin_source_roots_exactly(self):
+        self.write_aar(self.filenames)
+        for name in self.entries:
+            self.write_sources((key, data) for key, data in self.entries.items() if key != name)
+            with self.subTest(missing=name), self.assertRaisesRegex(ValueError, "source"):
+                verify_coroutines(self.library)
+            self.write_sources((self.entries | {name: b"old"}).items())
+            with self.subTest(stale=name), self.assertRaisesRegex(ValueError, "source"):
+                verify_coroutines(self.library)
+        self.write_sources((self.entries | {"Unexpected.kt": b"extra"}).items())
+        with self.assertRaisesRegex(ValueError, "Unexpected.kt"):
+            verify_coroutines(self.library)
+
+
+class ComposeArchiveTest(ArchiveFixture):
+    def setUp(self):
+        super().setUp()
         self.filenames = [
             "mobi/parchment/compose/ShelfStateKt.class",
             "mobi/parchment/compose/ParchmentShelfKt.class",
@@ -138,16 +203,6 @@ class ComposeArchiveTest(unittest.TestCase):
             "res/layout/parchment_compose_pattern_grid.xml",
             "res/layout/parchment_compose_pair.xml",
         }
-
-    def write_aar(self, names, omit_layout=None):
-        output = io.BytesIO()
-        with ZipFile(output, "w") as jar:
-            for name in names:
-                jar.writestr(name, b"fixture")
-        with ZipFile(self.library, "w") as aar:
-            aar.writestr("classes.jar", output.getvalue())
-            for layout in self.layouts - {omit_layout}:
-                aar.writestr(layout, b"layout")
 
     def test_missing_bytecode_or_kotlin_metadata_fails(self):
         self.write_sources(self.checkout_sources().items())
@@ -192,12 +247,6 @@ class ComposeArchiveTest(unittest.TestCase):
             self.write_aar(self.filenames, omit_layout=missing)
             with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "layout"):
                 verify_library(self.library)
-
-    def write_sources(self, entries):
-        with ZipFile(self.root / "test-sources.jar", "w") as jar:
-            jar.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")
-            for name, content in entries:
-                jar.writestr(name, content)
 
     def checkout_sources(self):
         self.enterContext(patch("verify_compose_consumer.ROOT", self.root))

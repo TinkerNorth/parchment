@@ -3,20 +3,24 @@
 import argparse
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
+import xml.etree.ElementTree as ET
 
-from check_maven_archives import _open_verified_zip
+from check_maven_archives import _open_verified_zip, _pom_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.0.0-compose-test"
 CORE = "parchment"
 COMPANION = "parchment-compose"
+COROUTINES = "parchment-coroutines"
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
 HOST_LAYOUTS = {
     "ParchmentShelf": "compose_shelf",
@@ -87,11 +91,18 @@ def stage(repository, offline):
     gradle(ROOT, offline, f"-Dmaven.repo.local={repository}", f"-PVERSION_NAME={VERSION}",
            ":library:publishToMavenLocal")
     gradle(ROOT / "examples/compose", offline, f"-PcomposeVerificationDirectory={repository}",
-           ":parchment-compose:publishVerificationPublicationToScratchRepository")
+           ":parchment-compose:publishVerificationPublicationToScratchRepository",
+           ":parchment-coroutines:publishVerificationPublicationToScratchRepository")
     base = repository / "mobi/parchment"
-    staged = {name: base / name / VERSION / f"{name}-{VERSION}.aar" for name in (CORE, COMPANION)}
+    staged = {name: base / name / VERSION / f"{name}-{VERSION}.aar" for name in (CORE, COMPANION, COROUTINES)}
     verify_library(staged[COMPANION])
-    return staged
+    library = staged[COROUTINES]
+    if digest(library) != digest(ROOT / "coroutines/build/outputs/aar/parchment-coroutines-release.aar"):
+        raise ValueError("Staged coroutines AAR differs from the local release")
+    verify_coroutines(library)
+    verify_coroutines_metadata(library)
+    print("Verified staged coroutines AAR, sources and metadata", flush=True)
+    return {name: staged[name] for name in (CORE, COMPANION)}
 
 
 def verify_library(library):
@@ -107,10 +118,98 @@ def verify_library(library):
     verify_sources(library.with_name(library.stem + "-sources.jar"))
 
 
-def verify_sources(archive):
+def verify_coroutines(library):
+    with open_classes(library) as jar:
+        names = set(jar.namelist())
+    required = {f"mobi/parchment/coroutines/{name}Kt.class" for name in ("ScrollAwait", "ViewportFlow")}
+    if missing := required - names:
+        raise ValueError(f"Coroutines AAR lacks classes: {sorted(missing)}")
+    if not any(name.endswith(".kotlin_module") for name in names):
+        raise ValueError("Coroutines AAR lacks Kotlin metadata")
+    verify_sources(library.with_name(library.stem + "-sources.jar"), "coroutines")
+
+
+def verify_coroutines_metadata(library):
+    catalog = ROOT / "examples/compose/gradle/libs.versions.toml"
+    versions = tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+    identity = ("mobi.parchment", COROUTINES, VERSION)
+    api = (
+        ("mobi.parchment", CORE, VERSION),
+        ("org.jetbrains.kotlinx", "kotlinx-coroutines-core", versions["coroutines"]),
+        ("org.jetbrains.kotlin", "kotlin-stdlib", versions["kotlin"]),
+    )
+    dispatcher = ("org.jetbrains.kotlinx", "kotlinx-coroutines-android", versions["coroutines"])
+    verify_coroutines_pom(library.with_suffix(".pom"), identity, api, dispatcher)
+    verify_coroutines_variants(library, identity, api, dispatcher)
+
+
+def verify_coroutines_pom(pom, identity, api, dispatcher):
+    project = ET.parse(pom).getroot()
+
+    def fields(node, last, *extra):
+        required = ("groupId", "artifactId", "version", last)
+        tags = [f"{{http://maven.apache.org/POM/4.0.0}}{key}" for key in (*required, *extra)]
+        if sorted(child.tag for child in node) != sorted(tags):
+            raise ValueError(f"Unexpected fields on {node.tag} in {pom.name}")
+        return tuple(_pom_text(node, key, pom.name) for key in required)
+
+    if fields(project, "packaging", "modelVersion", "dependencies") != (*identity, "aar"):
+        raise ValueError(f"Wrong coordinates or packaging in {pom.name}")
+    dependencies = project.findall("{*}dependencies/{*}dependency")
+    expected = [(*entry, "compile") for entry in api] + [(*dispatcher, "runtime")]
+    if sorted(fields(dep, "scope") for dep in dependencies) != sorted(expected):
+        raise ValueError(f"Wrong dependencies or scopes in {pom.name}")
+
+
+def verify_coroutines_variants(library, identity, api, dispatcher):
+    module = library.with_suffix(".module")
+    metadata = json.loads(module.read_text(encoding="utf-8"))
+    if metadata.get("formatVersion") != "1.1":
+        raise ValueError(f"Unexpected metadata format in {module.name}")
+    if tuple(metadata["component"].get(key) for key in ("group", "module", "version")) != identity:
+        raise ValueError(f"Wrong coordinates in {module.name}")
+    variants = {
+        ("library", "java-api", "aar"): (library, api),
+        ("library", "java-runtime", "aar"): (library, (*api, dispatcher)),
+        ("documentation", "java-runtime", "sources"): (library.with_name(library.stem + "-sources.jar"), ()),
+    }
+    names = set()
+    for variant in metadata["variants"]:
+        name = variant.get("name")
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise ValueError(f"Missing or duplicate variant name in {module.name}")
+        names.add(name)
+        attributes = variant["attributes"]
+        if attributes.get("org.gradle.dependency.bundling") != "external":
+            raise ValueError(f"Unexpected dependency bundling in {module.name}: {name}")
+        kind = attributes.get("org.gradle.category")
+        key = "org.gradle.docstype" if kind == "documentation" else "org.gradle.libraryelements"
+        role = (kind, attributes.get("org.gradle.usage"), attributes.get(key))
+        if role not in variants:
+            raise ValueError(f"Unexpected or duplicate variant in {module.name}: {role}")
+        archive, required = variants.pop(role)
+        actual = variant.get("dependencies", [])
+        expected = [{"group": g, "module": m, "version": {"requires": v}} for g, m, v in required]
+        if len(actual) != len(expected) or any(dep not in actual for dep in expected):
+            raise ValueError(f"Wrong dependencies in {module.name}: {role}")
+        verify_variant_file(archive, variant.get("files", []))
+    if variants:
+        raise ValueError(f"Missing variants in {module.name}: {list(variants)}")
+
+
+def verify_variant_file(archive, files):
+    artifact = {
+        "name": archive.name, "url": archive.name, "size": archive.stat().st_size,
+        "sha256": digest(archive).hex(),
+    }
+    if len(files) != 1 or any(files[0].get(key) != value for key, value in artifact.items()):
+        raise ValueError(f"Gradle metadata does not identify {archive.name}")
+
+
+def verify_sources(archive, module="compose"):
     expected = {}
     for folder in ("main/java", "main/kotlin", "release/java", "release/kotlin"):
-        root = ROOT / "compose/src" / folder
+        root = ROOT / module / "src" / folder
         for source in root.rglob("*.kt"):
             name = source.relative_to(root).as_posix()
             if name in expected:
