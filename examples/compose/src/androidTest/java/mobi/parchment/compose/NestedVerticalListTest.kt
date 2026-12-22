@@ -12,14 +12,19 @@ import android.view.ViewGroup
 import android.widget.Adapter
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.NestedScrollingChildHelper
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -44,6 +49,8 @@ class NestedVerticalListTest {
     @get:Rule
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
+    private val statusBars = WindowInsetsCompat.Type.statusBars()
+    private lateinit var controller: WindowInsetsControllerCompat
     private val column = LazyListState()
     private val rows = CollectionRows(1L)
     private val model = mutableStateOf(rows)
@@ -165,6 +172,75 @@ class NestedVerticalListTest {
             child.stopNestedScroll()
         }
 
+    @Test
+    fun aSelectedListKeepsItsPartlyVisibleRowWhenTheStatusBarChanges() =
+        exercise(13 * 80 + 17, fromStart = true, mode = Host.INSET_LIST) { start ->
+            child.setSelection(14)
+            awaitFrame()
+            assertPosition(start)
+            assertEquals(rows.getItemId(14), child.selectedItemId)
+            withoutStatusBar {
+                assertPosition(start)
+                assertEquals(rows.getItemId(14), child.selectedItemId)
+            }
+            assertPosition(start)
+            assertEquals(rows.getItemId(14), child.selectedItemId)
+        }
+
+    @Test
+    fun movingTheStatusBarDuringADragPreservesFingerTravel() =
+        exercise(13 * 80 + 17, fromStart = true, mode = Host.INSET_TOUCH) { start ->
+            val down = SystemClock.uptimeMillis() - 64L
+            for (step in 0..1) send(down, step, fling = false)
+            awaitFrame()
+            assertPosition(start + 48)
+            withoutStatusBar {
+                assertPosition(start + 48)
+                send(down, 2, fling = false)
+                awaitFrame()
+                assertPosition(start + 96)
+            }
+            assertPosition(start + 96)
+            for (step in 3..4) send(down, step, fling = false)
+            awaitFrame()
+            assertPosition(start + 144)
+        }
+
+    private fun assertPosition(offset: Int) {
+        assertEquals(offset, reading())
+        val viewport = child.viewportState
+        assertEquals(rows.getItemId(offset / 80), child.getItemIdAtPosition(viewport.firstVisiblePosition))
+        assertEquals(-(offset % 80), viewport.firstVisibleEdgePixels)
+        assertEquals(0, column.firstVisibleItemIndex)
+        assertEquals(0, column.firstVisibleItemScrollOffset)
+    }
+
+    private suspend fun withoutStatusBar(check: suspend () -> Unit) {
+        val shown = statusInset()
+        assertTrue(shown > 0)
+        try {
+            controller.hide(statusBars)
+            awaitInset(0)
+            check()
+        } finally {
+            controller.show(statusBars)
+        }
+        awaitInset(shown)
+    }
+
+    private fun statusInset(): Int = ViewCompat.getRootWindowInsets(host)?.getInsets(statusBars)?.top ?: -1
+
+    private suspend fun awaitInset(top: Int) {
+        do {
+            awaitFrame()
+        } while (statusInset() != top || child.isLayoutRequested || child.height != host.height - top)
+        val location = IntArray(2)
+        host.getLocationInWindow(location)
+        val start = location[1]
+        child.getLocationInWindow(location)
+        assertEquals(top, location[1] - start)
+    }
+
     private fun drag(
         remaining: Int,
         reverse: Boolean = false,
@@ -204,21 +280,19 @@ class NestedVerticalListTest {
     private fun exercise(
         remaining: Int,
         fromStart: Boolean = false,
+        mode: Host = Host.TOUCH,
         check: suspend (Int) -> Unit,
     ) {
         activity.scenario.onActivity { screen ->
             host = ComposeView(screen)
+            if (mode != Host.TOUCH) {
+                WindowCompat.setDecorFitsSystemWindows(screen.window, false)
+                controller = WindowCompat.getInsetsController(screen.window, host)
+            }
             host.setContent {
-                LazyColumn(state = column) {
-                    item {
-                        AndroidView(
-                            factory = ::TouchHost,
-                            modifier = Modifier.fillParentMaxSize(),
-                            onReset = TouchHost::clear,
-                            onRelease = TouchHost::clear,
-                            update = { it.bind(model.value) },
-                        )
-                    }
+                val padding = if (mode == Host.TOUCH) Modifier else Modifier.statusBarsPadding()
+                LazyColumn(modifier = padding, state = column) {
+                    item { Content(mode, Modifier.fillParentMaxSize()) }
                     item { Spacer(Modifier.fillParentMaxSize(0.75f)) }
                     if (expanded.value) items(8) { Spacer(Modifier.fillParentMaxSize()) }
                 }
@@ -227,7 +301,7 @@ class NestedVerticalListTest {
         }
         runBlocking(Dispatchers.Main) {
             withTimeout(12_000) {
-                awaitHost()
+                awaitHost(mode)
                 val end = rows.count * child.getChildAt(0).height - child.height
                 val start = if (fromStart) remaining else end - remaining
                 assertEquals(start, child.scrollByPixels(start))
@@ -238,7 +312,25 @@ class NestedVerticalListTest {
         }
     }
 
-    private suspend fun awaitHost() {
+    @Composable
+    private fun Content(
+        mode: Host,
+        modifier: Modifier,
+    ) {
+        if (mode == Host.INSET_LIST) {
+            ParchmentList(1L, rows, rememberShelfStateStore(), modifier)
+        } else {
+            AndroidView(
+                factory = ::TouchHost,
+                modifier = modifier,
+                onReset = TouchHost::clear,
+                onRelease = TouchHost::clear,
+                update = { it.bind(model.value) },
+            )
+        }
+    }
+
+    private suspend fun awaitHost(mode: Host = Host.TOUCH) {
         var list: ListView<*>?
         do {
             awaitFrame()
@@ -248,7 +340,12 @@ class NestedVerticalListTest {
                 }
         } while (list == null)
         child = list
-        assertEquals(480, child.height)
+        if (mode == Host.TOUCH) {
+            assertEquals(480, child.height)
+        } else {
+            while (statusInset() <= 0) awaitFrame()
+            awaitInset(statusInset())
+        }
         assertEquals(0, column.firstVisibleItemScrollOffset)
         assertTrue(child.isNestedScrollingEnabled)
     }
@@ -280,6 +377,12 @@ class NestedVerticalListTest {
         } finally {
             event.recycle()
         }
+    }
+
+    private enum class Host {
+        TOUCH,
+        INSET_TOUCH,
+        INSET_LIST,
     }
 
     private class TouchHost(
