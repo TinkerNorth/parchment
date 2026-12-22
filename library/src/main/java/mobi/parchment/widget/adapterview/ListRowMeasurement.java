@@ -26,6 +26,13 @@ final class ListRowMeasurement {
                 && !row.canResolveLayoutDirection();
     }
 
+    boolean needsPassiveProbe(final View row) {
+        return row.getParent() == null
+                && !row.isAttachedToWindow()
+                && mLayout.isPassive()
+                && needsDirection(row);
+    }
+
     void admit(final int index, final long minimum) {
         mIndex = index;
         mMinimum = minimum;
@@ -58,6 +65,7 @@ final class ListRowMeasurement {
         final long minimum = mMinimum;
         endAdmission();
         final int generation = mLayout.bindingGeneration();
+        final int clears = mLayout.passiveClearCount();
         final int direction = mHost.getLayoutDirection();
         final View row = mViews.getView(mHost, position, width, height, true);
         if (!needsDirection(row)) return row;
@@ -67,13 +75,15 @@ final class ListRowMeasurement {
         boolean complete = false;
         try {
             checkBinding(generation, direction);
+            if (clears != mLayout.passiveClearCount())
+                throw new AdapterViewManager.StaleSceneBinding();
             if (row.isAttachedToWindow() && row.getLayoutDirection() != direction) {
                 mHost.finishDetachedView(row);
                 checkBinding(generation, direction);
             }
             final boolean probe = index < 0 || minimum > 0;
             if (probe) {
-                measureProbe(row, width, height, generation, direction);
+                measureProbe(entry, width, height, false);
                 checkBinding(generation, direction);
             }
             if (index >= 0 && (!probe || mLayout.getViewSize(row) >= minimum)) {
@@ -81,16 +91,12 @@ final class ListRowMeasurement {
                 checkBinding(generation, direction);
                 mLayout.attachViewportView(row, position, index);
                 checkBinding(generation, direction);
-                mResolving = !row.isLayoutDirectionResolved();
-                if (probe && mResolving) {
-                    try {
-                        row.setLayoutDirection(direction);
-                    } finally {
-                        row.setLayoutDirection(View.LAYOUT_DIRECTION_INHERIT);
-                    }
-                    checkBinding(generation, direction);
+                if (probe) {
+                    measureAttachedProbe(row, width, height, false);
+                } else {
+                    mResolving = !row.isLayoutDirectionResolved();
+                    mViews.measureAfterAttachment(row, width, height);
                 }
-                mViews.measureAfterAttachment(row, width, height);
                 checkBinding(generation, direction);
             }
             complete = true;
@@ -105,19 +111,52 @@ final class ListRowMeasurement {
         }
     }
 
-    private void measureProbe(
-            final View row,
+    void measureAttachedProbe(
+            final View row, final int width, final int height, final boolean retained) {
+        final boolean previous = mResolving;
+        mResolving = !row.isLayoutDirectionResolved();
+        try {
+            if (retained) {
+                row.forceLayout();
+                mViews.measureView(row, width, height);
+                return;
+            }
+            if (mResolving) {
+                final int generation = mLayout.bindingGeneration();
+                final int clears = mLayout.passiveClearCount();
+                final int direction = mHost.getLayoutDirection();
+                try {
+                    row.setLayoutDirection(direction);
+                } finally {
+                    row.setLayoutDirection(View.LAYOUT_DIRECTION_INHERIT);
+                }
+                checkBinding(generation, direction);
+                if (clears != mLayout.passiveClearCount()) return;
+            }
+            mViews.measureAfterAttachment(row, width, height);
+        } finally {
+            mResolving = previous;
+        }
+    }
+
+    void measureProbe(
+            final AdapterViewManager.Entry entry,
             final int width,
             final int height,
-            final int generation,
-            final int direction) {
+            final boolean retained) {
+        final View row = entry.mView;
         final boolean temporary = !row.isAttachedToWindow();
+        final int generation = mLayout.bindingGeneration();
+        final int direction = mHost.getLayoutDirection();
+        final int clears = mLayout.passiveClearCount();
         try {
             if (temporary) {
                 row.setLayoutDirection(direction);
                 checkBinding(generation, direction);
             }
-            mViews.measureAfterAttachment(row, width, height);
+            if (clears != mLayout.passiveClearCount()) return;
+            if (retained) mViews.measureEntry(entry, width, height);
+            else mViews.measureAfterAttachment(row, width, height);
         } finally {
             if (temporary && row.getLayoutDirection() == direction) {
                 row.setLayoutDirection(View.LAYOUT_DIRECTION_INHERIT);

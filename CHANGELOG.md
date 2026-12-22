@@ -9,7 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
-- Foreground `ListView` rows now inherit the list’s reading direction on either scroll axis. Wrapping rows use that direction for jump distances, clipped offsets and placement after recycling. An explicit row direction still takes precedence.
+- `ListView` rows now inherit the list’s reading direction on either scroll axis. Wrapping rows use that direction for jump distances, clipped offsets and placement after recycling. This includes rows entering the background of a paired parallax scene. An explicit row direction still takes precedence.
 - `GridPatternView` tiles and pinned headings now inherit the grid’s reading direction on first display, after recycling and when the direction changes. This includes overlapping groups with negative spacing. Relative padding and controls follow that direction inside each tile. Explicit child directions still apply.
 - `MaskedCarouselView` keeps its center crop when cards are prefetched or supplied by typed factories, staged adapters or sections. Rebinding a prefetched preview gives the adapter its own card and preserves the card until final release.
 - Fixed crashes when lists and masked carousels share compatible cards through `SharedRowPool` or a carousel takes a card from `AsyncPoolWarmer` for ordinary on-demand binding. Reused previews follow the new selection. A detached card with transient state stays out of reuse.

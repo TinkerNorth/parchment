@@ -3134,9 +3134,7 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
-        if (mListRows != null
-                && viewGroup == mDetachedHost
-                && !mDetachedHost.sceneLayout().isPassive()) {
+        if (mListRows != null && viewGroup == mDetachedHost) {
             return mListRows.obtain(position, widthMeasureSpec, heightMeasureSpec);
         }
         return getView(viewGroup, position, widthMeasureSpec, heightMeasureSpec, false);
@@ -3594,7 +3592,7 @@ public class AdapterViewManager {
         return layoutParams;
     }
 
-    private boolean measureEntry(
+    boolean measureEntry(
             final Entry entry, final int widthMeasureSpec, final int heightMeasureSpec) {
         final View view = entry.mView;
         final LayoutParams layoutParams =
@@ -3681,7 +3679,11 @@ public class AdapterViewManager {
             final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
         final Entry entry = mAttached.get(view);
         if (entry != null) {
-            measureEntry(entry, widthMeasureSpec, heightMeasureSpec);
+            if (mListRows != null && mListRows.needsPassiveProbe(view)) {
+                mListRows.measureProbe(entry, widthMeasureSpec, heightMeasureSpec, true);
+            } else {
+                measureEntry(entry, widthMeasureSpec, heightMeasureSpec);
+            }
             return view.getLayoutParams();
         }
         final LayoutParams layoutParams =

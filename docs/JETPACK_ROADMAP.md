@@ -106,15 +106,19 @@ cached returns, a focused button and a clipped physical left edge.
 [Adapter replacement tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ListDirectionReentryInstrumentedTest.java)
 check that a shorter replacement can take over during a jump.
 
+The [paired parallax examples](USAGE.md#paired-parallax) also support
+inherited direction inside background list rows. [Android tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PassiveListDirectionInstrumentedTest.java)
+check the foreground and background pixels on the same frame. The
+[clipping tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PassiveListAdmissionInstrumentedTest.java)
+cover a retained row as its first pixel appears, including a fractional
+scroll that leaves the row’s integer bounds unchanged.
+
 ## Order of work
 
-Check the background list in a paired parallax scene separately. On
-API 35 its controls can still lay out left to right when the scene is
-first shown or scrolled into view in RTL. Verify both layers at the
-same scroll position. Ordinary grids also reproduce the fault on both
-axes at normal and double text size. For those grids, check the tallest
-or widest member of a band, spans, changes in column count and
-partially filled final bands.
+Ordinary grids still place inherited controls left to right in RTL on
+API 35. Both axes reproduce the fault at normal and double text size.
+Check the tallest or widest member of a band, spans, changes in
+column count and partially filled final bands.
 Then build a launchable Kotlin shelf example and verify state restoration.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
