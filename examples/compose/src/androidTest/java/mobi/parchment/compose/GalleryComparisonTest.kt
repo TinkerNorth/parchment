@@ -29,12 +29,14 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
 import mobi.parchment.widget.adapterview.listview.ListView
+import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class GalleryComparisonTest {
@@ -73,6 +75,29 @@ class GalleryComparisonTest {
                 compare(GalleryLayout.PATTERN, GridPatternView::class.java)
             }
         }
+    }
+
+    @Test
+    fun masonryReflowsBothAlbumsAtTheTwoColumnThreshold() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            val minimum = (160 * screen.resources.displayMetrics.density).roundToInt()
+            compareMasonry(2 * minimum - 1, 1)
+            compareMasonry(2 * minimum, 2)
+            compareMasonry(3 * minimum + 1, 3)
+        }
+    }
+
+    private suspend fun compareMasonry(
+        width: Int,
+        columns: Int,
+    ) {
+        content.updateLayoutParams { this.width = width }
+        await("Expected a ${width}px gallery") { content.takeIf { it.width == width && !it.isLayoutRequested } }
+        picker.setSelection(GalleryLayout.MASONRY.ordinal)
+        val collection = awaitCollection(MasonryGridView::class.java, 48) as MasonryGridView<*>
+        assertEquals(columns, collection.laneCount)
+        compare(GalleryLayout.MASONRY, MasonryGridView::class.java)
     }
 
     private fun capture(activity: GalleryActivity) {
