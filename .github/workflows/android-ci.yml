@@ -138,6 +138,8 @@ jobs:
             coroutines/build/reports/ktlint/
             checks/paging/build/reports/lint-results-*.html
             checks/paging/build/reports/ktlint/
+            checks/mosaic-trial/build/reports/lint-results-*.html
+            checks/mosaic-trial/build/reports/ktlint/
             examples/compose/build/reports/lint-results-*.html
             examples/compose/build/consumer-fixtures/reports/ktlint/
             examples/compose/build/consumer-fixtures/reports/detekt/
@@ -155,6 +157,7 @@ jobs:
             adpf/build/reports/tests/
             coroutines/build/reports/tests/
             checks/paging/build/reports/tests/
+            checks/mosaic-trial/build/reports/tests/
             layout-compiler/build/reports/tests/
           retention-days: 7
 

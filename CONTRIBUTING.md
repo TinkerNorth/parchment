@@ -80,15 +80,21 @@ The shared Android build runs them locally and on CI.
 
 ```sh
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
-  -PcheckConsumerFixtures=true -PcheckPaging=true help ktlintCheck detekt
-./gradlew -p examples/compose -PcheckPaging=true checkMosaicInputs lintDebug \
-  compileDebugAndroidTestKotlin \
+  -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true help ktlintCheck detekt
+./gradlew -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
+  checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
   :parchment-compose:assembleRelease :parchment-coroutines:testDebugUnitTest \
-  :parchment-coroutines:assembleRelease :paging-check:testDebugUnitTest
+  :parchment-coroutines:assembleRelease :paging-check:testDebugUnitTest \
+  :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest \
+  :mosaic-trial:lintRelease :mosaic-trial:assembleRelease
 ```
 
-The shared checks opt into the [Paging test](checks/paging/README.md) with
-`-PcheckPaging=true`. The regular example build leaves that project out.
+The shared checks opt into the [Paging test](checks/paging/README.md) and
+[private mosaic trial](checks/mosaic-trial/README.md). The regular example
+build leaves both projects out. The host gate also tests the APK checker
+and inspects the trial's packaged manifest and classes. It looks for
+`apkanalyzer` on `PATH` or in the SDK's `cmdline-tools/latest/bin` under
+`ANDROID_HOME` or `ANDROID_SDK_ROOT`. The trial APK stays local to the build.
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
 its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
