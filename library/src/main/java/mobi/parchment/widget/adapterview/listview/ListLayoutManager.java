@@ -652,7 +652,9 @@ public class ListLayoutManager extends LayoutManager<View> {
             final int breadth,
             final int cellSpacing) {
         final boolean isSelected = isViewSelected(firstAdapterPositionInCell);
+        final int generation = bindingGeneration();
         view.setSelected(isSelected);
+        if (generation != bindingGeneration()) return;
 
         final int viewBreadth = getViewBreadth(view);
         final int viewBreadthStart = (breadth - viewBreadth) / 2;
