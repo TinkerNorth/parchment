@@ -31,12 +31,12 @@ public abstract class IncrementalAdapter extends BaseAdapter {
 
     @Override
     public void notifyDataSetChanged() {
-        mUpdates.notifyChanged();
+        mUpdates.dispatchFull(false);
     }
 
     @Override
     public void notifyDataSetInvalidated() {
-        mUpdates.notifyInvalidated();
+        mUpdates.dispatchFull(true);
     }
 
     /**
@@ -123,16 +123,32 @@ public abstract class IncrementalAdapter extends BaseAdapter {
     }
 
     final void dispatchUpdate(final AdapterUpdate update) {
-        mUpdates.dispatch(update);
+        mUpdates.dispatch(update, false);
     }
 
     private static final class Updates extends DataSetObservable {
-        private void dispatch(final AdapterUpdate update) {
+        private void dispatchFull(final boolean invalidated) {
+            synchronized (mObservers) {
+                dispatch(null, invalidated);
+            }
+        }
+
+        private boolean isRegistered(final DataSetObserver observer, final int position) {
+            if (position < mObservers.size() && mObservers.get(position) == observer) return true;
+            for (int index = 0; index < mObservers.size(); index++) {
+                if (mObservers.get(index) == observer) return true;
+            }
+            return false;
+        }
+
+        private void dispatch(final AdapterUpdate update, final boolean invalidated) {
             final List<DataSetObserver> observers = new ArrayList<>(mObservers);
             for (int index = observers.size() - 1; index >= 0; index--) {
                 final DataSetObserver observer = observers.get(index);
-                if (!mObservers.contains(observer)) continue;
-                if (observer instanceof ItemUpdateObserver) {
+                if (!isRegistered(observer, index)) continue;
+                if (invalidated) {
+                    observer.onInvalidated();
+                } else if (update != null && observer instanceof ItemUpdateObserver) {
                     ((ItemUpdateObserver) observer).onItemsUpdated(update);
                 } else {
                     observer.onChanged();

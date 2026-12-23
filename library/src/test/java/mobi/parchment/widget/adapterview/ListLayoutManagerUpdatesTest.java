@@ -699,6 +699,79 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void aFullRefreshSkipsRemovedObserversAndWaitsToNotifyNewOnes() {
+        final Rows rows = new Rows();
+        final Counter removed = new Counter();
+        final Counter added = new Counter();
+        final Counter shifted = new Counter();
+        final ReplacingObserver retained = new ReplacingObserver(rows, removed, added);
+        rows.registerDataSetObserver(removed);
+        rows.registerDataSetObserver(shifted);
+        rows.registerDataSetObserver(retained);
+        rows.notifyDataSetChanged();
+        assertThat(retained.mChanges).isEqualTo(1);
+        assertThat(shifted.mChanges).isEqualTo(1);
+        assertThat(removed.mChanges).isZero();
+        assertThat(added.mChanges).isZero();
+        rows.notifyDataSetInvalidated();
+        assertThat(retained.mInvalidations).isEqualTo(1);
+        assertThat(shifted.mInvalidations).isEqualTo(1);
+        assertThat(removed.mInvalidations).isZero();
+        assertThat(added.mInvalidations).isEqualTo(1);
+    }
+
+    @Test
+    public void aFullRefreshDefersAnEqualReplacementAndSkipsTheRemovedObserver() {
+        final Rows rows = new Rows();
+        final EqualObserver removed = new EqualObserver();
+        final EqualObserver added = new EqualObserver();
+        rows.registerDataSetObserver(removed);
+        final ReplacingObserver retained = new ReplacingObserver(rows, removed, added);
+        rows.registerDataSetObserver(retained);
+        rows.notifyDataSetChanged();
+        assertThat(retained.mChanges).isEqualTo(1);
+        assertThat(removed.mChanges).isZero();
+        assertThat(added.mChanges).isZero();
+        rows.notifyDataSetChanged();
+        assertThat(retained.mChanges).isEqualTo(2);
+        assertThat(removed.mChanges).isZero();
+        assertThat(added.mChanges).isEqualTo(1);
+    }
+
+    @Test
+    public void invalidationDefersAnEqualReplacementAndSkipsTheRemovedObserver() {
+        final Rows rows = new Rows();
+        final EqualObserver removed = new EqualObserver();
+        final EqualObserver added = new EqualObserver();
+        rows.registerDataSetObserver(removed);
+        final ReplacingObserver retained = new ReplacingObserver(rows, removed, added);
+        rows.registerDataSetObserver(retained);
+        rows.notifyDataSetInvalidated();
+        assertThat(retained.mInvalidations).isEqualTo(1);
+        assertThat(removed.mInvalidations).isZero();
+        assertThat(added.mInvalidations).isZero();
+        rows.unregisterDataSetObserver(added);
+    }
+
+    @Test
+    public void anEditDefersAnEqualReplacementAndSkipsTheRemovedObserver() {
+        final Rows rows = new Rows();
+        final EqualObserver removed = new EqualObserver();
+        final EqualObserver added = new EqualObserver();
+        rows.registerDataSetObserver(removed);
+        final ReplacingObserver retained = new ReplacingObserver(rows, removed, added);
+        rows.registerDataSetObserver(retained);
+        rows.notifyItemRangeChanged(2, 1, null);
+        assertThat(retained.mChanges).isEqualTo(1);
+        assertThat(removed.mEdits).isZero();
+        assertThat(added.mEdits).isZero();
+        rows.notifyItemRangeChanged(2, 1, null);
+        assertThat(retained.mChanges).isEqualTo(2);
+        assertThat(removed.mEdits).isZero();
+        assertThat(added.mEdits).isEqualTo(1);
+    }
+
+    @Test
     public void oldAdapterNotificationsAfterReplacementLeaveTheNewViewsAlone() {
         final Rows replacement = new Rows();
         mList.setAdapter(replacement);
@@ -1332,10 +1405,80 @@ public class ListLayoutManagerUpdatesTest {
 
     private static final class Counter extends DataSetObserver {
         private int mChanges;
+        private int mInvalidations;
 
         @Override
         public void onChanged() {
             mChanges++;
+        }
+
+        @Override
+        public void onInvalidated() {
+            mInvalidations++;
+        }
+    }
+
+    private static final class ReplacingObserver extends DataSetObserver {
+        private final Rows mRows;
+        private final DataSetObserver mRemoved;
+        private final DataSetObserver mAdded;
+        private int mChanges;
+        private int mInvalidations;
+
+        private ReplacingObserver(
+                final Rows rows, final DataSetObserver removed, final DataSetObserver added) {
+            mRows = rows;
+            mRemoved = removed;
+            mAdded = added;
+        }
+
+        @Override
+        public void onChanged() {
+            mChanges++;
+            replaceOnce();
+        }
+
+        @Override
+        public void onInvalidated() {
+            mInvalidations++;
+            replaceOnce();
+        }
+
+        private void replaceOnce() {
+            if (mChanges + mInvalidations != 1) return;
+            mRows.unregisterDataSetObserver(mRemoved);
+            mRows.registerDataSetObserver(mAdded);
+        }
+    }
+
+    private static final class EqualObserver extends ItemUpdateObserver {
+        private int mChanges;
+        private int mInvalidations;
+        private int mEdits;
+
+        @Override
+        public void onChanged() {
+            mChanges++;
+        }
+
+        @Override
+        public void onInvalidated() {
+            mInvalidations++;
+        }
+
+        @Override
+        void onItemsUpdated(final AdapterUpdate update) {
+            mEdits++;
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return other instanceof EqualObserver;
+        }
+
+        @Override
+        public int hashCode() {
+            return EqualObserver.class.hashCode();
         }
     }
 
