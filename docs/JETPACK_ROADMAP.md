@@ -301,6 +301,15 @@ in both a snapping list and a free list. The tests also replace the
 adapter or reselect a row during an insert and check that the earlier
 edit does not move the newer selection a second time.
 
+[Observer tests](../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
+replace listeners while an incremental adapter delivers a refresh.
+Two distinct observers can compare equal. The tests replace one with
+the other before its turn during a refresh, invalidation and single
+edit. Both skip the change in progress. The tests end each adapter’s
+updates at invalidation.
+The list tests also replace or remove the adapter while a pending
+selection looks up its stable ID.
+
 The same tests save a selection before a replacement adapter has drawn.
 They restore it with and without stable IDs, wait for data and repeat
 the save after a newer selection. They also check a focused neighbor,

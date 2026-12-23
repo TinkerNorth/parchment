@@ -11,6 +11,16 @@ All six native Parchment views accept platform `Adapter` implementations. That c
 
 `to` is the range's starting position in the final list. Each notification describes the transition from the previous state. For example, moving two rows from index 1 to index 3 turns `[A, B, C, D, E]` into `[A, D, E, B, C]`. A zero-length range is a no-op. Android consumers observing the adapter through an ordinary `DataSetObserver` receive `onChanged()` for each edit.
 
+An `IncrementalAdapter` takes a snapshot of its observers for each edit,
+refresh or invalidation. Before calling each observer, it checks that
+the same instance is still registered. If a callback replaces another
+observer before its turn, both the removed observer and its replacement
+skip the current change, even if they compare equal.
+
+After an edit or refresh, the replacement receives the next change.
+Invalidation calls `onInvalidated()`. As with [`BaseAdapter`](https://developer.android.com/reference/android/widget/BaseAdapter#notifyDataSetInvalidated()),
+send no further changes from an invalidated adapter.
+
 A null payload runs the usual `getView(position, convertView, parent)` bind for the affected, drawn rows. Override `getView(position, view, parent, payload)` to update one field for a non-null payload. Returning the existing view without requesting layout preserves the row's geometry and avoids a layout pass. Requests for new dimensions use the next measure/layout pass. A different view type or replacement view uses the regular layout path. Always implement the normal full bind for newly visible rows.
 
 When a structural edit preserves every drawn row, its view type and the window’s cell geometry, Parchment can keep the attached views in place. A typical prepend above a list or append beyond its viewport needs no binds or layouts. A finite built-in list or regular grid can reuse unchanged, compatible rows during the next layout even when their order or group changes. Removed, retyped, transient and content-changed rows follow the ordinary recycling and binding paths. Parchment remaps the selected row, focused row and first drawn cell through each edit. Give a focusable descendant a view ID to restore focus to that control. Viewport bounds and grid cell grouping constrain the final scroll offset. For a full `notifyDataSetChanged()`, adapters declaring `hasStableIds()` can preserve these identities by returning a unique, persistent `long` from `getItemId(position)`. If the selected item disappears, selection falls back to its previous index clamped to the new list. An empty list clears selection.

@@ -1628,6 +1628,34 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aReplacementDuringPendingJumpLookupSelectsItsOwnRow() {
+        final AbstractAdapterView<BaseAdapter, ?> list = reattachedSelectingList();
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        list.setSelection(27);
+        mRows.mOnId = new ReplaceAndSelect(list, replacement);
+        mRows.notifyDataSetChanged();
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        layout(list);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    @Test
+    public void invalidatingDuringAPendingJumpCanClearTheAdapter() {
+        final AbstractAdapterView<BaseAdapter, ?> list = reattachedSelectingList();
+        list.setSelection(27);
+        mRows.mOnId = new ReplaceRows(list, null);
+        mRows.notifyDataSetInvalidated();
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        layout(list);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
     public void aNewSelectionDuringThePendingJumpRemapOwnsTheJump() {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
         layout(list);
