@@ -52,8 +52,10 @@ class GalleryControlsTest {
     @Test
     fun narrowWindowDisplaysEveryLayoutNameAtDoubleTextSize() {
         activity.scenario.onActivity { screen ->
-            for (layout in GalleryLayout.entries) {
-                GalleryWindow(screen, 320, 640, 2f, View.LAYOUT_DIRECTION_LTR).verifyPicker(layout)
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                for (layout in GalleryLayout.entries) {
+                    GalleryWindow(screen, 320, 640, 2f, direction).verifyPicker(layout)
+                }
             }
         }
     }
@@ -153,7 +155,18 @@ private class GalleryWindow(
         picker.setSelection(layout.ordinal)
         measureWindow {
             assertEquals(description, layout.ordinal, picker.selectedItemPosition)
-            checkLabel(picker.selectedView as TextView)
+            val selection = picker.selectedView as TextView
+            assertEquals(description, picker.selectedItem.toString(), selection.text.toString())
+            checkLabel(selection)
+            val control = bounds(picker)
+            val label = bounds(selection)
+            val gap =
+                if (direction == View.LAYOUT_DIRECTION_RTL) {
+                    label.left - control.left + selection.compoundPaddingLeft
+                } else {
+                    control.right - label.right + selection.compoundPaddingRight
+                }
+            assertTrue("$description space for the picker arrow ${gap}px", gap >= pixels(36))
         }
     }
 
