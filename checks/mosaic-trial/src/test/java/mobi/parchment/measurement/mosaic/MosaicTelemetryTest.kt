@@ -3,6 +3,14 @@
 
 package mobi.parchment.measurement.mosaic
 
+import android.os.Looper
+import android.view.FrameMetrics
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,11 +18,61 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.FrameMetricsBuilder
+import org.robolectric.shadows.ShadowPausedLooper
+import org.robolectric.shadows.ShadowWindow
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35, 36])
 internal class MosaicTelemetryTest {
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun listenerDrainsForExactly160MillisecondsAfterObservation() {
+        val main = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
+        val window = ShadowWindow.create(RuntimeEnvironment.getApplication())
+        val trial = sample()
+        val finishObservation = CompletableDeferred<Unit>()
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        val result = scope.async { trial.capture(window) { finishObservation.await() } }
+        try {
+            main.idleFor(200, TimeUnit.MILLISECONDS)
+            assertTrue(finishObservation.complete(Unit))
+            main.idleFor(159, TimeUnit.MILLISECONDS)
+            shadowOf(window).reportOnFrameMetricsAvailable(frame(51L))
+            main.idleFor(1, TimeUnit.MILLISECONDS)
+            shadowOf(window).reportOnFrameMetricsAvailable(frame(52L))
+            assertEquals(listOf(51L), trial.rows().dropLast(1).map { it.getLong("vsyncNs") })
+            main.awaitCapture(result)
+            assertFalse(result.isCancelled)
+        } finally {
+            scope.cancel()
+            main.awaitCapture(result)
+        }
+    }
+
+    private fun ShadowPausedLooper.awaitCapture(job: Job) {
+        // The real IO worker joins the listener thread and resumes on the paused queue.
+        repeat(50) {
+            if (job.isCompleted) return
+            poll(100L)
+            idle()
+        }
+        assertTrue("Timed out waiting for capture", job.isCompleted)
+    }
+
+    private fun frame(vsync: Long): FrameMetrics =
+        FrameMetricsBuilder()
+            .setMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP, vsync)
+            .setMetric(FrameMetrics.VSYNC_TIMESTAMP, vsync)
+            .setMetric(FrameMetrics.DRAW_DURATION, 5L)
+            .setMetric(FrameMetrics.DEADLINE, 9L)
+            .build()
+
     @Test
     fun adjustedVsyncIncludesLateStartAndRestoreTraversalButExcludesDrain() {
         val trial = sample()

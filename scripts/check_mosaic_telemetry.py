@@ -32,6 +32,7 @@ class TelemetryRun:
     renderer: str
     first_ns: int
     last_ns: int
+    navigation_end_ns: int
     art_bytes_delta: int | None
     pss_after_drain_kib: int | None
 
@@ -113,7 +114,8 @@ def telemetry_runs(lines, *, only_renderer=None):
                 first, last = check_frames(run[len(STOPS):], row)
                 check_memory(row)
                 runs.append(TelemetryRun(
-                    row["renderer"], first, last, row["artBytesDelta"], row["pssAfterDrainKiB"],
+                    row["renderer"], first, last, row["markersNs"]["end"],
+                    row["artBytesDelta"], row["pssAfterDrainKiB"],
                 ))
                 run.clear()
                 continue

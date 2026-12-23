@@ -196,9 +196,12 @@ matches the original stream to the plan and reader journal. A 48-launch
 emulator recording passed this check but had no frame report for the
 return movement on launch 34. The combined check rejected it and accepted
 a separate 48-launch rehearsal on the API 35 emulator.
-Next, check that the recorded interval leaves time for the Android
-launch command and the app’s wait for frame reports. Verify display
-mode, power and thermal conditions before interpreting frame times.
+The [duration check](../checks/mosaic-trial/README.md#check-the-launch-and-telemetry-delay)
+verifies that the command and the app’s 160 ms wait for frame reports
+can both finish before the process snapshot. The [listener test](../checks/mosaic-trial/src/test/java/mobi/parchment/measurement/mosaic/MosaicTelemetryTest.kt)
+holds navigation open, then delivers a report 159 ms after navigation
+ends and another at 160 ms. Only the first is retained. Next, verify
+display mode, power and thermal conditions before interpreting frame times.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

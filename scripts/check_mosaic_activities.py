@@ -13,7 +13,7 @@ from check_mosaic_launches import fields, payload, threadtime_patterns
 from check_mosaic_processes import ProcessArchive
 from mosaic_clock import check_window, verify_install
 from mosaic_schedule import RATES, check_planned_runs
-from mosaic_start import ACTIVITY, COMPONENT, PACKAGE, check_start
+from mosaic_start import ACTIVITY, COMPONENT, PACKAGE, read_start
 
 
 FIRST_APPLICATION_UID = 10000
@@ -243,7 +243,7 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         reply = next(replies, None)
         if reply is None:
             raise ValueError("missing recorded start")
-        nonce = check_start(serial, slot, fields(reply))
+        nonce, wait_ms = read_start(serial, slot, fields(reply))
         if nonce in nonces:
             raise ValueError("reused host nonce")
         nonces.add(nonce)
@@ -263,6 +263,7 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
             previous = processes.check(previous, slot, actual, server, activity.killed_pid)
         if clocks is not None:
             window = check_window(window, commands, argv, begin, activity, end, previous, slot["forceStop"])
+            window.check_wait(wait_ms)
         return activity.body
 
     def check_run(run):
