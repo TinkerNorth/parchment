@@ -6473,6 +6473,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private boolean resolveSelection(final AdapterUpdate update) {
         final int swap = mAdapterViewManager.adapterSwapGeneration();
         final int previous = getSelectedPosition();
+        final boolean hadId = mHasSelectedId;
         final long previousId = mSelectedId;
         final UpdateTarget selected = new UpdateTarget(previous, selectedIdBoxed());
         final boolean resolved;
@@ -6484,7 +6485,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         if (!mAdapterViewManager.isAdapterSwapCurrent(swap)
                 || previous != getSelectedPosition()
-                || previousId != mSelectedId) return true;
+                || selectionIdChanged(hadId, previousId)) return true;
         if (!resolved) return false;
         final int nextSelection = selected.getPosition();
         if (nextSelection == INVALID_POSITION && getSelectedPosition() != INVALID_POSITION) {
@@ -6549,9 +6550,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return applySelection(position, hasNextId, nextId);
     }
 
+    private boolean selectionIdChanged(final boolean hasId, final long id) {
+        return hasId != mHasSelectedId || (hasId && id != mSelectedId);
+    }
+
     private boolean applySelection(final int position, final boolean hasNextId, final long nextId) {
-        final boolean identityChanged =
-                hasNextId != mHasSelectedId || (hasNextId && nextId != mSelectedId);
+        final boolean identityChanged = selectionIdChanged(hasNextId, nextId);
         mDeferredSelection = false;
         mHasSelectedId = hasNextId;
         mSelectedId = nextId;

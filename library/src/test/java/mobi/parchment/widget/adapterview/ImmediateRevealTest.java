@@ -793,17 +793,26 @@ public final class ImmediateRevealTest {
 
     @Test
     public void aNewSelectionDuringSelectedIdLookupSupersedesThePreviousSelection() {
+        assertNewSelectionDuringLookup(25);
+    }
+
+    @Test
+    public void reselectingTheSamePositionAfterAPrependKeepsItsNewId() {
+        assertNewSelectionDuringLookup(12);
+    }
+
+    private void assertNewSelectionDuringLookup(final int position) {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
         layout(list);
         list.setSelection(12);
         layout(list);
         list.scrollToPositionWithOffset(20, 39);
         mRows.mRefreshes = 1;
-        mRows.mOnRefreshId = new SelectRow(list, 25);
+        mRows.mOnRefreshId = new SelectRow(list, position);
         layout(list);
         layout(list);
-        assertThat(list.getSelectedItemPosition()).isEqualTo(25);
-        assertThat(list.getSelectedItemId()).isEqualTo(24L);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(position);
+        assertThat(list.getSelectedItemId()).isEqualTo(position - 1L);
         assertThat(list.getSelectedView()).isNotNull();
         assertThat(list.getSelectedView().getTop()).isEqualTo(100);
     }
