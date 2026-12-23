@@ -52,6 +52,7 @@ const jetpackGuides = [
     "coroutines/README.md",
     "checks/paging/README.md",
     "checks/mosaic-trial/README.md",
+    "checks/mosaic-trial/recording.md",
 ];
 
 const docs = [
@@ -158,18 +159,37 @@ test("Next includes the gallery controls, carousel actions and keyboard tests", 
     assert.match(gallery, /On narrow screens, \*\*5 prints\*\* sits below the renderer choices/);
     assert.match(gallery, /scroll the controls above the prints/);
     assert.match(gallery, /\[window tests\]\(src\/androidTest\/[^)]+\/GalleryControlsTest\.kt\)/);
+    assert.match(gallery, /full name[\s\S]*room for the arrow in either reading direction/);
     assert.match(gallery, /`ScrollToIndex` action takes a zero-based index/);
     assert.match(gallery, /\[keyboard tests\]\(src\/androidTest\/[^)]+\/CarouselFocusTest\.kt\)/);
 });
 
-test("the Next masonry link and command select the same gallery test", () => {
+test("Next masonry checks link to the matching gallery tests", () => {
     const gallery = git("show", `${nextRef}:examples/compose/README.md`);
     const section = gallery
         .split(/^## /m)
         .find((part) => part.startsWith("Compare scrolled masonry\n"));
-    const testClass = "mobi.parchment.compose.ScrolledMasonryTest";
+    assert.ok(section, "Compare scrolled masonry");
+    const [scroll, ...checks] = section.split(/^### /m);
+    function check(title) {
+        const body = checks.find((part) => part.startsWith(title + "\n"));
+        assert.ok(body, title);
+        return body;
+    }
+    assertMasonryCommand(scroll, "mobi.parchment.compose.ScrolledMasonryTest");
+    assertMasonryCommand(
+        check("Scroll masonry with Android accessibility actions"),
+        "mobi.parchment.compose.MasonryAccessibilityTest",
+    );
+
+    const resize = check("Resize a masonry window");
+    const path = "src/androidTest/java/mobi/parchment/compose/MasonryResizeTest.kt";
+    assert.ok(md.render(resize).includes(`href="${path}"`), path);
+});
+
+function assertMasonryCommand(section, testClass) {
     const source = `src/androidTest/java/${testClass.replaceAll(".", "/")}.kt`;
-    assert.ok(section?.includes(`](${source})`), "Expected the scrolled masonry device test link");
+    assert.ok(section.includes(`](${source})`), source);
     const commands = md
         .parse(section, {})
         .filter((token) => token.type === "fence" && token.info === "sh")
@@ -183,7 +203,7 @@ test("the Next masonry link and command select the same gallery test", () => {
         `adb shell am instrument -w -e class ${testClass} ` +
             "mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     ]);
-});
+}
 
 test("Jetpack guide links and headings resolve at the pinned Next revision", () => {
     const paths = new Set(git("ls-tree", "-rzt", "--name-only", nextRef).split("\0"));

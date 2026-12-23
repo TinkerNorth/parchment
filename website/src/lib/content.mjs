@@ -70,7 +70,10 @@ export function guideLink(url, file, ref) {
     const topic = documentGuides.get(path);
     if (
         anchor &&
-        (topic === "compose" || path === "compose/README.md" || path === "coroutines/README.md")
+        (topic === "compose" ||
+            path === "compose/README.md" ||
+            path === "coroutines/README.md" ||
+            path === "checks/mosaic-trial/README.md")
     ) {
         const headings = [...source(ref, path).matchAll(/^#{1,6} (.+)$/gm)];
         if (headings.filter(([, name]) => slug(textOf(name)) === anchor).length !== 1) {
@@ -303,12 +306,12 @@ Expect \`OK (3 tests)\`. In a 96 px strip, switching from \`HERO\` to \`MULTI_BR
 
 ## Try the carousel with a keyboard
 
-1. [Open the development gallery](./README.md#run-the-gallery) and select **Masked carousel** and **Compose**.
+1. [Open the development gallery](./README.md#run-the-gallery) and select **Masked carousel** and **Compose**. Even at double text size, the [layout picker](./README.md#compare-the-same-prints) should show the full name beside the arrow in a 320 dp window.
 2. Tab to **5 prints**. Check it with Space or D-pad Center. Press Tab again to focus **Print 01**.
 3. Press Right four times. Follow the white outline to **Print 05**. Each focused print appears at full width.
 4. Press Left four times to return. In a right-to-left layout, reverse the arrows. Tab and Shift+Tab follow album order and can leave the strip at either end.
 
-On this 320 dp strip in the Android 15 emulator, only a slice of Print 04 remains visible. Wider windows can show several full prints at once.
+On this 320 dp strip in the Android 15 emulator, only a slice of Print 04 remains visible. Wider windows can show several full prints at once. On an Android TV emulator running API 36, pressing Right moved focus to **Print 02** but left part of it cropped. Use a phone for this exercise at this revision.
 
 ![A white focus outline surrounds blue Print 05. A narrow slice of orange Print 04 remains on the left.](${carouselScreen})
 
@@ -329,7 +332,36 @@ adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
 \`\`\`
 
-Expect \`OK (3 tests)\`. Both renderers scroll 17 pixels, reverse and jump to **Print 33** with 13 pixels cropped from its top. Changing direction keeps that print in its column. The tests also check the exact edge where **Print 04** enters a shorter grid.`;
+Expect \`OK (3 tests)\`. Both renderers scroll 17 pixels, reverse and jump to **Print 33** with 13 pixels cropped from its top. Changing direction keeps that print in its column. The tests also check the exact edge where **Print 04** enters a shorter grid.
+
+Run the [four Android accessibility service checks](./README.md#scroll-masonry-with-android-accessibility-actions) for Views and Compose in both reading directions. Scrolling forward reveals **Print 05** and scrolling back restores the starting position. At **Print 48**, the forward action is unavailable. Check spoken labels and focus order separately with a screen reader.
+
+The [masonry resize checks](./README.md#resize-a-masonry-window) start with **Print 33** cropped by 13 pixels at the top. Widening the grid by one pixel adds a second column. Views and Compose keep the same crop as the grid widens and narrows again.
+
+## Check the sparse mosaic workload
+
+The private trial compares the layout work needed to show one tile. All four renderers use the [same 262,144 tiles](./src/mosaicTrial/kotlin/mobi/parchment/widget/adapterview/gridpatternview/SparseTiles.kt). Only one tile intersects the 96 × 48 px window. Each [renderer](./src/mosaicTrial/kotlin/mobi/parchment/widget/adapterview/gridpatternview/SparseWorkload.kt) starts at the top, jumps to position 64,037 with 13 px clipped from the top, returns to the start and restores the same tile and clipped edge.
+
+- \`View\` uses an Android pattern grid. \`AndroidView\` hosts the same grid in Compose.
+- \`groups\` uses a Compose \`LazyColumn\` that measures all 64 tiles in a visible group. The experimental \`items\` layout measures the one tile in view.
+
+The [Android test](./src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/SparseMosaicTest.kt) checks the tile ID, full bounds and every pixel in a software bitmap at all four stops. To check the actual window, [build and inspect the release APK](../../checks/mosaic-trial/README.md#build-and-inspect) and [run each renderer](../../checks/mosaic-trial/README.md#run-one-renderer) on API 31 or later. Run [PixelCopy](../../checks/mosaic-trial/README.md#check-the-window) separately to keep its drawing and readback out of [frame telemetry](../../checks/mosaic-trial/README.md#capture-a-scripted-navigation-pass).
+
+To inspect the [launch order](../../checks/mosaic-trial/README.md#plan-a-balanced-telemetry-session) without a device, follow the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app) through \`git checkout --detach\`. Run this command from the repository root with Python 3.11 or later. It creates \`plan.jsonl\` and refuses to overwrite it.
+
+\`\`\`sh
+python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl
+\`\`\`
+
+Open the file. Its 96 rows schedule 64 measurements and 32 warm-up launches called primers. Each renderer gets four cold and four warm measurements per display rate. A warm measurement reuses its primer’s process. This command only writes the plan.
+
+To [check a continuous recording](../../checks/mosaic-trial/README.md#check-a-continuous-recording), follow the linked recording protocol and freeze the inputs in a new private directory before the first launch. Supply a live capture harness to record events as they happen. The checker runs offline. Keep the raw logs private. The full check expects the API 35 log format for Android user 0. Run it with \`--processes\` to verify each launch, its process, clocks and frames. The [timing check](../../checks/mosaic-trial/README.md#check-the-launch-and-telemetry-delay) verifies that the launch command and the 160 ms wait for frame reports could both finish before the process snapshot.
+
+The journal alone can pass with missing frame reports. Reject the session if any move lacks a frame with an adjusted timestamp at or after departure and before arrival.
+
+The first frame can overlap startup. These scripted jumps leave drag and fling performance untested. Allocation and memory readings cover the whole process.
+
+**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.`;
 }
 function composeChoices(next) {
     const path = next ? "/next/guides" : "/guides";

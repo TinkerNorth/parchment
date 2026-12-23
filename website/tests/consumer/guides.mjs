@@ -113,6 +113,7 @@ const cases = {
             command("compose_starter"),
             command("carousel_host"),
             command("scrolled_masonry"),
+            command("mosaic_schedule"),
             ...common.compose,
         ],
         start: [

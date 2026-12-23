@@ -29,7 +29,9 @@ CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.C
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
+MOSAIC_SCHEDULE = "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl"
 PINNED_COMMANDS = {
+    "mosaic_schedule": (MOSAIC_SCHEDULE, "scripts/mosaic_schedule.py"),
     "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
     "compose_starter": (COMPOSE_STARTER, "examples/compose/README.md"),
     "carousel_host": (
@@ -379,6 +381,7 @@ def shell_commands(blocks, preview, meta):
         expected.update(
             {
                 "verify_companions": [VERIFY_COMPANIONS],
+                "mosaic_schedule": [MOSAIC_SCHEDULE],
                 "compose_starter": COMPOSE_STARTER.splitlines(),
                 "carousel_host": [CAROUSEL_HOST.replace("\\\n", " ")],
                 "scrolled_masonry": [SCROLLED_MASONRY.replace("\\\n", " ")],

@@ -82,6 +82,28 @@ test("starter searches reach the Next shelf without changing general results", (
     }
 });
 
+test("mosaic performance searches reach the Next workload from either track", () => {
+    const workload = "next/guides/compose/#check-the-sparse-mosaic-workload";
+    for (const version of ["stable", "next"]) {
+        for (const query of [
+            "Compose performance",
+            "Compose benchmark",
+            "sparse mosaic",
+            "mosaic trial",
+            "mosaic performance",
+            "SparseMosaicTest",
+            "MosaicTelemetry",
+            "mosaic_schedule.py",
+        ]) {
+            assert.equal(first(query, version), workload, `${query} (${version})`);
+        }
+        assert.equal(
+            first("mosaic", version),
+            (version === "next" ? "next/" : "") + "#demo-mosaic",
+        );
+    }
+});
+
 test("Android carousel host searches reach the Next Compose guide from either track", () => {
     for (const version of ["stable", "next"]) {
         for (const query of ["ParchmentCarousel", "CarouselStyle", "CarouselHostTest"]) {
