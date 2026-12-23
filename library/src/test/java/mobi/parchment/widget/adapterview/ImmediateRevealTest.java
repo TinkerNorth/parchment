@@ -33,6 +33,147 @@ public final class ImmediateRevealTest {
     private final Rows mRows = new Rows();
 
     @Test
+    public void aDeferredRequestCannotSurviveAnEmptySnapshot() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        mRows.mCount = 0;
+        mRows.notifyDataSetChanged();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        mRows.mCount = 53;
+        mRows.notifyDataSetChanged();
+        layout(list);
+        assertThat(row(list, 22)).isNull();
+    }
+
+    @Test
+    public void aDeferredRequestCannotSurviveRemovingAndReinsertingItsTarget() {
+        final ListView<BaseAdapter> list = interruptedLookup(49, 140);
+        mRows.mCount--;
+        mRows.notifyItemRangeRemoved(52, 1);
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        mRows.mCount++;
+        mRows.notifyItemRangeInserted(52, 1);
+        layout(list);
+        assertThat(row(list, 52)).isNull();
+    }
+
+    @Test
+    public void aLayoutWaitingForAnIdDoesNotRepeatThePreviousScroll() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        assertThat(list.scrollByPixels(35)).isEqualTo(35);
+        assertThat(list.sceneLayout().getFrameDisplacement()).isEqualTo(-35);
+        list.scrollToPositionWithOffset(19, 39);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows, 2);
+        mRows.notifyDataSetChanged();
+        mRows.mOnId = new Prepend(mRows, 2);
+        layout(list);
+        assertThat(list.sceneLayout().hasPendingReveal()).isTrue();
+        assertThat(list.sceneLayout().getFrameDisplacement()).isZero();
+        assertSettled(list, 24, 19, 69);
+    }
+
+    @Test
+    public void repeatedLookupEditsMoveTheLastItemBeyondBothPreviousCounts() {
+        final ListView<BaseAdapter> list = interruptedLookup(49, 140);
+        assertSettled(list, 52, 49, 170);
+    }
+
+    @Test
+    public void repeatedLookupEditsKeepTheMiddleItemAtItsRequestedEdge() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        assertSettled(list, 22, 19, 69);
+    }
+
+    @Test
+    public void anotherEditBeforeTheDeferredLookupKeepsTheOriginalIdentity() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        new Prepend(mRows).run();
+        assertSettled(list, 23, 19, 69);
+    }
+
+    @Test
+    public void removingTheTargetBeforeTheDeferredLookupCancelsTheRequest() {
+        final ListView<BaseAdapter> list = interruptedLookup(49, 140);
+        mRows.mCount--;
+        mRows.notifyItemRangeRemoved(52, 1);
+        layout(list);
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(row(list, 51)).isNull();
+    }
+
+    @Test
+    public void stoppingTheScrollCancelsTheDeferredLookup() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        list.stopScroll();
+        layout(list);
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(row(list, 22)).isNull();
+    }
+
+    @Test
+    public void aReplacementWithTheSameIdsDiscardsTheDeferredLookup() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        list.setAdapter(new Rows());
+        layout(list);
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(3);
+        assertThat(row(list, 3).getTop()).isEqualTo(30);
+        assertThat(row(list, 19)).isNull();
+    }
+
+    @Test
+    public void aNewerRequestOwnsTheOffsetAfterAnInterruptedLookup() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        list.scrollToPositionWithOffset(8, 13);
+        assertSettled(list, 8, 5, 43);
+    }
+
+    @Test
+    public void aNewerRequestFromTheDeferredLookupWins() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        mRows.mOnId = new Reveal(list, 14);
+        assertSettled(list, 14, 11, 30);
+    }
+
+    @Test
+    public void repeatedLookupEditsWaitForTheNextLayoutWithoutSpinning() {
+        final ListView<BaseAdapter> list = interruptedLookup(19, 39);
+        mRows.mOnId = new Prepend(mRows, 2);
+        assertThat(mRows.getCount()).isEqualTo(53);
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(55);
+        assertThat(list.sceneLayout().hasPendingReveal()).isTrue();
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(row(list, 24).getTop()).isEqualTo(69);
+        assertSettled(list, 24, 19, 69);
+    }
+
+    private ListView<BaseAdapter> interruptedLookup(final int position, final int edge) {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPositionWithOffset(position, edge);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows, 2);
+        mRows.notifyDataSetChanged();
+        assertThat(list.sceneLayout().hasPendingReveal()).isTrue();
+        return list;
+    }
+
+    private void assertSettled(
+            final ListView<BaseAdapter> list, final int position, final int id, final int top) {
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+            assertThat(mRows.getItemId(position)).isEqualTo(id);
+            assertThat(row(list, position).getTop()).isEqualTo(top);
+        }
+    }
+
+    @Test
     public void aColdRequestOnAFreeListBindsOnlyTheDestinationWindowWithoutSelecting() {
         mRows.mCount = 1000000;
         final AbstractAdapterView<BaseAdapter, ?> list =
@@ -147,6 +288,75 @@ public final class ImmediateRevealTest {
         mRows.notifyDataSetChanged();
         layout(list);
         assertThat(row(list, 24).getTop()).isEqualTo(30);
+    }
+
+    @Test
+    public void aPrependDuringStableIdLookupFollowsTheOriginalItemAcrossBothEdits() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        final long id = mRows.getItemId(49);
+        list.scrollToPositionWithOffset(49, 140);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows);
+        mRows.notifyDataSetChanged();
+        layout(list);
+        assertThat(mRows.getItemId(51)).isEqualTo(id);
+        assertThat(row(list, 51).getTop()).isEqualTo(170);
+    }
+
+    @Test
+    public void aPrependOnTheSecondIdReadKeepsTheOriginalItemThroughAnotherRefresh() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        final long id = mRows.getItemId(19);
+        list.scrollToPositionWithOffset(19, 39);
+        mRows.mOnId = new SchedulePrepend(mRows);
+        mRows.notifyDataSetChanged();
+        mRows.notifyDataSetChanged();
+        mRows.notifyDataSetChanged();
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(51);
+        assertThat(mRows.getItemId(20)).isEqualTo(id);
+        assertThat(row(list, 20).getTop()).isEqualTo(69);
+    }
+
+    private static final class SchedulePrepend implements Runnable {
+        private final Rows mRows;
+
+        SchedulePrepend(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.mOnId = new Prepend(mRows);
+        }
+    }
+
+    private static final class Prepend implements Runnable {
+        private final Rows mRows;
+
+        private final int mRemaining;
+
+        Prepend(final Rows rows) {
+            this(rows, 1);
+        }
+
+        Prepend(final Rows rows, final int remaining) {
+            mRemaining = remaining;
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.mFirstId--;
+            mRows.mCount++;
+            mRows.notifyItemRangeInserted(0, 1);
+            if (mRemaining > 1) mRows.mOnId = new Prepend(mRows, mRemaining - 1);
+        }
     }
 
     @Test

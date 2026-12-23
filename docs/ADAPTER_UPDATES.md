@@ -21,6 +21,10 @@ A patterned gallery can keep its chapter-opening tiles when a data edit moves th
 
 If a callback removes the adapter or empties it while a pattern grid binds a visible tile, the grid discards that tile. The pending jump ends and the viewport becomes empty.
 
+Suppose you request the last photo in a list and refresh the album. The photo moves from position 49 to 50. If a second photo arrives at the front while the list looks up the requested ID, the pending scroll follows that ID to position 51. The offset you supplied still applies.
+
+If the same adapter reports an edit during lookup, the view retries once with the original stable ID. If another edit interrupts the retry, the view looks for that ID again on the next adapter update or layout. It keeps the requested offset. A newer command takes precedence. Stopping the scroll, removing the item or replacing the adapter cancels the pending request.
+
 Stable-ID adapters also save the scroll anchor’s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable. Adapters with their own index can implement `StableIdLookup.positionForStableId(long)`. Return the position in the current snapshot, or `-1` for an absent ID. Parchment checks a positive hint against the adapter and falls back to a scan if it refers to a different row or is outside the adapter.
 
 In a masonry gallery, changing one photo’s ratio can change which column later photos enter. Publish the new dimensions before sending the item change. [Masonry photo grids](USAGE.md#masonry-photo-grids)

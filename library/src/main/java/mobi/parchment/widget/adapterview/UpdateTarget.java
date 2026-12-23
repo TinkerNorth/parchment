@@ -34,22 +34,37 @@ final class UpdateTarget {
         return mPosition;
     }
 
-    void apply(
+    boolean apply(
             final AdapterUpdate update,
             final AdapterViewManager adapter,
             final boolean chooseNeighbor) {
-        if (mPosition == LayoutManager.INVALID_POSITION) return;
+        if (mPosition == LayoutManager.INVALID_POSITION) return true;
         final int previous = mPosition;
         if (update != null) {
             mPosition = update.mapPosition(previous);
         } else if (mId == null && !adapter.hasStableIds()) {
             if (previous >= adapter.getAdapterCount()) mPosition = LayoutManager.INVALID_POSITION;
         } else {
-            mPosition = adapter.findStableId(mId, previous);
+            final Long id = mId;
+            final int swap = adapter.adapterSwapGeneration();
+            int generation = adapter.bindingGeneration();
+            int found = adapter.findStableId(id, previous);
+            if (generation != adapter.bindingGeneration()) {
+                if (!adapter.isAdapterSwapCurrent(swap)) return false;
+                generation = adapter.bindingGeneration();
+                found = adapter.findStableId(id, previous);
+                if (generation != adapter.bindingGeneration()) return false;
+            }
+            mPosition = found;
+            if (found != LayoutManager.INVALID_POSITION) {
+                mId = id;
+                return true;
+            }
         }
         if (mPosition == LayoutManager.INVALID_POSITION && chooseNeighbor) {
             mPosition = Math.min(previous, adapter.getAdapterCount() - 1);
         }
         mId = adapter.stableIdAt(mPosition);
+        return true;
     }
 }

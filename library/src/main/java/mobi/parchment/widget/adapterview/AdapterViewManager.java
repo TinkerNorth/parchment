@@ -939,24 +939,42 @@ public class AdapterViewManager {
     }
 
     int findStableIdPrimitive(final long id, final int previous) {
-        if (!hasStableIds()) {
-            return LayoutManager.INVALID_POSITION;
-        }
+        final BindingGeneration generation = mBindings;
+        if (!hasStableIds() || !generation.mCurrent) return LayoutManager.INVALID_POSITION;
         final int count = getAdapterCount();
-        if (previous >= 0 && previous < count && mAdapter.getItemId(previous) == id) {
-            return previous;
+        if (!generation.mCurrent) return LayoutManager.INVALID_POSITION;
+        if (previous >= 0 && previous < count) {
+            final long current = mAdapter.getItemId(previous);
+            if (!generation.mCurrent) return LayoutManager.INVALID_POSITION;
+            if (current == id) return previous;
         }
-        return findStableId(mAdapter, id, count);
+        return findStableId(mAdapter, id, count, generation);
     }
 
     static int findStableId(final Adapter adapter, final long id, final int count) {
+        return findStableId(adapter, id, count, null);
+    }
+
+    private static int findStableId(
+            final Adapter adapter,
+            final long id,
+            final int count,
+            final BindingGeneration generation) {
         if (adapter instanceof StableIdLookup) {
             final int indexed = ((StableIdLookup) adapter).positionForStableId(id);
+            if (generation != null && !generation.mCurrent) return LayoutManager.INVALID_POSITION;
             if (indexed == LayoutManager.INVALID_POSITION) return indexed;
-            if (indexed >= 0 && indexed < count && adapter.getItemId(indexed) == id) return indexed;
+            if (indexed >= 0 && indexed < count) {
+                final long current = adapter.getItemId(indexed);
+                if (generation != null && !generation.mCurrent)
+                    return LayoutManager.INVALID_POSITION;
+                if (current == id) return indexed;
+            }
         }
         for (int position = 0; position < count; position++) {
-            if (adapter.getItemId(position) == id) return position;
+            final long current = adapter.getItemId(position);
+            if (generation != null && !generation.mCurrent) return LayoutManager.INVALID_POSITION;
+            if (current == id) return position;
         }
         return LayoutManager.INVALID_POSITION;
     }
