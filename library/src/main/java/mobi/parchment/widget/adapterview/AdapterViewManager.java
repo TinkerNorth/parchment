@@ -101,7 +101,7 @@ public class AdapterViewManager {
     }
 
     final RowMeasurement rows() {
-        return mRows != null && mRows.isEnabled() ? mRows : null;
+        return mRows;
     }
 
     static final class BindingGeneration {

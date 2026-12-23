@@ -121,12 +121,20 @@ both axes. The [jump tests](../library/src/test/java/mobi/parchment/widget/adapt
 center the whole row even when the selected card is shorter. They also
 change the column count and direction together at a one-pixel breakpoint.
 
+In a background [parallax grid](USAGE.md#paired-parallax), cards enter
+the viewport individually. The [direction tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PassiveGridDirectionInstrumentedTest.java)
+cover both scroll axes and clipped cards that change size before becoming
+visible. The [placement tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PassiveGridAdmissionInstrumentedTest.java)
+check fractional movement and the first frame after a column shrinks.
+The [interruption tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PassiveGridClearInstrumentedTest.java)
+check that a callback can clear a scene or change direction without
+leaving a partially attached row.
+
 ## Order of work
 
-Address background parallax grids next. On API 35, a newly visible card
-can still lay out controls left to right in RTL. A clipped card also
-keeps its old size when its taller or wider neighbor remains visible.
-Then build a launchable Kotlin shelf example and verify state restoration.
+Next, build a launchable Kotlin shelf example. Verify the visible card
+and its pixel offset after a data change, rotation and a trip away from
+the shelf. Show how to discard the saved position when removing a shelf.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.
