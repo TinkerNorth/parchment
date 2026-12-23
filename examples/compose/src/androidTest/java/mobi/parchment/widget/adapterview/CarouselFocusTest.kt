@@ -8,6 +8,8 @@ import android.view.KeyEvent
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +32,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mobi.parchment.compose.CarouselStyle
 import mobi.parchment.compose.ShelfConsumerActivity
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
@@ -42,6 +47,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 private const val FOCUS_SIZE = 96
 private val focusHero = CarouselStyle(Preset.HERO, 72)
@@ -105,6 +112,27 @@ class CarouselFocusTest {
                 val strip = FocusStrip(screen, direction, initial = 32L)
                 strip.expectPreview(1, 48)
                 strip.focus("1")
+                strip.expectHero(1)
+            }
+        }
+    }
+
+    @Test
+    fun theHostFocusPivotCannotMaskAnOpenedCard() {
+        val screen =
+            runBlocking {
+                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
+            }
+        runBlocking(Dispatchers.Main) {
+            for (direction in LayoutDirection.entries) {
+                val strip = FocusStrip(screen, direction, policy = TvPivot)
+                strip.focus("0")
+                strip.arrow(forward = true)
+                withTimeout(8_000) {
+                    do {
+                        awaitFrame()
+                    } while (strip.carousel.scroll.state.isScrollInProgress)
+                }
                 strip.expectHero(1)
             }
         }
@@ -280,12 +308,21 @@ class CarouselFocusTest {
     }
 }
 
+private object TvPivot : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float = offset - minOf(containerSize * 0.3f, containerSize - size)
+}
+
 private class FocusStrip(
     private val screen: ShelfConsumerActivity,
     private val direction: LayoutDirection,
     style: CarouselStyle = focusHero,
     count: Int = 5,
     initial: Long = 0L,
+    private val policy: BringIntoViewSpec? = null,
 ) {
     private lateinit var host: ComposeView
     val carousel =
@@ -300,7 +337,10 @@ private class FocusStrip(
     fun mount() {
         host = ComposeView(screen)
         host.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction,
+                LocalBringIntoViewSpec provides (policy ?: LocalBringIntoViewSpec.current),
+            ) {
                 Column(Modifier.fillMaxSize()) {
                     Control("before")
                     carousel.Content(Modifier.weight(1f))

@@ -59,15 +59,15 @@ of drawing a preview.
 
 The [native carousel example](../examples/compose/README.md#a-native-carousel-frame)
 supports Compose index requests and Android accessibility scrolling.
-On a phone, keyboard and D-pad navigation open the focused print at
-full width in both directions. Tab and Shift+Tab can leave the strip
-at either end.
+Keyboard and D-pad navigation open the focused print at full width in
+both directions. Tab and Shift+Tab can leave the strip at either end.
+The [focus tests](../examples/compose/src/androidTest/java/mobi/parchment/widget/adapterview/CarouselFocusTest.kt)
+include a host that tries to reposition an opened card. On the API 36
+TV emulator this had cropped **Print 02** just after it gained focus.
 
-On the API 36 Android TV emulator, moving right focused **Print 02**
-but left it partly cropped. When only a preview of
-**Print 05** was visible, the Android carousel kept it cropped after
-`scrollToPosition(4)`. These cases need separate checks before recommending
-the gallery for TV.
+When only a preview of **Print 05** was visible in the wide TV window,
+the Android carousel kept it cropped after
+`scrollToPosition(4)`. The Android reveal still needs a correction.
 
 The [horizontal shelf comparison](../examples/compose/README.md#compare-the-same-prints)
 checks the first pixel of spare width in both reading directions. In

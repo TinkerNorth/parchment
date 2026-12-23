@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
@@ -38,6 +39,8 @@ import kotlin.math.nextDown
 
 private val maxPreview = 48.dp
 
+private object RevealCard : BringIntoViewSpec
+
 /** One bounded horizontal viewport over full-width Compose cards. */
 internal class NativeCarousel(
     override val itemCount: Int,
@@ -62,7 +65,11 @@ internal class NativeCarousel(
 
     @Composable
     fun Content(modifier: Modifier = Modifier) {
-        val strip = modifier.then(CarouselFocus(this)).describeCards().spatialScroll(scroll, Orientation.Horizontal)
+        val strip =
+            modifier
+                .then(CarouselFocus(this))
+                .describeCards()
+                .spatialScroll(scroll, Orientation.Horizontal, RevealCard)
         LazyLayout(itemProvider = { this }, modifier = strip, measurePolicy = this)
     }
 
