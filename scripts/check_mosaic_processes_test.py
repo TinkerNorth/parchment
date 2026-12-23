@@ -13,6 +13,7 @@ from check_mosaic_activities_test import PACKAGE, SERIAL, STAMP, activity_inputs
 from check_mosaic_launches import Launch
 from check_mosaic_processes import check_process
 from mosaic_process_test import identity_inputs
+from mosaic_snapshot import snapshot
 from mosaic_snapshot_test import snapshot_text
 
 
@@ -61,7 +62,7 @@ class MosaicProcessesTest(unittest.TestCase):
     def test_first_force_stop_kills_only_an_observed_process(self):
         self.reject(None, self.first, killed_pid=4201)
         existing = inputs(0, 4100, 4201, 0)
-        self.assertEqual(self.primer, check_process(None, **existing))
+        self.assertEqual(replace(self.primer, before=snapshot(existing["before"])), check_process(None, **existing))
         self.reject(None, existing, killed_pid=None)
 
     def test_warm_reuse_checks_identity_independently_of_process_number(self):
@@ -98,11 +99,11 @@ class MosaicProcessesTest(unittest.TestCase):
             self.reject(self.primer, self.warm, before=snapshot_text(4100, cs, ns, 6198))
         self.reject(self.primer, self.warm, after=snapshot_text(4100, 6197, epoch + 2000000000, 6300))
         data = self.warm | dict(before=snapshot_text(4100, 6100, epoch + 1, 6198))
-        self.assertEqual(self.reused, check_process(self.primer, **data))
+        self.assertEqual(replace(self.reused, before=snapshot(data["before"])), check_process(self.primer, **data))
 
 
-def process_archive(folder):
-    plan, expected, starts, events = activity_inputs()
+def process_archive(folder, hz="60"):
+    plan, expected, starts, events = activity_inputs(hz=hz)
     result = []
     prior = None
     number = 0

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from check_mosaic_launches import check_launches
+from check_mosaic_launches import check_launches, launch as planned_launch, record
 from check_mosaic_telemetry import check_telemetry
 from check_mosaic_telemetry_test import run_rows
 from check_mosaic_trial_test import sequence
@@ -49,6 +49,19 @@ class MosaicLaunchTest(unittest.TestCase):
     def reject(self, expected, lines):
         with self.assertRaises(ValueError):
             check_launches(iter(expected), iter(lines))
+
+    def test_app_record_uses_only_the_requested_threadtime_format(self):
+        row = plan()[0]
+        slot = planned_launch(row)
+        legacy = launch(row)[0]
+        utc = legacy.replace("58.339 ", "58.339 +0000 ", 1)
+        expected = record(enumerate([legacy], 1), slot)
+        self.assertEqual(expected, record(enumerate([utc], 1), slot, utc=True))
+        with self.assertRaisesRegex(ValueError, "line 1: "):
+            record(enumerate([utc], 1), slot)
+        for malformed in (legacy, utc.replace("+0000", "-0100")):
+            with self.subTest(line=malformed), self.assertRaisesRegex(ValueError, "line 1: "):
+                record(enumerate([malformed], 1), slot, utc=True)
 
     def test_three_modes_accept_complete_runs_in_the_planned_order(self):
         for mode in ("pixels", "work", "telemetry"):

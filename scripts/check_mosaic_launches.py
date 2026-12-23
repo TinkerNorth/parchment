@@ -15,9 +15,17 @@ from check_mosaic_trial import RENDERERS, STOPS, check_trial, unique_fields
 
 IDENTITY = frozenset({"runId", "renderer", "mode", "pid", "processStartElapsedMs"})
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
-THREADTIME = re.compile(
-    r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) +([1-9]\d*) +([1-9]\d*) +([1-9]\d*) +([A-Z]) +([A-Za-z]+): (.+)",
-    re.ASCII,
+
+
+def threadtime_patterns(columns):
+    stamp = r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})"
+    legacy = re.compile(stamp + " +" + columns, re.ASCII)
+    utc = re.compile(stamp + r" \+0000 +" + columns, re.ASCII)
+    return legacy, utc
+
+
+THREADTIME, UTC_THREADTIME = threadtime_patterns(
+    r"([1-9]\d*) +([1-9]\d*) +([1-9]\d*) +([A-Z]) +([A-Za-z]+): (.+)"
 )
 
 
@@ -70,12 +78,13 @@ def planned_launches(lines):
     return tuple(slots)
 
 
-def record(lines, slot):
+def record(lines, slot, *, utc=False):
     line = next(lines, None)
     if line is None:
         raise ValueError("unexpected end of capture")
     number, text = line
-    match = THREADTIME.fullmatch(text.removesuffix("\n").removesuffix("\r"))
+    pattern = UTC_THREADTIME if utc else THREADTIME
+    match = pattern.fullmatch(text.removesuffix("\n").removesuffix("\r"))
     if not match:
         raise ValueError(f"line {number}: expected a threadtime record with a numeric UID")
     stamp, uid, pid, tid, level, tag, message = match.groups()
@@ -98,17 +107,20 @@ def bracket(tag, message, slot, event):
         raise ValueError(f"MosaicRun {event} differs from the expected launch")
 
 
-def payload(lines, slot):
-    bracket(*record(lines, slot), slot, "begin")
+def payload(lines, slot, *, utc=False):
+    def read():
+        return record(lines, slot, utc=utc)
+
+    bracket(*read(), slot, "begin")
     if slot.mode == "pixels":
-        if record(lines, slot) != ("MosaicPixels", f"Verified {slot.renderer} at four stops"):
+        if read() != ("MosaicPixels", f"Verified {slot.renderer} at four stops"):
             raise ValueError("expected one pixel confirmation for the planned renderer")
-        bracket(*record(lines, slot), slot, "end")
+        bracket(*read(), slot, "end")
         return ()
 
     rows = []
     while True:
-        tag, message = record(lines, slot)
+        tag, message = read()
         if tag == "MosaicRun":
             bracket(tag, message, slot, "end")
             break

@@ -84,7 +84,7 @@ def check_schedule(session, squares, hz, plan, expectations, capture):
         raise ValueError("unexpected records after the final planned launch")
 
 
-def check_planned_runs(session, squares, hz, plan, expectations, read_payload):
+def check_planned_runs(session, squares, hz, plan, expectations, read_payload, *, check_run=None):
     expected = schedule(session, squares, hz)
     processes = set()
     previous = previous_end = None
@@ -107,6 +107,8 @@ def check_planned_runs(session, squares, hz, plan, expectations, read_payload):
                     f"expected first timestamp {run.first_ns} ns after "
                     f"{previous.run_id} ended at {previous_end} ns"
                 )
+            if check_run is not None:
+                check_run(run)
             previous, previous_end = actual, run.last_ns
         except ValueError as error:
             raise ValueError(f"{slot['id']}: {error}") from error

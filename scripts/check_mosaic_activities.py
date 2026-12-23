@@ -9,17 +9,17 @@ from datetime import datetime
 from pathlib import Path
 import re
 
-from check_mosaic_launches import fields, payload
+from check_mosaic_launches import fields, payload, threadtime_patterns
 from check_mosaic_processes import ProcessArchive
+from mosaic_clock import check_window, verify_install
 from mosaic_schedule import RATES, check_planned_runs
 from mosaic_start import ACTIVITY, COMPONENT, PACKAGE, check_start
 
 
 FIRST_APPLICATION_UID = 10000
 LAST_APPLICATION_UID = 19999
-THREADTIME = re.compile(
-    r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) +(shell|[1-9]\d*) +([1-9]\d*) +([1-9]\d*) I ([A-Za-z_]+) *: (.+)",
-    re.ASCII,
+THREADTIME, UTC_THREADTIME = threadtime_patterns(
+    r"(shell|[1-9]\d*) +([1-9]\d*) +([1-9]\d*) I ([A-Za-z_]+) *: (.+)"
 )
 CREATE = re.compile(r"\[0,([1-9][0-9]*),([1-9][0-9]*)," + re.escape(COMPONENT) + r",NULL,NULL,NULL,268435456\]")
 KILL = re.compile(
@@ -44,6 +44,7 @@ PROCESS_EVENTS = {
 class Event:
     number: int
     raw: str
+    time: datetime
     uid: str
     pid: int
     tid: int
@@ -59,14 +60,24 @@ class Event:
             raise ValueError(f"line {self.number}: expected the same system server")
 
 
-def records(lines):
+@dataclass(frozen=True)
+class ActivityPayload:
+    body: tuple[str, ...]
+    killed_pid: int | None
+    first: Event
+    destroy: Event
+
+
+def records(lines, *, utc=False):
+    pattern = UTC_THREADTIME if utc else THREADTIME
     previous = None
     for number, line in enumerate(lines, 1):
         if number == 2 and line.removesuffix("\n") == "--------- beginning of events":
             continue
-        match = THREADTIME.fullmatch(line.removesuffix("\n"))
+        match = pattern.fullmatch(line.removesuffix("\n"))
         if not match:
-            raise ValueError(f"line {number}: expected an INFO threadtime record")
+            zone = " with UTC +0000" if utc else ""
+            raise ValueError(f"line {number}: expected an INFO threadtime record{zone}")
         stamp, uid, pid, tid, tag, message = match.groups()
         time = datetime.strptime("2000-" + stamp, "%Y-%m-%d %H:%M:%S.%f")
         if previous is not None and time < previous:
@@ -74,7 +85,7 @@ def records(lines):
         previous = time
         if max(int(pid), int(tid)) >= 2**31 or (uid != "shell" and int(uid) >= 2**31):
             raise ValueError(f"line {number}: invalid Android identifier")
-        yield Event(number, line, uid, int(pid), int(tid), tag, message)
+        yield Event(number, line, time, uid, int(pid), int(tid), tag, message)
 
 
 def take(events):
@@ -97,7 +108,7 @@ def interval(stream, label):
     for event in stream:
         if event.tag == "ParchmentCheck":
             host_marker(event, "end-" + label)
-            return begin.pid, tuple(rows), event.pid
+            return begin, tuple(rows), event
         rows.append(event)
     raise ValueError("missing host end marker")
 
@@ -186,36 +197,45 @@ def force_stop_victim(rows, event, server):
     return victim
 
 
-def activity_payload(rows, forced, actual, server, token, task):
+def activity_payload(rows, forced, actual, server, token, task, *, utc=False):
     target = trial_events(rows, actual, token, server)
     killed_pid = None
-    event = take(target)
-    event.system(server)
-    if forced and event.tag == "am_kill":
-        killed_pid = force_stop_victim(rows, event, server)
-        event = take(target)
-        event.system(server)
-    if event.tag != "wm_create_activity":
-        raise ValueError(f"line {event.number}: expected Activity creation")
+    first = take(target)
+    first.system(server)
+    created = first
+    if forced and first.tag == "am_kill":
+        killed_pid = force_stop_victim(rows, first, server)
+        created = take(target)
+        created.system(server)
+    if created.tag != "wm_create_activity":
+        raise ValueError(f"line {created.number}: expected Activity creation")
     if forced:
         process_start(target, actual, server)
-    body = payload(app_records(target), actual)
+    body = payload(app_records(target), actual, utc=utc)
     finish = take(target)
     finish.system(server)
     finish.require("wm_finish_activity", f"[0,{token},{task},{COMPONENT},app-request]")
-    if take(target).tag != "wm_on_destroy_called" or next(target, None) is not None:
+    destroy = take(target)
+    if destroy.tag != "wm_on_destroy_called" or next(target, None) is not None:
         raise ValueError("expected the app's destroy callback to finish the launch")
-    return body, killed_pid
+    return ActivityPayload(body, killed_pid, first, destroy)
 
 
-def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *, processes=None):
+def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *, processes=None, clocks=None):
     replies = iter(starts)
-    stream = records(events)
+    utc = clocks is not None
+    stream = records(events, utc=utc)
     nonces, tokens = set(), set()
-    server = previous = None
+    server = previous = window = None
+    if clocks is not None:
+        if processes is None:
+            raise ValueError("--clocks requires --processes")
+        sampler, lines = clocks
+        commands = iter(lines)
+        argv = verify_install(serial, session, sampler, commands)
 
     def read_activity(slot, actual):
-        nonlocal server, previous
+        nonlocal server, previous, window
         if not FIRST_APPLICATION_UID <= actual.uid <= LAST_APPLICATION_UID:
             raise ValueError("expected a user-zero application UID")
         reply = next(replies, None)
@@ -227,21 +247,29 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         nonces.add(nonce)
         begin, rows, end = interval(stream, f"{actual.run_id}-{nonce}")
         pid, token, task = creation(rows)
-        if pid in (begin, actual.pid, end) or (server is not None and pid != server):
+        if pid in (begin.pid, actual.pid, end.pid) or (server is not None and pid != server):
             raise ValueError("conflicting system server PID")
         server = pid
         if token in tokens:
             raise ValueError("reused Activity token")
         tokens.add(token)
-        body, killed_pid = activity_payload(rows, slot["forceStop"], actual, server, token, task)
-        live_before = killed_pid if slot["forceStop"] else actual.pid
-        if begin == live_before or end == actual.pid:
+        activity = activity_payload(rows, slot["forceStop"], actual, server, token, task, utc=utc)
+        live_before = activity.killed_pid if slot["forceStop"] else actual.pid
+        if begin.pid == live_before or end.pid == actual.pid:
             raise ValueError("shell marker conflicts with the live trial process")
         if processes is not None:
-            previous = processes.check(previous, slot, actual, server, killed_pid)
-        return body
+            previous = processes.check(previous, slot, actual, server, activity.killed_pid)
+        if clocks is not None:
+            window = check_window(window, commands, argv, begin, activity, end, previous, slot["forceStop"])
+        return activity.body
 
-    check_planned_runs(session, squares, hz, plan, expectations, read_activity)
+    def check_run(run):
+        if window is not None:
+            window.check(run)
+
+    check_planned_runs(session, squares, hz, plan, expectations, read_activity, check_run=check_run)
+    if clocks is not None and next(commands, None) is not None:
+        raise ValueError("unexpected sampler evidence after the last launch")
     if next(replies, None) is not None or next(stream, None) is not None:
         raise ValueError("unexpected evidence after the last launch")
     if processes is not None:
@@ -256,6 +284,8 @@ def main():
     parser.add_argument("--hz", choices=RATES, default="both")
     parser.add_argument("--processes", nargs=2, metavar=("DEVICE_ID", "DIRECTORY"),
                         help="Verify ro.serialno and the four process records for every launch")
+    parser.add_argument("--clocks", type=Path, nargs=2, metavar=("SAMPLER", "COMMANDS"),
+                        help="Require UTC +0000 threadtime records and match independent device clocks")
     for name in ("plan", "expectations", "starts", "events"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
@@ -264,10 +294,17 @@ def main():
         with ExitStack() as stack:
             paths = (args.plan, args.expectations, args.starts, args.events)
             inputs = [stack.enter_context(path.open(encoding="utf-8")) for path in paths]
-            check_activities(args.session, args.squares, args.hz, args.serial, *inputs, processes=processes)
+            clocks = None
+            if args.clocks:
+                sampler, commands = args.clocks
+                clocks = sampler, stack.enter_context(commands.open(encoding="utf-8"))
+            check_activities(args.session, args.squares, args.hz, args.serial, *inputs,
+                             processes=processes, clocks=clocks)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     extra = ", process identities" if processes is not None else ""
+    if args.clocks:
+        extra += ", device clocks"
     print(f"Verified recorded commands, Activity lifecycles{extra} and scheduled telemetry.")
 
 

@@ -189,8 +189,10 @@ direct focus changes from a child’s key listener.
 The [clock sampler](../checks/mosaic-trial/README.md#rebuild-the-optional-clock-sampler)
 builds separately from the private mosaic trial APK. The host checks use
 scripted clocks to catch failed readings and rejected log writes.
-Next, check each measurement against the app log and detect interrupted
-captures before reporting results.
+The [clock check](../checks/mosaic-trial/README.md#check-device-clocks-against-shell-markers)
+compares UTC markers, process starts and frame times for each launch.
+Next, verify that one continuous reader captured the planned session
+and that interrupted captures stay out of performance results.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

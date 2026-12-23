@@ -13,6 +13,7 @@ SUFFIXES = (".before", ".after", ".identity", ".stat")
 
 @dataclass(frozen=True)
 class ProcessState:
+    before: Snapshot
     after: Snapshot
     identity: ProcessIdentity
     start_ms: int
@@ -51,7 +52,7 @@ def check_process(previous, slot, actual, server, killed_pid, device_id, before,
     elif (previous is None or killed_pid is not None or pre.pid != actual.pid
           or identity != previous.identity or start != previous.start_ms or start >= 10 * pre.last_cs):
         raise ValueError("expected the same live process as the primer")
-    return ProcessState(post, identity, start)
+    return ProcessState(pre, post, identity, start)
 
 
 @dataclass(frozen=True)
