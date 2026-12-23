@@ -11,9 +11,13 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.SystemClock;
+import android.view.FocusFinder;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -25,6 +29,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -43,6 +48,7 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
     private static final int SIZE = 3 * CARD;
     private static final int START = 8;
     private static final int END = 16;
+    private static final int CLIP_INSET = 16;
     private static final int PRIMARY = android.R.id.button1;
     private static final int DETAILS = android.R.id.button2;
 
@@ -58,6 +64,9 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
     private int mPixels;
     private View mTarget;
     private View mFocused;
+    private int mCardStart;
+    private int mVisible;
+    private View.OnFocusChangeListener mOnFocus;
 
     @Test
     public void tabSkipsTheHiddenButtonOnAPartlyVisibleCard() throws InterruptedException {
@@ -69,9 +78,55 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
 
     @Test
     public void tabReachesTheSameButtonWithOnePixelShowing() throws InterruptedException {
+        openThirdButton(null);
+        checkTabMotion(23, BUTTON);
+    }
+
+    @Test
+    public void tabStopsWhenTheWideButtonFillsThePaddedViewport() throws InterruptedException {
         open(LinearLayout.HORIZONTAL, null, 1);
+        mActivity.getScenario().onActivity(this::widenThirdButton);
+        awaitFrame();
         mActivity.getScenario().onActivity(this::focusThirdPrimary);
-        assertSame(mTarget, tab(0));
+        final int viewport = SIZE - START - END;
+        checkTabMotion(viewport - 1, viewport);
+    }
+
+    private void widenThirdButton(final HarnessActivity activity) {
+        final View row = card(3);
+        setWidth(row, CARD - BUTTON + SIZE);
+        setWidth(row.findViewById(DETAILS), SIZE);
+    }
+
+    private static void setWidth(final View view, final int width) {
+        final ViewGroup.LayoutParams params = view.getLayoutParams();
+        params.width = width;
+        view.setLayoutParams(params);
+    }
+
+    @Test
+    public void tabRevealsTheButtonUpToTheRightClipOfTheShelf() throws InterruptedException {
+        open(LinearLayout.HORIZONTAL, null, CLIP_INSET + 1);
+        mActivity.getScenario().onActivity(this::clipThirdButtonToOnePixel);
+        checkTabMotion(BUTTON - 1, BUTTON);
+    }
+
+    private void clipThirdButtonToOnePixel(final HarnessActivity activity) {
+        focusThirdPrimary(activity);
+        mShelf.setClipBounds(new Rect(0, 0, SIZE - END - CLIP_INSET, CARD));
+    }
+
+    @Test
+    public void shiftTabRevealsTheButtonDownToTheTopClipOfTheShelf() throws InterruptedException {
+        open(LinearLayout.VERTICAL, new ShelfStateStore(), 1);
+        mActivity.getScenario().onActivity(this::clipFirstButtonToOnePixel);
+        checkTabMotion(1 - BUTTON, BUTTON);
+    }
+
+    private void clipFirstButtonToOnePixel(final HarnessActivity activity) {
+        focusFirstDetails(activity);
+        mTarget.setTranslationY(CLIP_INSET);
+        mShelf.setClipBounds(new Rect(0, START + CLIP_INSET, CARD, SIZE));
     }
 
     @Test
@@ -80,7 +135,7 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
         mActivity.getScenario().onActivity(this::allowPadding);
         awaitFrame();
         mActivity.getScenario().onActivity(this::focusThirdPrimary);
-        assertSame(mTarget, tab(0));
+        checkTabMotion(8, BUTTON);
     }
 
     @Test
@@ -96,14 +151,362 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
             throws InterruptedException {
         open(LinearLayout.VERTICAL, new ShelfStateStore(), 1);
         mActivity.getScenario().onActivity(this::focusFirstDetails);
-        assertSame(mTarget, tab(KeyEvent.META_SHIFT_ON));
+        checkTabMotion(-23, BUTTON);
+    }
+
+    @Test
+    public void tabFromTheShelfRevealsTheFirstPartlyVisibleControl() throws InterruptedException {
+        open(LinearLayout.VERTICAL, new ShelfStateStore(), 1);
+        mActivity.getScenario().onActivity(this::focusShelf);
+        checkTabMotion(1 - BUTTON, BUTTON, 0);
+    }
+
+    @Test
+    public void leavingTheFocusedShelfDoesNotScrollOnRedirectedEntry() throws InterruptedException {
+        open(LinearLayout.VERTICAL, new ShelfStateStore(), 1);
+        mActivity.getScenario().onActivity(this::redirectBeforeShelf);
+        checkTabMotion(0, 1, KeyEvent.META_SHIFT_ON);
+    }
+
+    private void redirectBeforeShelf(final HarnessActivity activity) {
+        focusShelf(activity);
+        mBefore.setOnFocusChangeListener(this::redirectToFirstButton);
+    }
+
+    private void focusShelf(final HarnessActivity activity) {
+        move(BUTTON - 1);
+        mTarget = card(1).findViewById(PRIMARY);
+        mShelf.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        focus(activity, mShelf);
+        checkFirstCard(activity);
     }
 
     @Test
     public void tabReturnsToTheRememberedButtonWithOnePixelShowing() throws InterruptedException {
         open(LinearLayout.HORIZONTAL, new ShelfStateStore(), 1);
         mActivity.getScenario().onActivity(this::rememberThirdDetails);
-        assertSame(mTarget, tab(0));
+        checkTabMotion(0, 1);
+    }
+
+    @Test
+    public void tabMovesOnlyFourPixelsWhenTheFocusedButtonRelayoutsInward()
+            throws InterruptedException {
+        openThirdButton(this::insetButton);
+        checkTabMotion(4, BUTTON);
+    }
+
+    private void insetButton(final View button, final boolean focused) {
+        if (!focused) return;
+        final FrameLayout.LayoutParams size = (FrameLayout.LayoutParams) button.getLayoutParams();
+        size.leftMargin -= 19;
+        button.setLayoutParams(size);
+    }
+
+    @Test
+    public void tabMovesOnlyFourPixelsForTheTranslatedButton() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::translatePartlyInside);
+        checkTabMotion(4, BUTTON);
+    }
+
+    private void translatePartlyInside(final HarnessActivity activity) {
+        // The button now occupies [204, 228). The card still extends to 247.
+        mTarget.setTranslationX(-19);
+        measureButton(activity);
+        assertEquals(20, mVisible);
+    }
+
+    @Test
+    public void tabLeavesTheViewportAloneWhenTheTranslatedButtonFits() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::translateFullyInside);
+        checkTabMotion(0, BUTTON);
+    }
+
+    private void translateFullyInside(final HarnessActivity activity) {
+        mTarget.setTranslationX(-23);
+        measureButton(activity);
+        assertEquals(BUTTON, mVisible);
+    }
+
+    @Test
+    public void tabHonorsRevealOnFocusWhenAvailable() throws InterruptedException {
+        openThirdButton(this::declineReveal);
+        if (Build.VERSION.SDK_INT >= 25) checkTabMotion(0, 1);
+        else checkTabMotion(23, BUTTON);
+    }
+
+    private void declineReveal(final View button, final boolean focused) {
+        if (focused && Build.VERSION.SDK_INT >= 25) button.setRevealOnFocusHint(false);
+    }
+
+    @Test
+    public void aNewerPixelScrollInTheFocusCallbackWinsOverTab() throws InterruptedException {
+        openThirdButton(this::scrollOnFocus);
+        checkTabMotion(3, 4);
+    }
+
+    private void scrollOnFocus(final View button, final boolean focused) {
+        if (focused) mShelf.scrollByPixels(3);
+    }
+
+    @Test
+    public void clearingANewFocusLineCannotReviveAnEarlierTab() throws InterruptedException {
+        openThirdButton(this::clearLineOnFocus);
+        checkTabMotion(0, 1);
+    }
+
+    private void clearLineOnFocus(final View button, final boolean focused) {
+        if (!focused) return;
+        mShelf.setFocusAlignment(new SnapAlignment(.5, .5));
+        mShelf.setFocusAlignment(null);
+    }
+
+    @Test
+    public void tabDoesNotRevealASecondProgrammaticFocusChange() throws InterruptedException {
+        openThirdButton(this::redirectToFirstButton);
+        mActivity.getScenario().onActivity(this::measureButton);
+        tab(0);
+        awaitFrame();
+        mActivity.getScenario().onActivity(this::checkRedirectedFocus);
+    }
+
+    private void redirectToFirstButton(final View button, final boolean focused) {
+        if (!focused) return;
+        button.setOnFocusChangeListener(null);
+        card(1).findViewById(PRIMARY).requestFocus();
+    }
+
+    @Test
+    public void returningFromOutsideToTheSameButtonCancelsTabReveal() throws InterruptedException {
+        openThirdButton(this::returnToButton);
+        checkTabMotion(0, 1);
+    }
+
+    private void returnToButton(final View button, final boolean focused) {
+        if (!focused) return;
+        button.setOnFocusChangeListener(null);
+        assertTrue(mAfter.requestFocus());
+        assertTrue(button.requestFocus());
+    }
+
+    @Test
+    public void returningFromTheShelfToTheSameButtonCancelsTabReveal() throws InterruptedException {
+        openThirdButton(this::returnThroughShelf);
+        checkTabMotion(0, 1);
+    }
+
+    private void returnThroughShelf(final View button, final boolean focused) {
+        if (!focused) return;
+        button.setOnFocusChangeListener(null);
+        mShelf.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        assertTrue(mShelf.requestFocus());
+        assertTrue(mShelf.isFocused());
+        assertTrue(button.requestFocus());
+    }
+
+    @Test
+    public void tabExitDoesNotScrollForFocusRedirectedBackIntoTheShelf()
+            throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::redirectOnExit);
+        tab(0);
+        awaitFrame();
+        mActivity.getScenario().onActivity(this::checkRedirectedFocus);
+    }
+
+    private void redirectOnExit(final HarnessActivity activity) {
+        focus(activity, mTarget);
+        measureButton(activity);
+        mAfter.setOnFocusChangeListener(this::redirectToFirstButton);
+    }
+
+    @Test
+    public void theShelfDoesNotScrollForPixelsHiddenByTheCard() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::clipAtFirstPixel);
+        checkTabMotion(0, 1);
+    }
+
+    private void clipAtFirstPixel(final HarnessActivity activity) {
+        card(3).setClipBounds(new Rect(0, 0, CARD - BUTTON + 1, CARD));
+    }
+
+    @Test
+    public void tabStopsOnceThePartInsideTheCardIsVisible() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::clipAtFourthPixel);
+        checkTabMotion(3, 4);
+    }
+
+    private void clipAtFourthPixel(final HarnessActivity activity) {
+        card(3).setClipBounds(new Rect(0, 0, CARD - BUTTON + 4, CARD));
+    }
+
+    private void checkRedirectedFocus(final HarnessActivity activity) {
+        readFocus(activity);
+        assertSame(card(1).findViewById(PRIMARY), mFocused);
+        // The Tab stop was clipped on the right. The new focus is clipped on the left.
+        assertEquals("Signed scroll", 0, mCardStart - card(3).getLeft());
+        final Rect visible = new Rect();
+        assertTrue(mFocused.getLocalVisibleRect(visible));
+        assertEquals(BUTTON - 1, visible.width());
+    }
+
+    @Test
+    public void aNewTouchCancelsTheQueuedRevealEvenIfTheTouchIsCancelled()
+            throws InterruptedException {
+        openThirdButton(this::touchOnFocus);
+        checkTabMotion(0, 1);
+    }
+
+    private void touchOnFocus(final View button, final boolean focused) {
+        if (!focused) return;
+        final long down = SystemClock.uptimeMillis();
+        final MotionEvent event =
+                MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, CARD, CARD / 2f, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            assertTrue(mShelf.dispatchTouchEvent(event));
+            event.setAction(MotionEvent.ACTION_CANCEL);
+            mShelf.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    @Test
+    public void aChildThatHandlesTabChoosesItsOwnPlacement() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::handleTab);
+        checkTabMotion(0, 1);
+    }
+
+    private void handleTab(final HarnessActivity activity) {
+        card(3).findViewById(PRIMARY).setOnKeyListener(this::focusDuringTab);
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 28)
+    public void directFocusInAnUnhandledKeyListenerKeepsTheOffset() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::handleUnhandledTab);
+        checkTabMotion(0, 1);
+    }
+
+    private void handleUnhandledTab(final HarnessActivity activity) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            card(3).findViewById(PRIMARY).addOnUnhandledKeyEventListener(this::handleKey);
+        }
+    }
+
+    private boolean handleKey(final View button, final KeyEvent event) {
+        return focusDuringTab(button, event.getKeyCode(), event);
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 28)
+    public void tabTraversalThroughFocusFinderRevealsTheNextButton() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::delegateTab);
+        checkTabMotion(23, BUTTON);
+    }
+
+    private void delegateTab(final HarnessActivity activity) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            card(3).findViewById(PRIMARY).addOnUnhandledKeyEventListener(this::findNextButton);
+        }
+    }
+
+    private boolean findNextButton(final View button, final KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_TAB || event.getAction() != KeyEvent.ACTION_DOWN)
+            return false;
+        final View next =
+                FocusFinder.getInstance().findNextFocus(mShelf, button, View.FOCUS_FORWARD);
+        assertSame(mTarget, next);
+        return next.requestFocus(View.FOCUS_FORWARD);
+    }
+
+    private boolean focusDuringTab(final View button, final int key, final KeyEvent event) {
+        return key == KeyEvent.KEYCODE_TAB
+                && event.getAction() == KeyEvent.ACTION_DOWN
+                && mTarget.requestFocus();
+    }
+
+    @Test
+    public void aChildScrollDuringTabDispatchWinsEvenWhenTabBubbles() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::listenForTab);
+        checkTabMotion(3, 4);
+    }
+
+    private void listenForTab(final HarnessActivity activity) {
+        card(3).findViewById(PRIMARY).setOnKeyListener(this::scrollDuringTab);
+    }
+
+    private boolean scrollDuringTab(final View button, final int key, final KeyEvent event) {
+        if (key == KeyEvent.KEYCODE_TAB && event.getAction() == KeyEvent.ACTION_DOWN) {
+            mShelf.scrollByPixels(3);
+        }
+        return false;
+    }
+
+    @Test
+    public void anOffsetRequestedOnFocusSurvivesTheNextLayout() throws InterruptedException {
+        openThirdButton(this::placeFirstCard);
+        checkTabMotion(5, 6);
+    }
+
+    private void placeFirstCard(final View button, final boolean focused) {
+        if (focused) mShelf.scrollToPositionWithOffset(0, -6);
+    }
+
+    @Test
+    public void tabKeepsTheActiveFocusLineForTheDetailsButton() throws InterruptedException {
+        openThirdButton(null);
+        mActivity.getScenario().onActivity(this::alignWithPrimary);
+        awaitFrame();
+        mActivity.getScenario().onActivity(this::checkThirdCard);
+        checkTabMotion(CARD - BUTTON, BUTTON);
+    }
+
+    private void alignWithPrimary(final HarnessActivity activity) {
+        // Keep the primary button in place, then align details to that same leading edge.
+        mShelf.setFocusAlignment(new SnapAlignment(0, 0, 2 * CARD - mPixels));
+    }
+
+    private void openThirdButton(final View.OnFocusChangeListener onFocus)
+            throws InterruptedException {
+        mOnFocus = onFocus;
+        open(LinearLayout.HORIZONTAL, null, 1);
+        mActivity.getScenario().onActivity(this::focusThirdPrimary);
+    }
+
+    private void checkTabMotion(final int distance, final int visible) throws InterruptedException {
+        checkTabMotion(distance, visible, mVertical ? KeyEvent.META_SHIFT_ON : 0);
+    }
+
+    private void checkTabMotion(final int distance, final int visible, final int modifiers)
+            throws InterruptedException {
+        mActivity.getScenario().onActivity(this::measureButton);
+        final int before = mCardStart;
+        assertSame(mTarget, tab(modifiers));
+        // A focus listener can request layout before the first animation callback.
+        awaitFrame();
+        mActivity.getScenario().onActivity(this::measureButton);
+        assertSame(mTarget, mFocused);
+        assertEquals("Signed scroll", distance, before - mCardStart);
+        assertEquals("Exposed button pixels", visible, mVisible);
+    }
+
+    private void measureButton(final HarnessActivity activity) {
+        readFocus(activity);
+        final View row = card(mVertical ? 1 : 3);
+        assertSame(row, mTarget.getParent());
+        mCardStart = mVertical ? row.getTop() : row.getLeft();
+        final Rect visible = new Rect();
+        assertTrue(mTarget.getLocalVisibleRect(visible));
+        mVisible = mVertical ? visible.height() : visible.width();
     }
 
     @Test
@@ -184,16 +587,21 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
     @Test
     public void aDefinedTabDestinationCanPointOutsideTheVisibleArea() throws InterruptedException {
         open(LinearLayout.HORIZONTAL, null, 0);
-        mActivity.getScenario().onActivity(this::linkHiddenButton);
+        mActivity.getScenario().onActivity(this::linkButton);
         assertSame(mTarget, tab(0));
     }
 
-    private void linkHiddenButton(final HarnessActivity activity) {
-        focus(activity, card(3).findViewById(PRIMARY));
-        mTarget = card(3).findViewById(DETAILS);
+    @Test
+    public void aDefinedTabDestinationWithOnePixelShowingIsRevealed() throws InterruptedException {
+        open(LinearLayout.HORIZONTAL, null, 1);
+        mActivity.getScenario().onActivity(this::linkButton);
+        checkTabMotion(23, BUTTON);
+    }
+
+    private void linkButton(final HarnessActivity activity) {
+        focusThirdPrimary(activity);
         mTarget.setId(View.generateViewId());
         activity.getCurrentFocus().setNextFocusForwardId(mTarget.getId());
-        assertFalse(mTarget.getLocalVisibleRect(new Rect()));
     }
 
     @Test
@@ -320,6 +728,7 @@ public final class ShelfKeyboardEdgeInstrumentedTest {
         final View card = card(3);
         focus(activity, card.findViewById(PRIMARY));
         mTarget = card.findViewById(DETAILS);
+        if (mOnFocus != null) mTarget.setOnFocusChangeListener(mOnFocus);
         checkThirdCard(activity);
     }
 

@@ -154,10 +154,16 @@ traversal checks each button, including a remembered control whose card
 has changed. The tests compare Tab stops with Android’s visible bounds
 when a button extends past its card. Explicit focus links still work.
 
+When Tab moves focus within an idle list, it reveals the part of the
+control that its card can show. The tests measure the signed scroll
+distance on both axes and check that a newer scroll request, a focus
+alignment or a redirection to another control takes precedence. They
+also cover focus searches delegated to Android’s `FocusFinder` and
+direct focus changes from a child’s key listener.
+
 ## Order of work
 
-Next, check how far to scroll to reveal a partly visible control.
-Then add edits to the Kotlin starter. Verify the visible card
+Next, add edits to the Kotlin starter. Verify the visible card
 and its pixel offset after a data change, rotation and a trip away from
 the shelf. Show how to discard the saved position when removing a shelf.
 

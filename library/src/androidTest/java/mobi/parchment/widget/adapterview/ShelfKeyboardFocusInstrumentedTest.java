@@ -130,6 +130,41 @@ public final class ShelfKeyboardFocusInstrumentedTest {
         checkForwardExit(EXACT_WIDTH, null);
     }
 
+    @Test
+    public void shiftTabRevealsTheLeadingCardOnABoundShelf() throws InterruptedException {
+        checkBackwardExit(CLIPPED_WIDTH, new ShelfStateStore());
+    }
+
+    @Test
+    public void shiftTabRevealsTheLeadingCardOnAnUnboundShelf() throws InterruptedException {
+        checkBackwardExit(CLIPPED_WIDTH, null);
+    }
+
+    @Test
+    public void tabRevealsTheTrailingCardOnABoundShelf() throws InterruptedException {
+        checkForwardExit(CLIPPED_WIDTH, new ShelfStateStore());
+    }
+
+    @Test
+    public void tabRevealsTheTrailingCardOnAnUnboundShelf() throws InterruptedException {
+        checkForwardExit(CLIPPED_WIDTH, null);
+    }
+
+    @Test
+    public void forwardTabRevealsTheLeftEdgeOfALogicalRtlShelf() throws InterruptedException {
+        mScreen = new Screen(CLIPPED_WIDTH, new ShelfStateStore(), new IndexedPrints());
+        mActivity.getScenario().onActivity(mScreen::attachRightToLeft);
+        awaitFrame();
+        mActivity.getScenario().onActivity(mScreen::focusFirst);
+        awaitFrame().checkRightToLeft(1, 0);
+        tabFrame(0).checkRightToLeft(2, 0);
+        mActivity.getScenario().onActivity(mScreen::checkLeftEdge);
+        final int offset = CLIPPED_WIDTH - EXACT_WIDTH;
+        tabFrame(0).checkRightToLeft(3, offset);
+        awaitFrame().checkRightToLeft(3, offset);
+        tabFrame(0).checkStop(AFTER, offset, AdapterView.INVALID_ROW_ID);
+    }
+
     private void checkBackwardExit(final int width, final ShelfStateStore store)
             throws InterruptedException {
         start(width, store, new IndexedPrints()).checkCard(1, 0, AdapterView.INVALID_ROW_ID);
@@ -139,23 +174,34 @@ public final class ShelfKeyboardFocusInstrumentedTest {
         }
         final int end = COUNT * CARD - width;
         tabFrame(KeyEvent.META_SHIFT_ON).checkCard(5, end, COUNT);
-        tabFrame(KeyEvent.META_SHIFT_ON).checkCard(4, end, COUNT);
-        mActivity.getScenario().onActivity(mScreen::checkHiddenLeadingCard);
+        mActivity.getScenario().onActivity(mScreen::checkLeadingEdge);
+        final int leading = COUNT * CARD - EXACT_WIDTH;
+        checkEdgeTab(KeyEvent.META_SHIFT_ON, 4, leading, COUNT);
         Frame previous = tabFrame(KeyEvent.META_SHIFT_ON);
         if (store == null && HOST.equals(previous.mFocus)) {
-            previous.checkStop(HOST, end, COUNT);
+            previous.checkStop(HOST, leading, COUNT);
             previous = tabFrame(KeyEvent.META_SHIFT_ON);
         }
-        previous.checkStop(BEFORE, end, COUNT);
+        previous.checkStop(BEFORE, leading, COUNT);
+        awaitFrame().checkStop(BEFORE, leading, COUNT);
     }
 
     private void checkForwardExit(final int width, final ShelfStateStore store)
             throws InterruptedException {
         start(width, store, new IndexedPrints()).checkCard(1, 0, AdapterView.INVALID_ROW_ID);
         tabFrame(0).checkCard(2, 0, AdapterView.INVALID_ROW_ID);
-        tabFrame(0).checkCard(3, 0, AdapterView.INVALID_ROW_ID);
-        mActivity.getScenario().onActivity(mScreen::checkHiddenTrailingCard);
-        tabFrame(0).checkStop(AFTER, 0, AdapterView.INVALID_ROW_ID);
+        mActivity.getScenario().onActivity(mScreen::checkTrailingEdge);
+        final int trailing = EXACT_WIDTH - width;
+        checkEdgeTab(0, 3, trailing, AdapterView.INVALID_ROW_ID);
+        tabFrame(0).checkStop(AFTER, trailing, AdapterView.INVALID_ROW_ID);
+        awaitFrame().checkStop(AFTER, trailing, AdapterView.INVALID_ROW_ID);
+    }
+
+    private void checkEdgeTab(
+            final int modifiers, final int print, final int offset, final long selection)
+            throws InterruptedException {
+        tabFrame(modifiers).checkCard(print, offset, selection);
+        awaitFrame().checkCard(print, offset, selection);
     }
 
     private void open(final ShelfStateStore store) throws InterruptedException {
@@ -247,19 +293,36 @@ public final class ShelfKeyboardFocusInstrumentedTest {
             activity.content().addView(column);
         }
 
-        void checkHiddenLeadingCard(final HarnessActivity activity) {
-            checkHiddenCard("Print 3", -CARD);
+        void attachRightToLeft(final HarnessActivity activity) {
+            attach(activity);
+            mShelf.setUseLogicalDirection(true);
+            mShelf.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         }
 
-        void checkHiddenTrailingCard(final HarnessActivity activity) {
-            checkHiddenCard("Print 4", mWidth);
+        void checkLeftEdge(final HarnessActivity activity) {
+            final int clipped = EXACT_WIDTH - mWidth;
+            checkEdgeCard("Print 3", -clipped, CARD - clipped);
         }
 
-        private void checkHiddenCard(final String tag, final int left) {
+        void checkLeadingEdge(final HarnessActivity activity) {
+            final int clipped = EXACT_WIDTH - mWidth;
+            if (clipped == 0) checkEdgeCard("Print 3", -CARD, 0);
+            else checkEdgeCard("Print 4", -clipped, CARD - clipped);
+        }
+
+        void checkTrailingEdge(final HarnessActivity activity) {
+            final int clipped = EXACT_WIDTH - mWidth;
+            if (clipped == 0) checkEdgeCard("Print 4", mWidth, 0);
+            else checkEdgeCard("Print 3", 2 * CARD, CARD - clipped);
+        }
+
+        private void checkEdgeCard(final String tag, final int left, final int visibleWidth) {
             final View card = mShelf.findViewWithTag(tag);
             assertNotNull("Retained " + tag, card);
             assertEquals(tag + " left", left, card.getLeft());
-            assertFalse(tag + " is clipped", card.getLocalVisibleRect(new Rect()));
+            final Rect bounds = new Rect();
+            final int visible = card.getLocalVisibleRect(bounds) ? bounds.width() : 0;
+            assertEquals(tag + " visible width before Tab", visibleWidth, visible);
         }
 
         void focusFirst(final HarnessActivity activity) {
@@ -372,6 +435,14 @@ public final class ShelfKeyboardFocusInstrumentedTest {
             assertEquals(tag, mFocus);
             assertEquals(tag + " scroll offset", offset, mOffset);
             assertEquals(tag + " selected ID", selection, mSelection);
+        }
+
+        void checkRightToLeft(final int print, final int offset) {
+            checkStop("Print " + print, offset, AdapterView.INVALID_ROW_ID);
+            assertEquals(mFocus + " focused ID", print, mFocusedId);
+            assertEquals(mFocus + " visible width", CARD, mVisibleWidth);
+            final int left = CLIPPED_WIDTH - print * CARD - offset;
+            assertEquals(mFocus + " left", left, mLeft);
         }
 
         void checkCard(final int print, final int offset, final long selection) {

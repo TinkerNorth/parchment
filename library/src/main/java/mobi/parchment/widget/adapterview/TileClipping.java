@@ -76,12 +76,26 @@ final class TileClipping {
     }
 
     boolean intersectsHost(final ViewGroup host, final View content) {
+        return intersectsHost(host, content, null);
+    }
+
+    boolean intersectsHost(final ViewGroup host, final View content, final Rect available) {
         mViewport.set(0, 0, host.getWidth(), host.getHeight());
         if (readClip(host, mClip) && !mViewport.intersect(mClip)) return false;
-        return measure(host, content);
+        if (host.getClipToPadding()
+                && !mViewport.intersect(
+                        host.getPaddingLeft(),
+                        host.getPaddingTop(),
+                        host.getWidth() - host.getPaddingRight(),
+                        host.getHeight() - host.getPaddingBottom())) return false;
+        return measure(host, content, available);
     }
 
     boolean measure(final ViewGroup host, final View content) {
+        return measure(host, content, null);
+    }
+
+    private boolean measure(final ViewGroup host, final View content, final Rect available) {
         mFull.set(0, 0, content.getWidth(), content.getHeight());
         mVisible.set(mFull);
         for (View child = content; child != host; ) {
@@ -102,6 +116,7 @@ final class TileClipping {
             final int top = child.getTop() - group.getScrollY();
             mFull.offset(left, top);
             mVisible.offset(left, top);
+            if (available != null && group == host) mVisible.round(available);
             if (group.getClipToPadding()
                     && hasPadding(group)
                     && !mVisible.intersect(
@@ -115,6 +130,10 @@ final class TileClipping {
             return false;
         mVisible.round(mBounds);
         return !mBounds.isEmpty();
+    }
+
+    void viewportBounds(final Rect bounds) {
+        bounds.set(mViewport);
     }
 
     private static boolean hasPadding(final ViewGroup group) {

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 final class ListTabFocus {
     private final ViewGroup mShelf;
     private final TileClipping mClip = new TileClipping();
+    private final Rect mBounds = new Rect();
 
     ListTabFocus(final ViewGroup shelf) {
         mShelf = shelf;
@@ -72,5 +73,16 @@ final class ListTabFocus {
 
     private boolean tryFocus(final View stop, final int direction, final Rect previous) {
         return mClip.intersectsHost(mShelf, stop) && stop.requestFocus(direction, previous);
+    }
+
+    int revealDistance(final View target, final boolean vertical) {
+        if (!mClip.intersectsHost(mShelf, target, mBounds)) return 0;
+        final int first = vertical ? mBounds.top : mBounds.left;
+        final int last = vertical ? mBounds.bottom : mBounds.right;
+        mClip.viewportBounds(mBounds);
+        final int start = vertical ? mBounds.top : mBounds.left;
+        final int end = vertical ? mBounds.bottom : mBounds.right;
+        if (end <= start || last <= start || first >= end || last <= first) return 0;
+        return -LayoutManager.revealDisplacement(start, end, first, last);
     }
 }

@@ -67,6 +67,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private ADAPTER mAdapter;
     private ShelfStateStore.Binding mShelfBinding;
     private ListTabFocus mTabFocus;
+    private TabReveal mTabReveal;
     private FocusKeylineController mFocusKeyline;
     private ShelfStateStore.Binding mInstallingShelfBinding;
     private ADAPTER mInstallingShelfAdapter;
@@ -766,6 +767,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param alignment reading-line alignment for focused descendants, or {@code null} to disable
      */
     public void setFocusAlignment(final SnapAlignment alignment) {
+        if (mTabReveal != null) mTabReveal.cancel();
         if (mFocusKeyline != null) mFocusKeyline.cancel();
         mFocusKeyline = alignment == null ? null : new NativeFocusKeyline(alignment);
         if (mFocusKeyline != null) mFocusKeyline.request(this);
@@ -815,6 +817,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void requestChildFocus(final View child, final View focused) {
+        if (mTabReveal != null) mTabReveal.focused(focused);
         super.requestChildFocus(child, focused);
         if (mFocusKeyline != null && focused != null && focused.isFocused())
             mFocusKeyline.request(this);
@@ -832,6 +835,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void addFocusables(
             final ArrayList<View> views, final int direction, final int focusableMode) {
         final int start = views.size();
+        if (mTabReveal != null) mTabReveal.collecting(direction);
         super.addFocusables(views, direction, focusableMode);
         final ListTabFocus tabs = tabFocus(direction);
         if (tabs != null) tabs.filter(views, start, focusableMode);
@@ -2223,6 +2227,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected void onDetachedFromWindow() {
+        if (mTabReveal != null) mTabReveal.cancel();
         if (mFocusKeyline != null) mFocusKeyline.cancel();
         mGenericScroll.reset();
         mEdges.finish();
@@ -4252,9 +4257,137 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public boolean dispatchKeyEvent(final KeyEvent event) {
         if (mPassive) return false;
         if (mCheckedItems != null && mCheckedItems.key(event, mNavigation)) return true;
+        if (event.getKeyCode() == KeyEvent.KEYCODE_TAB
+                && event.getAction() == KeyEvent.ACTION_DOWN
+                && (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_SHIFT_ON))
+                && this instanceof ListView
+                && hasFocus()
+                && canRevealTab()) {
+            if (mTabReveal == null) mTabReveal = new TabReveal();
+            mTabReveal.begin(event.isShiftPressed() ? FOCUS_BACKWARD : FOCUS_FORWARD);
+            final boolean consumed = super.dispatchKeyEvent(event);
+            mTabReveal.finish(consumed);
+            return consumed;
+        }
         if (super.dispatchKeyEvent(event)) return true;
         if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return false;
         return mNavigation.move(event.getKeyCode());
+    }
+
+    @Override
+    public View focusSearch(final int direction) {
+        if (mTabReveal != null) mTabReveal.searching(this, direction);
+        return super.focusSearch(direction);
+    }
+
+    @Override
+    public View focusSearch(final View focused, final int direction) {
+        if (mTabReveal != null) mTabReveal.searching(focused, direction);
+        return super.focusSearch(focused, direction);
+    }
+
+    private boolean canRevealTab() {
+        final LayoutManager<Cell> layout = sceneLayout();
+        return isEnabled()
+                && mFocusKeyline == null
+                && !mPassive
+                && !mInLayoutFrame
+                && !isInLayout()
+                && !isInCollectionLayoutPass()
+                && !isInTouchMode()
+                && !mPointerDown
+                && isAttachedToWindow()
+                && hasWindowFocus()
+                && currentScrollState() == ScrollState.idle
+                && !mAdapterViewInitializer.getChildTouchListener().isAFingerDown()
+                && !layout.hasPendingJump()
+                && !layout.hasPendingReveal()
+                && !layout.hasPendingShelfRestore();
+    }
+
+    private final class TabReveal implements Runnable {
+        private View mFrom;
+        private View mTarget;
+        private int mDirection;
+        private int mGeneration;
+        private long mRequest;
+        private boolean mSearching;
+        private boolean mRetried;
+
+        void begin(final int direction) {
+            cancel();
+            mDirection = direction;
+            mFrom = findFocus();
+            mGeneration = sceneLayout().bindingGeneration();
+            mRequest = sceneLayout().viewportRequest();
+            mSearching = false;
+            mRetried = false;
+        }
+
+        void finish(final boolean consumed) {
+            if (consumed || mTarget != null || !current()) cancel();
+            else postOnAnimation(this);
+        }
+
+        void collecting(final int direction) {
+            if (mFrom != null && direction == mDirection) mSearching = true;
+        }
+
+        void searching(final View from, final int direction) {
+            if (mFrom != null) mSearching = from == mFrom && direction == mDirection;
+        }
+
+        void focused(final View focus) {
+            if (mFrom == null) return;
+            if (!mSearching
+                    || !hasFocus()
+                    || (isFocused() && (mFrom != AbstractAdapterView.this || mTarget != null))
+                    || focus == mFrom
+                    || (mTarget != null && focus != mTarget)) {
+                cancel();
+            } else {
+                mTarget = focus;
+            }
+        }
+
+        void cancel() {
+            if (mFrom == null) return;
+            removeCallbacks(this);
+            mFrom = null;
+            mTarget = null;
+        }
+
+        private boolean current() {
+            return mFrom != null
+                    && canRevealTab()
+                    && mGeneration == sceneLayout().bindingGeneration()
+                    && mRequest == sceneLayout().viewportRequest();
+        }
+
+        @Override
+        public void run() {
+            final View focus = mTarget;
+            if (current()
+                    && focus != null
+                    && focus == findFocus()
+                    && (Build.VERSION.SDK_INT < 25 || focus.getRevealOnFocusHint())) {
+                if (isLayoutRequested() && !mRetried) {
+                    mRetried = true;
+                    postOnAnimation(this);
+                    return;
+                }
+                if (!isLayoutRequested()) reveal(focus);
+            }
+            mFrom = null;
+            mTarget = null;
+        }
+
+        private void reveal(final View focus) {
+            final ListTabFocus tabs = tabFocus(mDirection);
+            if (tabs == null) return;
+            final int distance = tabs.revealDistance(focus, sceneLayout().isVerticalScroll());
+            if (distance != 0 && current() && focus == findFocus()) moveViewportByPixels(distance);
+        }
     }
 
     final void describeItem(final View item, final AccessibilityNodeInfo info) {
@@ -4436,7 +4569,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean dispatchTouchEvent(final MotionEvent event) {
         if (mPassive) return false;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) mGenericScroll.reset();
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mGenericScroll.reset();
+            if (mTabReveal != null) mTabReveal.cancel();
+        }
         if (mDiscardTouchUntilDown) {
             if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
             mDiscardTouchUntilDown = false;

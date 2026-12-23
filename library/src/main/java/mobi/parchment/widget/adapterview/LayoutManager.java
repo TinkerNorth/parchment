@@ -6712,7 +6712,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return 0;
     }
 
-    private static int revealDisplacement(
+    static int revealDisplacement(
             final int start, final int end, final int itemStart, final int itemEnd) {
         if (itemStart < start && itemEnd < end) return Math.min(start - itemStart, end - itemEnd);
         if (itemStart > start && itemEnd > end) return Math.max(start - itemStart, end - itemEnd);

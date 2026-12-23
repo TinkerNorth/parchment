@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- When you move between controls with Tab or Shift+Tab, an idle `ListView` scrolls just far enough to show the focused control. A configured focus alignment still controls placement.
 - Tab and Shift+Tab skip fully clipped cards and buttons in a `ListView`. A button with one visible pixel remains a keyboard stop.
 - Shift+Tab can leave a shelf bound to `ShelfStateStore` after you scroll across its cards. Returning with Tab still restores the remembered control.
 - Background `GridView` cards in `ParallaxView` now inherit the grid’s reading direction as they enter the visible area. A row or column that shrinks on attachment reveals its neighbor in the same frame.
