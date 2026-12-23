@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    cpSync,
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import versions from "../versions.json" with { type: "json" };
@@ -222,46 +230,127 @@ test("guide helpers handle adaptive, changelog and next-bridge transforms", () =
     assert.ok(rewritten.includes("/next/guides/start/#test-a-feature-from-your-own-app"));
 });
 
-test("preview verifies companions only on request, using the extracted Next revision", () => {
-    const verifier = "scripts/verify_compose_consumer.py";
+test("preview checks companions and the starter only on request", function verifyPreview() {
+    const python = pythonCommand(process.platform);
     for (const offline of [[], ["--offline"]]) {
         for (const verify of [false, true]) {
             const options = verify ? [...offline, "--verify-companions"] : offline;
             const calls = [];
-            runPreview(options, (command, args, { cwd }) => calls.push({ command, args, cwd }));
+            function record(command, args, { cwd }) {
+                calls.push({ command, args, cwd });
+            }
+            runPreview(options, record);
             const [archive, extract, stage, guides, ...companions] = calls;
-            assert.equal(archive.command, "git");
-            assert.equal(archive.args[0], "archive");
-            assert.equal(archive.args.at(-1), nextRef);
             const source = extract.args.at(-1);
-            assert.equal(extract.command, "tar");
-            assert.deepEqual(extract.args, ["-xf", archive.args.at(-2), "-C", source]);
+            const directory = dirname(source);
+            const tar = join(directory, "source.tar");
+            const repository = join(directory, "dev-maven");
             assert.notEqual(source, repoRoot);
-            assert.equal(stage.cwd, source);
-            assert.equal(stage.args.includes("--offline"), offline.length > 0);
-            assert.equal(guides.cwd, repoRoot);
-            assert.ok(guides.args.includes("website/tests/consumer/check.py"));
-            assert.equal(guides.args.includes("--offline"), offline.length > 0);
-            assert.equal(guides.args.includes("--verify-companions"), false);
-            const expected = {
-                command: pythonCommand(process.platform),
-                args: ["-B", verifier, ...offline],
+            assert.deepEqual(archive, {
+                command: "git",
+                args: ["archive", "--format=tar", "--output", tar, nextRef],
+                cwd: repoRoot,
+            });
+            assert.deepEqual(extract, {
+                command: "tar",
+                args: ["-xf", tar, "-C", source],
+                cwd: repoRoot,
+            });
+            const flags = ["--no-daemon", ...offline, "--max-workers=2"];
+            const publish = gradleInvocation(process.platform, [
+                ...flags,
+                "-PVERSION_NAME=" + localVersion,
+                "-Dmaven.repo.local=" + repository,
+                ":library:publishToMavenLocal",
+                ":recyclerview:publishToMavenLocal",
+            ]);
+            assert.deepEqual(stage, { ...publish, cwd: source });
+            assert.deepEqual(guides, {
+                command: python,
+                args: [
+                    "-B",
+                    "website/tests/consumer/check.py",
+                    "--preview",
+                    "--repository",
+                    repository,
+                    ...offline,
+                ],
+                cwd: repoRoot,
+            });
+            const clients = {
+                command: python,
+                args: ["-B", "scripts/verify_compose_consumer.py", ...offline],
                 cwd: source,
             };
-            assert.deepEqual(companions, verify ? [expected] : []);
+            const build = gradleInvocation(process.platform, [
+                ...flags,
+                "-p",
+                "examples/compose",
+                ":starter:checkStarterInputs",
+                ":starter:assembleDebug",
+            ]);
+            const apk = {
+                command: python,
+                args: [
+                    "-B",
+                    "scripts/check_starter_apk.py",
+                    "examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+                ],
+                cwd: source,
+            };
+            const expected = [clients, { ...build, cwd: source }, apk];
+            assert.deepEqual(companions, verify ? expected : []);
+            assert.equal(existsSync(directory), false);
         }
     }
 });
 
-test("a failed companion check fails the preview", () => {
-    assert.throws(
-        () =>
-            runPreview(["--verify-companions"], (_, args) => {
-                if (args.includes("scripts/verify_compose_consumer.py")) throw Error("bad archive");
-            }),
-        /bad archive/,
-    );
+test("the APK checker searches the configured Android SDK", function checkSdkPath() {
+    const home = join(tmpdir(), "Android SDK");
+    const root = join(tmpdir(), "another-sdk");
+    for (const [settings, sdk] of [
+        [{ ANDROID_HOME: home, ANDROID_SDK_ROOT: root }, home],
+        [{ ANDROID_SDK_ROOT: root }, root],
+        [{}, null],
+    ]) {
+        const env = { ...settings, PATH: "bin" };
+        const paths = [];
+        function record(_, args, options) {
+            if (args.includes("scripts/check_starter_apk.py")) {
+                paths.push(options.env.PATH);
+            } else {
+                assert.equal(options.env.PATH, env.PATH);
+            }
+        }
+        runPreview(["--verify-companions"], record, env);
+        const tools = sdk && join(sdk, "cmdline-tools", "latest", "bin");
+        const expected = tools ? ["bin", tools].join(delimiter) : "bin";
+        assert.deepEqual(paths, [expected]);
+        assert.equal(env.PATH, "bin");
+    }
 });
+
+for (const step of [
+    "scripts/verify_compose_consumer.py",
+    ":starter:assembleDebug",
+    "scripts/check_starter_apk.py",
+]) {
+    test(`preview stops and removes the archive when ${step} fails`, function stopOnFailure() {
+        let failedIn;
+        function failStep(_, args, { cwd }) {
+            assert.equal(failedIn, undefined);
+            if (args.includes(step)) {
+                failedIn = cwd;
+                throw Error("verification failed");
+            }
+        }
+        function verify() {
+            runPreview(["--verify-companions"], failStep);
+        }
+        assert.throws(verify, /verification failed/);
+        assert.equal(existsSync(dirname(failedIn)), false);
+    });
+}
 
 test("the website examples job opts into the pinned companion verifier", () => {
     const workflow = readFileSync(join(repoRoot, ".github/workflows/website.yml"), "utf8");

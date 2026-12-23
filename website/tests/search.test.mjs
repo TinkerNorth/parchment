@@ -60,6 +60,28 @@ test("Kotlin and Jetpack Compose setup prefer the active guide and keep companio
     }
 });
 
+test("starter searches reach the Next shelf without changing general results", () => {
+    const starter = "next/guides/compose/#launch-the-kotlin-shelf";
+    const queries = [
+        "Kotlin starter",
+        "Compose starter",
+        "Print shelf",
+        "StarterActivity",
+        "StarterActivityTest",
+        "Add print",
+    ];
+    for (const version of ["stable", "next"]) {
+        const prefix = version === "next" ? "next/" : "";
+        for (const query of queries) {
+            assert.equal(first(query, version), starter, `${query} (${version})`);
+        }
+        assert.equal(first("shelf", version), prefix + "demos/#lab-nested-shelves");
+        for (const query of ["Compose", "Kotlin", "ParchmentShelf", "AndroidView"]) {
+            assert.equal(first(query, version), prefix + "guides/compose/", query);
+        }
+    }
+});
+
 test("Android carousel host searches reach the Next Compose guide from either track", () => {
     for (const version of ["stable", "next"]) {
         for (const query of ["ParchmentCarousel", "CarouselStyle", "CarouselHostTest"]) {

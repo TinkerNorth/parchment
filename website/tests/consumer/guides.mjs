@@ -110,6 +110,7 @@ const cases = {
         ...common,
         compose: [
             command("verify_companions"),
+            command("compose_starter"),
             command("carousel_host"),
             command("scrolled_masonry"),
             ...common.compose,
