@@ -294,6 +294,12 @@ exercise a snapping list before its first draw and after adapter replacement.
 They follow the selected item through inserts, changes during binding and
 a callback that chooses a different item. When that callback chooses item 27
 and a refresh adds one row at the front, item 27 stays centered at position 28.
+The tests also request a different row from inside an ID lookup and verify
+its position and alignment across two layouts.
+Two more cases reveal row 27 during the lookup and keep the selected ID
+in both a snapping list and a free list. The tests also replace the
+adapter or reselect a row during an insert and check that the earlier
+edit does not move the newer selection a second time.
 
 The same tests save a selection before a replacement adapter has drawn.
 They restore it with and without stable IDs, wait for data and repeat

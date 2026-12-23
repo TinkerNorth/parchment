@@ -71,6 +71,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private boolean mRevealPrepared;
     private Integer mRevealEdge;
     private long mRevealRequest;
+    private long mSelectionRequest;
     private boolean mHoldingReveal;
     private int mPendingJumpPosition = INVALID_POSITION;
     private long mPendingJumpId;
@@ -6143,14 +6144,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int generation = mAdapterViewManager.updateBoundViews(update);
         if (generation != mAdapterViewManager.bindingGeneration()) return;
         if (hasPendingJump()) {
+            final long request = viewportRequest();
+            final long selection = mSelectionRequest;
             remapPendingJump(update);
+            if (generation != bindingGeneration()) return;
             if (hasPendingJump()) {
-                remapSelection(update);
+                if (request == viewportRequest()) remapSelection(update);
                 applyPendingJump(mCellHost, false);
                 mViewGroup.requestLayout();
                 notifySceneHost();
                 return;
             }
+            // A reveal can cancel the jump after a callback selected in the updated data.
+            if (selection != mSelectionRequest) mDeferredSelection = true;
         }
         if (regroup) {
             rebuildAfterUpdate(update, true);
@@ -6562,9 +6568,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean selectPosition(final int position) {
+        final long request = ++mSelectionRequest;
+        final int swap = mAdapterViewManager.adapterSwapGeneration();
         final boolean hasNextId = hasStableIdAt(position);
         final long nextId = hasNextId ? stableIdValueAt(position) : 0L;
-        return applySelection(position, hasNextId, nextId);
+        return request == mSelectionRequest
+                && mAdapterViewManager.isAdapterSwapCurrent(swap)
+                && applySelection(position, hasNextId, nextId);
     }
 
     private boolean selectionIdChanged(final boolean hasId, final long id) {
@@ -6935,10 +6945,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int position,
             final boolean bindingsAreCurrent,
             final AdapterViewHandler adapterViewHandler) {
+        final long request = viewportRequest();
         mPendingJumpPosition = position;
         final boolean hasId = hasStableIdAt(position);
         mPendingJumpHasId = hasId;
-        mPendingJumpId = hasId ? stableIdValueAt(position) : 0L;
+        final long id = hasId ? stableIdValueAt(position) : 0L;
+        if (request != viewportRequest() || mPendingJumpPosition != position) return;
+        mPendingJumpId = id;
         mPendingJumpBindingsCurrent = bindingsAreCurrent;
         mPendingJumpHost = adapterViewHandler;
         syncPendingLandingZone();
@@ -6952,6 +6965,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             clearPendingJump();
             return;
         }
+        final long request = viewportRequest();
         final int previous = mPendingJumpPosition;
         final int mapped;
         if (update != null) {
@@ -6961,6 +6975,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         } else {
             mapped = previous < getAdapterCount() ? previous : INVALID_POSITION;
         }
+        if (request != viewportRequest()) return;
         final int nextPosition = mapped == INVALID_POSITION ? clampToAdapter(previous) : mapped;
         schedulePendingJump(nextPosition, false, mPendingJumpHost);
     }
@@ -7042,11 +7057,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      */
     public void setSelected(
             final int requestedPosition, final AdapterViewHandler adapterViewHandler) {
+        final long request = viewportRequest();
         final int adapterCount = getAdapterCount();
         if (adapterCount == 0) return;
         final int position = getSelectionPosition(requestedPosition, adapterCount);
         if (this instanceof SpatialLayout) {
             selectPosition(position);
+            if (request != viewportRequest()) return;
             if (!isPositionDrawn(position)) {
                 schedulePendingJump(position, true, adapterViewHandler);
             } else {
@@ -7065,6 +7082,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
 
         selectPosition(position);
+        if (request != viewportRequest()) return;
 
         if (!isSnapToPosition) {
             clearPendingJump();
