@@ -1,5 +1,31 @@
 # Parchment examples in Compose
 
+## Launch the Kotlin shelf
+
+Try one Android adapter in Compose. Use JDK 21, Android SDK 37.1 and a
+connected device or emulator running API 24 or later. From the repository
+root, build the starter and open **Print shelf**.
+
+```sh
+./gradlew -p examples/compose :starter:assembleDebug
+adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
+adb shell am start -W -n mobi.parchment.starter/.StarterActivity
+```
+
+Swipe sideways through the 40 prints. With a keyboard, press Tab until
+a print has a white outline, then use the left and right arrow keys.
+The artwork ships with the app. You can also open **Print shelf** from
+the Android launcher.
+
+In [StarterActivity](starter/src/main/java/mobi/parchment/starter/StarterActivity.kt),
+`ComposeView.setContent` remembers the adapter and a `ShelfStateStore`.
+To use your own cards, replace `PrintAdapter(resources)` with your adapter.
+Keep its instance across recompositions. Give each print a stable item ID
+and each shelf its own stable `shelfId`. The [layout](starter/src/main/res/layout/starter_screen.xml)
+gives the shelf a fixed height and lets the instructions scroll in short
+windows. The [starter build](starter/build.gradle.kts) uses the Compose
+wrapper and core library from this checkout.
+
 ## Run the gallery
 
 The [gallery](src/androidTest/java/mobi/parchment/compose/GalleryActivity.kt) runs in the example’s development test APK. Its activity and resources stay in the `androidTest` source set. From the repository root, with one Android device or emulator connected, run the following commands.

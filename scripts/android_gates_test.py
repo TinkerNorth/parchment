@@ -14,7 +14,7 @@ RATE_LIMIT = """* What went wrong:
 
 
 class AndroidGatesTest(unittest.TestCase):
-    def run_gate(self, *args, outcomes=None, trial_failure=None, jvm_status=0):
+    def run_gate(self, *args, outcomes=None, trial_failure=None, starter_failure=None, jvm_status=0):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
@@ -63,6 +63,21 @@ class AndroidGatesTest(unittest.TestCase):
                 f"sys.exit({23 if trial_failure == 'apk' else 0})\n",
                 encoding="utf-8",
             )
+            (scripts / "check_starter_apk.py").write_text(
+                "import os, sys\nfrom pathlib import Path\n"
+                "assert sys.flags.dont_write_bytecode\n"
+                "assert str(Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin') in os.get_exec_path()\n"
+                "with open('python_calls', 'a') as log: print('check_starter_apk ' + ' '.join(sys.argv[1:]), file=log)\n"
+                f"sys.exit({24 if starter_failure == 'apk' else 0})\n",
+                encoding="utf-8",
+            )
+            (scripts / "check_starter_launch.py").write_text(
+                "import os, sys\n"
+                "assert sys.flags.dont_write_bytecode and len(sys.argv) == 1\n"
+                "with open('python_calls', 'a') as log: print('check_starter_launch', os.environ['ANDROID_SERIAL'], file=log)\n"
+                f"sys.exit({25 if starter_failure == 'launch' else 0})\n",
+                encoding="utf-8",
+            )
             gradle = root / "gradlew"
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
@@ -92,6 +107,7 @@ class AndroidGatesTest(unittest.TestCase):
                 env={
                     **os.environ,
                     "ANDROID_HOME": str(root / "Android SDK"),
+                    "ANDROID_SERIAL": "emulator-5554",
                     "PATH": str(root) + os.pathsep + os.environ["PATH"],
                 },
             )
@@ -153,6 +169,7 @@ class AndroidGatesTest(unittest.TestCase):
                 ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
                 ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
                 ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
+                ":starter:checkStarterInputs", ":starter:lintDebug", ":starter:lintRelease", ":starter:assembleDebug",
             ],
             calls[5],
         )
@@ -162,6 +179,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "jvm_reports",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
+                "check_starter_apk examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
@@ -188,12 +206,22 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(3 if failure == "tests" else 4, len(python_calls))
                 self.assertEqual([], delays)
 
+    def test_starter_apk_failure_stops_before_archive_and_reader_checks(self):
+        status, calls, python_calls, delays = self.run_gate("build", starter_failure="apk")
+        self.assertEqual(24, status)
+        self.assertIn(":starter:assembleDebug", calls[-1])
+        self.assertEqual(
+            "check_starter_apk examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+            python_calls[-1],
+        )
+        self.assertEqual([], delays)
+
     def test_compose_verification_failure_stops_the_host_build(self):
-        for index, task in enumerate(("detekt", "lintDebug"), start=2):
+        for index, task in ((2, "detekt"), (3, "lintDebug"), (3, ":starter:checkStarterInputs")):
             with self.subTest(task=task):
                 status, calls, python_calls, delays = self.run_gate(
                     "build",
-                    outcomes=[(0, "ok")] * index + [(1, "Kotlin check failed")],
+                    outcomes=[(0, "ok")] * index + [(1, f"Execution failed for task '{task}'")],
                 )
                 self.assertEqual(1, status)
                 self.assertIn(task, calls[-1])
@@ -201,12 +229,13 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual([], delays)
 
     def test_local_and_release_gates_still_run_both_complete_suites_with_retry(self):
-        status, calls, _, delays = self.run_gate(
+        status, calls, python_calls, delays = self.run_gate(
             "instrumented",
             outcomes=[(1, RATE_LIMIT), (0, "ok"), (0, "ok")],
         )
         self.assertEqual(0, status)
         self.assertEqual(["30"], delays)
+        self.assertEqual([], python_calls)
         self.assertEqual(
             [
                 ["--console=plain", ":library:connectedDebugAndroidTest"],
@@ -216,29 +245,41 @@ class AndroidGatesTest(unittest.TestCase):
             calls,
         )
 
-    def test_only_the_library_is_sharded_and_compose_runs_exactly_once(self):
+    def test_library_runs_on_both_shards_and_compose_and_starter_only_on_zero(self):
         for index in (0, 1):
             with self.subTest(index=index):
-                status, calls, _, _ = self.run_gate("shard", str(index))
+                status, calls, python_calls, _ = self.run_gate("shard", str(index))
                 self.assertEqual(0, status)
                 self.assertIn(":library:connectedDebugAndroidTest", calls[0])
                 self.assertIn("-Pandroid.testInstrumentationRunnerArguments.numShards=2", calls[0])
                 self.assertIn(f"-Pandroid.testInstrumentationRunnerArguments.shardIndex={index}", calls[0])
                 self.assertEqual(2 - index, len(calls))
+                self.assertEqual(["check_starter_launch emulator-5554"] if index == 0 else [], python_calls)
                 if index == 0:
                     self.assertEqual(
-                        ["--console=plain", "--stacktrace", "-p", "examples/compose", "connectedDebugAndroidTest"],
+                        [
+                            "--console=plain", "--stacktrace", "-p", "examples/compose",
+                            "connectedDebugAndroidTest", ":starter:assembleDebug",
+                        ],
                         calls[1],
                     )
+
+    def test_starter_launch_failure_fails_shard_zero_without_retry(self):
+        status, calls, python_calls, delays = self.run_gate("shard", "0", starter_failure="launch")
+        self.assertEqual(25, status)
+        self.assertIn(":starter:assembleDebug", calls[-1])
+        self.assertEqual(["check_starter_launch emulator-5554"], python_calls)
+        self.assertEqual([], delays)
 
     def test_compose_packaging_failure_stops_the_shard_without_retry(self):
         failure = """* What went wrong:
 Execution failed for task ':packageDebugAndroidTest'.
 > A failure occurred while executing com.android.build.gradle.tasks.PackageAndroidArtifact$IncrementalSplitterRunnable
 * Try:"""
-        status, calls, _, delays = self.run_gate("shard", "0", outcomes=[(0, "ok"), (7, failure)])
+        status, calls, python_calls, delays = self.run_gate("shard", "0", outcomes=[(0, "ok"), (7, failure)])
         self.assertEqual(7, status)
         self.assertEqual(2, len(calls))
+        self.assertEqual([], python_calls)
         self.assertEqual([], delays)
 
     def test_invalid_shard_never_runs_a_partial_gate(self):

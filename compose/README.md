@@ -13,6 +13,9 @@ dependencies. There is no published coordinate for this project.
 
 ## Vertical lists and horizontal shelves
 
+[Launch the Kotlin shelf](../examples/compose/README.md#launch-the-kotlin-shelf)
+to try a horizontal list with an Android adapter and 40 local prints.
+
 Use `ParchmentList` for a vertical Android adapter list and `ParchmentShelf`
 for a horizontal one. Each shows the first item at the start of the viewport.
 Keep the store above the collection and choose a stable ID for each list or

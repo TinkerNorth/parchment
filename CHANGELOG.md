@@ -7,6 +7,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- [Kotlin shelf starter](examples/compose/README.md#launch-the-kotlin-shelf) for trying an Android adapter in Compose. Build the app from this checkout and browse 40 local prints by touch or keyboard.
+
 ### Fixed
 
 - Background `GridView` cards in `ParallaxView` now inherit the grid’s reading direction as they enter the visible area. A row or column that shrinks on attachment reveals its neighbor in the same frame.

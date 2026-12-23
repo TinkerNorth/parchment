@@ -37,6 +37,7 @@ spotless {
             "compose/src/**/*.kt",
             "coroutines/src/**/*.kt",
             "examples/compose/src/**/*.kt",
+            "examples/compose/starter/src/**/*.kt",
             "checks/paging/src/**/*.kt",
             "checks/mosaic-trial/src/**/*.kt",
         )

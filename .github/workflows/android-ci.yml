@@ -141,6 +141,8 @@ jobs:
             checks/mosaic-trial/build/reports/lint-results-*.html
             checks/mosaic-trial/build/reports/ktlint/
             examples/compose/build/reports/lint-results-*.html
+            examples/compose/starter/build/reports/lint-results-*.html
+            examples/compose/starter/build/reports/ktlint/
             examples/compose/build/consumer-fixtures/reports/ktlint/
             examples/compose/build/consumer-fixtures/reports/detekt/
           retention-days: 7
@@ -202,9 +204,9 @@ jobs:
       - name: Build library test APKs
         run: scripts/gradle-with-maven-retry.sh :library:assembleDebug :library:assembleDebugAndroidTest
 
-      - name: Check Compose and build its test APK
+      - name: Check Compose and build the test and starter APKs
         if: matrix.shard == 0
-        run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose lintDebug assembleDebugAndroidTest
+        run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose lintDebug assembleDebugAndroidTest :starter:assembleDebug
 
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0

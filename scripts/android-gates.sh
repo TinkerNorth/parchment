@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+analyzer_path="${PATH}${sdk:+:$sdk/cmdline-tools/latest/bin}"
+
 case "${1:-}" in
   build)
     python3 scripts/check_version_consistency.py
@@ -27,12 +30,14 @@ case "${1:-}" in
       :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
       :paging-check:testDebugUnitTest --rerun \
       :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
-      :mosaic-trial:lintRelease :mosaic-trial:assembleRelease
+      :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
+      :starter:checkStarterInputs :starter:lintDebug :starter:lintRelease :starter:assembleDebug
     python3 -B scripts/jvm_reports.py
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
-    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-    PATH="${PATH}${sdk:+:$sdk/cmdline-tools/latest/bin}" \
-      python3 -B checks/mosaic-trial/check_apk.py checks/mosaic-trial/build/outputs/apk/release/*.apk
+    PATH="$analyzer_path" python3 -B checks/mosaic-trial/check_apk.py \
+      checks/mosaic-trial/build/outputs/apk/release/*.apk
+    PATH="$analyzer_path" python3 -B scripts/check_starter_apk.py \
+      examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf
@@ -52,7 +57,9 @@ case "${1:-}" in
       -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
       "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$2"
     if [[ $2 == 0 ]]; then
-      scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose connectedDebugAndroidTest
+      scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
+        connectedDebugAndroidTest :starter:assembleDebug
+      PATH="$analyzer_path" python3 -B scripts/check_starter_launch.py
     fi
     ;;
   *) echo "Usage: $0 build|instrumented|shard [0|1]" >&2; exit 2 ;;
