@@ -37,6 +37,49 @@ public final class ImmediateRevealTest {
     private final Rows mRows = new Rows();
 
     @Test
+    public void anOffsetRevealFollowsBothInsertsWhenTheMappedIdReadIsInterrupted() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPositionWithOffset(19, 39);
+        mRows.mOnId = new Prepend(mRows);
+        new Prepend(mRows).run();
+        assertThat(mRows.getCount()).isEqualTo(52);
+        assertSettled(list, 21, 19, 69);
+    }
+
+    @Test
+    public void aDrawnSelectionIsInBoundsWhenANestedInsertFollowsAShrink() {
+        final Rows rows = new PrependingLookupRows(27L, 0);
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setAdapter(rows);
+        layout(list);
+        list.setSelection(27);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(27);
+        rows.mCount = 12;
+        rows.mOnId = new Prepend(rows);
+        rows.notifyDataSetChanged();
+        assertThat(rows.getCount()).isEqualTo(13);
+        assertThat(list.getSelectedItemPosition()).isBetween(0, 12);
+        assertThat(list.getSelectedItem()).isNotNull();
+    }
+
+    @Test
+    public void aPendingSelectionUpdatesImmediatelyWhenTheFourthLookupSucceeds() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows, 3);
+        mRows.notifyDataSetChanged();
+        assertThat(mRows.getCount()).isEqualTo(54);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(31);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        assertSelectionCentered(list, 31, 27L);
+    }
+
+    @Test
     public void aDeferredRequestCannotSurviveAnEmptySnapshot() {
         final ListView<BaseAdapter> list = interruptedLookup(19, 39);
         mRows.mCount = 0;
@@ -1836,6 +1879,343 @@ public final class ImmediateRevealTest {
         mRows.mOnId = new SelectRow(list, 27);
         new Prepend(mRows).run();
         assertSelectionCentered(list, 27, 26L);
+    }
+
+    @Test
+    public void aPendingJumpFollowsAnInsertDuringTheFallbackIdRead() {
+        final Rows rows = new PrependingLookupRows(27L, 0);
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        rows.mCount = 12;
+        rows.mOnId = new Prepend(rows);
+        rows.notifyDataSetChanged();
+        assertThat(rows.getCount()).isEqualTo(13);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(11L);
+        assertSelectionCentered(list, 12, 11L);
+    }
+
+    @Test
+    public void aPendingJumpStaysInBoundsWhenTheFallbackIdReadShrinksTheListAgain() {
+        final Rows rows = new PrependingLookupRows(27L, 0);
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        rows.mCount = 12;
+        rows.mOnId = new ShrinkRows(rows);
+        rows.notifyDataSetChanged();
+        assertThat(rows.getCount()).isEqualTo(2);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(list.getSelectedItemId()).isEqualTo(1L);
+        assertThat(list.getSelectedItem()).isEqualTo(1);
+        assertSelectionCentered(list, 1, 1L);
+    }
+
+    @Test
+    public void aPendingJumpFollowsANewerLayoutSelectionThroughAPrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(mRows);
+        mRows.mOnId = new InOrder(new SelectThroughLayout(list, 12), new Prepend(mRows));
+        mRows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(13);
+        assertThat(list.getSelectedItemId()).isEqualTo(12L);
+        assertSelectionCentered(list, 13, 12L);
+    }
+
+    @Test
+    public void aPendingJumpRemapsTheReplacementSelectionOnItsOwnInsert() {
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(mRows);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        mRows.mOnId = new InOrder(new ReplaceRows(list, replacement), new Prepend(replacement));
+        mRows.notifyDataSetChanged();
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(28);
+        assertThat(list.getSelectedItemId()).isEqualTo(1027L);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(28);
+        assertThat(list.getSelectedItemId()).isEqualTo(1027L);
+    }
+
+    @Test
+    public void aPendingJumpKeepsTheSelectedIdWhenARevealPrecedesAnotherInsert() {
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(mRows);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new InOrder(new Reveal(list, 12), new Prepend(mRows));
+        mRows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(29);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        assertRevealAndSelection(list, 13, 29, 27L);
+    }
+
+    @Test
+    public void aPendingJumpKeepsANewerRevealInBoundsAfterRepeatedEdits() {
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(mRows);
+        mRows.mCount = 12;
+        mRows.mOnId = new InOrder(new Reveal(list, 5), new Prepend(mRows, 4));
+        mRows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isBetween(0, mRows.getCount() - 1);
+        assertRevealAndSelection(list, 9, 15, 11L);
+    }
+
+    @Test
+    public void aPendingJumpLeavesANewerInterruptedSelectionForLayout() {
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(mRows);
+        mRows.mOnId = new InOrder(new SelectRow(list, 12), new InterruptedRefresh(mRows));
+        mRows.notifyDataSetChanged();
+        assertThat(mRows.getCount()).isEqualTo(55);
+        assertSelectionCentered(list, 17, 12L);
+    }
+
+    @Test
+    public void aPendingJumpClearsSelectionWhenTheLastLookupEmptiesTheAdapter() {
+        final InterruptingRows rows = new InterruptingRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        rows.shrinkDuringLookups(null);
+        assertThat(rows.getCount()).isZero();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getSelectedItemId()).isEqualTo(AdapterView.INVALID_ROW_ID);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
+    public void aPendingJumpYieldsToANewerSelectionDuringTheDeferredCount() {
+        final InterruptingRows rows = new InterruptingRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        rows.shrinkDuringLookups(new SelectRow(list, 5));
+        assertThat(list.getSelectedItemPosition()).isEqualTo(5);
+        assertThat(list.getSelectedItemId()).isEqualTo(1L);
+        assertSelectionCentered(list, 5, 1L);
+    }
+
+    @Test
+    public void aPendingJumpKeepsANewerRevealDuringTheDeferredCount() {
+        final InterruptingRows rows = new InterruptingRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        rows.shrinkDuringLookups(new Reveal(list, 5));
+        assertThat(list.getSelectedItemPosition()).isEqualTo(15);
+        assertThat(list.getSelectedItemId()).isEqualTo(11L);
+        assertRevealAndSelection(list, 5, 15, 11L);
+    }
+
+    @Test
+    public void aPendingJumpCannotRestoreSelectionAfterRemovalDuringTheDeferredCount() {
+        final InterruptingRows rows = new InterruptingRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        rows.shrinkDuringLookups(new ReplaceRows(list, null));
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
+    public void aPendingJumpKeepsTheReplacementSelectionDuringTheDeferredCount() {
+        final InterruptingRows rows = new InterruptingRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = pendingSelection(rows);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        rows.shrinkDuringLookups(new ReplaceAndSelect(list, replacement));
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertSelectionCentered(list, 12, 1012L);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> pendingSelection(final Rows rows) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        if (rows != mRows) list.setAdapter(rows);
+        layout(list);
+        list.setSelection(27);
+        return list;
+    }
+
+    private static void assertRevealAndSelection(
+            final AbstractAdapterView<BaseAdapter, ?> list,
+            final int revealed,
+            final int selected,
+            final long id) {
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(row(list, revealed)).isNotNull();
+            assertThat(row(list, revealed).getTop()).isZero();
+            assertThat(row(list, selected)).isNull();
+            assertThat(list.getSelectedItemPosition()).isEqualTo(selected);
+            assertThat(list.getSelectedItemId()).isEqualTo(id);
+        }
+    }
+
+    private static final class InOrder implements Runnable {
+        private final Runnable mFirst;
+        private final Runnable mSecond;
+
+        InOrder(final Runnable first, final Runnable second) {
+            mFirst = first;
+            mSecond = second;
+        }
+
+        @Override
+        public void run() {
+            mFirst.run();
+            mSecond.run();
+        }
+    }
+
+    private static final class InterruptedRefresh implements Runnable {
+        private final Rows mRows;
+
+        InterruptedRefresh(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.mFirstId--;
+            mRows.mCount++;
+            mRows.mOnId = new Prepend(mRows, 4);
+            mRows.notifyDataSetChanged();
+        }
+    }
+
+    private static final class InterruptingRows extends Rows {
+        private int mRemaining;
+        private Runnable mAfterEdits;
+        private Runnable mOnDeferredCount;
+
+        void shrinkDuringLookups(final Runnable action) {
+            final Rows rows = this;
+            rows.mCount = 12;
+            mRemaining = 4;
+            mAfterEdits = action;
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            if (mRemaining > 0) interruptLookup();
+            return super.getItemId(position);
+        }
+
+        private void interruptLookup() {
+            mRemaining--;
+            if (mRemaining == 0 && mAfterEdits == null) {
+                final Rows rows = this;
+                rows.mCount = 0;
+                notifyDataSetChanged();
+            } else {
+                new Prepend(this).run();
+                if (mRemaining == 0) mOnDeferredCount = mAfterEdits;
+            }
+        }
+
+        @Override
+        public int getCount() {
+            final Runnable action = mOnDeferredCount;
+            mOnDeferredCount = null;
+            if (action != null) action.run();
+            return super.getCount();
+        }
+    }
+
+    @Test
+    public void aPendingJumpFollowsItsIdThroughInsertsDuringRefreshLookup() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows, 2);
+        mRows.notifyDataSetChanged();
+        assertThat(mRows.getCount()).isEqualTo(53);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(30);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        assertThat(list.getSelectedItem()).isEqualTo(27);
+        assertSelectionCentered(list, 30, 27L);
+    }
+
+    @Test
+    public void aPendingJumpFollowsItsIdThroughInsertsDuringAnIndexedLookup() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        final Rows rows = new PrependingLookupRows(27L, 2);
+        list.setAdapter(rows);
+        layout(list);
+        list.setSelection(27);
+        rows.mFirstId--;
+        rows.mCount++;
+        rows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(30);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        assertThat(rows.getCount()).isEqualTo(53);
+        assertSelectionCentered(list, 30, 27L);
+    }
+
+    @Test
+    public void aPendingJumpExposesTheLastSurvivorBeforeLayoutAfterAShrink() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mCount = 12;
+        mRows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(11);
+        assertThat(list.getSelectedItemId()).isEqualTo(11L);
+        assertThat(list.getSelectedItem()).isEqualTo(11);
+        assertSelectionCentered(list, 11, 11L);
+    }
+
+    @Test
+    public void aPendingJumpYieldsToANewerSelectionAndItsPrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mOnId = new SelectAndPrepend(list, mRows, 12);
+        mRows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(13);
+        assertThat(list.getSelectedItemId()).isEqualTo(12L);
+        assertSelectionCentered(list, 13, 12L);
+    }
+
+    @Test
+    public void aPendingJumpKeepsTheExposedPositionInBoundsWhenShrinkingDuringRepeatedEdits() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mCount = 12;
+        mRows.mOnId = new Prepend(mRows, 12);
+        mRows.notifyDataSetChanged();
+        mRows.mOnId = null;
+        final int expected = mRows.getCount() - 1;
+        assertThat(list.getSelectedItemPosition()).isEqualTo(expected);
+        assertThat(list.getSelectedItemId()).isEqualTo(11L);
+        assertSelectionCentered(list, expected, 11L);
+    }
+
+    @Test
+    public void aPendingJumpYieldsToANewerRevealAfterAPrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Reveal(list, 12);
+        mRows.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(28);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        layout(list);
+        assertThat(row(list, 12)).isNotNull();
+        assertThat(row(list, 28)).isNull();
+    }
+
+    @Test
+    public void aPendingJumpLimitsLookupsEvenWhenEachReadInsertsAgain() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(27);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows, 12);
+        mRows.notifyDataSetChanged();
+        assertThat(mRows.getCount()).isLessThan(63);
+        mRows.mOnId = null;
+        assertSelectionCentered(list, 27 - mRows.mFirstId, 27L);
     }
 
     private static void assertSelectionCentered(

@@ -66,7 +66,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private UpdateTarget mPendingReveal;
     private UpdateTarget mBindingReveal;
     private UpdateTarget mDeferredReveal;
-    private boolean mResolvingSelection;
+    private long mResolvingSelectionRequest = -1L;
     private boolean mDeferredSelection;
     private boolean mRevealPrepared;
     private Integer mRevealEdge;
@@ -428,6 +428,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean replaceAdapter(final Adapter adapter, final boolean preserveRecycledViews) {
+        mResolvingSelectionRequest = -1L;
         mDeferredSelection = false;
         mPlannedPredictor = null;
         mPassivePrefetchCount = 0;
@@ -6146,6 +6147,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (hasPendingJump()) {
             final long request = viewportRequest();
             final long selection = mSelectionRequest;
+            if (selection == mResolvingSelectionRequest) return;
             remapPendingJump(update);
             if (generation != bindingGeneration()) return;
             if (hasPendingJump()) {
@@ -6484,8 +6486,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void remapSelection(final AdapterUpdate update) {
-        if (mResolvingSelection || (mDeferredReveal != null && mHasSelectedId)) return;
-        mDeferredSelection = !resolveSelection(mDeferredSelection ? null : update);
+        if (mResolvingSelectionRequest == mSelectionRequest
+                || (mDeferredReveal != null && mHasSelectedId)) return;
+        if (!resolveSelection(mDeferredSelection ? null : update)) mDeferredSelection = true;
     }
 
     private boolean resolveSelection(final AdapterUpdate update) {
@@ -6494,17 +6497,22 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final boolean hadId = mHasSelectedId;
         final long previousId = mSelectedId;
         final UpdateTarget selected = new UpdateTarget(previous, selectedIdBoxed());
+        final boolean resolvingJump = update == null && hadId && hasPendingJump();
+        final int generation = bindingGeneration();
         final boolean resolved;
-        mResolvingSelection = update == null && mHasSelectedId;
+        mResolvingSelectionRequest = update == null && mHasSelectedId ? mSelectionRequest : -1L;
         try {
             resolved = selected.apply(update, mAdapterViewManager, true);
         } finally {
-            mResolvingSelection = false;
+            mResolvingSelectionRequest = -1L;
         }
         if (!mAdapterViewManager.isAdapterSwapCurrent(swap)
                 || previous != getSelectedPosition()
                 || selectionIdChanged(hadId, previousId)) return true;
         if (!resolved) return false;
+        final Long id = selected.getId();
+        if (resolvingJump && generation != bindingGeneration() && (id == null || id != previousId))
+            return false;
         final int nextSelection = selected.getPosition();
         if (hasUndrawnSelection()) {
             mAlignmentTarget = nextSelection;
@@ -6512,16 +6520,20 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 mStartCellPosition = getCellPosition(nextSelection);
         }
         if (nextSelection == INVALID_POSITION && getSelectedPosition() != INVALID_POSITION) {
-            mHasSelectedId = false;
-            mSelectedId = 0L;
-            mSelectedPositionManager.setSelectNothing();
+            clearMissingSelection();
         } else {
-            final Long id = selected.getId();
             final boolean hasId = id != null;
             final long nextId = hasId ? id : 0L;
             applySelection(nextSelection, hasId, nextId);
         }
         return true;
+    }
+
+    private void clearMissingSelection() {
+        mDeferredSelection = false;
+        mHasSelectedId = false;
+        mSelectedId = 0L;
+        mSelectedPositionManager.setSelectNothing();
     }
 
     private void remapUpdateTargets(final AdapterUpdate update) {
@@ -6625,12 +6637,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
         if (hasPendingJump()) {
-            remapPendingJump(null);
+            if (mResolvingSelectionRequest == mSelectionRequest) return;
+            final boolean followsSelection =
+                    mPendingJumpHasId
+                            && !selectionIdChanged(true, mPendingJumpId)
+                            && !mAdapterViewManager.isEmpty();
+            if (followsSelection) {
+                if (!remapSelectedJump()) return;
+            } else {
+                remapPendingJump(null);
+            }
             if (hasPendingJump()) {
                 if (hasVariableCellMembership()) {
                     cancelGridMotion();
                 }
-                remapSelection(null);
+                if (!followsSelection) remapSelection(null);
                 applyPendingJump(mCellHost, false);
                 mViewGroup.requestLayout();
                 return;
@@ -6977,6 +6998,37 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mPendingJumpBindingsCurrent = bindingsAreCurrent;
         mPendingJumpHost = adapterViewHandler;
         syncPendingLandingZone();
+    }
+
+    private boolean remapSelectedJump() {
+        final long request = viewportRequest();
+        final long selection = mSelectionRequest;
+        remapSelection(null);
+        if (isSelectionRequestCurrent(selection) && mDeferredSelection) remapSelection(null);
+        if (!isSelectionRequestCurrent(selection)) return false;
+        if (mDeferredSelection) {
+            deferSelectedJump(request, selection);
+            return false;
+        }
+        if (!isCurrentJump(request, selection)) return false;
+        mPendingJumpPosition = getSelectedPosition();
+        mPendingJumpBindingsCurrent = false;
+        if (!hasPendingJump()) clearPendingJump();
+        return true;
+    }
+
+    private void deferSelectedJump(final long request, final long selection) {
+        final int generation = bindingGeneration();
+        final int last = getAdapterCount() - 1;
+        if (generation != bindingGeneration() || !isSelectionRequestCurrent(selection)) return;
+        final int position = Math.min(getSelectedPosition(), last);
+        if (position == INVALID_POSITION) clearMissingSelection();
+        else mSelectedPositionManager.setSelectedPosition(position);
+        if (!isCurrentJump(request, selection)) return;
+        mAlignmentTarget = position;
+        clearPendingJump();
+        releaseDrawnCells();
+        mViewGroup.requestLayout();
     }
 
     private void remapPendingJump(final AdapterUpdate update) {
