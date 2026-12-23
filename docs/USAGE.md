@@ -1219,6 +1219,8 @@ On the development branch, a `ListView` row inherits the list’s direction inde
 
 Keep a wrapping row’s measurement independent of its window attachment. The list can measure it while detached to calculate a center jump, decide whether a clipped row is visible or measure the list’s width. A row can be measured again after attachment without another bind. If you provide [item extents](#lists-with-known-variable-row-sizes), include any change in size caused by the list’s direction.
 
+On the development branch, cards in a foreground `GridView` also inherit the grid’s direction. Each card keeps its lane or span. In a vertical grid, a wrapping card that grows from 96 px to 120 px in RTL can move the next row down even if its neighbor stays 108 px tall. A center jump to either card centers the whole row. A horizontal grid uses the widest card in each column. Keep card sizes consistent during detached measurement and display. Give a card an explicit direction if its controls should always keep the same order.
+
 `MaskedCarouselView` follows Android’s resolved horizontal layout direction automatically (starting from the right in RTL) and ignores `parchment_useLogicalDirection`. `MasonryGridView` and `JustifiedGridView` are vertical collections and ignore `parchment_useLogicalDirection`. In RTL, `JustifiedGridView` orders items within each row from right to left while `MasonryGridView` keeps columns ordered from left to right.
 
 On the development branch, cards in both vertical grids inherit the grid’s layout direction even when recycled. For example, a masonry card in the left column puts its start padding on the right in RTL. Use `setPaddingRelative` for insets that follow the caption. A card with an explicit layout direction keeps it.

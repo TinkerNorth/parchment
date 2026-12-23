@@ -628,6 +628,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final int measureScene(final int ordinal) {
+        return measureScene(ordinal, false);
+    }
+
+    private int measureScene(final int ordinal, final boolean jumpingGrid) {
         final int generation = mAdapterViewManager.bindingGeneration();
         final int clears = mPassiveClearCount;
         final int first = getFirstAdapterPositionInCell(ordinal);
@@ -641,7 +645,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         && generation == mAdapterViewManager.bindingGeneration();
         for (int index = 0; index < count; index++) {
             final View view = getCellView(probe, index);
-            if (retainBound) {
+            if (jumpingGrid && generation == bindingGeneration()) {
+                mAdapterViewManager.scrapForUpdate(view, null);
+            } else if (retainBound) {
                 mAdapterViewManager.recycleDetached(view);
             } else {
                 mAdapterViewManager.recycleMeasured(view, generation);
@@ -1008,7 +1014,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     attachViewportView(entering, position, childIndex);
                     if (!isPassivePassValid(generation, clearCount, host)) return false;
                     mAdapterViewManager
-                            .listRows()
+                            .rows()
                             .measureAttachedProbe(
                                     entering,
                                     getChildWidthMeasureSpec(0),
@@ -1086,7 +1092,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private View enteringPassiveRow(
             final Cell cell, final int start, final int clipStart, final int clipEnd) {
-        final ListRowMeasurement rows = mAdapterViewManager.listRows();
+        final RowMeasurement rows = mAdapterViewManager.rows();
         if (rows == null || start >= clipEnd) return null;
         final View row = getCellView(cell, 0);
         if (row.getParent() != null || !rows.needsDirection(row)) return null;
@@ -1658,7 +1664,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private void recycleViews(final Cell cell) {
         for (int viewIndex = getCellViewCount(cell) - 1; viewIndex >= 0; viewIndex--) {
             final View view = getCellView(cell, viewIndex);
-            if (mAdapterViewManager.listRows() != null && view.getParent() == mViewGroup) {
+            if (mAdapterViewManager.rows() != null && view.getParent() == mViewGroup) {
                 releaseSupersededViewportView(view);
             } else {
                 mAdapterViewManager.recycle(view);
@@ -4180,15 +4186,71 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private Cell enteringCell(final int first, final boolean append, final long minimumSize) {
-        final ListRowMeasurement rows = mAdapterViewManager.listRows();
+        final RowMeasurement rows = mAdapterViewManager.rows();
         if (rows == null) return getLayoutCell(first);
-        rows.admit(append ? nextChildIndex() : 0, minimumSize);
+        final int index = append ? nextChildIndex() : 0;
+        final int generation = bindingGeneration();
+        final AdapterViewHandler host = mCellHost;
+        Cell cell = null;
         try {
-            return getLayoutCell(first);
+            rows.admit(index, minimumSize);
+            try {
+                cell = getLayoutCell(first);
+            } finally {
+                rows.endAdmission();
+            }
+            if (rows.isGrid()
+                    && (minimumSize <= 0 || getCellSize(cell) >= minimumSize)
+                    && needsGridDirection(cell, rows)) {
+                attachGridRow(cell, first, index, generation, rows, minimumSize > 0);
+            }
+            return cell;
         } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            if (cell != null) recycleSupersededCell(host, cell, generation);
             return null;
-        } finally {
-            rows.endAdmission();
+        }
+    }
+
+    private boolean needsGridDirection(final Cell cell, final RowMeasurement rows) {
+        final int count = getCellViewCount(cell);
+        for (int member = 0; member < count; member++) {
+            if (rows.needsDirection(getCellView(cell, member))) return true;
+        }
+        return false;
+    }
+
+    private void attachGridRow(
+            final Cell cell,
+            final int first,
+            final int index,
+            final int generation,
+            final RowMeasurement rows,
+            final boolean probe) {
+        final int clears = passiveClearCount();
+        final int direction = mViewGroup.getLayoutDirection();
+        final int count = getCellViewCount(cell);
+        rows.checkViewport(generation, clears, direction);
+        for (int member = 0; member < count; member++) {
+            final View view = getCellView(cell, member);
+            final int position = first + member;
+            final boolean inherited = rows.needsDirection(view);
+            final AdapterViewManager.Entry entry = mAdapterViewManager.beginRowMeasurement(view);
+            try {
+                final int nested = prepareNestedCollectionViewForReattach(view);
+                rows.checkViewport(generation, clears, direction);
+                attachViewportView(view, position, index + member);
+                rows.checkViewport(generation, clears, direction);
+                final int width = prefetchWidthMeasureSpec(position);
+                final int height = prefetchHeightMeasureSpec(position);
+                rows.measureEntering(view, width, height, probe && inherited);
+                if (nested != REATTACH_NONE && view.isLayoutRequested()) {
+                    rows.checkViewport(generation, clears, direction);
+                    mAdapterViewManager.measureView(view, width, height);
+                }
+            } finally {
+                mAdapterViewManager.endRowMeasurement(entry);
+            }
+            rows.checkViewport(generation, clears, direction);
         }
     }
 
@@ -5244,8 +5306,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int focused = getFocusPositionToRestore();
         final boolean restoringFocus =
                 focused >= first && (long) focused - first < getCellViewCount(cell);
-        if (mAdapterViewManager.listRows() != null
-                && getCellView(cell, 0).getParent() == mViewGroup) {
+        if (mAdapterViewManager.rows() != null && getCellView(cell, 0).getParent() == mViewGroup) {
             layoutCell(cell, start, end, first, breadth, spacing);
             if (hasActiveHost(generation)) return end - start;
             recycleSupersededCell(host, cell, generation);
@@ -6644,7 +6705,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
                 return;
             }
-            if (!insideLayout && mAdapterViewManager.listRows() != null) {
+            if (!insideLayout && mAdapterViewManager.rows() != null) {
                 mAdapterViewManager.beginSceneBindings();
                 try {
                     jumpToPosition(jumpHost, position, bindingsAreCurrent, false);
@@ -6890,21 +6951,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @return incoming cell leading coordinate in pixels
      */
     protected int getJumpCellOffset(final int position, final Cell outgoingCell) {
-        if (hasVariableCellMembership()) return getRegroupedJumpOffset(position, outgoingCell);
+        final RowMeasurement rows = mAdapterViewManager.rows();
+        final boolean grid = rows != null && rows.isGrid();
+        if (grid || hasVariableCellMembership())
+            return getRegroupedJumpOffset(position, outgoingCell, grid);
         final View outgoing = getView(outgoingCell);
         final int inset = getViewStart(outgoing) - getCellStart(outgoingCell);
         return getRedrawOffset(position, outgoing) - inset;
     }
 
-    private int getRegroupedJumpOffset(final int position, final Cell outgoing) {
+    private int getRegroupedJumpOffset(
+            final int position, final Cell outgoing, final boolean grid) {
         final int start = getPlacedSceneStart(outgoing);
         final SnapPosition snap = getEffectiveSnapPosition();
         if (snap == SnapPosition.start || snap == SnapPosition.onScreen) return start;
         final int cellPosition = getCellPosition(position);
         final long index = getCellIndexOf(cellPosition);
-        final int incomingSize =
-                isDrawn(index) ? getCellSize(mCells.get((int) index)) : measureScene(cellPosition);
-        final int difference = getCellSize(outgoing) - incomingSize;
+        final int generation = bindingGeneration();
+        final int outgoingSize = getCellSize(outgoing);
+        final int incomingSize;
+        if (isDrawn(index)) {
+            final Cell incoming = mCells.get((int) index);
+            if (grid) measure(incoming, mViewGroup);
+            incomingSize = getCellSize(incoming);
+        } else {
+            incomingSize = measureScene(cellPosition, grid);
+        }
+        if (grid && generation != bindingGeneration())
+            throw new AdapterViewManager.StaleSceneBinding();
+        final int difference = outgoingSize - incomingSize;
         return start + (snap == SnapPosition.center ? difference / 2 : difference);
     }
 

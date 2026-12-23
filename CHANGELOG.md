@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Foreground `GridView` cards inherit the grid’s reading direction on both axes. Uniform and spanning grids use the tallest or widest card in a group when centering a selection, including after a direction change.
 - `ListView` rows now inherit the list’s reading direction on either scroll axis. Wrapping rows use that direction for jump distances, clipped offsets and placement after recycling. This includes rows entering the background of a paired parallax scene. An explicit row direction still takes precedence.
 - `GridPatternView` tiles and pinned headings now inherit the grid’s reading direction on first display, after recycling and when the direction changes. This includes overlapping groups with negative spacing. Relative padding and controls follow that direction inside each tile. Explicit child directions still apply.
 - `MaskedCarouselView` keeps its center crop when cards are prefetched or supplied by typed factories, staged adapters or sections. Rebinding a prefetched preview gives the adapter its own card and preserves the card until final release.
