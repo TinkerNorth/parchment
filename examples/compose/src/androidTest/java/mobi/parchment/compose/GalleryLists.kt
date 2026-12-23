@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
@@ -40,7 +41,7 @@ internal fun ShelfPrints(
     modifier: Modifier,
 ) {
     if (compose) {
-        LazyRow(modifier, reverseLayout = LocalLayoutDirection.current == LayoutDirection.Rtl) {
+        LazyRow(modifier.wrapContentWidth(), reverseLayout = LocalLayoutDirection.current == LayoutDirection.Rtl) {
             items(cards.itemCount, key = cards::idAt) { index ->
                 Box(Modifier.width(SHELF_PRINT_WIDTH_DP.dp)) { cards.Item(index, cards.idAt(index)) }
             }

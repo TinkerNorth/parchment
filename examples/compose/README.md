@@ -130,9 +130,11 @@ renderers or changing the album starts again at **Print 01**.
    share IDs. With system animations disabled the background switches scenes
    without sliding. Only the foreground carries labels.
 7. Compare **Vertical list** and **Horizontal shelf** with their Compose
-   equivalents, `LazyColumn` and `LazyRow`. In **Fixed grid**, switch to
-   five prints. The Compose example centers each row of equal-width cells
-   like the View. The last two prints share the middle of the row.
+   equivalents, `LazyColumn` and `LazyRow`. Choose **5 prints** and widen
+   the shelf until all five fit. Both renderers center the group when
+   space remains. The first print stays on the left in either reading
+   direction. In **Fixed grid**, each row of equal-width cells is
+   centered. The last two prints share the middle of the row.
 8. With TalkBack active, swipe right through the picker, renderer buttons,
    album size and print labels. Double-tap to switch renderers and swipe
    up with two fingers to scroll. Record any missing labels, repeated

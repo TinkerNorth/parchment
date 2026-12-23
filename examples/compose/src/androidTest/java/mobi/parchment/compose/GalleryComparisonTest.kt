@@ -424,6 +424,30 @@ class GalleryComparisonTest {
         }
     }
 
+    @Test
+    fun shortShelvesCenterAtTheFitThresholdInBothDirections() {
+        activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) {
+            picker.setSelection(GalleryLayout.SHELF.ordinal)
+            awaitCollection(ListView::class.java, 48)
+            screen.findViewById<CheckBox>(R.id.gallery_sample).performClick()
+            val width = (SHELF_PRINT_WIDTH_DP * screen.resources.displayMetrics.density).roundToInt()
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                content.layoutDirection = direction
+                for (extra in listOf(-1, 0, 1, 2, 2 * width + 1)) {
+                    resize(5 * width + extra)
+                    val shelf = awaitCollection(ListView::class.java, 5)
+                    assertEquals(direction, shelf.layoutDirection)
+                    val expected = shelf.prints()
+                    assertEquals(5, expected.size)
+                    assertEquals((extra + 1) / 2, expected.getValue(0L).bounds.left)
+                    assertEquals(expected, switchToCompose(5))
+                    screen.findViewById<View>(R.id.gallery_views).performClick()
+                }
+            }
+        }
+    }
+
     private suspend fun resize(width: Int) {
         content.updateLayoutParams { this.width = width }
         await("Expected a ${width}px gallery") { content.takeIf { it.width == width && !it.isLayoutRequested } }
