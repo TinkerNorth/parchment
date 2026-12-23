@@ -690,6 +690,13 @@ open **Go to print** and choose **Reveal now**. A RecyclerView already exposes
 its own `scrollToPosition`; the optional pattern layout manager places the
 requested tile at the leading edge within the available scroll range.
 
+A data change can arrive while the adapter binds the destination. For
+example, a photo can move to a new row while a pattern grid binds the
+first tile in its group. The view retries the request once in that layout
+and schedules another layout if the data changes again. A new scroll
+request takes precedence. Use stable IDs to follow a photo through a full
+refresh.
+
 ### Completion for an animated request
 
 Pass a `ScrollCompletion` to `view.smoothScrollToPosition(position, completion)` to observe the fate of that request. The method returns `true` for an accepted request, including an item already aligned. An accepted request delivers exactly one callback on the main looper after its outcome is known. A rejected request returns `false` and delivers no callback. Implement `onFinished(ScrollCompletion.Outcome outcome)` in a named listener.

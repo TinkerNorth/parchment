@@ -266,6 +266,16 @@ that ran. Verify touch, focus, IME, window insets, folding, split screen,
 desktop resizing and 1× and 2× text. Record TalkBack and Switch Access outcomes
 on devices separately from semantics tests.
 
+An immediate scroll can cause the adapter to load and bind more rows.
+The [list tests](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java)
+check that a data refresh during binding keeps the requested ID, pixel
+offset and focus when the item survives. One case selects ID 12, focuses
+ID 21 and places ID 20 at a 39 px offset. It follows all three items
+through changes during ID lookup. The
+[pattern grid](../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
+and [carousel](../library/src/test/java/mobi/parchment/widget/adapterview/MaskedCarouselTest.java)
+also cover an edit before the target appears.
+
 The [nested list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
 hide and restore the status bar on a phone. They check the selected row,
 its clipped edge and finger travel during a drag. Android 9 can report a
