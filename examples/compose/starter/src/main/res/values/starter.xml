@@ -1,0 +1,27 @@
+<resources>
+    <style name="StarterTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:colorAccent">@color/teal</item>
+    </style>
+
+    <string name="print_title">Print shelf</string>
+    <string name="print_hint">Swipe sideways or use the arrow keys.</string>
+    <string name="print_label">Print %1$02d</string>
+
+    <dimen name="shelf_height">128dp</dimen>
+    <dimen name="print_title_size">22sp</dimen>
+    <dimen name="illustration_size">32dp</dimen>
+    <dimen name="illustration_inset">16dp</dimen>
+    <color name="sunlight">#FFCF81</color>
+
+    <color name="paper">#FCF9F4</color>
+    <color name="teal">#235D62</color>
+    <color name="rust">#A54531</color>
+    <color name="indigo">#453F76</color>
+    <color name="ochre">#995620</color>
+    <color name="blue">#345687</color>
+    <color name="plum">#854563</color>
+    <color name="moss">#4A653C</color>
+</resources>

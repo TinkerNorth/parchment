@@ -84,6 +84,8 @@ class ChangeScopeTest(unittest.TestCase):
             "gradle/wrapper/gradle-wrapper.jar",
             "scripts/ci_scope.py",
             "scripts/android-gates.sh",
+            "scripts/check_starter_apk.py",
+            "scripts/check_starter_launch.py",
             "scripts/check_version_consistency.py",
             "library/src/main/java/mobi/parchment/Adapter.java",
             "library/gradle.lockfile",
@@ -308,7 +310,12 @@ class ChangeScopeTest(unittest.TestCase):
         deploy_paths = paths(push)
         self.assertIn("website/**", deploy_paths)
         files = {
-            "examples": ("compose/build.gradle.kts", "compose/src/main/java/mobi/parchment/compose/LazyMosaic.kt"),
+            "examples": (
+                "compose/build.gradle.kts", "compose/src/main/java/mobi/parchment/compose/LazyMosaic.kt",
+                "compose/starter/build.gradle.kts", "compose/starter/gradle.lockfile",
+                "compose/starter/src/main/AndroidManifest.xml",
+                "compose/starter/src/main/java/mobi/parchment/starter/StarterActivity.kt",
+            ),
             "compose": ("README.md", "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"),
             "coroutines": ("README.md", "src/main/java/mobi/parchment/coroutines/ScrollAwait.kt"),
             "checks/compose": ("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
@@ -327,6 +334,14 @@ class ChangeScopeTest(unittest.TestCase):
                     self.assertEqual("android", self.classify(change(path)))
                     self.assertIn(f"{directory}/**", review_paths)
                     self.assertFalse(any(fnmatchcase(path, pattern) for pattern in deploy_paths))
+
+    def test_host_retains_starter_lint_reports_without_uploading_the_apk(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        artifact = workflow.split("\n          name: lint-results\n", 1)[1].split("\n\n", 1)[0]
+        paths = {line.strip() for line in artifact.splitlines()}
+        self.assertIn("examples/compose/starter/build/reports/lint-results-*.html", paths)
+        self.assertIn("examples/compose/starter/build/reports/ktlint/", paths)
+        self.assertNotIn("examples/compose/starter/build/outputs/", workflow)
 
     def test_host_artifact_keeps_all_html_and_only_kotlin_jvm_xml(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
@@ -376,7 +391,9 @@ class ChangeScopeTest(unittest.TestCase):
             "scripts/stage-release.sh",
             "  devices:\n",
             "shard: [0, 1]",
-            "run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose lintDebug assembleDebugAndroidTest",
+            "if: matrix.shard == 0\n"
+            "        run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose "
+            "lintDebug assembleDebugAndroidTest :starter:assembleDebug",
             "scripts/android-gates.sh shard ${{ matrix.shard }}",
             "name: device-xml-${{ matrix.shard }}",
             "name: instrumented-test-results-${{ matrix.shard }}",

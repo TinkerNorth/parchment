@@ -10,7 +10,7 @@ the evidence required to recommend each path. It makes no release or speed promi
 | Starting point | Try today | Availability |
 | --- | --- | --- |
 | Java or Kotlin with Views | [Lists, sections, grids and motion](USAGE.md) and the optional [RecyclerView bridge](../recyclerview/README.md) | Published in 3.1.0. Core supports API 21 and has no runtime dependencies. |
-| Android adapters in Compose | [Eight AndroidView hosts](../compose/README.md) including the shelf, carousel and paired layers | Internal library, API 24+. Keep the adapter stable and give each shelf a stable ID. |
+| Android adapters in Compose | [Launch the Kotlin shelf](../examples/compose/README.md#launch-the-kotlin-shelf) or explore [eight AndroidView hosts](../compose/README.md) | Internal library, API 24+. Keep the adapter stable and give each shelf a stable ID. |
 | Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Internal library, API 21+. The screen owns collection and cancellation. |
 | Composable items | [Run the comparison gallery](../examples/compose/README.md#run-the-gallery) | Development test APK. The native renderers are experiments. |
 | Paged content | [Retry and fill placeholders](../checks/paging/README.md) | Optional Robolectric fixture. |
@@ -20,6 +20,12 @@ a pinned revision. Follow the links above for this checkout. Source libraries
 stay out of published installation instructions until release verification.
 
 ## Current progress
+
+The [starter app](../examples/compose/starter/src/main/java/mobi/parchment/starter/StarterActivity.kt)
+opens directly into a shelf of 40 prints. It uses a Kotlin `BaseAdapter`
+inside Compose. Android CI checks the app dependencies, inspects the APK
+and [starts the launcher](../scripts/check_starter_launch.py) on API 35.
+The first screen must show **Print shelf** and **Print 01** together.
 
 The [six isolated builds](https://parchment.tinkernorth.com/next/guides/compose/#check-the-kotlin-libraries)
 compile the [Compose hosts](../compose/README.md#verify-the-private-android-consumer)
@@ -132,7 +138,7 @@ leaving a partially attached row.
 
 ## Order of work
 
-Next, build a launchable Kotlin shelf example. Verify the visible card
+Next, add edits to the Kotlin starter. Verify the visible card
 and its pixel offset after a data change, rotation and a trip away from
 the shelf. Show how to discard the saved position when removing a shelf.
 
