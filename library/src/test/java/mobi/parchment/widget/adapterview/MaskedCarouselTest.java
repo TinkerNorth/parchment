@@ -91,6 +91,186 @@ public final class MaskedCarouselTest {
     }
 
     @Test
+    public void immediateRevealOpensTheLastAndFirstPreviewsInBothDirections() {
+        mCards.mCount = 5;
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.setPreset(MaskedCarouselView.Preset.MULTI_BROWSE);
+            mCarousel.setPreferredCardWidth(100);
+            layout(508);
+            final Stripe last = source(4);
+            assertEquals(100, last.getWidth());
+            assertEquals(PREVIEW_WIDTH, tile(4).getWidth());
+            mCarousel.setSelection(2);
+            mCarousel.scrollToPosition(4);
+            layout(508);
+            assertSame(last, source(4));
+            assertEquals(100, tile(4).getWidth());
+            assertEquals(rtl ? -110 : 110, mCarousel.getScrollOffsetPixels());
+            assertEquals(2, mCarousel.getSelectedItemPosition());
+            assertEquals(PREVIEW_WIDTH, tile(0).getWidth());
+            mCarousel.scrollToPosition(0);
+            layout(508);
+            assertEquals(100, tile(0).getWidth());
+            assertEquals(0, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
+    public void immediateRevealMovesOnlyToTheNearestFullSlot() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.setPreset(MaskedCarouselView.Preset.MULTI_BROWSE);
+            mCarousel.setPreferredCardWidth(100);
+            layout(508);
+            final int sign = rtl ? -1 : 1;
+            assertEquals(sign * 17, mCarousel.scrollByPixels(sign * 17));
+            assertEquals(100, tile(2).getWidth());
+            mCarousel.scrollToPosition(2);
+            layout(508);
+            assertEquals(sign * 17, mCarousel.getScrollOffsetPixels());
+            assertTrue(tile(4).getWidth() < 100);
+            mCarousel.scrollToPosition(4);
+            layout(508);
+            assertEquals(100, tile(4).getWidth());
+            assertEquals(sign * 110, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
+    public void pendingCarouselRevealFollowsTheCardAcrossAnInsertion() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            final Cards cards = new Cards();
+            mount(rtl, cards);
+            final long id = cards.getItemId(1);
+            assertEquals(PREVIEW_WIDTH, tile(1).getWidth());
+            mCarousel.scrollToPosition(1);
+            cards.mBase--;
+            cards.mCount++;
+            cards.notifyItemRangeInserted(0, 1);
+            layout(320);
+            assertEquals(id, cards.getItemId(mCarousel.getPositionForView(source(2))));
+            assertEquals(FULL_WIDTH, tile(2).getWidth());
+            assertEquals((rtl ? -2 : 2) * STEP, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
+    public void offscreenRevealOpensAtTheFirstFullSlotAcrossViewportChanges() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.setPreset(MaskedCarouselView.Preset.MULTI_BROWSE);
+            mCarousel.setPreferredCardWidth(100);
+            layout(508);
+            final int sign = rtl ? -1 : 1;
+            mCarousel.scrollToPosition(30);
+            layout(508);
+            assertEquals(sign * 3300, mCarousel.getScrollOffsetPixels());
+            assertEquals(100, tile(30).getWidth());
+            mCarousel.scrollToPosition(29);
+            layout(398);
+            assertEquals(sign * 3190, mCarousel.getScrollOffsetPixels());
+            assertEquals(100, tile(29).getWidth());
+            mCarousel.scrollToPosition(78);
+            layout(508);
+            assertEquals(sign * 8360, mCarousel.getScrollOffsetPixels());
+            assertEquals(100, tile(78).getWidth());
+        }
+    }
+
+    @Test
+    public void pendingRevealCanOpenADrawnCardWhileChangingPresets() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.setPreset(MaskedCarouselView.Preset.MULTI_BROWSE);
+            mCarousel.setPreferredCardWidth(100);
+            layout(508);
+            mCarousel.scrollToPosition(4);
+            mCarousel.setPreset(MaskedCarouselView.Preset.HERO);
+            layout(320);
+            assertEquals(FULL_WIDTH, tile(4).getWidth());
+            assertEquals((rtl ? -4 : 4) * STEP, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
+    public void aRevealUsesTheCurrentPaddingWhenTheAvailableWidthIsUnchanged() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.setPadding(13, 3, 7, 5);
+            mCarousel.scrollToPosition(1);
+            layout(320);
+            assertEquals(rtl ? -STEP : STEP, mCarousel.getScrollOffsetPixels());
+            assertEquals(FULL_WIDTH, tile(1).getWidth());
+        }
+    }
+
+    @Test
+    public void anExplicitOffsetDuringResizeMatchesPlacementAfterResize() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            layout(420);
+            mCarousel.scrollToPositionWithOffset(36, 39);
+            layout(420);
+            final long expected = mCarousel.getScrollOffsetPixels();
+            final int left = tile(36).getLeft();
+            final int width = tile(36).getWidth();
+            mount(rtl);
+            mCarousel.scrollToPositionWithOffset(36, 39);
+            layout(420);
+            assertEquals(expected, mCarousel.getScrollOffsetPixels());
+            assertEquals(left, tile(36).getLeft());
+            assertEquals(width, tile(36).getWidth());
+        }
+    }
+
+    @Test
+    public void swappedPaddingKeepsBothFullAndPartlyExposedCardsInTheSameSlots() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            mount(rtl);
+            mCarousel.setPreset(MaskedCarouselView.Preset.MULTI_BROWSE);
+            mCarousel.setPreferredCardWidth(100);
+            layout(508);
+            final int sign = rtl ? -1 : 1;
+            assertEquals(sign * 17, mCarousel.scrollByPixels(sign * 17));
+            final Stripe full = source(2);
+            final Stripe clipped = source(4);
+            assertEquals(100, tile(2).getWidth());
+            assertTrue(tile(4).getWidth() < 100);
+            mCarousel.setPadding(13, 3, 7, 5);
+            mCarousel.scrollToPosition(2);
+            layout(508);
+            assertEquals(sign * 17, mCarousel.getScrollOffsetPixels());
+            assertSame(full, source(2));
+            mCarousel.setPadding(7, 3, 13, 5);
+            mCarousel.scrollToPosition(4);
+            layout(508);
+            assertEquals(sign * 110, mCarousel.getScrollOffsetPixels());
+            assertSame(clipped, source(4));
+            assertEquals(100, tile(4).getWidth());
+        }
+    }
+
+    @Test
+    public void shrinkingTheViewportKeepsTheFocusedCardAtItsScaledOffset() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            final Cards cards = new Cards();
+            cards.mTouchFocusable = true;
+            mount(rtl, cards);
+            layout(520);
+            final int sign = rtl ? -1 : 1;
+            final Stripe focused = source(0);
+            assertTrue(focused.requestFocus());
+            assertEquals(sign * 120, mCarousel.scrollByPixels(sign * 120));
+            layout(150);
+            assertTrue(focused.isFocused());
+            assertSame(focused, source(0));
+            assertEquals(57, tile(0).getWidth());
+            assertEquals(sign * 23, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
     public void offsetPlacementUsesTheExposedMaskEdgeInBothLayoutDirections() {
         for (final boolean rtl : new boolean[] {false, true}) {
             mount(rtl);

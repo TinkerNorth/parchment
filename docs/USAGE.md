@@ -671,6 +671,12 @@ leading edge, subject to the content bounds. A patterned section with a pinned
 heading makes room for the heading when revealing a body tile. A focused row that stays visible
 keeps its focused control.
 
+A masked carousel treats a preview as a partially visible card.
+`scrollToPosition` opens it at the nearest full-width position. A card
+already at full width stays in place. A card outside the strip opens
+at the first full slot in reading order, subject to the finite ends.
+Use `scrollToPositionWithOffset` to place the exposed edge instead.
+
 ```java
 listView.scrollToPosition(42);
 ```
