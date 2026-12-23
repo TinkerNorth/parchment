@@ -64,11 +64,15 @@ full width in both directions. Tab and Shift+Tab can leave the strip
 at either end.
 
 On the API 36 Android TV emulator, moving right focused **Print 02**
-but left it partly cropped. In a wide window the five-print shelf
-started at the left in Compose while Views centered it. When only a preview of
+but left it partly cropped. When only a preview of
 **Print 05** was visible, the Android carousel kept it cropped after
 `scrollToPosition(4)`. These cases need separate checks before recommending
 the gallery for TV.
+
+The [horizontal shelf comparison](../examples/compose/README.md#compare-the-same-prints)
+checks the first pixel of spare width in both reading directions. In
+the TV window the 1,680 px album now has 96 px on each side in both
+Views and Compose.
 
 [Try the keyboard exercise](https://parchment.tinkernorth.com/next/guides/compose/#try-the-carousel-with-a-keyboard)
 and compare the last print with the Android capture. Spoken navigation
