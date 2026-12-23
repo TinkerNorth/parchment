@@ -730,6 +730,15 @@ animation. You can install an adapter with rows and call
 the front while the list binds the selected row, stable IDs let the list
 follow that row to position 13.
 
+If Android saves the list before the row appears, the restored list waits
+for data. It uses the row’s stable ID when available and its position
+otherwise. A later `setSelection` call on a populated list takes priority.
+The restored layout measures the incoming row before aligning it. If you
+downgrade the app to an older library, that version may select a different
+row when the saved list had no measurements or the row sizes changed. In
+Robolectric tests with 2.4.0, a child view sometimes lost focus when data
+arrived after an empty layout.
+
 With snapping disabled, `setSelection` selects the item if its view is
 already drawn. On a finite list the requested position is clamped to the
 adapter bounds. Circular scrolling wraps the position in either direction.

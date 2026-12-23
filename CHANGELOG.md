@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A saved list now remembers a [pending selection](docs/USAGE.md#scrolling-programmatically) through recreation before its first draw, even if the adapter starts empty.
 - With snapping enabled, [selecting a row](docs/USAGE.md#scrolling-programmatically) before a new adapter draws its first frame now brings the requested row into view. The first layout could previously select a different row.
 - [Immediate scroll requests](docs/USAGE.md#scrolling-programmatically) keep their target and offset when a list, pattern grid or masked carousel binds a row that triggers a data update. Replacing the adapter cancels the old request.
 - When another edit arrives during a [stable ID lookup](docs/ADAPTER_UPDATES.md), a pending scroll can now follow the last row past its original position.

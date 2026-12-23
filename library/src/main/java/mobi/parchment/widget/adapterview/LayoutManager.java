@@ -2348,7 +2348,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         resolveLogicalDirection();
         restoreWhenDataArrives();
         if (mDeferredSelection) remapSelection(null);
-        if (mDeferredSelection || (mDeferredReveal != null && !resolveDeferredReveal())) {
+        if (mDeferredSelection
+                || (mPendingRestore != null && !mAdapterViewManager.isEmpty())
+                || (mDeferredReveal != null && !resolveDeferredReveal())) {
             mFrameDisplacement = 0;
             postRequestLayout();
             return true;
@@ -7069,6 +7071,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
 
+        if (mPendingRestore != null && mPendingRestore.alignsSelection()) {
+            mPendingRestore = null;
+        }
         schedulePendingJump(position, true, adapterViewHandler);
     }
 
@@ -7417,7 +7422,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (hasPendingJump()) {
             applyPendingJump(mCellHost, false);
         }
-        if (!mAdapterViewManager.hasStableIds() && !savesItemPositionAnchor()) {
+        if (!mAdapterViewManager.hasStableIds()
+                && !savesItemPositionAnchor()
+                && !hasUndrawnSelection()) {
             return new LayoutManagerState<>(parcelable, mOffset, savedStartCell());
         }
         return savedItemState(parcelable, false);
@@ -7476,6 +7483,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final UpdateTarget selection = new UpdateTarget(getSelectedPosition(), selectedIdBoxed());
         final int descendantId =
                 shelf ? mShelfDescendantId : drawn ? focusedDescendantId() : mFocusedDescendantId;
+        if (hasUndrawnSelection()) {
+            return StableLayoutManagerState.beforeLayout(
+                    parcelable,
+                    savedSnapOffset(),
+                    mStartCellPosition,
+                    selection,
+                    focus,
+                    descendantId);
+        }
         return new StableLayoutManagerState(
                 parcelable, offset, savedStartCell(), anchor, selection, focus, descendantId);
     }
@@ -7581,6 +7597,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (isPassive() || !(parcelable instanceof LayoutManagerState)) return;
         discardReflowAnchor();
         clearPendingJump();
+        mAlignmentTarget = INVALID_POSITION;
+        mDeferredSelection = false;
         final LayoutManagerState<?> state = (LayoutManagerState<?>) parcelable;
         final boolean replacingDrawnRows = !mCells.isEmpty();
         releaseDrawnCells();
@@ -7591,6 +7609,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (replacingDrawnRows) requestHostLayout();
     }
 
+    private int savedSnapOffset() {
+        final int size = getSizeInsidePadding(mViewGroup);
+        final int start = getStartSizePadding();
+        if (size <= 0 || mLayoutCellCount <= 0) return start;
+        final int extent = Math.round(mLayoutSize / mLayoutCellCount);
+        if (extent <= 0 || extent > size) return start;
+        final int snap =
+                mSnapPositionInterface.getAbsoluteSnapPosition(this, size, extent, Move.none);
+        return snap < start || snap >= size + start ? start : snap;
+    }
+
     private void restoreViewportStart(final LayoutManagerState<?> state) {
         mOffset = state.getOffset();
         final int start = state.getStartCellPosition();
@@ -7598,9 +7627,48 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mStartCellPosition = mIsFirstLayout ? 0 : start;
     }
 
+    private void restoreSelection(final StableLayoutManagerState state) {
+        final UpdateTarget selected = state.pendingSelection();
+        final UpdateTarget focus = state.pendingFocus();
+        final int swap = mAdapterViewManager.adapterSwapGeneration();
+        final boolean focused = focus == null || focus.apply(null, mAdapterViewManager, false);
+        final int generation = bindingGeneration();
+        final boolean resolved =
+                focused
+                        && state == mPendingRestore
+                        && mAdapterViewManager.isAdapterSwapCurrent(swap)
+                        && selected.apply(null, mAdapterViewManager, true);
+        if (mPendingRestore != state) return;
+        if (!mAdapterViewManager.isAdapterSwapCurrent(swap)) {
+            mPendingRestore = null;
+            return;
+        }
+        if (!resolved || mAdapterViewManager.isEmpty()) return;
+        if (generation != bindingGeneration()) return;
+        mPendingRestore = null;
+        mAlignmentTarget = selected.getPosition();
+        mStartCellPosition = getCellPosition(mAlignmentTarget);
+        mIsFirstLayout = false;
+        mOffset = getStartSizePadding();
+        mUpdateAnchor = selected;
+        if (isBoundShelf()) {
+            mShelfFocus = focus;
+            mShelfDescendantId = focus == null ? View.NO_ID : state.descendantId();
+        } else {
+            mFocusTarget = focus;
+            mFocusedDescendantId = focus == null ? View.NO_ID : state.descendantId();
+        }
+        final Long id = selected.getId();
+        applySelection(mAlignmentTarget, id != null, id == null ? 0L : id);
+    }
+
     private void restoreWhenDataArrives() {
         if (mPendingRestore == null || mAdapterViewManager.isEmpty()) return;
         final StableLayoutManagerState state = mPendingRestore;
+        if (state.alignsSelection()) {
+            restoreSelection(state);
+            return;
+        }
         mPendingRestore = null;
         restoreViewportStart(state);
         mUpdateAnchor = state.anchor();
