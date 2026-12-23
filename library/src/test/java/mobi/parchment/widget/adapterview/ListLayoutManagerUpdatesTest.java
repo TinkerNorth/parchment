@@ -352,18 +352,56 @@ public class ListLayoutManagerUpdatesTest {
         assertThat(rows.mReads).isZero();
     }
 
+    @Test
+    public void detachingDuringIndexLookupSkipsTheObsoleteCandidate() {
+        final IndexedRows rows = new IndexedRows();
+        mList.setAdapter(rows);
+        rows.mReads = 0;
+        rows.mPosition = 7;
+        rows.mDetachOnLookup = mList;
+        assertThat(recycler().findStableId(17L, -1)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(mList.getAdapter()).isNull();
+        assertThat(rows.mReads).isZero();
+    }
+
+    @Test
+    public void detachingWhileCheckingAnIndexDiscardsEvenAMatchingId() {
+        final IndexedRows rows = new IndexedRows();
+        mList.setAdapter(rows);
+        rows.mPosition = 7;
+        rows.mDetachOnRead = mList;
+        assertThat(recycler().findStableId(17L, -1)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(mList.getAdapter()).isNull();
+    }
+
+    @Test
+    public void detachingDuringTheFallbackScanStopsFurtherIdReads() {
+        final IndexedRows rows = new IndexedRows();
+        mList.setAdapter(rows);
+        rows.mReads = 0;
+        rows.mPosition = rows.getCount();
+        rows.mDetachOnRead = mList;
+        assertThat(recycler().findStableId(17L, -1)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(mList.getAdapter()).isNull();
+        assertThat(rows.mReads).isOne();
+    }
+
     private static final class IndexedRows extends Rows implements StableIdLookup {
         private int mPosition;
         private int mReads;
+        private ListView<Rows> mDetachOnLookup;
+        private ListView<Rows> mDetachOnRead;
 
         @Override
         public int positionForStableId(final long id) {
+            if (mDetachOnLookup != null) mDetachOnLookup.setAdapter(null);
             return mPosition;
         }
 
         @Override
         public long getItemId(final int position) {
             mReads++;
+            if (mDetachOnRead != null) mDetachOnRead.setAdapter(null);
             return super.getItemId(position);
         }
     }

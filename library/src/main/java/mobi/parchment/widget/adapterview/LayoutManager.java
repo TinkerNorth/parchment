@@ -61,6 +61,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private TailFollow<Cell> mTailFollow;
     private boolean mIsFirstLayout = true;
     private boolean mStackFromEnd, mReverseLayout, mUseLogicalDirection, mResolvingDirection;
+    private UpdateTarget mResolvingReveal;
+    private boolean mRetryReveal;
     private UpdateTarget mPendingReveal;
     private Integer mRevealEdge;
     private long mRevealRequest;
@@ -2322,6 +2324,14 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final boolean movementFrame) {
         resolveLogicalDirection();
         restoreWhenDataArrives();
+        if (mRetryReveal) {
+            remapReveal(null);
+            if (mRetryReveal) {
+                mFrameDisplacement = 0;
+                postRequestLayout();
+                return;
+            }
+        }
         final int size = mScrollDirectionManager.getDrawSize(left, top, right, bottom);
         mScrollDirectionManager.setViewport(size);
         final boolean revealing = mPendingReveal != null;
@@ -6405,9 +6415,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mIsFirstLayout = true;
             return;
         }
-        if (mUpdateAnchor != null) {
-            mUpdateAnchor.apply(update, mAdapterViewManager, true);
-            mStartCellPosition = getCellPosition(mUpdateAnchor.getPosition());
+        final UpdateTarget anchor = mUpdateAnchor;
+        if (anchor != null) {
+            anchor.apply(update, mAdapterViewManager, true);
+            if (mUpdateAnchor != anchor) return;
+            mStartCellPosition = getCellPosition(anchor.getPosition());
         }
         if (mFocusTarget != null) mFocusTarget.apply(update, mAdapterViewManager, false);
     }
@@ -6564,6 +6576,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int position = getSelectionPosition(requested, count);
         final Long id = stableIdAt(position);
         if (request != mRevealRequest || generation != bindingGeneration()) return false;
+        mRetryReveal = false;
         mPendingReveal = new UpdateTarget(position, id);
         mRevealEdge = edge;
         syncPendingLandingZone();
@@ -6588,7 +6601,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (hasPendingJump()) {
             mAdapterViewManager.setBoundCacheLandingZone(
                     mPendingJumpPosition, mPendingJumpPosition);
-        } else if (mPendingReveal != null) {
+        } else if (mPendingReveal != null && !mRetryReveal) {
             final int revealPosition = mPendingReveal.getPosition();
             mAdapterViewManager.setBoundCacheLandingZone(revealPosition, revealPosition);
         } else if (mSettlingLandingFirst >= 0 && mSettlingLandingLast >= mSettlingLandingFirst) {
@@ -6606,6 +6619,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     static void clearReveal(final LayoutManager<?> layout) {
         layout.mRevealRequest++;
+        layout.mRetryReveal = false;
         layout.mPendingReveal = null;
         layout.mHoldingReveal = false;
         layout.syncPendingLandingZone();
@@ -6613,11 +6627,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void remapReveal(final AdapterUpdate update) {
         final UpdateTarget target = mPendingReveal;
-        if (target == null) return;
-        target.apply(update, mAdapterViewManager, false);
-        if (mPendingReveal == target && target.getPosition() == INVALID_POSITION) {
-            mPendingReveal = null;
+        if (target == null || target == mResolvingReveal) return;
+        final AdapterUpdate change = mRetryReveal ? null : update;
+        if (change == null && target.getId() != null) mResolvingReveal = target;
+        final boolean resolved;
+        try {
+            resolved = target.apply(change, mAdapterViewManager, false);
+        } finally {
+            if (mResolvingReveal == target) mResolvingReveal = null;
         }
+        if (mPendingReveal != target) return;
+        mRetryReveal = !resolved;
+        if (resolved && target.getPosition() == INVALID_POSITION) mPendingReveal = null;
         syncPendingLandingZone();
     }
 
