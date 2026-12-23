@@ -91,7 +91,9 @@ On narrow screens, **5 prints** sits below the renderer choices. In a short
 window, scroll the controls above the prints to reach the layout picker or
 the hint. The prints keep their own scrolling area. The [window tests](src/androidTest/java/mobi/parchment/compose/GalleryControlsTest.kt)
 check the controls at normal and double text size, including right-to-left
-layouts and a 320 dp square window.
+layouts and a 320 dp square window. At 320 dp wide with text doubled,
+select each layout. The full name, including **Masked carousel**, should
+fit on one line with room for the arrow in either reading direction.
 
 All eight layouts offer two renderers. **Views** hosts an Android widget
 inside Compose. **Compose** draws the same numbered prints using Compose
