@@ -331,8 +331,59 @@ states in the observed 52-field stat format.
 
 The uptime samples bound the reported start to a range. They cannot
 verify its exact millisecond. Keep kernel ticks in their original units.
-The clock relationship to the frame timestamps, observation overhead
-and the display configuration still require independent checks.
+
+## Check device clocks against shell markers
+
+Use this mode for a new capture on a dedicated device. Start with the
+[process evidence](#check-the-process-across-launches) above. Choose one
+session ID (`SESSION`) and a single UTC day. Keep the original
+[sampler executable](#rebuild-the-optional-clock-sampler) as `SAMPLER`.
+Install a private copy at `/data/local/tmp/parchment-clock-$SESSION`
+on the selected device. Stop if that path is already in use.
+
+1. Before starting the reader, record the command
+   `adb -s "$SERIAL" shell sha256sum "/data/local/tmp/parchment-clock-$SESSION"`.
+   Check its digest against the retained executable. Save the exact
+   argument array, integer exit status, stdout and stderr as `argv`,
+   `returncode`, `stdout` and `stderr` in the first row of `clocks.jsonl`.
+2. Add `-v UTC` after `-v uid` in the continuous reader above. Require
+   the explicit `+0000` field on every event. Unzoned captures still
+   use the earlier mode. Keep every original line as recorded.
+3. For each begin and end marker, including primers, use
+   `adb -s "$SERIAL" shell "/data/local/tmp/parchment-clock-$SESSION" "$label"`
+   in place of `shell log`. Use the same ID and nonce as the launch.
+   Append one command result in the same four-field format each time,
+   including the final LF inside stdout. Wait for the matching marker
+   before continuing. A single square at both rates has 96 launches
+   and 193 records in `clocks.jsonl`, including the initial checksum.
+4. After capture, verify the remote digest again. Keep this second
+   check with setup and cleanup records, separate from `clocks.jsonl`.
+
+From the repository root, check the original files for that square.
+
+```sh
+python3 -B scripts/check_mosaic_activities.py --serial "$SERIAL" \
+    --session "$SESSION" --squares 1 --hz both \
+    --processes "$DEVICE_ID" "$DIR" --clocks "$SAMPLER" "$DIR/clocks.jsonl" \
+    "$DIR/plan.jsonl" "$DIR/expected.jsonl" "$DIR/starts.jsonl" "$DIR/events.log"
+```
+
+The reader compares the marker PID and wall time with each sampler
+reply. It checks process start and uptime against elapsed time, and
+frame timestamps against the monotonic interval between markers.
+At the sampler’s first monotonic read, elapsed time must already cover
+the preceding uptime reading. At the end sampler it must also cover the
+process birth and reported start. These bounds can rule out a later
+sample that would require accumulated suspend time to decrease.
+The sampler reads the monotonic clock once more after reading elapsed
+time. Its last read can rule out an earlier process birth, reported start
+or next uptime observation, even at the edge of a clock tick.
+The last navigation marker and every adjusted frame timestamp must also
+fit before the first post-destroy uptime reading. The check allows the
+entire recorded centisecond and counts only suspend time already required
+by the begin sample or an earlier one. Later suspend may follow the drain.
+Missing frame coverage still invalidates a launch. This check alone
+cannot establish continuous recording, display rate or observer cost.
 
 ## Capture a scripted navigation pass
 
