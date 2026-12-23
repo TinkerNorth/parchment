@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Shift+Tab can leave a shelf bound to `ShelfStateStore` after you scroll across its cards. Returning with Tab still restores the remembered control.
 - Background `GridView` cards in `ParallaxView` now inherit the grid’s reading direction as they enter the visible area. A row or column that shrinks on attachment reveals its neighbor in the same frame.
 - Foreground `GridView` cards inherit the grid’s reading direction on both axes. Uniform and spanning grids use the tallest or widest card in a group when centering a selection, including after a direction change.
 - `ListView` rows now inherit the list’s reading direction on either scroll axis. Wrapping rows use that direction for jump distances, clipped offsets and placement after recycling. This includes rows entering the background of a paired parallax scene. An explicit row direction still takes precedence.

@@ -827,6 +827,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public void addFocusables(
+            final ArrayList<View> views, final int direction, final int focusableMode) {
+        final int start = views.size();
+        super.addFocusables(views, direction, focusableMode);
+        if (direction == View.FOCUS_BACKWARD
+                && mShelfBinding != null
+                && getFocusedChild() != null
+                && views.size() > start + 1
+                && views.get(start) == this) {
+            views.remove(start);
+        }
+    }
+
+    @Override
     public boolean requestFocus(final int direction, final Rect previous) {
         if (mShelfBinding != null
                 && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS

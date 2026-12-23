@@ -467,6 +467,8 @@ void bindRow(final ShelfRow row, final Album album) {
 
 `bind` installs the inner adapter and coalesces adapter installation with state restoration into a single layout pass. Binding the same key and adapter again keeps the live rows. When distinct shelf adapters share the exact same view type count and row hierarchies, pass `true` to the four-argument `shelves.bind(album.getId(), row.photos, album.getPhotoAdapter(), true)` overload (or share a `SharedRowPool` across shelf adapters) to reuse detached inner views without re-inflating them when an outer shelf row is recycled. When a row is reused for another shelf, the new shelf gets its own leading card, offset and selection. Give cards stable item IDs when they can move. Give each focusable control a view ID. The same button ID can appear on several cards because focus is restored within the remembered card. Positional adapters use the saved card position. When another part of the screen already has focus, it keeps focus until the user returns to the shelf. Keyboard entry then requests the remembered control. Calling the inner view’s ordinary `setAdapter` or `swapAdapter` ends its binding to the store.
 
+In a source build, try moving right across the shelf until it scrolls. Press Shift+Tab to move back through the controls. From the first stop in the shelf, Shift+Tab moves to the preceding control outside it. Press Tab to return to the remembered control.
+
 Save the store with the outer screen. Restore it when building the screen's adapter.
 
 ```java
