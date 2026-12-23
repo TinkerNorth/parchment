@@ -162,9 +162,11 @@ private class GalleryWindow(
             val label = bounds(selection)
             val gap =
                 if (direction == View.LAYOUT_DIRECTION_RTL) {
-                    label.left - control.left + selection.compoundPaddingLeft
+                    val textLeft = label.left + selection.compoundPaddingLeft
+                    textLeft - control.left
                 } else {
-                    control.right - label.right + selection.compoundPaddingRight
+                    val textRight = label.right - selection.compoundPaddingRight
+                    control.right - textRight
                 }
             assertTrue("$description space for the picker arrow ${gap}px", gap >= pixels(36))
         }
