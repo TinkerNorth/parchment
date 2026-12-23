@@ -327,6 +327,15 @@ with two remaining items reports position 1 and an empty list clears
 selection. Other cases choose a newer selection, request an offset or
 replace the adapter during the lookup.
 
+For Android adapters the tests switch data sources after reattachment
+during selection and checked-item lookup. [Nested shelf checks](../library/src/test/java/mobi/parchment/widget/adapterview/NestedShelfPoolContinuityTest.java)
+identify the observer while the view is attached, held for reuse or released.
+[Extension tests](../library/src/test/java/mobi/parchment/widget/adapterview/LayoutManagerExtensionTest.java)
+check independent subscriptions. The empty view must still appear when a
+custom layout overrides a change callback or stops listening. Another
+case gives a custom manager and layout their own observer helpers. The
+host must still deliver exactly one change after the layout listens again.
+
 The same tests save a selection before a replacement adapter has drawn.
 They restore it with and without stable IDs, wait for data and repeat
 the save after a newer selection. They also check a focused neighbor,

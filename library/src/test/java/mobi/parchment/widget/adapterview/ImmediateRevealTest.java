@@ -506,8 +506,8 @@ public final class ImmediateRevealTest {
         final Rows replacement = new Rows();
         mRows.mRefreshPosition = 21;
         final LayoutManager<?> layout = list.sceneLayout();
-        mRows.unregisterDataSetObserver(layout);
-        mRows.registerDataSetObserver(layout);
+        mRows.unregisterDataSetObserver(LayoutManager.ObserverAccess.get(layout));
+        mRows.registerDataSetObserver(LayoutManager.ObserverAccess.get(layout));
         mRows.mRefreshes = 1;
         mRows.mOnRefreshId = new ReplaceRows(list, replacement);
         list.scrollToPositionWithOffset(20, -20);
@@ -790,8 +790,8 @@ public final class ImmediateRevealTest {
         layout(list);
         assertThat(row(list, 0).requestFocusFromTouch()).isTrue();
         final LayoutManager<?> layout = list.sceneLayout();
-        mRows.unregisterDataSetObserver(layout);
-        mRows.registerDataSetObserver(layout);
+        mRows.unregisterDataSetObserver(LayoutManager.ObserverAccess.get(layout));
+        mRows.registerDataSetObserver(LayoutManager.ObserverAccess.get(layout));
         final Rows replacement = new Rows();
         mRows.mRefreshes = 1;
         mRows.mOnRefreshId = new ReplaceRows(list, replacement);
@@ -2216,6 +2216,135 @@ public final class ImmediateRevealTest {
         assertThat(mRows.getCount()).isLessThan(63);
         mRows.mOnId = null;
         assertSelectionCentered(list, 27 - mRows.mFirstId, 27L);
+    }
+
+    @Test
+    public void replacingAPlatformAdapterDuringJumpLookupAfterReattachKeepsSelection() {
+        checkReattachment(false);
+    }
+
+    @Test
+    public void replacingAPlatformAdapterDuringCheckedIdLookupAfterReattachKeepsSelection() {
+        checkReattachment(true);
+    }
+
+    private void checkReattachment(final boolean checked) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        final PlatformRows plain = new PlatformRows(mRows);
+        list.setAdapter(plain);
+        layout(list);
+        if (checked) {
+            list.setMultiSelectEnabled(true);
+            list.setItemChecked(1, true);
+        }
+        mRoot.removeView(list);
+        if (checked) list.sceneLayout().listenForDataSetChanges();
+        mRoot.addView(list);
+        layout(list);
+        list.setSelection(27);
+        final Rows replacement = new Rows();
+        plain.mReplacePosition = checked ? 1 : 27;
+        plain.mOnId = new ReplaceRows(list, replacement);
+        plain.notifyDataSetChanged();
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(27);
+        if (checked) assertThat(list.getCheckedItemIds()).containsExactly(1L);
+        assertSelectionCentered(list, 27, 27L);
+    }
+
+    private static final class PlatformRows extends BaseAdapter {
+        private final Rows mRows;
+        private int mReplacePosition;
+        private Runnable mOnId;
+
+        PlatformRows(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public int getCount() {
+            return mRows.getCount();
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return mRows.getItem(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            if (position == mReplacePosition && mOnId != null) {
+                final Runnable callback = mOnId;
+                mOnId = null;
+                callback.run();
+            }
+            return mRows.getItemId(position);
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            return mRows.getView(position, convert, parent);
+        }
+    }
+
+    @Test
+    public void replacingTheAdapterDuringAnInsertionKeepsTheCheckedItemInTheNewList() {
+        final ListView<BaseAdapter> list = attachedListWithCheckedItem();
+        final Rows replacement = new Rows();
+        mRows.mOnId = new ReplaceRows(list, replacement);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.notifyItemRangeInserted(0, 1);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getCheckedItemIds()).containsExactly(1L);
+        layout(list);
+        assertThat(list.isItemChecked(1)).isTrue();
+    }
+
+    @Test
+    public void reattachingTheSameListDuringAnInsertionKeepsTheCheckedItem() {
+        final ListView<BaseAdapter> list = attachedListWithCheckedItem();
+        mRows.mOnId = new Reattach(mRoot, list);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.notifyItemRangeInserted(0, 1);
+        assertThat(mRows.mOnId).isNull();
+        assertThat(list.getCheckedItemIds()).containsExactly(1L);
+        layout(list);
+        assertThat(list.isItemChecked(2)).isTrue();
+    }
+
+    private ListView<BaseAdapter> attachedListWithCheckedItem() {
+        final ListView<BaseAdapter> list = new ListView<>(mActivity);
+        list.setAdapter(mRows);
+        mActivity.setContentView(mRoot);
+        mRoot.addView(list);
+        layout(list);
+        list.setSelection(27);
+        list.setMultiSelectEnabled(true);
+        list.setItemChecked(1, true);
+        return list;
+    }
+
+    private static final class Reattach implements Runnable {
+        private final ViewGroup mParent;
+        private final View mList;
+
+        Reattach(final ViewGroup parent, final View list) {
+            mParent = parent;
+            mList = list;
+        }
+
+        @Override
+        public void run() {
+            mParent.removeView(mList);
+            mParent.addView(mList);
+        }
     }
 
     private static void assertSelectionCentered(

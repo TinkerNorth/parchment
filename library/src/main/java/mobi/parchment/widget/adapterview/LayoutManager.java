@@ -79,6 +79,17 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private boolean mPendingJumpBindingsCurrent;
     private AdapterViewHandler mPendingJumpHost;
     private boolean mDetached;
+    private LayoutObserver mObserver;
+
+    static final class ObserverAccess {
+        private ObserverAccess() {}
+
+        // The superclass registers this layout before the subclass constructor runs.
+        static LayoutObserver get(final LayoutManager<?> layout) {
+            if (layout.mObserver == null) layout.mObserver = new LayoutObserver(layout);
+            return layout.mObserver;
+        }
+    }
 
     /** Cumulative scroll-axis extent of the currently laid-out cells in pixels. */
     public float mLayoutSize;

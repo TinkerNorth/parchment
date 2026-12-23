@@ -405,15 +405,14 @@ guard. `setEmptyView` is never called again from inside the view, so a
 consumer's override of it is not re-entered
 (`reEvaluatingTheEmptyView_neverCallsSetEmptyViewAgain`).
 
-The data set observer that drives this is `AdapterDataSetObserver`, a named
-static class holding the view, rather than the anonymous one it replaced.
-
-There are two observers on the adapter, not one: the view's, and the
-`LayoutManager` itself, which extends `AdapterViewDataSetObserver` and registers
-in its constructor. `onDetachedFromWindow` unregisters both — the view's
-directly, the manager's through `destroy()` — and `onAttachedToWindow` now
-registers both again. It used to register only the view's, so after one detach a
-`notifyDataSetChanged` emptied the view and redrew nothing
+The attached view and its `LayoutManager` share one adapter registration.
+Android walks the live observer list backwards. If a stable ID lookup replaces
+the adapter during notification, removing two registrations can leave Android
+reading past the end of that list. `LayoutObserver` calls the layout manager
+first, then the view's `AdapterDataSetObserver` if the adapter and window
+attachment are still current. The two listeners can stop independently.
+Detaching clears the view listener and unregisters the layout manager.
+Reattaching restores both
 (`aDataSetChangeAfterAReAttach_reachesTheLayoutEngine`).
 
 ## The draw pass
